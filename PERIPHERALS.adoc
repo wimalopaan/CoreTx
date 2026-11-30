@@ -31,6 +31,8 @@ transparent UART Bluetooth module. It requires `CORETX_MULTISWITCH=ON` and
 |i6S |USART2: PD5 TX / PD6 RX, AF0 |Channel 7 TX / channel 6 RX, USART2 remap.
 |===
 
+image::images/roboremo-bluetooth-transmitter.svg[RoboRemo smartphone connected to a real i6X or i6S via Bluetooth and a UART module]
+
 Connect TX to module RX, RX to module TX and a common ground. Verify pad access,
 existing PCB connections and the module's supply requirements before soldering.
 HC-05 uses Bluetooth Classic/SPP, not BLE; the peer must support the module.
@@ -41,6 +43,25 @@ CoreTX does not configure pairing or AT mode and does not switch module power.
 Match the module's data baudrate; changing the menu does not reprogram the module.
 Settings are stored sender-wide in input setup, not in the model. With the build
 option off, the menu, UART and Bluetooth buffers are omitted.
+
+=== Example panel
+
+One possible arrangement with four Mxy switches, three VR sliders and a `sync`
+button. Create the widgets in RoboRemo yourself; their actual appearance may
+differ from this example.
+
+.AI-generated concept, not an actual RoboRemo screenshot
+image::images/roboremo-layout-example.png[Example RoboRemo panel for CoreTX with switches and analog controls,width=360]
+
+=== Smartphone mounted on the transmitter
+
+Example FS-i6S setup with a smartphone mounted in landscape orientation.
+Bluetooth needs no cable between the smartphone and transmitter.
+The mount and display contents are illustrative; a real mount must leave the
+sticks, switches, touchscreen and power buttons freely accessible.
+
+.AI-generated concept, not a photograph of an actual modification
+image::images/fsi6s-roboremo-concept.png[FS-i6S with a landscape-mounted smartphone showing RoboRemo switches and sliders,width=600]
 
 === Commands
 

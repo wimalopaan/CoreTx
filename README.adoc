@@ -75,24 +75,16 @@ this is *internal*, not the *external* single-wire/half-duplex variant
 Here, "internal" describes the ELRS UART mode; CoreTX still selects its
 *external* RF output. AirPort is a different serial-data-link mode, not this setup.
 
-[source,text]
-----
-USB gamepad ---> Notebook / CoreTX WASM
-                         |
-                        USB
-                         |
-                    USB-UART adapter
-                     TX ---> RX  ELRS RX-as-TX
-                     RX <--- TX
-                    GND ---- GND
-----
+image::images/elrs-rx-as-tx.svg[Gamepad connected to the notebook via USB or Bluetooth and ELRS RX-as-TX via USB-UART with optional 5 V power]
 
 Use a TTL USB-UART adapter with logic levels compatible with the module
 (typically 3.3 V), not an RS-232 adapter. Connect adapter TX to module RX, adapter
 RX to module TX, and share ground. Follow the board's RX-as-TX pinout rather than
 assuming every receiver uses identical pads. Supply the board with its specified
 voltage and sufficient current; do not assume the adapter's 3.3 V output can power
-the RF stage. Avoid backfeeding between supplies and never apply 5 V to a
+the RF stage. The dashed 5 V connection is optional and only suitable for a
+board with a 5 V supply input and sufficient current from the adapter.
+Avoid backfeeding between supplies and never apply 5 V to a
 3.3 V signal pin. Attach the correct antenna before powering the transmitter.
 A board's USB connector is usable directly only if its firmware exposes the
 runtime CRSF interface there; a flashing/debug port alone is insufficient.
@@ -113,10 +105,12 @@ runtime CRSF interface there; a flashing/debug port alone is insufficient.
    disconnected/propellers removed. The browser has no real-time guarantee;
    this is not a safety-certified transmitter.
 
-=== USB gamecontroller
+=== Gamecontroller via USB or Bluetooth
 
-Connect an Xbox controller or another supported USB gamepad to the notebook,
-not to the ELRS board. Press a controller button while the simulator has focus
+Connect an Xbox controller or another supported gamepad to the notebook via USB
+or, if supported by the controller, Bluetooth, not to the ELRS board.
+Pair Bluetooth controllers in the operating system first.
+Press a controller button while the simulator has focus
 so the browser can discover it. In *USB-Gamepad / Xbox-Controller*, select the
 device, release buttons/triggers, check *Achsen und Tasten zuordnen*, then click
 *Gamepad aktivieren*.
@@ -172,6 +166,15 @@ WASM simulator, not transmitter firmware or model-storage formats.
   Wiring and protocol: link:PERIPHERALS.adoc#bluetooth[Bluetooth].
   Models saved in format 13 cannot be read by older firmware; upgrade existing
   models using the link:BUILDING.adoc#model-converter[converter].
++
+.FS-i6S with a landscape-mounted RoboRemo smartphone: AI-generated concept
+image::images/fsi6s-roboremo-concept.png[FS-i6S with a smartphone in a landscape mount displaying a RoboRemo control panel,width=600]
++
+image::images/roboremo-bluetooth-transmitter.svg[RoboRemo smartphone connected by Bluetooth to a UART module inside a real i6X or i6S, with TX/RX pins and module supply]
++
+.Example RoboRemo layout: AI-generated concept, not an actual screenshot
+image::images/roboremo-layout-example.png[Example panel with four Mxy switches, three VR sliders and a sync button,width=360]
+
 * *Switch conditions:* switch, position and negation are one choice as in
   EdgeTX, e.g. `SA^`, `SB3`, `L1`, `M23`; negated choices such as `!SA^`,
   `!L1` lie below OFF.

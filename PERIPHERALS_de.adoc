@@ -32,6 +32,8 @@ USB wird dafür nicht verwendet oder umverdrahtet.
 |i6S |USART2: PD5 TX / PD6 RX, AF0 |Kanal 7 TX / Kanal 6 RX, USART2-Remap.
 |===
 
+image::images/roboremo-bluetooth-transmitter.svg[RoboRemo-Smartphone über Bluetooth und UART-Modul am echten i6X oder i6S]
+
 TX an Modul-RX, RX an Modul-TX und gemeinsame Masse anschließen.
 Lötzugänglichkeit, bestehende Leiterbahnen und zulässige Modulversorgung
 an der konkreten Platine prüfen. Ein HC-05 ist Bluetooth Classic/SPP, kein BLE;
@@ -43,6 +45,25 @@ zur Verfügung: 9600 (Standard), 19200, 38400, 57600 oder 115200 Baud, jeweils 8
 Die Einstellung muss zur Datenbaudrate des Moduls passen; eine Menüänderung
 programmiert das Modul nicht um. Die Werte werden senderweit im Eingangssetup
 gespeichert, nicht im Modell. Ohne Build-Option fehlen Menü, UART und Bluetooth-Puffer.
+
+=== Beispielpanel
+
+Eine mögliche Anordnung mit vier Mxy-Schaltern, drei VR-Schiebereglern und
+einer `sync`-Taste. Die Bedienelemente werden in RoboRemo selbst angelegt;
+die tatsächliche Darstellung kann vom Beispiel abweichen.
+
+.KI-generierte Konzeptansicht, kein echter RoboRemo-Screenshot
+image::images/roboremo-layout-example.png[Beispiel eines RoboRemo-Panels für CoreTX mit Schaltern und Analoggebern,width=360]
+
+=== Smartphone am Sender
+
+Beispielaufbau eines FS-i6S mit einem im Querformat montierten Smartphone.
+Die Bluetooth-Verbindung benötigt kein Kabel zwischen Smartphone und Sender.
+Halterung und Displayinhalte sind illustrativ; bei einer echten Halterung müssen
+Knüppel, Schalter, Touchdisplay und Einschalttasten frei bedienbar bleiben.
+
+.KI-generierte Konzeptdarstellung, kein Foto eines realen Umbaus
+image::images/fsi6s-roboremo-concept.png[FS-i6S mit quer montiertem Smartphone und RoboRemo-Schaltern und -Schiebereglern,width=600]
 
 === Befehle
 
