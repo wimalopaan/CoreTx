@@ -195,8 +195,10 @@ nicht nachtraeglich gesammelt versendet. Beim Verbergen werden gehaltene
 Bedienelemente wie bisher losgelassen; rastende Geberstellungen bleiben erhalten.
 Trennen, Profilwechsel, Simulator-Neustart und Verlassen der Seite beenden die
 Verbindung. Ohne Web-Serial-Unterstuetzung bleibt der Simulator offline nutzbar.
-Nach einem Update die geoeffnete Seite mit `Strg+Umschalt+R` vollstaendig neu laden,
-damit JavaScript und WASM nicht aus unterschiedlichen Cache-Staenden stammen.
+Die erzeugten Build-Manifeste `coretx-i6x.json` und `coretx-i6s.json` gehoeren zum
+Simulator: Ihre Fingerabdruecke halten JavaScript und WASM auch bei Browser-Caches
+zusammen. Bereits vor dieser Korrektur geoeffnete Seiten einmal mit
+`Strg+Umschalt+R` vollstaendig neu laden.
 
 === Bauen und starten
 
@@ -213,7 +215,7 @@ for profile in i6x i6s; do
 done
 mkdir -p build-web-site
 cp platform/web/{index.html,simulator.js,simulator.css} build-web-site/
-cp build-web-i6x/coretx-i6x.{js,wasm} build-web-i6s/coretx-i6s.{js,wasm} build-web-site/
+cp build-web-i6x/coretx-i6x.{js,wasm,json} build-web-i6s/coretx-i6s.{js,wasm,json} build-web-site/
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build-web-site
 ----
 

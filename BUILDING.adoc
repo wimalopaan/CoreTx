@@ -182,8 +182,9 @@ there is no real-time guarantee, and missed channel packets are not replayed.
 Hiding the tab releases held controls as before; latched positions are retained.
 Disconnecting, changing profile, restarting the simulator or leaving the page
 closes the connection. Browsers without Web Serial can still run the offline
-simulator. After updating a running simulator, hard-reload the page
-(`Ctrl+Shift+R`) so cached JavaScript and WASM match.
+simulator. Include the generated `coretx-i6x.json` and `coretx-i6s.json` build
+manifests: their fingerprints keep cached JavaScript and WASM matched.
+Hard-reload pages opened before this correction once (`Ctrl+Shift+R`).
 
 === Building and running
 
@@ -200,7 +201,7 @@ for profile in i6x i6s; do
 done
 mkdir -p build-web-site
 cp platform/web/{index.html,simulator.js,simulator.css} build-web-site/
-cp build-web-i6x/coretx-i6x.{js,wasm} build-web-i6s/coretx-i6s.{js,wasm} build-web-site/
+cp build-web-i6x/coretx-i6x.{js,wasm,json} build-web-i6s/coretx-i6s.{js,wasm,json} build-web-site/
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build-web-site
 ----
 

@@ -34,6 +34,14 @@ try {
   const context = await browser.newContext({ acceptDownloads: true });
   const page = await context.newPage();
   const errors = [];
+  const buildRequests = [];
+  page.on("request", request => {
+    if (/\/(?:simulator\.js|coretx-i6[xs]\.(?:js|wasm))$/.test(new URL(request.url()).pathname)) {
+      buildRequests.push(request.url());
+    }
+  });
+  // Model stale unversioned resources left in a browser/CDN cache by a previous release.
+  await page.route(/\/(?:simulator\.js|coretx-i6[xs]\.(?:js|wasm))$/, route => route.abort());
   page.on("pageerror", error => errors.push(error.message));
   page.on("dialog", dialog => dialog.accept());
   const key = "coretx.simulator.eeprom.v1.";
@@ -307,6 +315,19 @@ try {
   await page.waitForFunction(() => document.querySelector("#storage-warning").textContent.includes("anderen Fenster"));
   assert.equal(await page.evaluate(storageKey => localStorage.getItem(storageKey), key + "i6x"), newer);
   await other.close();
+  for (const profile of ["i6x", "i6s"]) {
+    const manifest = JSON.parse(await readFile(resolve(root, `coretx-${profile}.json`), "utf8"));
+    for (const [extension, hash] of [["js", manifest.javascript], ["wasm", manifest.wasm]]) {
+      const requests = buildRequests.filter(value => new URL(value).pathname.endsWith(`/coretx-${profile}.${extension}`));
+      assert.ok(requests.length > 0, `Loaded ${profile} ${extension}`);
+      assert.ok(requests.every(value => new URL(value).searchParams.get("build") === hash),
+        `${profile} ${extension} bypasses stale unversioned cache entries`);
+    }
+    assert.ok(buildRequests.some(value => {
+      const url = new URL(value);
+      return url.pathname.endsWith("/simulator.js") && url.searchParams.get("build") === manifest.ui;
+    }), "The UI bootstrap also bypasses stale JavaScript");
+  }
   assert.deepEqual(errors, []);
   await page.close();
 

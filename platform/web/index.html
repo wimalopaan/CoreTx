@@ -6,7 +6,21 @@
   <meta name="theme-color" content="#101924">
   <title>CoreTx</title>
   <link rel="stylesheet" href="./simulator.css">
-  <script type="module" src="./simulator.js"></script>
+  <script type="module">
+    try {
+      const response = await fetch("./coretx-i6x.json", { cache: "no-store" });
+      if (!response.ok) throw new Error(`Build-Manifest: HTTP ${response.status}`);
+      const { ui } = await response.json();
+      if (typeof ui !== "string" || !/^[a-f0-9]{64}$/.test(ui)) throw new Error("Ungueltiges Build-Manifest.");
+      await import(`./simulator.js?build=${ui}`);
+    } catch (error) {
+      document.getElementById("run-status").textContent = "Simulator nicht verfuegbar";
+      const fatal = document.getElementById("fatal");
+      fatal.textContent = `Simulator konnte nicht geladen werden: ${error.message}. ` +
+        "Die vollstaendigen Build-Dateien einschliesslich coretx-i6x.json bereitstellen.";
+      fatal.hidden = false;
+    }
+  </script>
 </head>
 <body>
   <header class="page-header">

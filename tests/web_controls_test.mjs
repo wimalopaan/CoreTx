@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 
 // The deployed JS is a browser ES module; no repository-wide Node package mode is needed.
 const source = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
-const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink } =
+const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 test("EEPROM serialization round-trips all bytes without accepting malformed storage", () => {
@@ -114,4 +114,21 @@ test("unexpected serial EOF is reported and the port can still be released", asy
   assert.match(errors[0].message, /Empfang/);
   await link.close();
   assert.equal(closed, true);
+});
+
+test("firmware cache keys track both loader and WASM builds independently", () => {
+  const manifest = { javascript: "a".repeat(64), wasm: "b".repeat(64) };
+  const base = "https://example.test/CoreTx/simulator.js?build=old";
+  const first = firmwareURLs("i6x", manifest, base);
+  assert.equal(first.javascript, `https://example.test/CoreTx/coretx-i6x.js?build=${manifest.javascript}`);
+  assert.equal(first.wasm, `https://example.test/CoreTx/coretx-i6x.wasm?build=${manifest.wasm}`);
+  const rebuilt = firmwareURLs("i6x", { ...manifest, wasm: "c".repeat(64) }, base);
+  assert.equal(rebuilt.javascript, first.javascript);
+  assert.notEqual(rebuilt.wasm, first.wasm);
+  const otherProfile = firmwareURLs("i6s", manifest, base);
+  assert.notEqual(otherProfile.javascript, first.javascript);
+  assert.notEqual(otherProfile.wasm, first.wasm);
+  for (const invalid of [null, {}, { javascript: "../wrong", wasm: manifest.wasm }]) {
+    assert.throws(() => firmwareURLs("i6x", invalid, base));
+  }
 });

@@ -58,6 +58,18 @@ export class CrsfPacketClock {
   }
 }
 
+export function firmwareURLs(profile, manifest, baseURL) {
+  if (!["i6x", "i6s"].includes(profile) || !manifest ||
+      ![manifest.javascript, manifest.wasm].every(hash => typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash))) {
+    throw new Error("Ungueltiges Firmware-Build-Manifest.");
+  }
+  const javascript = new URL(`./coretx-${profile}.js`, baseURL);
+  const wasm = new URL(`./coretx-${profile}.wasm`, baseURL);
+  javascript.searchParams.set("build", manifest.javascript);
+  wasm.searchParams.set("build", manifest.wasm);
+  return { javascript: javascript.href, wasm: wasm.href };
+}
+
 export class SerialLink {
   constructor(port, receive, onError) {
     this.port = port;
@@ -506,8 +518,13 @@ function startBrowser() {
     updateEnabled();
     notice(`Lade FS-${nextProfile.slice(0, 2)}${nextProfile.slice(2).toUpperCase()} WebAssembly ...`);
     try {
-      const { default: createCoreTX } = await import(`./coretx-${nextProfile}.js`);
-      const nextModule = await createCoreTX();
+      const response = await fetch(new URL(`./coretx-${nextProfile}.json`, import.meta.url), { cache: "no-store" });
+      if (!response.ok) throw new Error(`Firmware-Build-Manifest: HTTP ${response.status}`);
+      const urls = firmwareURLs(nextProfile, await response.json(), import.meta.url);
+      const { default: createCoreTX } = await import(urls.javascript);
+      const nextModule = await createCoreTX({
+        locateFile: path => path.endsWith(".wasm") ? urls.wasm : new URL(path, urls.javascript).href,
+      });
       for (const name of ["_sim_init", "_sim_step", "_sim_analog_count", "_sim_set_analog", "_sim_set_switch", "_sim_digital_inputs",
         "_sim_key", "_sim_trim", "_sim_touch", "_sim_eeprom", "_sim_revision", "_sim_busy",
         "_sim_status", "_sim_lcd", "_sim_channels", "_sim_error", "_sim_output", "UTF8ToString"]) {
