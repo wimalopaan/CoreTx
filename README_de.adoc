@@ -7,7 +7,7 @@ Originalfirmware und externes EEPROM getrennt sichern.
 Neutrale Kanalausgabe ist kein garantierter Motor-Aus-Failsafe.
 
 Experimentelle Firmware für *Flysky FS-i6X und FS-i6S* mit STM32F072,
-128 KiB Flash und 16 KiB RAM. Aktuelle Firmwareversion im Quellcode: *11*
+128 KiB Flash und 16 KiB RAM. Aktuelle Firmwareversion im Quellcode: *12*
 (`coretx/version.hpp`).
 
 == Ziele
@@ -166,8 +166,18 @@ den WASM-Simulator, nicht Sender-Firmware oder Modelldatenformat.
   Die Tastenzustände aktivierter Seiten stehen zusätzlich als Schalter
   M11..M48 (Seite, Taste) für Bedingungen, logische Schalter sowie als Input-/
   Mischerquelle zur Verfügung, auch mit internem HF-Modul. Sie beginnen nach dem
-  Einschalten oder Modellwechsel aus und werden nicht gespeichert. Im Format 12
-  gespeicherte Modelle sind mit älterer Firmware nicht lesbar.
+  Einschalten oder Modellwechsel aus und werden nicht gespeichert.
+* *Bluetooth / RoboRemo:* optional mit `CORETX_BLUETOOTH=ON`, über ein HC-05 oder
+  ein anderes transparentes UART-Bluetooth-Modul; die Baudrate ist senderweit
+  einstellbar. RoboRemo bedient M11..M48 und erhält die wirksamen Zustände auch
+  bei lokaler Bedienung oder Änderungen durch Bedingungen; `sync` fordert eine
+  Gesamtrückmeldung an. Sechs virtuelle Analoggeber VRH..VRM bieten OFF/BT;
+  VRC..VRF beim i6X bzw. VRC..VRG beim i6S erhalten zusätzlich den Modus BT.
+  BT-Analogwerte reichen von -1024 bis +1024 und werden bei Heartbeat-Timeout
+  auf null gesetzt. Keine Telemetrieweiterleitung.
+  Anschluss und Protokoll: link:PERIPHERALS_de.adoc#bluetooth[Bluetooth].
+  Im Format 13 gespeicherte Modelle sind mit älterer Firmware nicht lesbar;
+  bestehende Modelle über den link:BUILDING_de.adoc#model-converter[Konverter] umstellen.
 * *Schalterbedingungen:* Schalter, Position und Negation sind wie in EdgeTX eine
   Auswahl, z.B. `SA^`, `SB3`, `L1`, `M23`; negierte Einträge wie `!SA^`, `!L1`
   liegen unterhalb von AUS.

@@ -245,7 +245,7 @@ constexpr bool logical_predicates() {
     if (!result || (result.frame.logical.available != 0) || (result.frame.channels[0] != 0))
         return false;
     controls.active_analogs = 1;
-    comparison.a = 16;
+    comparison.a = analog_count;
     comparison.inverted_a = false;
     comparison.function = LogicalFunction::equal;
     comparison.threshold = -resolution;

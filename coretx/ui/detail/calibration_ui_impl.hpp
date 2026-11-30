@@ -95,7 +95,7 @@ constexpr void Interface::handle_calibration(const Key &key, RawControls &raw, C
 constexpr void Interface::handle(const Key &key, Model &model, RawControls &raw,
                                  ControlSetup &setup, const bool coarse) noexcept {
     raw_controls_ = true;
-    analog_sources_ &= static_cast<std::uint16_t>((1U << calibration_count) - 1U);
+    analog_sources_ &= (std::uint32_t{1} << calibration_count) - 1U;
     if (calibrating_) {
         handle_calibration(key, raw, setup, coarse);
         if ((key == Key::next_page) || (key == Key::previous_page)) {
@@ -143,7 +143,7 @@ constexpr void Interface::handle(const Key &key, Model &model, RawControls &raw,
 constexpr void Interface::handle(const PointerEvent &event, Model &model, RawControls &raw,
                                  ControlSetup &setup, const bool coarse) noexcept {
     raw_controls_ = true;
-    analog_sources_ &= static_cast<std::uint16_t>((1U << calibration_count) - 1U);
+    analog_sources_ &= (std::uint32_t{1} << calibration_count) - 1U;
     if (!calibrating_) {
         handle_pointer(event, model, raw, coarse, setup);
         return;

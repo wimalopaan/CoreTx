@@ -9,7 +9,7 @@
     !defined(CORETX_CRSF_REMOTE_TIMEOUT_MS) || !defined(CORETX_CRSF_REMOTE_RETRIES) ||             \
     !defined(CORETX_CRSF_PARAMETER_IDS) || !defined(CORETX_CRSF_CACHE_BYTES) ||                    \
     !defined(CORETX_I6S_TOUCH_THRESHOLD) || !defined(CORETX_MODUL_TANKMIX) ||                      \
-    !defined(CORETX_STORAGE_CONVERTER)
+    !defined(CORETX_STORAGE_CONVERTER) || !defined(CORETX_BLUETOOTH)
 #error "Define firmware features through the coretx CMake target"
 #endif
 
@@ -21,6 +21,7 @@ namespace coretx::firmware::features {
 inline constexpr bool a7105 = CORETX_A7105 != 0;
 inline constexpr bool crsf = CORETX_CRSF != 0;
 inline constexpr bool multiswitch = crsf && (CORETX_MULTISWITCH != 0);
+inline constexpr bool bluetooth = CORETX_BLUETOOTH != 0;
 inline constexpr bool tankmix = CORETX_MODUL_TANKMIX != 0;
 inline constexpr bool storage_converter = CORETX_STORAGE_CONVERTER != 0;
 inline constexpr bool i6s = CORETX_I6S != 0;

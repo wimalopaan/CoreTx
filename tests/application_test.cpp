@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 namespace {
@@ -86,6 +87,14 @@ struct Context {
     coretx::afhds2a::ChannelMode internal_mode{};
     std::array<std::uint8_t, 16384> eeprom{};
     std::size_t baud_index{1};
+    std::vector<std::uint8_t> bluetooth_rx{};
+    std::string bluetooth_tx{};
+    std::size_t bluetooth_read{};
+    std::uint32_t bluetooth_baud{};
+    unsigned bluetooth_starts{};
+    bool bluetooth_running{};
+    bool bluetooth_fault{};
+    bool bluetooth_backpressure{};
 };
 
 template <typename Test> struct Display {
@@ -423,6 +432,34 @@ template <typename Test> struct ExternalRFModule {
     static std::uint32_t receive_overruns() { return 0; }
 };
 
+template <typename Test> struct Bluetooth {
+    bool initialize(const std::uint32_t baud, coretx::TimestampUs) {
+        auto &c = Test::context;
+        c.bluetooth_baud = baud;
+        c.bluetooth_read = c.bluetooth_rx.size();
+        c.bluetooth_running = true;
+        ++c.bluetooth_starts;
+        return !c.bluetooth_fault;
+    }
+    void stop() { Test::context.bluetooth_running = false; }
+    bool service(coretx::TimestampUs) { return !Test::context.bluetooth_fault; }
+    bool read(std::uint8_t &byte) {
+        auto &c = Test::context;
+        if (c.bluetooth_read == c.bluetooth_rx.size())
+            return false;
+        byte = c.bluetooth_rx[c.bluetooth_read++];
+        return true;
+    }
+    bool write(const std::span<const std::uint8_t> bytes) {
+        auto &c = Test::context;
+        if (c.bluetooth_backpressure)
+            return false;
+        for (const auto byte : bytes)
+            c.bluetooth_tx.push_back(static_cast<char>(byte));
+        return true;
+    }
+};
+
 template <typename Test> struct SenderBoard : Platform<Test> {
     using Display = ::Display<Test>;
     using Adc = ::Adc<Test>;
@@ -434,6 +471,7 @@ template <typename Test> struct SenderBoard : Platform<Test> {
         std::conditional_t<fw::features::a7105, typename Platform<Test>::Internal, void>;
     using Radio = std::conditional_t<fw::features::a7105, typename Platform<Test>::Radio, void>;
     using Input = coretx::firmware::PhysicalInput<Keys>;
+    using Bluetooth = ::Bluetooth<Test>;
     static void reset() noexcept {}
 };
 template <typename Test> struct TouchSenderBoard : SenderBoard<Test> {
@@ -2552,8 +2590,8 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
             const auto &snapshot = model.model;
             codec::Writer out{std::span{record}.first(record.size() - 4), 34};
             if (!codec::transfer_model_counts(out, snapshot) ||
-                !codec::transfer_model_lines(out, snapshot, true, false) ||
-                !codec::transfer_model_extension(out, snapshot) ||
+                !codec::transfer_model_lines(out, snapshot, true, false, 9) ||
+                !codec::transfer_model_extension(out, snapshot, 9) ||
                 !codec::transfer_multiswitch(out, snapshot, true) ||
                 !codec::transfer_dashboard_options(out, snapshot) ||
                 !codec::transfer_multiswitch_controls(out, snapshot) ||
@@ -3068,6 +3106,218 @@ bool setup_controls() {
     return true;
 }
 
+#if CORETX_BLUETOOTH
+bool bluetooth_feedback_backpressure() {
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
+    Test::reset();
+    auto &c = Test::context;
+    fw::BluetoothControl<Bluetooth<Test>> control{};
+    coretx::InputSetup setup{};
+    setup.bluetooth = true;
+    control.configure(setup, coretx::TimestampUs{0});
+    coretx::Model model{};
+    model.multiswitch[0].address = 42;
+    model.multiswitch[0].momentary = 2;
+    if (!model.multiswitch[0].controls[2].set_condition(
+            {true, 0, coretx::SwitchPosition::down, false}))
+        return false;
+    coretx::multiswitch::Pages pages{};
+    pages.configure(model);
+    coretx::Controls controls{};
+    controls.switches[0] = coretx::SwitchPosition::down;
+    const auto queue = [&](const std::string_view text) {
+        for (const auto byte : text)
+            c.bluetooth_rx.push_back(static_cast<std::uint8_t>(byte));
+    };
+    const auto tick = [&](const std::uint32_t now) {
+        control.service(coretx::TimestampUs{now}, pages, true, coretx::all_analogs);
+        pages.update(0, std::nullopt, std::nullopt, &controls, {}, control.held());
+        control.publish(coretx::TimestampUs{now}, pages, coretx::all_analogs);
+    };
+    c.bluetooth_backpressure = true;
+    queue("M12 1\nVRM -1024\n");
+    tick(1);
+    if ((control.held() != 2) || !c.bluetooth_tx.empty() || (control.message() != nullptr))
+        return false;
+    tick(1'000'001);
+    if ((control.held() != 0) || (control.message() != nullptr))
+        return false;
+    c.bluetooth_backpressure = false;
+    tick(1'000'002);
+    if (!c.bluetooth_tx.starts_with("OK M12\nOK VRM\n") || (control.analogs().back() != -1024))
+        return false;
+    if (pages.set_manual(0, 0, true) != coretx::multiswitch::Pages::SetResult::ok)
+        return false;
+    for (unsigned i = 1; i <= 50; ++i) {
+        if ((i % 10) == 0)
+            queue("alive\n");
+        tick(1'000'002 + i * 20'000);
+    }
+    for (const auto status :
+         {"M11 1\n", "M12 0\n", "M13 1\n", "M48 0\n", "VRC 0\n", "VRH 0\n", "VRM -1024\n"})
+        if (c.bluetooth_tx.find(status) == std::string::npos)
+            return false;
+    if ((control.message() != nullptr) || !c.bluetooth_running)
+        return false;
+    control.model_changed(coretx::TimestampUs{2'000'003});
+    if (control.analogs() != coretx::BluetoothAnalogs{})
+        return false;
+    queue("VRH 1024\n");
+    tick(2'000'004);
+    if (control.analogs()[5] != 1024)
+        return false;
+    control.stop();
+    return control.analogs() == coretx::BluetoothAnalogs{};
+}
+
+template <template <typename> typename BoardPolicy> bool bluetooth_control() {
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
+    Test::reset();
+    auto &c = Test::context;
+    c.probe_state = fw::StorageProbeState::found;
+    c.eeprom.fill(0xFF);
+    c.adc_event = fw::ScanEvent::complete;
+    c.samples.fill(2048);
+    coretx::ControlSetup calibration{};
+    calibration.calibration.fill({0, 2048, 4095});
+    calibration.mapping[0].reversed = calibration.mapping[1].reversed = true;
+    const auto calibration_record = fw::calibration_storage::encode(calibration, 0);
+    std::copy(calibration_record.begin(), calibration_record.end(),
+              c.eeprom.begin() + fw::calibration_storage::base_address);
+    coretx::InputSetup setup{};
+    setup.bluetooth = true;
+    setup.bluetooth_baud = 2;
+    setup.bluetooth_virtual = 0x3F;
+    setup.modes[6] = coretx::InputMode::bluetooth;
+    const auto input_record = fw::input_storage::encode(setup, 0);
+    std::copy(input_record.begin(), input_record.end(),
+              c.eeprom.begin() + fw::input_storage::base_address);
+    fw::models::Data model{};
+    model.radio.transmitter = {0x12345678};
+    model.model.multiswitch[0].address = 42;
+    model.model.multiswitch[0].momentary = 2;
+    model.model.logical_switches[0].function = coretx::LogicalFunction::greater;
+    model.model.logical_switches[0].a = 16;
+    model.model.logical_switches[0].threshold = 500;
+    if (!model.model.multiswitch[0].controls[2].set_condition(
+            {true, coretx::switch_count, coretx::SwitchPosition::down, false}))
+        return false;
+    fw::models::Record record{};
+    if (!fw::models::encode(model, 0, true, 0, record))
+        return false;
+    std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::models::base);
+    if (!fw::models::encode(model, 1, true, 0, record))
+        return false;
+    std::copy(record.begin(), record.end(),
+              c.eeprom.begin() + fw::models::base + 2 * fw::models::record_size);
+    fw::Application<typename Test::Board> app{};
+    (void)app.initialize();
+    settle_menu(app, c);
+    if (!c.bluetooth_running || (c.bluetooth_baud != 38400) || !app.diagnostics().output_valid())
+        return false;
+    const auto send = [&](const std::string_view text) {
+        c.bluetooth_tx.clear();
+        for (const auto byte : text)
+            c.bluetooth_rx.push_back(static_cast<std::uint8_t>(byte));
+        (void)step(app, c, c.now + 1000U);
+        return std::string_view{c.bluetooth_tx};
+    };
+    if (send("M11 1\nM12 1\n") != "OK M11\nOK M12\n")
+        return false;
+    if (app.diagnostics().prepared().controls.multiswitch != 3)
+        return false;
+    (void)step(app, c, c.now + 1'000'000U);
+    if (app.diagnostics().prepared().controls.multiswitch != 1)
+        return false;
+    set_output(app, c, fw::RadioOutput::external);
+    if ((send("M11 0\n") != "OK M11\n") || (c.multiswitch_states[0] != 0))
+        return false;
+    if (!send("VRM -1024\nVRC 512\nVRH 1024\n").starts_with("OK VRM\nOK VRC\nOK VRH\n"))
+        return false;
+    if ((app.diagnostics().prepared().controls.analogs[21] != -coretx::resolution) ||
+        (app.diagnostics().prepared().controls.analogs[10] != 512) ||
+        (app.diagnostics().prepared().controls.multiswitch != 4))
+        return false;
+    (void)send("sync\n");
+    for (unsigned i = 0; i < 45; ++i)
+        (void)step(app, c, c.now + 20'000U);
+    for (const auto status :
+         {"OK sync\n", "M11 0\n", "M13 1\n", "M48 0\n", "VRM -1024\n", "VRC 512\n", "VRH 1024\n"})
+        if (c.bluetooth_tx.find(status) == std::string::npos)
+            return false;
+    (void)step(app, c, c.now + 100'000U);
+    if ((app.diagnostics().prepared().controls.analogs[21] != 0) ||
+        (app.diagnostics().prepared().controls.analogs[10] != 0) ||
+        (app.diagnostics().prepared().controls.multiswitch != 0))
+        return false;
+
+    open_sender_setup(app, c);
+    for (unsigned i = 0; i < fw::menu_detail::bluetooth_baud_row; ++i)
+        press_key(app, c, Key::down);
+    press_key(app, c, Key::ok);
+    press_key(app, c, Key::up);
+    press_key(app, c, Key::ok);
+    if (!app.diagnostics().output_valid() || !c.tx_valid)
+        return false;
+    settle_menu(app, c);
+    if ((c.bluetooth_baud != 57600) || (app.diagnostics().input_setup().bluetooth_baud != 3))
+        return false;
+    press_key(app, c, Key::up);
+    press_key(app, c, Key::ok);
+    if (!app.diagnostics().output_valid() || !c.tx_valid)
+        return false;
+    settle_menu(app, c);
+    if (c.bluetooth_running || app.diagnostics().input_setup().bluetooth)
+        return false;
+    press_key(app, c, Key::ok);
+    settle_menu(app, c);
+    if (!c.bluetooth_running)
+        return false;
+    press_key(app, c, Key::cancel_long);
+    if (send("M11 1\nM12 1\nM11") != "OK M11\nOK M12\n")
+        return false;
+    press_key(app, c, Key::ok_long);
+    press_key(app, c, Key::ok);
+    press_key(app, c, Key::down);
+    press_key(app, c, Key::ok);
+    press_key(app, c, Key::ok);
+    settle_menu(app, c);
+    if ((app.models().active() != 1) || (app.diagnostics().prepared().controls.multiswitch != 0) ||
+        (send(" 1\n") != "ERR COMMAND\n"))
+        return false;
+    press_key(app, c, Key::cancel_long);
+    if (send("M12 1\n") != "OK M12\n")
+        return false;
+    c.bluetooth_fault = true;
+    const auto starts = c.bluetooth_starts;
+    (void)step(app, c, c.now + 1000U);
+    if (c.bluetooth_running || (app.diagnostics().prepared().controls.multiswitch != 0))
+        return false;
+    c.bluetooth_fault = false;
+    settle_menu(app, c);
+    if (c.bluetooth_running || (c.bluetooth_starts != starts))
+        return false; // UART faults require an explicit settings change to retry.
+    fw::Application<typename Test::Board> reboot{};
+    (void)reboot.initialize();
+    settle_menu(reboot, c);
+    if (!c.bluetooth_running || (c.bluetooth_baud != 57600) ||
+        !reboot.diagnostics().input_setup().bluetooth ||
+        (reboot.diagnostics().prepared().controls.multiswitch != 0))
+        return false;
+    if constexpr (requires { typename Test::Board::Power; }) {
+        (void)step(reboot, c, c.now + 30'000U);
+        c.power_button = true;
+        (void)step(reboot, c, c.now + 1000U);
+        (void)step(reboot, c, c.now + 1'500'000U);
+        if (c.bluetooth_running)
+            return false;
+    }
+    return true;
+}
+#endif
+
 } // namespace
 
 int main() {
@@ -3122,6 +3372,11 @@ int main() {
     RUN(crsf_configuration_menu<TouchSenderBoard>(true));
 #endif
     RUN(static_sender_isolation_and_reset());
+#if CORETX_BLUETOOTH
+    RUN(bluetooth_feedback_backpressure());
+    RUN(bluetooth_control<SenderBoard>());
+    RUN(bluetooth_control<TouchSenderBoard>());
+#endif
 #undef RUN
     return passed ? 0 : 1;
 }

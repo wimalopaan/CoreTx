@@ -91,9 +91,9 @@ bool legacy_curve_record(const md::Data &data, const std::uint8_t version, md::R
     std::fill(record.begin() + 34, record.end(), 0xFF);
     codec::Writer out{std::span{record}.first(md::record_size - 4), 34};
     if (!codec::transfer_model_counts(out, data.model) ||
-        !codec::transfer_model_lines(out, data.model, false, version >= 11) ||
-        !codec::transfer_model_extension(out, data.model) ||
-        !codec::transfer_multiswitch(out, data.model, version >= 8) ||
+        !codec::transfer_model_lines(out, data.model, version >= 8, version >= 11, version) ||
+        !codec::transfer_model_extension(out, data.model, version) ||
+        !codec::transfer_multiswitch(out, data.model, version >= 8, version >= 12) ||
         !codec::transfer_dashboard_options(out, data.model, true) ||
         !codec::transfer_multiswitch_controls(out, data.model))
         return false;
@@ -1796,8 +1796,8 @@ bool tank_module_disabled() {
         return false;
     codec::Reader cursor{std::span{record}.first(md::record_size - 4), 34};
     if (!codec::transfer_model_counts(cursor, restored.model) ||
-        !codec::transfer_model_lines(cursor, restored.model, true) ||
-        !codec::transfer_model_extension(cursor, restored.model) ||
+        !codec::transfer_model_lines(cursor, restored.model, true, false, 9) ||
+        !codec::transfer_model_extension(cursor, restored.model, 9) ||
         !codec::transfer_multiswitch(cursor, restored.model, true) ||
         !codec::transfer_dashboard_options(cursor, restored.model, true) ||
         !codec::transfer_multiswitch_controls(cursor, restored.model) ||

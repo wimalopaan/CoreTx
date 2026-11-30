@@ -254,7 +254,7 @@ class Interface {
     [[nodiscard]] constexpr const char *notice() const noexcept { return notice_; }
     [[nodiscard]] constexpr LineAction action() const noexcept { return action_; }
     [[nodiscard]] constexpr bool confirm_delete() const noexcept { return confirm_delete_; }
-    constexpr void set_sources(const std::uint16_t analogs, const std::uint32_t switches,
+    constexpr void set_sources(const std::uint32_t analogs, const std::uint32_t switches,
                                const std::uint16_t six_position,
                                const std::uint32_t multiswitch = 0,
                                const std::uint32_t three_position = ~0U) noexcept {
@@ -352,7 +352,7 @@ class Interface {
     bool calibration_editing_{};
     bool capturing_{};
     bool raw_controls_{};
-    std::uint16_t analog_sources_{0xFFFF};
+    std::uint32_t analog_sources_{all_analogs};
     std::uint32_t switch_sources_{(1U << switch_count) - 1U};
     std::uint16_t six_position_sources_{};
     std::uint32_t multiswitch_sources_{};

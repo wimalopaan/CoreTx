@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/common/bluetooth_control.hpp"
 #include "boards/common/crsf_ui.hpp"
 #include "boards/common/dashboard.hpp"
 #include "boards/common/input_menu.hpp"
@@ -29,6 +30,14 @@ template <typename Board>
 struct BoardPower<Board> {
     using Type = typename Board::Power;
 };
+template <typename Board> struct BoardBluetooth {
+    using Type = void;
+};
+template <typename Board>
+    requires requires { typename Board::Bluetooth; }
+struct BoardBluetooth<Board> {
+    using Type = typename Board::Bluetooth;
+};
 } // namespace application_detail
 
 template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> class Application {
@@ -44,6 +53,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     inline static constexpr bool has_external_rf = !std::is_void_v<ExternalRFModule>;
     inline static constexpr bool has_crsf_ui = has_external_rf;
     inline static constexpr bool has_multiswitch = has_crsf_ui && features::multiswitch;
+    using Bluetooth = typename application_detail::BoardBluetooth<Board>::Type;
+    inline static constexpr bool has_bluetooth =
+        features::bluetooth && has_multiswitch && !std::is_void_v<Bluetooth>;
     using Watchdog = typename Board::Watchdog;
     using Power = typename application_detail::BoardPower<Board>::Type;
     inline static constexpr bool has_power = !std::is_void_v<Power> && requires {
@@ -62,6 +74,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         telemetry_ = {};
         overview_phase_ = 0;
         Board::power_off();
+        if constexpr (has_bluetooth)
+            bluetooth_.stop();
         if (Board::initialize() != stm32f072::HardwareError::none) {
             return fail(ApplicationFailure::hardware);
         }
@@ -207,6 +221,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if (settings_applied_ && !menu_.pending_model_edit())
             storage_.service_models(now, storage_.models.data().model, settings_);
         if (storage_.models.take_changed()) {
+            if constexpr (has_bluetooth)
+                bluetooth_.model_changed(now);
             if constexpr (!Input::touch)
                 trim_keys_.reset();
             overview_phase_ = 0;
@@ -296,7 +312,21 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     // Publishes the multiswitch pages through the CRSF module and plays the toggle click.
     constexpr void service_multiswitch(const TimestampUs now) noexcept {
-        crsf_.multiswitch.pages.configure(diagnostics_.model());
+        const auto invalidated = crsf_.multiswitch.pages.configure(diagnostics_.model());
+        if constexpr (has_bluetooth)
+            bluetooth_.release(invalidated);
+        auto &pages = crsf_.multiswitch.pages;
+        std::uint32_t remote_held{};
+        if constexpr (has_bluetooth) {
+            if (!shutting_down() && input_applied_ && (recovery_ == Recovery::none)) {
+                bluetooth_.configure(diagnostics_.input_setup(), now);
+                bluetooth_.service(now, pages, multiswitch_operable(),
+                                   diagnostics_.bluetooth_analog_mask());
+                remote_held = bluetooth_.held();
+            } else
+                bluetooth_.stop();
+            diagnostics_.observe_bluetooth(bluetooth_.analogs());
+        }
         const auto slot = multiswitch_operable() ? multiswitch_slot() : std::nullopt;
         const auto held = Input::touch       ? input_.held_switch()
                           : input_.ok_held() ? crsf_.multiswitch.selection()
@@ -304,12 +334,14 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         const auto tapped = Input::touch ? input_.tapped_switch() : crsf_.multiswitch.tapped;
         const auto *const controls =
             multiswitch_signal_operable() ? &diagnostics_.prepared().controls : nullptr;
-        auto &pages = crsf_.multiswitch.pages;
-        if (pages.update(slot, held, tapped, controls, diagnostics_.evaluation().frame.logical) &&
+        if (pages.update(slot, held, tapped, controls, diagnostics_.evaluation().frame.logical,
+                         remote_held) &&
             diagnostics_.model().multiswitch_beep && !shutting_down())
             Inputs::service(now, true, ClickTone::multiswitch);
         crsf_.multiswitch.tapped.reset();
         diagnostics_.observe_multiswitch(pages.states(), pages.available());
+        if constexpr (has_bluetooth)
+            bluetooth_.publish(now, pages, diagnostics_.bluetooth_analog_mask());
     }
     constexpr void service_rf() noexcept {
         if constexpr (has_internal_rf) {
@@ -695,6 +727,26 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 apply_inputs();
             break;
         }
+        case MenuCommand::bluetooth:
+        case MenuCommand::bluetooth_baud: {
+            if constexpr (has_bluetooth) {
+                auto setup = diagnostics_.input_setup();
+                if (command == MenuCommand::bluetooth)
+                    setup.bluetooth = !setup.bluetooth;
+                else
+                    setup.bluetooth_baud = menu_.requested_baud();
+                if (diagnostics_.phase() != CalibrationPhase::idle)
+                    radio_message_ = coretx::ui::tr::bad_request;
+                else if (!storage_.input.save(setup))
+                    radio_message_ = storage_.input.message() != nullptr
+                                         ? storage_.input.message()
+                                         : coretx::ui::tr::bad_request;
+                else if (!diagnostics_.set_bluetooth(setup.bluetooth, setup.bluetooth_baud))
+                    radio_message_ = coretx::ui::tr::bad_request;
+            } else
+                radio_message_ = coretx::ui::tr::radio_not_built;
+            break;
+        }
         case MenuCommand::crsf_config:
             if constexpr (has_external_rf) {
                 radio_message_ = crsf_.unavailable(output_ == RadioOutput::external);
@@ -782,6 +834,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                            : error_message(error);
             }
         }
+        return pending_notice();
+    }
+    [[nodiscard]] constexpr const char *pending_notice() const noexcept {
+        if constexpr (has_bluetooth)
+            if (const auto message = bluetooth_.message())
+                return message;
         return radio_message_;
     }
 
@@ -810,8 +868,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             begin_menu_band();
             input_menu_.render(diagnostics_, framebuffer_, storage_.input.message(),
                                storage_.input.can_recover());
-            if (radio_message_ != nullptr)
-                draw_notice(radio_message_);
+            if (const auto notice = pending_notice())
+                draw_notice(notice);
             finish_menu_band();
             return;
         }
@@ -942,7 +1000,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         const auto notice = dashboard && (output_ != RadioOutput::external)
                                 ? coretx::ui::tr::crsf_select_external
                             : input_error != nullptr ? input_error
-                                                     : radio_message_;
+                                                     : pending_notice();
         if (notice != nullptr)
             draw_notice(notice);
     }
@@ -999,6 +1057,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         overview_phase_ = 0;
         if (storage_.input.message() != nullptr)
             draw_notice(storage_.input.message());
+        else if constexpr (has_bluetooth)
+            if (const auto message = bluetooth_.message())
+                draw_notice(message);
         Display::begin_frame();
     }
     constexpr void render_dashboard_page(const ModelView &model) noexcept {
@@ -1012,12 +1073,18 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if ((diagnostics_.page() != Diagnostics::system_page) &&
             (storage_.input.message() != nullptr))
             draw_notice(storage_.input.message());
+        if constexpr (has_bluetooth)
+            if ((bluetooth_.message() != nullptr) && (input_notice() == nullptr) &&
+                (storage_.input.message() == nullptr))
+                draw_notice(bluetooth_.message());
     }
     constexpr void draw_notice(const char *const notice) noexcept {
         framebuffer_.rectangle(0, 58, 128, 6, false);
         framebuffer_.small_text(0, 58, notice);
     }
     constexpr ApplicationState fail(const ApplicationFailure failure) noexcept {
+        if constexpr (has_bluetooth)
+            bluetooth_.stop();
         Board::power_off();
         Inputs::stop();
         failure_ = failure;
@@ -1040,6 +1107,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     std::conditional_t<has_external_rf, CrsfUi<ExternalRFModule, has_multiswitch>, DisabledFeature>
         crsf_{};
     RadioSettings settings_{};
+    [[no_unique_address]]
+    std::conditional_t<has_bluetooth, BluetoothControl<Bluetooth>, DisabledFeature> bluetooth_{};
     telemetry::Pool telemetry_{};
     [[no_unique_address]]
     std::conditional_t<has_internal_rf, InternalRFModule, DisabledFeature> internal_{};

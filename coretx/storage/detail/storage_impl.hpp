@@ -141,8 +141,10 @@ inline constexpr unsigned source_code_bits = source_kind_bits + source_index_bit
 inline constexpr unsigned condition_code_bits = condition_index_bits + position_bits;
 inline constexpr unsigned switch_positions = 9;
 inline constexpr unsigned binary_condition_code = switch_count * switch_positions;
-inline constexpr std::uint8_t input_code = 16;
-inline constexpr std::uint8_t maximum_code = 32;
+// Format 13: analog 0..31, input 32..47, maximum 48..63, switch 64..127.
+// Formats 11/12: analog 0..15, input 16..31, maximum 32..63, switch 64..127.
+inline constexpr std::uint8_t input_code = 32;
+inline constexpr std::uint8_t maximum_code = 48;
 inline constexpr std::uint8_t switch_code = 64;
 static_assert((analog_count <= input_code) && (input_count <= (maximum_code - input_code)));
 static_assert((binary_condition_code + (condition_count - switch_count) * 2) <=
@@ -220,21 +222,30 @@ template <typename Archive> class PackedFields {
     unsigned used_{};
 };
 
-constexpr std::uint8_t source_code(const Source &source) noexcept {
+constexpr std::uint8_t source_input_code(const std::uint16_t version) noexcept {
+    return version >= 13 ? packed_model::input_code : 16;
+}
+
+constexpr std::uint8_t source_maximum_code(const std::uint16_t version) noexcept {
+    return version >= 13 ? packed_model::maximum_code : 32;
+}
+
+constexpr std::uint8_t source_code(const Source &source,
+                                   const std::uint16_t version = format_version) noexcept {
     namespace bits = packed_model;
     unsigned base{};
     unsigned limit{};
     switch (source.kind) {
     case SourceKind::analog:
-        limit = bits::input_code;
+        limit = source_input_code(version);
         break;
     case SourceKind::input:
-        base = bits::input_code;
-        limit = bits::maximum_code - bits::input_code;
+        base = source_input_code(version);
+        limit = source_maximum_code(version) - base;
         break;
     case SourceKind::maximum:
-        base = bits::maximum_code;
-        limit = bits::switch_code - bits::maximum_code;
+        base = source_maximum_code(version);
+        limit = bits::switch_code - base;
         break;
     case SourceKind::switch_position:
         base = bits::switch_code;
@@ -246,17 +257,18 @@ constexpr std::uint8_t source_code(const Source &source) noexcept {
                                                           : 1U << bits::source_code_bits);
 }
 
-constexpr void decode_source(const std::uint8_t code, Source &source) noexcept {
+constexpr void decode_source(const std::uint8_t code, Source &source,
+                             const std::uint16_t version = format_version) noexcept {
     namespace bits = packed_model;
     std::uint8_t base{};
-    if (code < bits::input_code)
+    if (code < source_input_code(version))
         source.kind = SourceKind::analog;
-    else if (code < bits::maximum_code) {
+    else if (code < source_maximum_code(version)) {
         source.kind = SourceKind::input;
-        base = bits::input_code;
+        base = source_input_code(version);
     } else if (code < bits::switch_code) {
         source.kind = SourceKind::maximum;
-        base = bits::maximum_code;
+        base = source_maximum_code(version);
     } else {
         source.kind = SourceKind::switch_position;
         base = bits::switch_code;
@@ -300,20 +312,30 @@ constexpr void decode_condition(const std::uint16_t code, Condition &condition) 
 template <typename Archive, typename ModelType>
 constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
                                     const bool packed_curves = false,
-                                    const bool multiswitch_switches = true) noexcept {
+                                    const bool multiswitch_switches = true,
+                                    const std::uint16_t source_format = format_version) noexcept {
     namespace bits = packed_model;
     const auto common = [&](auto &fields, auto &line, const unsigned destination_bits) constexpr {
         fields.field(destination_bits, line.destination);
         if (multiswitch_switches) {
-            auto code = source_code(line.source);
+            auto code = source_code(line.source, source_format);
             fields.field(bits::source_code_bits, code);
             if constexpr (!std::is_const_v<ModelType>)
-                decode_source(code, line.source);
+                decode_source(code, line.source, source_format);
         } else {
             fields.field(bits::source_kind_bits, line.source.kind);
             fields.field(bits::source_index_bits, line.source.index);
         }
         fields.field(bits::flag_bits, line.source.inverted);
+        // The separate kind/index fields in formats 6..10 can encode analog
+        // indices 16..31, but those were never valid sources in those formats.
+        if ((line.source.kind == SourceKind::analog) &&
+            (line.source.index >= source_input_code(source_format))) {
+            if constexpr (std::is_same_v<Archive, Reader>)
+                archive.reject(archive.position);
+            else
+                archive.good = false;
+        }
         fields.field(bits::flag_bits, line.condition.enabled);
         if (multiswitch_switches) {
             auto code = condition_code(line.condition);
@@ -444,7 +466,9 @@ constexpr bool transfer_model_counts(Archive &archive, ModelType &model) noexcep
 }
 
 template <typename Archive, typename Snapshot>
-constexpr bool transfer_model_extension(Archive &archive, Snapshot &model) noexcept {
+constexpr bool
+transfer_model_extension(Archive &archive, Snapshot &model,
+                         const std::uint16_t source_format = format_version) noexcept {
     for (auto &channel : model.dashboard_channels)
         archive.field(channel);
     for (auto &line : model.logical_switches) {
@@ -456,10 +480,32 @@ constexpr bool transfer_model_extension(Archive &archive, Snapshot &model) noexc
         auto flags_b =
             static_cast<std::uint8_t>(static_cast<unsigned>(static_cast<int>(line.position_b) + 1) |
                                       (line.inverted_b ? 0x10U : 0U));
+        const auto operand = [&](auto &index) constexpr {
+            auto stored = index;
+            if constexpr (!std::is_same_v<Archive, Reader>) {
+                if ((source_format < 13) && !coretx::detail::boolean_function(line.function)) {
+                    if ((index >= 16) && (index < analog_count))
+                        archive.good = false;
+                    else if (index >= analog_count)
+                        stored = static_cast<std::uint8_t>(index - analog_count + 16);
+                }
+            }
+            archive.field(stored);
+            if constexpr (std::is_same_v<Archive, Reader>) {
+                if ((source_format < 13) && !coretx::detail::boolean_function(
+                                                static_cast<LogicalFunction>(function & 0x7FU))) {
+                    if (stored >= 16 + switch_count)
+                        archive.reject(archive.position - 1);
+                    else if (stored >= 16)
+                        stored = static_cast<std::uint8_t>(stored - 16 + analog_count);
+                }
+                index = stored;
+            }
+        };
         archive.field(function);
-        archive.field(line.a);
+        operand(line.a);
         archive.field(flags_a);
-        archive.field(line.b);
+        operand(line.b);
         archive.field(flags_b);
         auto threshold = static_cast<std::uint16_t>(line.threshold);
         archive.field(threshold);
@@ -607,7 +653,8 @@ template <typename Archive, typename Snapshot>
 constexpr bool transfer(Archive &archive, Snapshot &state, const bool sound_options = true,
                         const bool curve_options = true, const bool tank_options = true,
                         const bool third_motor = true, const bool multiswitch_switches = true,
-                        const bool multiswitch_layouts = true) noexcept {
+                        const bool multiswitch_layouts = true,
+                        const std::uint16_t source_format = format_version) noexcept {
     if (!transfer_model_counts(archive, state.model))
         return false;
     for (auto &calibration : state.setup.calibration) {
@@ -619,8 +666,8 @@ constexpr bool transfer(Archive &archive, Snapshot &state, const bool sound_opti
         archive.field(mapping.physical_index);
         archive.field(mapping.reversed);
     }
-    return transfer_model_lines(archive, state.model, false, multiswitch_switches) &&
-           transfer_model_extension(archive, state.model) &&
+    return transfer_model_lines(archive, state.model, false, multiswitch_switches, source_format) &&
+           transfer_model_extension(archive, state.model, source_format) &&
            transfer_multiswitch(archive, state.model, false, multiswitch_layouts) &&
            transfer_dashboard_options(archive, state.model, sound_options) &&
            transfer_multiswitch_controls(archive, state.model) &&
@@ -689,7 +736,7 @@ template <typename Snapshot>
     }
     Reader payload{record.subspan(header_size, length)};
     if (!transfer(payload, state, version >= 7, version >= 8, version >= 9, version >= 10,
-                  version >= 11, version >= 12)) {
+                  version >= 11, version >= 12, version)) {
         return {{Error::field, header_size + payload.error_offset}, 0};
     }
     if (payload.position != length) {

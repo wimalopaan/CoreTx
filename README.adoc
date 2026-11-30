@@ -7,7 +7,7 @@ Back up the original firmware and external EEPROM separately.
 Neutral channel output is not a guaranteed motor-off failsafe.
 
 Experimental firmware for the *Flysky FS-i6X and FS-i6S*, based on the STM32F072
-with 128 KiB flash and 16 KiB RAM. Current source firmware version: *11*
+with 128 KiB flash and 16 KiB RAM. Current source firmware version: *12*
 (`coretx/version.hpp`).
 
 == Goals
@@ -160,8 +160,18 @@ WASM simulator, not transmitter firmware or model-storage formats.
   The button states of enabled pages are also available as switches
   M11..M48 (page, button) for conditions, logical switches and as input/mixer
   sources, even with the internal RF module. They start off after power-up or
-  model change and are not saved. Models saved in format 12 cannot be read by
-  older firmware.
+  model change and are not saved.
+* *Bluetooth / RoboRemo:* optional with `CORETX_BLUETOOTH=ON`, using an HC-05 or
+  another transparent UART Bluetooth module, with a sender-wide selectable
+  baudrate. RoboRemo controls M11..M48 and receives effective states, including
+  local operation and condition-driven changes; `sync` requests a full snapshot.
+  Six virtual analog sources VRH..VRM offer OFF/BT; VRC..VRF on i6X and
+  VRC..VRG on i6S additionally offer BT mode.
+  BT analog values range from -1024 to +1024 and return to zero on heartbeat
+  timeout. No telemetry forwarding.
+  Wiring and protocol: link:PERIPHERALS.adoc#bluetooth[Bluetooth].
+  Models saved in format 13 cannot be read by older firmware; upgrade existing
+  models using the link:BUILDING.adoc#model-converter[converter].
 * *Switch conditions:* switch, position and negation are one choice as in
   EdgeTX, e.g. `SA^`, `SB3`, `L1`, `M23`; negated choices such as `!SA^`,
   `!L1` lie below OFF.

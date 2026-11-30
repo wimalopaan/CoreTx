@@ -80,17 +80,30 @@ class InputMenu {
             }
         } else if ((key == Key::up) || (key == Key::down)) {
             const auto selected = entry(diagnostics, selected_);
-            const int maximum = selected.kind == Kind::analog_enable ? 1
+            if constexpr (features::bluetooth && !features::extended_inputs)
+                if ((selected.kind == Kind::analog) && (selected.index >= 6)) {
+                    draft_ = draft_ == static_cast<int>(InputMode::bluetooth)
+                                 ? static_cast<int>(InputMode::off)
+                                 : static_cast<int>(InputMode::bluetooth);
+                    return {};
+                }
+            const int maximum = selected.kind == Kind::analog_enable    ? 1
+                                : selected.kind == Kind::virtual_analog ? 1
                                 : selected.kind == Kind::digital
                                     ? ((selected.index == 0) || (selected.index == 2) ? 2 : 1)
-                                    : 5;
+                                : features::bluetooth && (selected.index >= 6) ? 6
+                                                                               : 5;
             draft_ = (draft_ + (key == Key::up ? 1 : maximum)) % (maximum + 1);
         } else if (key == Key::ok) {
             auto setup = diagnostics.input_setup();
             const auto selected = entry(diagnostics, selected_);
             if (selected.kind == Kind::analog_enable)
                 setup.extra_analog = draft_ != 0;
-            else if (selected.kind == Kind::digital) {
+            else if (selected.kind == Kind::virtual_analog) {
+                const auto bit = static_cast<std::uint8_t>(1U << selected.index);
+                setup.bluetooth_virtual = static_cast<std::uint8_t>(
+                    (setup.bluetooth_virtual & ~bit) | (draft_ != 0 ? bit : 0U));
+            } else if (selected.kind == Kind::digital) {
                 setup.set_digital_mode(selected.index, static_cast<DigitalInputMode>(draft_));
                 if (draft_ == static_cast<int>(DigitalInputMode::three_position))
                     setup.set_digital_mode(selected.index + 1, DigitalInputMode::off);
@@ -136,15 +149,17 @@ class InputMenu {
             const auto item = entry(diagnostics, i);
             const bool calibration = item.kind == Kind::calibration;
             const std::string_view label =
-                calibration                        ? tr::menu_calibration
-                : item.kind == Kind::analog_enable ? tr::menu_extra_analog
-                : item.kind == Kind::digital       ? switch_names[auxiliary_count + item.index]
-                                                   : auxiliary_names[item.index];
+                calibration                         ? tr::menu_calibration
+                : item.kind == Kind::analog_enable  ? tr::menu_extra_analog
+                : item.kind == Kind::virtual_analog ? virtual_analog_names[item.index]
+                : item.kind == Kind::digital        ? switch_names[auxiliary_count + item.index]
+                                                    : auxiliary_names[item.index];
             display.text(0, y, label, ink);
             if (!calibration) {
                 const int field = editing_ && (selected_ == i) ? draft_ : value(diagnostics, i);
                 const std::string_view text =
-                    item.kind == Kind::analog_enable ? (field == 0 ? tr::menu_no : tr::menu_yes)
+                    item.kind == Kind::analog_enable    ? (field == 0 ? tr::menu_no : tr::menu_yes)
+                    : item.kind == Kind::virtual_analog ? (field == 0 ? "Off" : "BT")
                     : item.kind == Kind::digital
                         ? digital_mode_names[static_cast<std::size_t>(field)]
                         : input_mode_names[static_cast<std::size_t>(field)];
@@ -166,11 +181,17 @@ class InputMenu {
     }
 
   private:
-    enum class Kind : std::uint8_t { analog_enable, analog, digital, calibration };
+    enum class Kind : std::uint8_t { analog_enable, analog, virtual_analog, digital, calibration };
     struct Entry {
         Kind kind{};
         std::size_t index{};
     };
+    [[nodiscard]] static constexpr std::size_t
+    analog_entries(const Diagnostics &diagnostics) noexcept {
+        return 6 + (features::bluetooth                      ? Hardware::extra_analog.size()
+                    : diagnostics.input_setup().extra_analog ? extra_adc_count
+                                                             : 0);
+    }
     [[nodiscard]] static constexpr bool digital_visible(const Diagnostics &diagnostics,
                                                         const std::size_t index) noexcept {
         if (board::external_module_input(index) && diagnostics.input_setup().external_module)
@@ -186,10 +207,15 @@ class InputMenu {
                 return {Kind::analog_enable};
             --row;
         }
-        const auto analogs = 6 + (diagnostics.input_setup().extra_analog ? extra_adc_count : 0);
+        const auto analogs = analog_entries(diagnostics);
         if (row < analogs)
             return {Kind::analog, row};
         row -= analogs;
+        if constexpr (features::bluetooth) {
+            if (row < virtual_analog_count)
+                return {Kind::virtual_analog, row};
+            row -= virtual_analog_count;
+        }
         if constexpr (features::extended_inputs)
             for (std::size_t i = 0; i < board::digital_inputs; ++i) {
                 if (!digital_visible(diagnostics, i))
@@ -201,7 +227,8 @@ class InputMenu {
         return {Kind::calibration};
     }
     [[nodiscard]] static constexpr std::size_t count(const Diagnostics &diagnostics) noexcept {
-        std::size_t result = 7 + (diagnostics.input_setup().extra_analog ? extra_adc_count : 0);
+        std::size_t result =
+            1 + analog_entries(diagnostics) + (features::bluetooth ? virtual_analog_count : 0);
         if constexpr (features::extended_inputs) {
             ++result;
             for (std::size_t i = 0; i < board::digital_inputs; ++i)
@@ -213,6 +240,9 @@ class InputMenu {
                                              const std::size_t row) noexcept {
         const auto item = entry(diagnostics, row);
         return item.kind == Kind::analog_enable ? diagnostics.input_setup().extra_analog
+               : item.kind == Kind::virtual_analog
+                   ? ((std::uint32_t{diagnostics.input_setup().bluetooth_virtual} &
+                       (1U << item.index)) != 0)
                : item.kind == Kind::digital
                    ? static_cast<int>(diagnostics.input_setup().digital_mode(item.index))
                    : static_cast<int>(diagnostics.input_setup().modes[item.index]);

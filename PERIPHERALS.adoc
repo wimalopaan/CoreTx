@@ -17,6 +17,110 @@ to signal pins or power an RF module directly from an MCU GPIO.
 Disconnect battery/USB before hardware modifications and disconnect motors/remove
 propellers for all tests. Neutral output is not a guaranteed motor-off failsafe.
 
+[[bluetooth]]
+== Optional UART Bluetooth module / RoboRemo
+
+`-DCORETX_BLUETOOTH=ON` enables a separate UART for an HC-05 or another
+transparent UART Bluetooth module. It requires `CORETX_MULTISWITCH=ON` and
+`CORETX_CRSF=ON`; external CRSF remains usable at the same time. USB is unchanged.
+
+[cols="1,2,2",options="header"]
+|===
+|Transmitter |UART pins (3.3 V logic) |DMA1
+|i6X |USART1: PB6 TX / PB7 RX, AF0 |Channel 2 TX / channel 3 RX.
+|i6S |USART2: PD5 TX / PD6 RX, AF0 |Channel 7 TX / channel 6 RX, USART2 remap.
+|===
+
+Connect TX to module RX, RX to module TX and a common ground. Verify pad access,
+existing PCB connections and the module's supply requirements before soldering.
+HC-05 uses Bluetooth Classic/SPP, not BLE; the peer must support the module.
+CoreTX does not configure pairing or AT mode and does not switch module power.
+
+*Radio setup* offers *Bluetooth* (initially No) and *BT baudrate*:
+9600 (default), 19200, 38400, 57600 or 115200 baud, all 8N1.
+Match the module's data baudrate; changing the menu does not reprogram the module.
+Settings are stored sender-wide in input setup, not in the model. With the build
+option off, the menu, UART and Bluetooth buffers are omitted.
+
+=== Commands
+
+Use a RoboRemo element ID such as `M11`, with ON value `1` and OFF value `0`.
+Each ASCII command ends in LF (`\n`); CRLF is also accepted. Commands are
+case-sensitive and require exactly one space:
+
+[source,text]
+----
+M11 1
+M11 0
+M28 1
+VRH -1024
+VRM 1024
+alive
+sync
+----
+
+`Mxy` selects fixed page slot x=1..4 and button y=1..8, not the SET4 address.
+Only enabled pages and buttons visible in their layout can be controlled.
+Bluetooth changes the same manual state as local operation; repeated ON/OFF
+commands are idempotent. For latching switches, the last operation wins.
+Buttons assigned to physical or logical conditions reject Bluetooth writes.
+
+For momentary buttons, send `Mxy 1` on press and `Mxy 0` on release; send
+`alive` periodically, for example every 250 ms. After 1 s without a valid switch,
+analog or heartbeat/sync command, Bluetooth-held momentary buttons are released
+and all Bluetooth analog values return to zero.
+Local holds are independent; latching states remain unchanged.
+Model changes, disabling Bluetooth and shutdown discard remote holds and partial
+commands. As before, model switch states start OFF after startup/model changes
+and are not stored.
+
+`OK M11` acknowledges processing in the transmitter, not execution at the receiver;
+`alive` receives `OK alive`, analog writes `OK VRH`, and `sync` receives `OK sync`.
+Errors are `ERR COMMAND` (syntax), `ERR VALUE` (outside -1024..1024), `ERR LINE`
+(overlong or interrupted line), `ERR UNAVAILABLE` (disabled page/button),
+`ERR LOCKED` (assigned condition) and `ERR BUSY` (transmitter/model not ready).
+All responses end in LF. There is no toggle command or telemetry forwarding.
+
+=== State feedback and analog controls
+
+The transmitter sends effective switch states as `M11 1` or `M11 0`, including
+local operation and condition-driven changes, not just remote commands.
+`sync` requests all 32 Mxy states (disabled buttons report zero) and all configured
+BT analog values, e.g. `VRH -1024`. A snapshot is also scheduled at startup,
+model changes and the first valid command after a heartbeat timeout. Configure
+RoboRemo to receive these IDs and avoid echoing received values as commands.
+This reports transmitter state, not receiver acknowledgement.
+
+Input setup offers six additional sources *VRH..VRM*, each *Off* or *BT*.
+*VRC..VRF* (i6X) and *VRC..VRG* (i6S) additionally offer *BT* beside their
+physical modes. VRA/VRB are unchanged; VRG remains reserved on i6X.
+BT replaces the physical input, needs no calibration and works with the physical
+analog extension disabled, even with `CORETX_EXTENDED_INPUTS=OFF`.
+An enabled BT source remains selectable with value zero while Bluetooth is off.
+Send signed integer values -1024..1024; only sources configured as BT accept writes.
+Modes are stored sender-wide; live values are never stored. Startup/model changes,
+Bluetooth disable/fault and heartbeat timeout reset them to zero.
+Zero means center, not necessarily motor OFF; configure appropriate mixer safety.
+
+Analog availability uses 32-bit masks; source values remain signed 16-bit.
+Model format 13 changes source encoding without enlarging records or reducing the
+eight model slots. Convert existing models before normal use; older firmware
+cannot read format 13. See link:BUILDING.adoc#model-converter[model conversion].
+
+The parser uses a fixed 16-byte line buffer and consumes at most 32 input bytes
+per main-loop iteration. Overflow or a 1 s pause in a partial line discards
+everything through the next LF. UART uses a 128-byte circular DMA RX buffer and
+a 256-byte DMA TX queue. State feedback is coalesced and sent at most once per
+20 ms in round-robin order; full snapshots arrive over multiple iterations.
+A full TX queue delays replies/feedback rather than stopping the UART.
+UART/DMA faults or RX overflow stop Bluetooth with a visible error; toggle Bluetooth off/on or change
+its baudrate to retry. RF is not disabled by a Bluetooth fault.
+
+WARNING: Through Mxy conditions/mixers, Bluetooth commands can activate model
+functions with internal RF too. Connection protection belongs to the Bluetooth
+module; the ASCII protocol has no authentication of its own. The momentary
+timeout is not a general failsafe and does not reset latching switches.
+
 [[i6x]]
 == Flysky FS-i6X
 
@@ -188,7 +292,10 @@ The cooperative driver handles writes and completion polling without an I2C ISR.
 Calibration, radio setup, eight model slots and input setup use binary,
 CRC-protected records with two-bank/journal recovery.
 Model records are 768 bytes per bank.
-Input setup uses format 3 and can read older formats 1/2.
+Input setup uses format 5 and reads older formats 1/2/3/4.
+Formats 1/2/3 default to Bluetooth OFF and 9600 baud; all older records default
+the six virtual sources to OFF. Older firmware cannot read format 5.
+Model records use format 13; see the conversion procedure above.
 An internal-flash DFU backup does *not* contain this EEPROM.
 
 === Power, interrupts and unused resources
@@ -209,8 +316,10 @@ In normal firmware, with A7105 support enabled, the only application ISRs are
 (`boards/common/rf_interrupts.cpp`). Shared RF state uses guarded handoff.
 ADC/DMA, UART, EEPROM, keys, LCD and buzzer are serviced by the main loop.
 
-DMA1 channel 1 is ADC, channels 6/7 are CRSF RX/TX; channels 2 through 5 are unused.
-I2C1 and USART1 are unused. USB, CAN, DAC, comparators, SPI2 and other timers
+DMA1 channel 1 is ADC, channels 6/7 are CRSF RX/TX.
+Optional Bluetooth uses USART1 and DMA channels 2/3; without Bluetooth,
+USART1 and channels 2/3 are free. Channels 4/5 and I2C1 are unused.
+USB, CAN, DAC, comparators, SPI2 and other timers
 are not used by the running application.
 USB ROM DFU is a bootloader function, not a CoreTX USB implementation.
 Unused peripherals do not imply their pins are free or exposed.
@@ -457,7 +566,10 @@ The cooperative driver handles writes and completion polling without an I2C ISR.
 Calibration, radio setup, eight model slots and input setup use binary,
 CRC-protected records with two-bank/journal recovery.
 Model records are 768 bytes per bank.
-Input setup uses format 3 and can read older formats 1/2.
+Input setup uses format 5 and reads older formats 1/2/3/4.
+Formats 1/2/3 default to Bluetooth OFF and 9600 baud; all older records default
+the six virtual sources to OFF. Older firmware cannot read format 5.
+Model records use format 13; see the conversion procedure above.
 An internal-flash DFU backup does *not* contain this EEPROM.
 
 === Power and safe shutdown
@@ -494,7 +606,8 @@ Touch EXTI12 is only a polled latch, not another ISR.
 ADC/DMA, UART, touch I2C, EEPROM, buttons, LCD and buzzer run from the main loop.
 
 DMA1 channel 1 is ADC, channel 2 CRSF TX, channel 3 CRSF RX;
-channels 4 through 7 are unused. USART2, USB, CAN, DAC, comparators, SPI2 and
+optional Bluetooth uses USART2 and channels 6/7. Without Bluetooth,
+USART2 and channels 6/7 are free. Channels 4/5, USB, CAN, DAC, comparators, SPI2 and
 other timers are not used by the running application.
 USB ROM DFU is a bootloader function, not a CoreTX USB implementation.
 Unused peripherals do not imply their pins are free or exposed.

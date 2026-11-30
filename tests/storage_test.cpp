@@ -362,7 +362,7 @@ constexpr bool sound_options() {
             state.model, state.setup};
         record.fill(0xFF);
         store::detail::Writer payload{std::span{record}.subspan(store::header_size)};
-        if (!store::detail::transfer(payload, old, true, false, false, false, false, false))
+        if (!store::detail::transfer(payload, old, true, false, false, false, false, false, 6))
             return false;
         store::detail::Writer header{std::span{record}.first(store::header_size)};
         header.word(store::detail::magic);
@@ -420,7 +420,7 @@ constexpr bool curve_storage() {
         const store::detail::StateView<const coretx::Model, const coretx::ControlSetup> old{
             original.model, original.setup};
         if (!store::detail::transfer(payload, old, version >= 7, version >= 8, version >= 9,
-                                     version >= 10, version >= 11, false))
+                                     version >= 10, version >= 11, version >= 12, version))
             return false;
         store::detail::Writer header{std::span{record}.first(store::header_size)};
         header.word(store::detail::magic);
@@ -511,7 +511,7 @@ constexpr bool tank_storage() {
             original.model, original.setup};
         store::detail::Writer payload{std::span{old_record}.subspan(store::header_size)};
         if (!store::detail::transfer(payload, old, version >= 7, version >= 8, false, false, false,
-                                     false))
+                                     false, version))
             return false;
         store::detail::Writer header{std::span{old_record}.first(store::header_size)};
         header.word(store::detail::magic);
@@ -622,9 +622,79 @@ void torn_writes() {
     }
 }
 
+void source_formats() {
+    using coretx::SourceKind;
+    for (std::uint16_t version = 6; version <= store::format_version; ++version) {
+        const unsigned input_base = version >= 13 ? 32 : 16;
+        const unsigned maximum_base = version >= 13 ? 48 : 32;
+        for (unsigned code = 0; code < 128; ++code) {
+            coretx::Source source{};
+            store::detail::decode_source(static_cast<std::uint8_t>(code), source, version);
+            const auto kind = code < input_base     ? SourceKind::analog
+                              : code < maximum_base ? SourceKind::input
+                              : code < 64           ? SourceKind::maximum
+                                                    : SourceKind::switch_position;
+            const unsigned base = code < input_base     ? 0
+                                  : code < maximum_base ? input_base
+                                  : code < 64           ? maximum_base
+                                                        : 64;
+            CHECK(source.kind == kind && source.index == code - base);
+            CHECK(store::detail::source_code(source, version) == code);
+        }
+        const coretx::Source overflow{SourceKind::analog, static_cast<std::uint8_t>(input_base),
+                                      false};
+        CHECK(store::detail::source_code(overflow, version) == 128);
+    }
+    for (std::size_t index = 0; index < coretx::analog_count; ++index) {
+        auto state = fixture();
+        state.model.inputs[0].source = {SourceKind::analog, static_cast<std::uint8_t>(index), true};
+        state.model.mixes[0].source = state.model.inputs[0].source;
+        store::Record record{};
+        store::State restored{};
+        CHECK(store::encode(state, 1, record) && store::decode(record, restored));
+        CHECK(restored.model.inputs[0].source.kind == SourceKind::analog &&
+              restored.model.inputs[0].source.index == index &&
+              restored.model.inputs[0].source.inverted);
+        CHECK(restored.model.mixes[0].source.kind == SourceKind::analog &&
+              restored.model.mixes[0].source.index == index &&
+              restored.model.mixes[0].source.inverted);
+    }
+    for (std::uint16_t version = 6; version < store::format_version; ++version) {
+        auto state = fixture();
+        auto &logical = state.model.logical_switches[0];
+        logical.function = coretx::LogicalFunction::greater;
+        logical.a = static_cast<std::uint8_t>(coretx::analog_count + 19);
+        logical.b = static_cast<std::uint8_t>(coretx::analog_count);
+        store::Record record{};
+        record.fill(0xFF);
+        const store::detail::StateView<const coretx::Model, const coretx::ControlSetup> old{
+            state.model, state.setup};
+        store::detail::Writer payload{std::span{record}.subspan(store::header_size)};
+        CHECK(store::detail::transfer(payload, old, version >= 7, version >= 8, version >= 9,
+                                      version >= 10, version >= 11, version >= 12, version));
+        store::detail::Writer header{std::span{record}.first(store::header_size)};
+        header.word(store::detail::magic);
+        header.field(version);
+        header.field(static_cast<std::uint16_t>(payload.position));
+        header.word(1);
+        header.word(0);
+        reseal(record);
+        store::State restored{};
+        CHECK(store::decode(record, restored));
+        CHECK(restored.model.logical_switches[0].a == logical.a &&
+              restored.model.logical_switches[0].b == logical.b);
+        // Historical kind/index fields cannot make new virtual analogs valid.
+        state.model.inputs[0].source = {SourceKind::analog, 16, false};
+        store::detail::Writer rejected{record};
+        CHECK(!store::detail::transfer(rejected, old, version >= 7, version >= 8, version >= 9,
+                                       version >= 10, version >= 11, version >= 12, version));
+    }
+}
+
 } // namespace
 
 int main() {
+    source_formats();
 #if CORETX_MODUL_TANKMIX
     CHECK(tank_storage());
 #else

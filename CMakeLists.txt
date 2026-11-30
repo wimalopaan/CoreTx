@@ -12,6 +12,10 @@ option(CORETX_ADC_COHERENT_SNAPSHOTS "Use two DMA halves for coherent I6X ADC sc
 option(CORETX_A7105 "Enable internal A7105 / AFHDS 2A" ON)
 option(CORETX_CRSF "Enable external CRSF module" ON)
 option(CORETX_MULTISWITCH "Enable MultiSwitch dashboards and SET4 commands (requires CRSF)" ON)
+option(CORETX_BLUETOOTH "Enable UART Bluetooth RoboRemo MultiSwitch and analog control" OFF)
+if(CORETX_BLUETOOTH AND (NOT CORETX_MULTISWITCH OR NOT CORETX_CRSF))
+    message(FATAL_ERROR "CORETX_BLUETOOTH requires CORETX_MULTISWITCH and CORETX_CRSF")
+endif()
 option(CORETX_MODUL_TANKMIX "Enable the managed tank mixer module" ON)
 option(CORETX_STORAGE_CONVERTER "Enable lossless model conversion in the startup dialog" OFF)
 option(CORETX_EXTENDED_INPUTS "Enable optional i6X/i6S analog and digital hardware inputs" ON)
@@ -73,6 +77,7 @@ target_compile_features(coretx INTERFACE cxx_std_26)
 target_compile_definitions(coretx INTERFACE
     CORETX_A7105=$<BOOL:${CORETX_A7105}>
     CORETX_CRSF=$<BOOL:${CORETX_CRSF}>
+    CORETX_BLUETOOTH=$<BOOL:${CORETX_BLUETOOTH}>
     CORETX_MULTISWITCH=$<AND:$<BOOL:${CORETX_CRSF}>,$<BOOL:${CORETX_MULTISWITCH}>>
     CORETX_MODUL_TANKMIX=$<OR:$<BOOL:${CORETX_MODUL_TANKMIX}>,$<BOOL:$<TARGET_PROPERTY:CORETX_CONVERTER>>>
     CORETX_STORAGE_CONVERTER=$<BOOL:${CORETX_STORAGE_CONVERTER}>

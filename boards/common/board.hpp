@@ -10,6 +10,7 @@
 #include "boards/i6x/keys.hpp"
 #include "coretx/ui/translation.hpp"
 #include "platform/stm32f072/adc.hpp"
+#include "platform/stm32f072/bluetooth.hpp"
 #include "platform/stm32f072/bootloader.hpp"
 #include "platform/stm32f072/buzzer.hpp"
 #include "platform/stm32f072/eeprom.hpp"
@@ -48,6 +49,7 @@ template <typename Io, typename Assignment = Hardware> struct SenderBoard {
     using Probe = StorageProbe<Io, Hardware>;
     using Memory = Eeprom<Io, Hardware>;
     using Watchdog = firmware::Watchdog<Io>;
+    using Bluetooth = std::conditional_t<features::bluetooth, BluetoothUart<Io, Hardware>, void>;
     // The i6S switches itself off with a held power button; the i6X has a mechanical switch.
     using Power = std::conditional_t<Hardware::power_latch, i6s::PowerButton, void>;
     inline static constexpr std::uint32_t startup_tone_hz = 2'200U;

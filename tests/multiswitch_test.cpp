@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/multiswitch_ui.hpp"
 #include "boards/i6s/multiswitch_touch.hpp"
+#include "coretx/radio/roboremo.hpp"
 
 #include <cstdio>
 
@@ -488,6 +489,158 @@ constexpr bool bound_tile_rendering() {
     return true;
 }
 
+constexpr bool roboremo_commands() {
+    coretx::Model model{};
+    model.multiswitch[0].address = 42;
+    model.multiswitch[0].momentary = 2;
+    model.multiswitch[1].address = 100;
+    model.multiswitch[1].layout = coretx::MultiSwitchLayout::rows1_columns2;
+    model.multiswitch[3].address = 255;
+    if (!model.multiswitch[0].controls[2].set_condition({true, 0, coretx::SwitchPosition::down}))
+        return false;
+    for (const std::uint32_t base : {0U, 0xFFFFF000U}) {
+        ms::Pages pages{};
+        pages.configure(model);
+        coretx::bluetooth::RoboRemo protocol{};
+        const auto send = [&](const std::string_view text, const std::uint32_t elapsed = 0,
+                              const bool operable = true) {
+            std::string_view response{};
+            for (const auto byte : text)
+                response = protocol.receive(static_cast<std::uint8_t>(byte),
+                                            TimestampUs{base + elapsed}, pages, operable);
+            return response;
+        };
+        const auto update = [&](const std::optional<std::size_t> held = std::nullopt,
+                                const std::optional<std::size_t> tapped = std::nullopt) {
+            pages.update(0, held, tapped, nullptr, {}, protocol.held());
+        };
+        if (!send("M1").empty() || (send("1 1\r\n") != "OK M11\n"))
+            return false;
+        update();
+        if (pages.switches(0) != 1)
+            return false;
+        if (send("M11 1\nM11 1\n") != "OK M11\n")
+            return false;
+        update();
+        if (pages.switches(0) != 1)
+            return false;
+        update(std::nullopt, 0);
+        if (pages.switches(0) != 0)
+            return false;
+        if ((send("M11 0\n") != "OK M11\n") || (send("M13 1\n") != "ERR LOCKED\n") ||
+            (send("M23 1\n") != "ERR UNAVAILABLE\n") || (send("M31 1\n") != "ERR UNAVAILABLE\n") ||
+            (send("M11 1\n", 0, false) != "ERR BUSY\n"))
+            return false;
+        for (const auto invalid : {"M01 1\n", "M19 1\n", "M51 1\n", "M11 2\n", "M11 1x\n",
+                                   "M11 1\rX\n", "m11 1\n", "\n", "12345678901234567M11 1\n"}) {
+            if (!send(invalid).starts_with("ERR "))
+                return false;
+            update();
+            if (pages.states() != 0)
+                return false;
+        }
+        if (!send("M11").empty() || (send(" 1\n", 1'000'000) != "ERR LINE\n"))
+            return false;
+        if ((send("M11 1\n", 1'000'001) != "OK M11\n") ||
+            (send("M12 1\n", 1'000'001) != "OK M12\n"))
+            return false;
+        update();
+        if ((pages.switches(0) != 3) || (protocol.held() != 2))
+            return false;
+        if (send("alive\n", 1'750'000) != "OK alive\n")
+            return false;
+        protocol.service(TimestampUs{base + 2'749'999});
+        update();
+        if (pages.switches(0) != 3)
+            return false;
+        protocol.service(TimestampUs{base + 2'750'000});
+        update(1);
+        if ((protocol.held() != 0) || (pages.switches(0) != 3))
+            return false; // The local held button survives the remote timeout.
+        update();
+        if (pages.switches(0) != 1)
+            return false;
+        if (send("M12 1\nM12 0\n", 2'750'001) != "OK M12\n")
+            return false;
+        update();
+        if (pages.switches(0) != 1)
+            return false;
+        if (send("M48 1\n", 2'750'002) != "OK M48\n")
+            return false;
+        update();
+        if ((pages.states() & 0x80000000U) == 0)
+            return false;
+        if (send("M48 0\n", 2'750'003) != "OK M48\n")
+            return false;
+        if (send("M12 1\n", 2'750'004) != "OK M12\n")
+            return false;
+        auto changed = model;
+        changed.multiswitch[0].address = 43;
+        protocol.release(pages.configure(changed));
+        update();
+        if ((protocol.held() != 0) || (pages.switches(0) != 0))
+            return false;
+        protocol.reset();
+        if ((protocol.held() != 0) || (send(" 1\n") != "ERR COMMAND\n"))
+            return false;
+    }
+    return true;
+}
+
+static_assert(roboremo_commands());
+constexpr bool roboremo_analogs() {
+    for (const std::uint32_t base : {0U, 0xFFFFF000U}) {
+        ms::Pages pages{};
+        coretx::bluetooth::RoboRemo protocol{};
+        protocol.configure(coretx::all_analogs);
+        const auto send = [&](const std::string_view text, const std::uint32_t elapsed = 0,
+                              const bool operable = true) {
+            std::string_view reply{};
+            for (const auto byte : text)
+                reply = protocol.receive(static_cast<std::uint8_t>(byte),
+                                         TimestampUs{base + elapsed}, pages, operable);
+            return reply;
+        };
+        for (std::size_t i = 0; i < coretx::bluetooth_analog_count; ++i) {
+            std::array<char, 10> command{
+                'V', 'R', static_cast<char>('C' + i), ' ', '-', '1', '0', '2', '4', '\n'};
+            if (!send({command.data(), command.size()}).starts_with("OK VR") ||
+                (protocol.analogs()[i] != -coretx::resolution))
+                return false;
+        }
+        if (!protocol.take_sync() || protocol.take_sync() || (send("VRH 1024\r\n") != "OK VRH\n") ||
+            (protocol.analogs()[5] != 1024) || (send("VRM 0\n") != "OK VRM\n") ||
+            (protocol.analogs()[10] != 0))
+            return false;
+        for (const auto invalid :
+             {"VRH -1025\n", "VRH 1025\n", "VRH 99999999999\n", "VRH +1\n", "VRH --1\n", "VRH -\n",
+              "VRH  1\n", "VRH 1x\n", "VRH 1 \n", "VRN 1\n", "VRA 1\n"})
+            if (!send(invalid).starts_with("ERR ") || (protocol.analogs()[5] != 1024))
+                return false;
+        if (send("VRH 0\n", 0, false) != "ERR BUSY\n")
+            return false;
+        protocol.configure(std::uint32_t{1} << 21);
+        if ((protocol.analogs()[5] != 0) || (send("VRH 1\n") != "ERR UNAVAILABLE\n"))
+            return false;
+        if ((send("VRM -1024\n") != "OK VRM\n") || (send("alive\n", 500'000) != "OK alive\n"))
+            return false;
+        protocol.service(TimestampUs{base + 1'499'999});
+        if (protocol.analogs()[10] != -1024)
+            return false;
+        protocol.service(TimestampUs{base + 1'500'000});
+        if (protocol.analogs() != coretx::BluetoothAnalogs{})
+            return false;
+        if ((send("sync\n", 1'500'001) != "OK sync\n") || !protocol.take_sync())
+            return false;
+        if (send("VRM 1024\n", 1'500'002) != "OK VRM\n")
+            return false;
+        protocol.suspend();
+        if (protocol.analogs() != coretx::BluetoothAnalogs{})
+            return false;
+    }
+    return true;
+}
+static_assert(roboremo_analogs());
 static_assert(wire_vectors());
 constexpr bool active_headers() {
     coretx::MultiSwitchPage page{};
@@ -521,7 +674,8 @@ static_assert(bound_tile_rendering());
 int main() {
     if (!wire_vectors() || !pages_and_repeats() || !touch_buttons() || !tile_rendering() ||
         !active_headers() || !assigned_targets() || !all_addresses_and_retirement() ||
-        !changes_precede_repeats() || !bound_tile_rendering() || !fast_touch_swipes()) {
+        !changes_precede_repeats() || !bound_tile_rendering() || !fast_touch_swipes() ||
+        !roboremo_commands()) {
         std::fputs("MultiSwitch tests failed\n", stderr);
         return 1;
     }

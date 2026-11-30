@@ -110,16 +110,41 @@ using Frame = std::array<std::uint8_t, set4::frame_size>;
 
 class Pages {
   public:
-    constexpr void configure(const Model &model) noexcept {
+    enum class SetResult : std::uint8_t { ok, momentary, unavailable, locked };
+
+    [[nodiscard]] constexpr SetResult set_manual(const std::size_t page, const std::size_t button,
+                                                 const bool on) noexcept {
+        if ((model_ == nullptr) || (page >= model_->multiswitch.size()))
+            return SetResult::unavailable;
+        const auto &settings = model_->multiswitch[page];
+        if (!enabled(settings) || (button >= multiswitch_buttons(settings.layout)))
+            return SetResult::unavailable;
+        if (settings.controls[button].condition().enabled)
+            return SetResult::locked;
+        const auto bit = static_cast<std::uint8_t>(1U << button);
+        if ((settings.momentary & bit) != 0)
+            return SetResult::momentary;
+        if (on)
+            manual_[page] |= bit;
+        else
+            manual_[page] &= static_cast<std::uint8_t>(~bit);
+        return SetResult::ok;
+    }
+
+    constexpr std::uint32_t configure(const Model &model) noexcept {
         model_ = &model;
+        std::uint32_t invalidated{};
         for (std::size_t i = 0; i < model.multiswitch.size(); ++i) {
             const auto &page = model.multiswitch[i];
+            std::uint8_t released{};
             if (addresses_[i] != page.address) {
+                released = 0xFF;
                 manual_[i] = 0;
                 states_[i] = 0;
                 addresses_[i] = page.address;
             }
             const auto changed = static_cast<std::uint8_t>(momentary_[i] ^ page.momentary);
+            released |= changed;
             manual_[i] &= static_cast<std::uint8_t>(~changed);
             states_[i] &= static_cast<std::uint8_t>(~changed);
             const auto mask =
@@ -127,15 +152,22 @@ class Pages {
             manual_[i] &= mask;
             states_[i] &= mask;
             momentary_[i] = page.momentary;
+            released |= static_cast<std::uint8_t>(~mask);
+            for (std::size_t button = 0; button < switch_count; ++button)
+                if (page.controls[button].condition().enabled)
+                    released |= static_cast<std::uint8_t>(1U << button);
+            if (!enabled(page))
+                released = 0xFF;
+            invalidated |= std::uint32_t{released} << (i * switch_count);
         }
         refresh_groups();
+        return invalidated;
     }
 
-    constexpr bool update(const std::optional<std::size_t> active,
-                          const std::optional<std::size_t> held,
-                          const std::optional<std::size_t> tapped,
-                          const Controls *const controls = nullptr,
-                          const LogicalFrame &logical = {}) noexcept {
+    constexpr bool
+    update(const std::optional<std::size_t> active, const std::optional<std::size_t> held,
+           const std::optional<std::size_t> tapped, const Controls *const controls = nullptr,
+           const LogicalFrame &logical = {}, const std::uint32_t remote_held = 0) noexcept {
         if (model_ == nullptr)
             return false;
         bool changed{};
@@ -143,6 +175,8 @@ class Pages {
             const auto &page = model_->multiswitch[i];
             const auto count = multiswitch_buttons(page.layout);
             auto value = static_cast<std::uint8_t>(manual_[i] & ~page.momentary);
+            value |= static_cast<std::uint8_t>((remote_held >> (i * switch_count)) &
+                                               page.momentary & ((1U << count) - 1U));
             if ((active == i) && enabled(page)) {
                 if (held && (*held < count))
                     value |= static_cast<std::uint8_t>((1U << *held) & page.momentary);

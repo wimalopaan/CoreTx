@@ -14,7 +14,8 @@
 namespace coretx {
 
 inline constexpr std::int16_t resolution = 1024;
-inline constexpr std::size_t analog_count = 16;
+inline constexpr std::size_t analog_count = 22;
+inline constexpr std::uint32_t all_analogs = (std::uint32_t{1} << analog_count) - 1U;
 inline constexpr std::size_t trim_count = 4;
 inline constexpr std::size_t physical_switch_count = 16;
 inline constexpr std::size_t switch_count = physical_switch_count + trim_count;
@@ -338,7 +339,7 @@ struct Controls {
     std::array<SwitchPosition, switch_count> switches{};
     // Reduced symmetric trim range; one step is two channel units.
     std::array<TrimSteps, trim_count> trims{};
-    std::uint16_t active_analogs{0xFFFF};
+    std::uint32_t active_analogs{all_analogs};
     std::uint32_t active_switches{(1U << switch_count) - 1U};
     // Bit 8 * page + button; unavailable MultiSwitch states never match.
     std::uint32_t multiswitch{};

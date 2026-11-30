@@ -13,22 +13,37 @@ enum class InputMode : std::uint8_t {
     pot_detent,
     two_position,
     three_position,
-    six_position
+    six_position,
+    bluetooth
 };
 enum class DigitalInputMode : std::uint8_t { off, two_position, three_position };
 inline constexpr std::size_t digital_input_count = 5;
 inline constexpr std::array<std::string_view, 3> digital_mode_names{"Off", "2pos", "3pos"};
 inline constexpr std::size_t auxiliary_count = 11;
-inline constexpr std::array<std::string_view, 6> input_mode_names{"Off",  "Pot",  "Pot-D",
-                                                                  "2pos", "3pos", "6pos"};
+inline constexpr std::array<std::string_view, 7> input_mode_names{"Off",  "Pot",  "Pot-D", "2pos",
+                                                                  "3pos", "6pos", "BT"};
 inline constexpr std::array<std::string_view, auxiliary_count> auxiliary_names{
     "SA", "SB", "SC", "SD", "VRA", "VRB", "VRC", "VRD", "VRE", "VRF", "VRG"};
 inline constexpr std::array<std::size_t, auxiliary_count> auxiliary_analog_indices{
     6, 7, 8, 9, 4, 5, 10, 11, 12, 13, 14};
+inline constexpr std::array<std::uint32_t, 5> bluetooth_baudrates{9'600, 19'200, 38'400, 57'600,
+                                                                  115'200};
+inline constexpr std::size_t virtual_analog_count = 6;
+inline constexpr std::size_t virtual_analog_base = 16;
+inline constexpr std::size_t bluetooth_analog_count = 5 + virtual_analog_count;
+using BluetoothAnalogs = std::array<std::int16_t, bluetooth_analog_count>;
+inline constexpr std::array<std::string_view, virtual_analog_count> virtual_analog_names{
+    "VRH", "VRI", "VRJ", "VRK", "VRL", "VRM"};
+[[nodiscard]] constexpr std::size_t bluetooth_analog_source(const std::size_t index) noexcept {
+    return index < 5 ? 10 + index : virtual_analog_base + index - 5;
+}
 
 struct InputSetup {
     bool extra_analog{};
     bool external_module{true};
+    bool bluetooth{};
+    std::uint8_t bluetooth_baud{};
+    std::uint8_t bluetooth_virtual{};
     std::array<InputMode, auxiliary_count> modes{
         InputMode::two_position, InputMode::two_position, InputMode::three_position,
         InputMode::two_position, InputMode::pot,          InputMode::pot};
@@ -59,6 +74,9 @@ struct InputSetup {
     return (mode == InputMode::pot) || (mode == InputMode::pot_detent);
 }
 [[nodiscard]] constexpr bool valid_input_setup(const InputSetup &setup) noexcept {
+    if ((setup.bluetooth_baud >= bluetooth_baudrates.size()) ||
+        (setup.bluetooth_virtual >= (1U << virtual_analog_count)))
+        return false;
     if ((setup.digital_modes >> (2U * digital_input_count)) != 0)
         return false;
     for (std::size_t i = 0; i < digital_input_count; ++i) {
@@ -70,8 +88,9 @@ struct InputSetup {
     }
     for (std::size_t i = 0; i < auxiliary_count; ++i) {
         const auto &axis = setup.calibration[i];
-        if ((setup.modes[i] > InputMode::six_position) || (axis.minimum >= axis.center) ||
-            (axis.center >= axis.maximum) || (axis.maximum > 4095))
+        if ((setup.modes[i] > InputMode::bluetooth) ||
+            ((setup.modes[i] == InputMode::bluetooth) && (i < 6)) ||
+            (axis.minimum >= axis.center) || (axis.center >= axis.maximum) || (axis.maximum > 4095))
             return false;
     }
     return true;

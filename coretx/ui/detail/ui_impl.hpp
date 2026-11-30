@@ -29,8 +29,8 @@ constexpr int touch_zone(const int x, const int y) noexcept {
 }
 
 inline constexpr std::array<std::string_view, analog_count> analog_names{
-    "AIL", "ELE", "THR", "RUD", "VRA", "VRB", "SA",  "SB",
-    "SC",  "SD",  "VRC", "VRD", "VRE", "VRF", "VRG", "A16"};
+    "AIL", "ELE", "THR", "RUD", "VRA", "VRB", "SA",  "SB",  "SC",  "SD",  "VRC",
+    "VRD", "VRE", "VRF", "VRG", "A16", "VRH", "VRI", "VRJ", "VRK", "VRL", "VRM"};
 inline constexpr std::array<std::string_view, 10> input_fields{
     "SOURCE", "WEIGHT %", "EXPO %", "OFFSET %", "TRIM",
     "SIDE",   "INVERT",   "TARGET", "SWITCH",   "CURVE"};

@@ -123,7 +123,8 @@ class Diagnostics {
                 axis.maximum = std::max(axis.maximum, auxiliary_samples_[i]);
             }
             const auto position =
-                auxiliary_enabled(i) && (mode >= InputMode::two_position)
+                auxiliary_enabled(i) && (mode >= InputMode::two_position) &&
+                        (mode <= InputMode::six_position)
                     ? decode_input_switch(auxiliary_samples_[i], mode, input_setup_.calibration[i])
                     : SwitchPosition::middle;
             if (!setup_frozen_ || ((i != 4) && (i != 5)))
@@ -337,11 +338,21 @@ class Diagnostics {
         multiswitch_available_ = available;
         refresh(true);
     }
+    constexpr void observe_bluetooth(const BluetoothAnalogs &values) noexcept {
+        if constexpr (features::bluetooth) {
+            if (!std::equal(values.begin(), values.end(), bluetooth_analogs_.begin())) {
+                std::copy(values.begin(), values.end(), bluetooth_analogs_.begin());
+                refresh(true);
+            }
+        }
+    }
     [[nodiscard]] constexpr const ControlSetup &setup() const noexcept { return setup_; }
     [[nodiscard]] constexpr const PreparedControls &prepared() const noexcept { return prepared_; }
     [[nodiscard]] constexpr const Evaluation &evaluation() const noexcept { return evaluation_; }
     constexpr void use_model(const Model &model) noexcept {
         logical_state_ = {};
+        if constexpr (features::bluetooth)
+            bluetooth_analogs_.fill(0);
         model_ = &model;
         constrain_page();
         refresh();
@@ -393,6 +404,14 @@ class Diagnostics {
     }
     [[nodiscard]] constexpr const InputSetup &input_setup() const noexcept { return input_setup_; }
     constexpr void set_trim_beep(const bool enabled) noexcept { input_setup_.trim_beep = enabled; }
+    [[nodiscard]] constexpr bool set_bluetooth(const bool enabled,
+                                               const std::uint8_t baud) noexcept {
+        if (baud >= bluetooth_baudrates.size())
+            return false;
+        input_setup_.bluetooth = enabled;
+        input_setup_.bluetooth_baud = baud;
+        return true;
+    }
     [[nodiscard]] constexpr std::size_t calibration_pages() const noexcept {
         std::size_t count = 4;
         for (std::size_t i = 0; i < auxiliary_count; ++i)
@@ -417,6 +436,10 @@ class Diagnostics {
         return {};
     }
     [[nodiscard]] constexpr bool auxiliary_enabled(const std::size_t index) const noexcept {
+        if constexpr (features::bluetooth)
+            if ((index >= 6) && (index < (6 + Hardware::extra_analog.size())) &&
+                (input_setup_.modes[index] == InputMode::bluetooth))
+                return true;
         return (index < 6) || (features::extended_inputs && input_setup_.extra_analog &&
                                (index < (6 + extra_adc_count)));
     }
@@ -500,17 +523,28 @@ class Diagnostics {
         click_ = false;
         return click;
     }
-    [[nodiscard]] constexpr std::uint16_t analog_mask() const noexcept {
-        std::uint16_t result{0xF};
+    [[nodiscard]] constexpr std::uint32_t bluetooth_analog_mask() const noexcept {
+        std::uint32_t result{};
+        if constexpr (features::bluetooth) {
+            for (std::size_t i = 0; i < Hardware::extra_analog.size(); ++i)
+                if (input_setup_.modes[6 + i] == InputMode::bluetooth)
+                    result |= std::uint32_t{1} << (10 + i);
+            result |= std::uint32_t{input_setup_.bluetooth_virtual} << virtual_analog_base;
+        }
+        return result;
+    }
+    [[nodiscard]] constexpr std::uint32_t analog_mask() const noexcept {
+        std::uint32_t result{0xF};
         for (std::size_t i = 0; i < auxiliary_count; ++i)
             if (auxiliary_enabled(i) && is_pot(input_setup_.modes[i]))
-                result |= static_cast<std::uint16_t>(1U << auxiliary_analog_indices[i]);
-        return result;
+                result |= std::uint32_t{1} << auxiliary_analog_indices[i];
+        return result | bluetooth_analog_mask();
     }
     [[nodiscard]] constexpr std::uint32_t switch_mask() const noexcept {
         std::uint32_t result{};
         for (std::size_t i = 0; i < auxiliary_count; ++i)
-            if (auxiliary_enabled(i) && (input_setup_.modes[i] >= InputMode::two_position))
+            if (auxiliary_enabled(i) && (input_setup_.modes[i] >= InputMode::two_position) &&
+                (input_setup_.modes[i] <= InputMode::six_position))
                 result |= static_cast<std::uint16_t>(1U << i);
         for (std::size_t i = 0; i < digital_input_count; ++i)
             if (digital_enabled(i))
@@ -588,9 +622,18 @@ class Diagnostics {
                     decode_pot(setup_frozen_ && ((i == 4) || (i == 5)) ? frozen_pots_[i - 4]
                                                                        : auxiliary_samples_[i],
                                input_setup_.calibration[i], mode == InputMode::pot_detent);
-                controls.active_analogs |= static_cast<std::uint16_t>(1U << index);
-            } else if (mode >= InputMode::two_position)
+                controls.active_analogs |= std::uint32_t{1} << index;
+            } else if ((mode >= InputMode::two_position) && (mode <= InputMode::six_position))
                 controls.active_switches |= static_cast<std::uint16_t>(1U << i);
+        }
+        if constexpr (features::bluetooth) {
+            const auto mask = bluetooth_analog_mask();
+            controls.active_analogs |= mask;
+            for (std::size_t i = 0; i < bluetooth_analog_count; ++i) {
+                const auto source = bluetooth_analog_source(i);
+                if ((mask & (std::uint32_t{1} << source)) != 0)
+                    controls.analogs[source] = bluetooth_analogs_[i];
+            }
         }
         for (std::size_t i = 0; i < digital_input_count; ++i)
             if (digital_enabled(i))
@@ -652,6 +695,8 @@ class Diagnostics {
     bool valid_{};
     bool output_valid_{};
     InputSetup input_setup_{};
+    [[no_unique_address]]
+    std::array<std::int16_t, features::bluetooth ? bluetooth_analog_count : 0> bluetooth_analogs_{};
     std::array<AnalogCalibration, auxiliary_count> input_draft_{};
     std::array<std::uint16_t, auxiliary_count> auxiliary_samples_{};
     std::array<std::uint16_t, 2> frozen_pots_{};

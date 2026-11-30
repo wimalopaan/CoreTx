@@ -8,7 +8,7 @@ namespace {
 namespace fw = coretx::firmware;
 namespace md = fw::models;
 constexpr coretx::afhds2a::TxId tx{0x12345678};
-constexpr auto fixture_versions = std::to_array<std::uint8_t>({6, 7, 8, 9, 10, 11});
+constexpr auto fixture_versions = std::to_array<std::uint8_t>({6, 7, 8, 9, 10, 11, 12});
 static_assert(fixture_versions.front() == coretx::storage::oldest_format_version);
 static_assert(fixture_versions.back() + 1 == fw::converter_target &&
                   fixture_versions.size() ==
@@ -74,8 +74,8 @@ md::Record fixture(std::uint8_t version, std::uint8_t slot = 0, std::uint32_t ge
     for (unsigned i = 0; i < 56; ++i)
         r[p++] = 0; // Disabled logical switches.
     for (unsigned i = 0; i < 4; ++i) {
-        r[p++] = 0xFF;
-        r[p++] = 0xFF;
+        r[p++] = version >= 12 ? 0x00 : 0xFF;
+        r[p++] = version >= 12 ? 0x01 : 0xFF;
         r[p++] = 0; // Disabled SET4 page.
         r[p++] = 'A';
         for (unsigned j = 1; j < (version >= 8 ? 42U : 48U); ++j)
@@ -118,6 +118,102 @@ void fixture_lines(const md::Data &data, const std::uint8_t source_version) {
     CHECK(mix.multiplex == coretx::Multiplex::replace && mix.carry_trim);
     CHECK(input.curve == (source_version >= 8 ? 3 : 0));
     CHECK(mix.curve == (source_version >= 8 ? 4 : 0));
+}
+
+// Change only the independently specified historical source field, preserving
+// inversion and all following fields in the first input line.
+md::Record source_fixture(const std::uint8_t version, const std::uint8_t source) {
+    auto record = fixture(version);
+    record[36] = static_cast<std::uint8_t>((record[36] & 7U) | ((source & 31U) << 3));
+    record[37] = static_cast<std::uint8_t>((record[37] & 0xFCU) | (source >> 5));
+    seal(record);
+    return record;
+}
+
+void source_formats() {
+    using coretx::SourceKind;
+    for (const auto version : fixture_versions) {
+        md::Data data{md::empty_model};
+        md::Info info{};
+        for (const auto index : {0U, 15U, 16U, 21U, 31U}) {
+            // Before v11, the seven bits are kind (2) followed by index (5).
+            const auto code = static_cast<std::uint8_t>(version >= 11 ? index : index << 2);
+            const auto record = source_fixture(version, code);
+            const auto status = md::decode(record, 0, tx, data, info);
+            if (index >= 16) {
+                CHECK(status == 2);
+            } else {
+                CHECK(status == 1 && data.model.inputs[0].source.kind == SourceKind::analog &&
+                      data.model.inputs[0].source.index == index);
+                md::Record upgraded{};
+                CHECK(md::encode(data, 0, true, 10, upgraded));
+                CHECK(upgraded[4] == 13 && md::decode(upgraded, 0, tx, data, info) == 1);
+                CHECK(data.model.inputs[0].source.kind == SourceKind::analog &&
+                      data.model.inputs[0].source.index == index);
+            }
+        }
+        const auto maximum = source_fixture(version, version >= 11 ? 32 : 3);
+        CHECK(md::decode(maximum, 0, tx, data, info) == 1);
+        CHECK(data.model.inputs[0].source.kind == SourceKind::maximum &&
+              data.model.inputs[0].source.index == 0);
+        md::Record upgraded{};
+        CHECK(md::encode(data, 0, true, 1, upgraded));
+        CHECK(((upgraded[36] >> 3) | ((upgraded[37] & 3U) << 5)) == 48);
+        CHECK(md::decode(upgraded, 0, tx, data, info) == 1 &&
+              data.model.inputs[0].source.kind == SourceKind::maximum);
+    }
+    md::Data data{};
+    data.radio.transmitter = tx;
+    for (std::size_t index = 0; index < coretx::analog_count; ++index) {
+        md::four_channel_model(data.model);
+        data.model.inputs[0].source = {SourceKind::analog, static_cast<std::uint8_t>(index), true};
+        md::Record record{};
+        md::Info info{};
+        CHECK(md::encode(data, 0, true, 1, record) && record.size() == 768);
+        CHECK(((record[36] >> 3) | ((record[37] & 3U) << 5)) == index);
+        CHECK(md::decode(record, 0, tx, data, info) == 1);
+        CHECK(data.model.inputs[0].source.kind == SourceKind::analog &&
+              data.model.inputs[0].source.index == index && data.model.inputs[0].source.inverted);
+    }
+}
+
+void logical_operand_formats() {
+    constexpr std::size_t logical_offset = 36 + 7 + 6 + 16 * 5 + 8;
+    for (const auto version : fixture_versions) {
+        for (const auto operand : {0U, 15U, 16U, 35U, 36U}) {
+            auto record = fixture(version);
+            record[logical_offset] = 1; // Historical greater comparison.
+            record[logical_offset + 1] = static_cast<std::uint8_t>(operand);
+            record[logical_offset + 3] = 16;
+            seal(record);
+            md::Data data{md::empty_model};
+            md::Info info{};
+            if (operand == 36) {
+                CHECK(md::decode(record, 0, tx, data, info) == 2);
+                continue;
+            }
+            CHECK(md::decode(record, 0, tx, data, info) == 1);
+            const auto &line = data.model.logical_switches[0];
+            CHECK(line.a == (operand < 16 ? operand : operand - 16 + coretx::analog_count));
+            CHECK(line.b == coretx::analog_count);
+            md::Record upgraded{};
+            CHECK(md::encode(data, 0, true, 1, upgraded));
+            CHECK(md::decode(upgraded, 0, tx, data, info) == 1);
+            CHECK(line.a == (operand < 16 ? operand : operand - 16 + coretx::analog_count));
+            CHECK(line.b == coretx::analog_count);
+        }
+        auto record = fixture(version);
+        record[logical_offset] = 7; // Boolean AND operands remain condition indices.
+        record[logical_offset + 1] = 16;
+        record[logical_offset + 2] = 1; // UP
+        record[logical_offset + 3] = 19;
+        record[logical_offset + 4] = 2; // DOWN
+        seal(record);
+        md::Data data{md::empty_model};
+        md::Info info{};
+        CHECK(md::decode(record, 0, tx, data, info) == 1);
+        CHECK(data.model.logical_switches[0].a == 16 && data.model.logical_switches[0].b == 19);
+    }
 }
 
 struct Memory {
@@ -487,6 +583,8 @@ void fixture_contract() {
 }
 } // namespace
 int main() {
+    source_formats();
+    logical_operand_formats();
     fixture_contract();
     basic();
     refusals();

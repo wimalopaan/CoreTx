@@ -72,6 +72,9 @@ struct Hardware {
     static constexpr UartPins crsf{1, {GPIOB_BASE, 6}, {GPIOB_BASE, 7}};
     static constexpr unsigned crsf_tx_dma = 2;
     static constexpr unsigned crsf_rx_dma = 3;
+    static constexpr UartPins bluetooth{2, {GPIOD_BASE, 5}, {GPIOD_BASE, 6}};
+    static constexpr unsigned bluetooth_tx_dma = 7;
+    static constexpr unsigned bluetooth_rx_dma = 6;
     static constexpr Pin external_module_power{GPIOF_BASE, 6};
     static constexpr bool external_module_active_high = true;
     static constexpr A7105Pins radio{

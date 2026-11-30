@@ -21,6 +21,8 @@ enum class MenuCommand : std::uint8_t {
     input_setup,
     trim_beep,
     external_module,
+    bluetooth,
+    bluetooth_baud,
     initialize_models
 };
 enum class MenuScreen : std::uint8_t {
@@ -48,6 +50,8 @@ enum class MenuScreen : std::uint8_t {
 namespace menu_detail {
 inline constexpr std::size_t trim_beep_row = features::crsf ? 4U : 3U;
 inline constexpr std::size_t external_module_row = trim_beep_row + 1;
+inline constexpr std::size_t bluetooth_row = external_module_row + 1;
+inline constexpr std::size_t bluetooth_baud_row = bluetooth_row + 1;
 inline constexpr std::size_t multiswitch_row = 6;
 inline constexpr std::size_t crsf_dashboard_row =
     multiswitch_row + (features::multiswitch ? 1U : 0U);
@@ -575,11 +579,15 @@ class Menu {
         }
         if (editing_) {
             if ((key == Key::up) || (key == Key::down)) {
-                const auto maximum = screen_ == MenuScreen::radio ? 4
-                                     : rf_field(selected_) == 0   ? 2
-                                     : rf_field(selected_) == 1   ? 1
-                                                                  : 7;
-                const int minimum = screen_ == MenuScreen::radio ? 1 : 0;
+                const bool bluetooth_baud = features::bluetooth && (screen_ == MenuScreen::radio) &&
+                                            (selected_ == menu_detail::bluetooth_baud_row);
+                const auto maximum = bluetooth_baud
+                                         ? static_cast<int>(bluetooth_baudrates.size() - 1)
+                                     : screen_ == MenuScreen::radio ? 4
+                                     : rf_field(selected_) == 0     ? 2
+                                     : rf_field(selected_) == 1     ? 1
+                                                                    : 7;
+                const int minimum = (screen_ == MenuScreen::radio) && !bluetooth_baud ? 1 : 0;
                 draft_value_ += key == Key::up ? 1 : -1;
                 if (draft_value_ < minimum)
                     draft_value_ = maximum;
@@ -597,6 +605,8 @@ class Menu {
             } else if (key == Key::ok) {
                 editing_ = false;
                 if (screen_ == MenuScreen::radio) {
+                    if (features::bluetooth && (selected_ == menu_detail::bluetooth_baud_row))
+                        return MenuCommand::bluetooth_baud;
                     if (!diagnostics.set_stick_mode(static_cast<std::size_t>(draft_value_))) {
                         notice_ = coretx::ui::tr::bad_request;
                         return {};
@@ -693,6 +703,13 @@ class Menu {
                         break;
                     }
                     return MenuCommand::external_module;
+                }
+                if (features::bluetooth && (selected_ == menu_detail::bluetooth_row))
+                    return MenuCommand::bluetooth;
+                if (features::bluetooth && (selected_ == menu_detail::bluetooth_baud_row)) {
+                    draft_value_ = diagnostics.input_setup().bluetooth_baud;
+                    editing_ = true;
+                    break;
                 }
                 draft_value_ = static_cast<int>(diagnostics.stick_mode());
                 editing_ = true;
@@ -913,6 +930,8 @@ class Menu {
                             : i == 2                                ? tr::menu_input_setup
                             : i == menu_detail::trim_beep_row       ? tr::menu_trim_beep
                             : i == menu_detail::external_module_row ? tr::menu_external_module
+                            : i == menu_detail::bluetooth_row       ? tr::menu_bluetooth
+                            : i == menu_detail::bluetooth_baud_row  ? tr::menu_bluetooth_baud
                                                                     : tr::menu_crsf_config;
                 else if (screen_ == MenuScreen::model_actions) {
                     constexpr std::array labels{tr::menu_select, tr::menu_new,
@@ -941,14 +960,24 @@ class Menu {
                     display.number(
                         127, y,
                         editing_ ? draft_value_ : static_cast<int>(diagnostics.stick_mode()), ink);
-                if ((screen_ == MenuScreen::radio) && ((i == menu_detail::trim_beep_row) ||
-                                                       (i == menu_detail::external_module_row))) {
-                    const std::string_view value = (i == menu_detail::trim_beep_row
-                                                        ? diagnostics.input_setup().trim_beep
-                                                        : diagnostics.input_setup().external_module)
-                                                       ? tr::menu_yes
-                                                       : tr::menu_no;
+                if ((screen_ == MenuScreen::radio) &&
+                    ((i == menu_detail::trim_beep_row) || (i == menu_detail::external_module_row) ||
+                     (features::bluetooth && (i == menu_detail::bluetooth_row)))) {
+                    const std::string_view value =
+                        (i == menu_detail::trim_beep_row ? diagnostics.input_setup().trim_beep
+                         : i == menu_detail::bluetooth_row
+                             ? diagnostics.input_setup().bluetooth
+                             : diagnostics.input_setup().external_module)
+                            ? tr::menu_yes
+                            : tr::menu_no;
                     display.text(127 - static_cast<int>(value.size()) * 6, y, value, ink);
+                }
+                if (features::bluetooth && (screen_ == MenuScreen::radio) &&
+                    (i == menu_detail::bluetooth_baud_row)) {
+                    const auto index = editing_ && (selected_ == i)
+                                           ? static_cast<std::size_t>(draft_value_)
+                                           : diagnostics.input_setup().bluetooth_baud;
+                    display.unsigned_number(127, y, bluetooth_baudrates[index], ink);
                 }
                 if ((screen_ == MenuScreen::setup) && features::crsf &&
                     (i == menu_detail::crsf_dashboard_row)) {
@@ -1234,8 +1263,9 @@ class Menu {
         return row == 0 ? 0 : features::a7105 ? row : 3;
     }
     [[nodiscard]] constexpr std::size_t row_count() const noexcept {
-        return screen_ == MenuScreen::root     ? 3
-               : screen_ == MenuScreen::radio  ? menu_detail::external_module_row + 1
+        return screen_ == MenuScreen::root ? 3
+               : screen_ == MenuScreen::radio
+                   ? menu_detail::external_module_row + 1 + (features::bluetooth ? 2U : 0U)
                : screen_ == MenuScreen::models ? models::count
                : screen_ == MenuScreen::setup  ? menu_detail::curves_row + 1 + CORETX_MODUL_TANKMIX
                : screen_ == MenuScreen::curves ? curve_count

@@ -39,7 +39,7 @@ constexpr PreparedControls prepare_controls(const ControlSetup &setup,
     }
 
     PreparedControls result{};
-    result.controls.active_analogs = static_cast<std::uint16_t>((1U << calibration_count) - 1U);
+    result.controls.active_analogs = (std::uint32_t{1} << calibration_count) - 1U;
     result.controls.switches = raw.switches;
     result.controls.trims = raw.trims;
     for (std::size_t i = 0; i < calibration_count; ++i) {

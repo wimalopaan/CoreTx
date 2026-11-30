@@ -115,6 +115,7 @@ void journal() {
         checksum.word(storage::crc32(std::span{bytes}.first(124)));
     };
     record[4] = 1;
+    record[89] = record[90] = record[91] = 0xFF;
     reseal(record);
     CHECK(fw::input_storage::decode(record).setup == first);
     CHECK(fw::input_storage::decode(record).valid());
@@ -851,7 +852,9 @@ void digital_menu() {
     const auto key = [&](const fw::Key pressed) {
         return menu.handle(pressed, diagnostics, fw::RadioOutput::off, true, false, nullptr);
     };
-    for (unsigned i = 0; i < 7; ++i)
+    const auto digital_row =
+        7 + (features::bluetooth ? fw::Hardware::extra_analog.size() + virtual_analog_count : 0);
+    for (std::size_t i = 0; i < digital_row; ++i)
         (void)key(fw::Key::down);
     (void)key(fw::Key::ok);
     (void)key(fw::Key::up);
@@ -878,10 +881,87 @@ void digital_menu() {
     CHECK(diagnostics.input_setup().digital_mode(0) == DigitalInputMode::off);
 }
 
+void bluetooth_analog_sources() {
+    if constexpr (!features::bluetooth)
+        return;
+    fw::Diagnostics diagnostics{features::i6s};
+    auto calibration = diagnostics.setup();
+    calibration.calibration.fill({0, 2048, 4095});
+    CHECK(diagnostics.restore_calibration(calibration));
+    auto setup = diagnostics.input_setup();
+    setup.modes.fill(InputMode::off);
+    setup.bluetooth_virtual = 0x3F;
+    for (std::size_t i = 0; i < fw::Hardware::extra_analog.size(); ++i)
+        setup.modes[6 + i] = InputMode::bluetooth;
+    CHECK(!setup.extra_analog && !setup.bluetooth);
+    CHECK(diagnostics.set_input_setup(setup));
+    std::array<std::uint16_t, 16> samples{};
+    samples.fill(2048);
+    diagnostics.observe(samples, TimestampUs{100'000});
+    BluetoothAnalogs values{};
+    values.fill(resolution);
+    values.back() = -resolution;
+    diagnostics.observe_bluetooth(values);
+    const auto mask =
+        (0x3FU << virtual_analog_base) | (((1U << fw::Hardware::extra_analog.size()) - 1U) << 10);
+    CHECK(diagnostics.bluetooth_analog_mask() == mask);
+    CHECK(diagnostics.prepared().controls.active_analogs == (mask | 0xFU));
+    CHECK(diagnostics.prepared().controls.active_switches == 0);
+    CHECK(diagnostics.output_valid());
+    CHECK(!diagnostics.calibration_row(4).has_value());
+    for (std::size_t i = 0; i < bluetooth_analog_count; ++i) {
+        const auto source = bluetooth_analog_source(i);
+        CHECK(diagnostics.prepared().controls.analogs[source] ==
+              ((mask & (1U << source)) != 0 ? values[i] : 0));
+    }
+    Model model{};
+    model.inputs.resize<1>();
+    model.inputs[0].source = {SourceKind::analog, 14, false};
+    ui::Interface editor;
+    editor.open(ui::Page::inputs);
+    editor.set_sources(diagnostics.analog_mask(), 0, 0);
+    auto controls = diagnostics.prepared().controls;
+    editor.handle(ui::Key::enter, model, controls);
+    editor.handle(ui::Key::right, model, controls);
+    CHECK((model.inputs[0].source.kind == SourceKind::analog) &&
+          (model.inputs[0].source.index == 16));
+    setup.bluetooth_virtual = 0;
+    setup.modes[6] = InputMode::off;
+    CHECK(diagnostics.set_input_setup(setup));
+    diagnostics.observe(samples, TimestampUs{200'000});
+    CHECK((diagnostics.analog_mask() & ((0x3FU << virtual_analog_base) | (1U << 10))) == 0);
+
+    fw::InputMenu menu{};
+    menu.open();
+    const auto key = [&](const fw::Key pressed) {
+        return menu.handle(pressed, diagnostics, fw::RadioOutput::off, true, false, nullptr);
+    };
+    const auto extra_row = (features::extended_inputs ? 1U : 0U) + 6U;
+    for (std::size_t i = 0; i < extra_row; ++i)
+        (void)key(fw::Key::down);
+    (void)key(fw::Key::ok);
+    (void)key(features::extended_inputs ? fw::Key::down : fw::Key::up);
+    CHECK(key(fw::Key::ok) == fw::InputMenuCommand::save);
+    CHECK(diagnostics.input_setup().modes[6] == InputMode::bluetooth);
+    for (std::size_t i = 0; i < fw::Hardware::extra_analog.size(); ++i)
+        (void)key(fw::Key::down);
+    for (std::size_t i = 0; i < virtual_analog_count; ++i) {
+        (void)key(fw::Key::ok);
+        (void)key(fw::Key::up);
+        CHECK(key(fw::Key::ok) == fw::InputMenuCommand::save);
+        CHECK(diagnostics.input_setup().bluetooth_virtual == ((1U << (i + 1)) - 1U));
+        (void)key(fw::Key::down);
+    }
+    setup.modes[4] = InputMode::bluetooth;
+    CHECK(!valid_input_setup(setup));
+}
+
 void digital_journal() {
     InputSetup setup{features::i6s};
     setup.external_module = false;
     setup.trim_beep = false;
+    setup.bluetooth = true;
+    setup.bluetooth_baud = 4;
     setup.set_digital_mode(0, DigitalInputMode::three_position);
     setup.set_digital_mode(2, DigitalInputMode::three_position);
     setup.set_digital_mode(4, DigitalInputMode::two_position);
@@ -893,17 +973,59 @@ void digital_journal() {
         legacy[4] = static_cast<std::uint8_t>(version);
         legacy[6] = 1;
         legacy[7] = static_cast<std::uint8_t>(version == 2 ? 1 : 0);
+        legacy[89] = legacy[90] = legacy[91] = 0xFF;
         storage::detail::Writer checksum{std::span{legacy}.last(4)};
         checksum.word(storage::crc32(std::span{legacy}.first(124)));
         const auto old = fw::input_storage::decode(legacy);
         CHECK(old.valid());
         CHECK(old.setup.external_module == !features::i6s);
         CHECK(old.setup.trim_beep == (version == 1));
+        CHECK(!old.setup.bluetooth && (old.setup.bluetooth_baud == 0));
         for (std::size_t i = 0; i < digital_input_count; ++i)
             CHECK(old.setup.digital_mode(i) == ((features::i6s || (i < 2))
                                                     ? DigitalInputMode::two_position
                                                     : DigitalInputMode::off));
     }
+    auto legacy = encoded;
+    legacy[4] = 3;
+    legacy[89] = legacy[90] = legacy[91] = 0xFF;
+    const auto reseal = [](auto &bytes) {
+        storage::detail::Writer checksum{std::span{bytes}.last(4)};
+        checksum.word(storage::crc32(std::span{bytes}.first(124)));
+    };
+    reseal(legacy);
+    auto without_bluetooth = setup;
+    without_bluetooth.bluetooth = false;
+    without_bluetooth.bluetooth_baud = 0;
+    CHECK(fw::input_storage::decode(legacy).valid());
+    CHECK(fw::input_storage::decode(legacy).setup == without_bluetooth);
+    legacy = encoded;
+    legacy[4] = 4;
+    legacy[91] = 0xFF;
+    reseal(legacy);
+    CHECK(fw::input_storage::decode(legacy).valid());
+    CHECK(fw::input_storage::decode(legacy).setup == setup);
+    auto bluetooth_inputs = setup;
+    bluetooth_inputs.bluetooth_virtual = 0x3F;
+    bluetooth_inputs.modes[6] = InputMode::bluetooth;
+    const auto bluetooth_record = fw::input_storage::encode(bluetooth_inputs, 20);
+    CHECK(fw::input_storage::decode(bluetooth_record).setup == bluetooth_inputs);
+    legacy = bluetooth_record;
+    legacy[4] = 4;
+    reseal(legacy);
+    CHECK(!fw::input_storage::decode(legacy).valid());
+    auto invalid = encoded;
+    invalid[89] = 2;
+    reseal(invalid);
+    CHECK(!fw::input_storage::decode(invalid).valid());
+    invalid = encoded;
+    invalid[91] = 0x40;
+    reseal(invalid);
+    CHECK(!fw::input_storage::decode(invalid).valid());
+    invalid = encoded;
+    invalid[90] = static_cast<std::uint8_t>(bluetooth_baudrates.size());
+    reseal(invalid);
+    CHECK(!fw::input_storage::decode(invalid).valid());
     setup.set_digital_mode(1, DigitalInputMode::two_position);
     CHECK(!valid_input_setup(setup));
     setup.digital_modes = 3;
@@ -929,6 +1051,7 @@ void touch_hold() {
 }
 } // namespace
 int main() {
+    bluetooth_analog_sources();
     digital_configuration();
     extended_analog_sources();
     digital_menu();

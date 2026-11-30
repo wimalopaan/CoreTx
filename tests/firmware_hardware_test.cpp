@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/board.hpp"
 #include "boards/i6s/power.hpp"
+#include "platform/stm32f072/bluetooth.hpp"
 #include "platform/stm32f072/measurements.hpp"
 #include "static_fixture.hpp"
 
@@ -683,9 +684,268 @@ constexpr bool stack_watermark() {
 
 static_assert(stack_watermark());
 
+template <typename Assignment> struct BluetoothRegisters {
+    using Uart = coretx::firmware::stm32f072::UartTraits<Assignment::bluetooth.peripheral>;
+    using Rx = coretx::firmware::stm32f072::DmaTraits<Assignment::bluetooth_rx_dma>;
+    using Tx = coretx::firmware::stm32f072::DmaTraits<Assignment::bluetooth_tx_dma>;
+    static constexpr auto status = Uart::base + offsetof(USART_TypeDef, ISR);
+    std::array<std::pair<std::uintptr_t, std::uint32_t>, 96> cells{};
+    std::size_t cells_size{};
+    std::uint8_t *receive{}, *transmit{};
+    std::uint32_t time{};
+    bool receive_during_sample{};
+
+    constexpr std::uint32_t &cell(const std::uintptr_t address) {
+        for (std::size_t i = 0; i < cells_size; ++i)
+            if (cells[i].first == address)
+                return cells[i].second;
+        if (cells_size == cells.size())
+            std::abort();
+        cells[cells_size].first = address;
+        return cells[cells_size++].second;
+    }
+    std::uint32_t read(const std::uintptr_t address) {
+        if (address == Rx::cndtr && receive_during_sample) {
+            receive_during_sample = false;
+            push(42);
+        }
+        return cell(address);
+    }
+    void write(const std::uintptr_t address, const std::uint32_t value) {
+        cell(address) = value;
+        if (address == Rx::ifcr) {
+            for (unsigned channel = 0; channel < 7; ++channel) {
+                const auto shift = channel * 4U;
+                const auto mask =
+                    (value & (1U << shift)) != 0 ? 15U << shift : value & (14U << shift);
+                cell(Rx::isr) &= ~mask;
+            }
+        } else if (address == Uart::base + offsetof(USART_TypeDef, ICR)) {
+            cell(status) &= ~value;
+        }
+    }
+    void write_address(const std::uintptr_t address, std::uint8_t *const pointer) {
+        if (address == Rx::cmar)
+            receive = pointer;
+        else if (address == Tx::cmar)
+            transmit = pointer;
+        else
+            std::abort();
+    }
+    std::uint8_t read8(const std::uint8_t *const pointer) { return *pointer; }
+    void barrier() {}
+    std::uint32_t now_us() const { return time; }
+    void acknowledge() { cell(status) = USART_ISR_TEACK | USART_ISR_REACK; }
+    void push(const std::uint8_t byte) {
+        if ((cell(Rx::ccr) & DMA_CCR_EN) == 0)
+            std::abort();
+        const auto position = 128U - cell(Rx::cndtr);
+        receive[position] = byte;
+        auto &remaining = cell(Rx::cndtr);
+        --remaining;
+        if (remaining == 64U)
+            cell(Rx::isr) |= Rx::half;
+        if (remaining == 0U) {
+            cell(Rx::isr) |= Rx::complete;
+            remaining = 128U;
+        }
+        time += 87U;
+    }
+    void complete() {
+        cell(Tx::isr) |= Tx::complete;
+        cell(Tx::cndtr) = 0;
+        cell(status) |= USART_ISR_TC;
+        time += 1'000U;
+    }
+};
+
+struct BluetoothTransport {};
+template <typename Assignment> bool bluetooth_transport() {
+    using Test = coretx::test::RegisterFixture<BluetoothTransport, BluetoothRegisters<Assignment>>;
+    using Registers = BluetoothRegisters<Assignment>;
+    using Uart = typename Registers::Uart;
+    using Rx = typename Registers::Rx;
+    using Tx = typename Registers::Tx;
+    using Error = coretx::firmware::BluetoothError;
+    using Driver = coretx::firmware::BluetoothUart<typename Test::Io, Assignment>;
+    Test::reset_registers();
+    auto &io = Test::registers;
+    Driver driver{};
+    const auto now = [&] { return coretx::TimestampUs{io.time}; };
+    const auto service = [&] { return driver.service(now()); };
+    constexpr auto mapping = SYSCFG_BASE + offsetof(SYSCFG_TypeDef, CFGR1);
+    constexpr auto clock = RCC_BASE + offsetof(RCC_TypeDef, CFGR3);
+    constexpr auto port = Assignment::bluetooth.tx.port;
+    constexpr auto moder = port + offsetof(GPIO_TypeDef, MODER);
+    constexpr auto afr = port + offsetof(GPIO_TypeDef, AFR);
+    constexpr auto pin_mask = (3U << (2U * Assignment::bluetooth.tx.index)) |
+                              (3U << (2U * Assignment::bluetooth.rx.index));
+    constexpr auto alternate_mode = (2U << (2U * Assignment::bluetooth.tx.index)) |
+                                    (2U << (2U * Assignment::bluetooth.rx.index));
+    constexpr auto af_mask = (15U << (4U * Assignment::bluetooth.tx.index)) |
+                             (15U << (4U * Assignment::bluetooth.rx.index));
+    const auto other_uart = Assignment::bluetooth.peripheral == 1 ? USART2_BASE : USART1_BASE;
+    const auto other_cr1 = other_uart + offsetof(USART_TypeDef, CR1);
+    const auto other_ccr = coretx::firmware::stm32f072::DmaTraits<Assignment::crsf_rx_dma>::ccr;
+    const auto other_error = coretx::firmware::stm32f072::DmaTraits<Assignment::crsf_rx_dma>::error;
+    io.cell(mapping) = 0xFFFFFFFFU;
+    io.cell(clock) = 0xFFFFFFFFU;
+    io.cell(moder) = 0x55555555U;
+    io.cell(afr) = 0xFFFFFFFFU;
+    io.cell(other_cr1) = 0x1234U;
+    io.cell(other_ccr) = 0x4321U;
+    io.cell(Rx::isr) = other_error;
+    if (driver.write({}) || driver.service(now()) || driver.initialize(0, now()) ||
+        driver.error() != Error::invalid_baud || !driver.initialize(115'200, now()) ||
+        driver.error() != Error::none ||
+        io.cell(mapping) != ((0xFFFFFFFFU & ~Uart::dma_clear) | Uart::dma_set) ||
+        io.cell(clock) != (0xFFFFFFFFU & ~Uart::clock_mask) ||
+        io.cell(moder) != ((0x55555555U & ~pin_mask) | alternate_mode) ||
+        io.cell(afr) != (0xFFFFFFFFU & ~af_mask) ||
+        io.cell(Uart::base + offsetof(USART_TypeDef, BRR)) != 417U ||
+        io.cell(other_cr1) != 0x1234U || io.cell(other_ccr) != 0x4321U ||
+        (io.cell(Rx::isr) & other_error) == 0)
+        return false;
+    io.acknowledge();
+    if (!service())
+        return false;
+    for (unsigned i = 0; i < 100; ++i)
+        io.push(static_cast<std::uint8_t>(i));
+    if (!service())
+        return false;
+    std::uint8_t byte{255};
+    for (unsigned i = 0; i < 80; ++i)
+        if (!driver.read(byte) || byte != i)
+            return false;
+    for (unsigned i = 100; i < 160; ++i)
+        io.push(static_cast<std::uint8_t>(i));
+    for (unsigned i = 80; i < 160; ++i)
+        if (!driver.read(byte) || byte != i)
+            return false;
+    if (driver.read(byte))
+        return false;
+    // Both DMA boundary flags can be legitimate without a full lap.
+    for (unsigned i = 0; i < 80; ++i)
+        io.push(static_cast<std::uint8_t>(i));
+    if (!service())
+        return false;
+    for (unsigned i = 0; i < 80; ++i)
+        if (!driver.read(byte) || byte != i)
+            return false;
+    for (unsigned i = 0; i < 118; ++i)
+        io.push(static_cast<std::uint8_t>(i));
+    if (!service())
+        return false;
+    for (unsigned i = 0; i < 118; ++i)
+        if (!driver.read(byte) || byte != i)
+            return false;
+
+    std::array<std::uint8_t, 256> response{};
+    for (std::size_t i = 0; i < response.size(); ++i)
+        response[i] = static_cast<std::uint8_t>(i);
+    const std::array<std::uint8_t, 1> extra{42};
+    if (!driver.write(response) || driver.write(extra) || driver.error() != Error::none)
+        return false;
+    response.fill(0);
+    if (!service() || io.cell(Tx::cndtr) != 256U || io.transmit[127] != 127U ||
+        io.transmit[255] != 255U || driver.write(extra))
+        return false;
+    io.complete();
+    if (!service() || !driver.write(std::span{response}.first(128)) || !service())
+        return false;
+    io.complete();
+    if (!service() || !driver.write(std::span{response}.first(200)) || !service() ||
+        io.cell(Tx::cndtr) != 128U)
+        return false;
+    io.complete();
+    if (!service() || io.cell(Tx::cndtr) != 72U)
+        return false;
+    io.complete();
+    if (!service() || driver.error() != Error::none)
+        return false;
+    driver.stop();
+    if (driver.error() != Error::not_initialized || io.cell(Rx::ccr) != 0 ||
+        io.cell(Tx::ccr) != 0 || io.cell(other_cr1) != 0x1234U || io.cell(other_ccr) != 0x4321U ||
+        (io.cell(Rx::isr) & other_error) == 0 ||
+        io.cell(moder) != ((0x55555555U & ~pin_mask) | pin_mask))
+        return false;
+
+    if (!driver.initialize(115'200, now()))
+        return false;
+    io.acknowledge();
+    for (unsigned i = 0; i < 63; ++i)
+        io.push(42);
+    if (!service())
+        return false;
+    for (unsigned i = 0; i < 63; ++i)
+        if (!driver.read(byte) || byte != 42)
+            return false;
+    // DMA crossing a boundary while sampling must not duplicate or drop a byte.
+    io.receive_during_sample = true;
+    if (!driver.read(byte) || byte != 42 || driver.read(byte) || driver.error() != Error::none)
+        return false;
+
+    // Unread data cannot silently be overwritten, including an exact DMA lap.
+    for (const unsigned count : {128U, 133U, 260U}) {
+        if (!driver.initialize(115'200, now()))
+            return false;
+        io.acknowledge();
+        for (unsigned i = 0; i < count; ++i)
+            io.push(42);
+        byte = 255;
+        if (driver.read(byte) || byte != 255 || driver.error() != Error::receive_overrun ||
+            service() || driver.write(extra) || io.cell(Rx::ccr) != 0)
+            return false;
+    }
+    if (!driver.initialize(115'200, now()))
+        return false;
+    io.acknowledge();
+    for (unsigned i = 0; i < 100; ++i)
+        io.push(42);
+    if (!service())
+        return false;
+    for (unsigned i = 0; i < 30; ++i)
+        io.push(42);
+    if (service() || driver.error() != Error::receive_overrun)
+        return false;
+
+    for (const auto flag : {std::uint32_t{USART_ISR_FE}, std::uint32_t{USART_ISR_ORE},
+                            std::uint32_t{Rx::error}, std::uint32_t{Tx::error}}) {
+        if (!driver.initialize(115'200, now()))
+            return false;
+        io.acknowledge();
+        const bool uart = flag == USART_ISR_FE || flag == USART_ISR_ORE;
+        io.cell(uart ? Registers::status : Rx::isr) |= flag;
+        if (service() || driver.error() != (uart ? Error::uart : Error::dma) ||
+            io.cell(Rx::ccr) != 0 || io.cell(Tx::ccr) != 0)
+            return false;
+    }
+    io.time = 0xFFFFF000U;
+    if (!driver.initialize(115'200, now()))
+        return false;
+    io.cell(Registers::status) = 0;
+    if (!service())
+        return false;
+    io.time += 10'000U;
+    if (service() || driver.error() != Error::ready)
+        return false;
+    if (!driver.initialize(115'200, now()))
+        return false;
+    io.acknowledge();
+    if (!driver.write(extra) || !service())
+        return false;
+    io.time += 11'000U;
+    return !service() && driver.error() == Error::timeout;
+}
+
 } // namespace
 
 int main() {
+    if (!bluetooth_transport<coretx::firmware::i6x::Hardware>() ||
+        !bluetooth_transport<coretx::firmware::i6s::Hardware>()) {
+        std::fputs("FAIL: Bluetooth UART transport checks\n", stderr);
+        return EXIT_FAILURE;
+    }
     if (!power_on_startup()) {
         std::fputs("FAIL: i6S power-on delay checks\n", stderr);
         return EXIT_FAILURE;

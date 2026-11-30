@@ -17,6 +17,119 @@ auf Signalleitungen geben und kein HF-Modul direkt aus einem MCU-GPIO versorgen.
 Vor Umbauten Akku/USB trennen; für alle Tests Motoren abklemmen/Propeller entfernen.
 Neutrale Kanalausgabe ist kein garantierter Motor-Aus-Failsafe.
 
+[[bluetooth]]
+== Optionales UART-Bluetooth-Modul / RoboRemo
+
+Mit `-DCORETX_BLUETOOTH=ON` wird eine unabhängige UART für ein HC-05 oder
+ein anderes transparentes UART-Bluetooth-Modul einkompiliert. Voraussetzung sind
+`CORETX_MULTISWITCH=ON` und `CORETX_CRSF=ON`; externes CRSF bleibt parallel nutzbar.
+USB wird dafür nicht verwendet oder umverdrahtet.
+
+[cols="1,2,2",options="header"]
+|===
+|Sender |UART-Pins (3,3-V-Logik) |DMA1
+|i6X |USART1: PB6 TX / PB7 RX, AF0 |Kanal 2 TX / Kanal 3 RX.
+|i6S |USART2: PD5 TX / PD6 RX, AF0 |Kanal 7 TX / Kanal 6 RX, USART2-Remap.
+|===
+
+TX an Modul-RX, RX an Modul-TX und gemeinsame Masse anschließen.
+Lötzugänglichkeit, bestehende Leiterbahnen und zulässige Modulversorgung
+an der konkreten Platine prüfen. Ein HC-05 ist Bluetooth Classic/SPP, kein BLE;
+die Gegenstelle muss zum Modul passen. CoreTX konfiguriert weder Pairing noch
+AT-Modus des Moduls und schaltet dessen Versorgung nicht.
+
+Unter *Sendereinstellungen* stehen *Bluetooth* (anfangs Nein) und *BT Baudrate*
+zur Verfügung: 9600 (Standard), 19200, 38400, 57600 oder 115200 Baud, jeweils 8N1.
+Die Einstellung muss zur Datenbaudrate des Moduls passen; eine Menüänderung
+programmiert das Modul nicht um. Die Werte werden senderweit im Eingangssetup
+gespeichert, nicht im Modell. Ohne Build-Option fehlen Menü, UART und Bluetooth-Puffer.
+
+=== Befehle
+
+RoboRemo-Element-ID beispielsweise `M11`; für einen Schalter EIN-Wert `1`,
+AUS-Wert `0` verwenden. Jeder ASCII-Befehl endet mit LF (`\n`); CRLF wird
+ebenfalls akzeptiert. Großschreibung und genau ein Leerzeichen sind erforderlich:
+
+[source,text]
+----
+M11 1
+M11 0
+M28 1
+VRH -1024
+VRM 1024
+alive
+sync
+----
+
+`Mxy` bezeichnet den festen Seitenplatz x=1..4 und Taste y=1..8, nicht die
+SET4-Adresse. Nur aktivierte Seiten und im Layout sichtbare Tasten sind bedienbar.
+Bluetooth ändert dieselben manuellen Zustände wie die lokale Bedienung;
+wiederholtes EIN/AUS ist idempotent. Bei rastenden Schaltern gilt die letzte
+Bedienung. Tasten mit zugewiesener physischer oder logischer Bedingung sind
+gegen Bluetooth-Schreibzugriffe gesperrt.
+
+Für Momenttaster beim Drücken `Mxy 1`, beim Loslassen `Mxy 0` senden und
+`alive` beispielsweise alle 250 ms wiederholen. Nach 1 s ohne gültigen Schalt-,
+Analog- oder Heartbeat/Sync-Befehl werden die Bluetooth-gehaltenen Momenttaster
+freigegeben und alle BT-Analogwerte auf null gesetzt.
+Lokale Betätigung wirkt unabhängig davon; rastende Zustände bleiben.
+Bei Modellwechsel, Deaktivierung und Abschalten werden Bluetooth-Tastendrücke
+und angefangene Befehle verworfen. Modellzustände beginnen wie bisher nach
+Start/Modellwechsel AUS und werden nicht gespeichert.
+
+Die Antwort `OK M11` bestätigt die Verarbeitung im Sender, nicht am Empfänger;
+`alive` erhält `OK alive`, ein Analogbefehl `OK VRH` und `sync` erhält `OK sync`.
+Fehlerantworten sind `ERR COMMAND` (Syntax), `ERR VALUE` (außerhalb -1024..1024),
+`ERR LINE` (überlange oder zeitlich unterbrochene Zeile), `ERR UNAVAILABLE`
+(Seite/Taste deaktiviert), `ERR LOCKED` (Bedingung zugewiesen) und `ERR BUSY`
+(Sender/Modell nicht bedienbereit). Alle Antworten enden mit LF.
+Es gibt keinen Toggle-Befehl und keine Telemetrieweiterleitung.
+
+=== Zustandsrückmeldung und Analoggeber
+
+Der Sender meldet die tatsächlich wirksamen Schaltzustände als `M11 1` bzw.
+`M11 0`, auch bei lokaler Bedienung oder Änderungen durch Bedingungen.
+`sync` fordert alle 32 Mxy-Zustände (deaktivierte Tasten melden null) und alle
+als BT konfigurierten Analogwerte an, beispielsweise `VRH -1024`.
+Eine Gesamtrückmeldung wird auch beim Start, Modellwechsel und ersten gültigen
+Befehl nach Heartbeat-Timeout eingeplant. In RoboRemo dieselben IDs empfangen und
+empfangene Werte nicht als neue Befehle zurücksenden.
+Gemeldet wird der Senderzustand, keine Empfangsbestätigung des Empfängers.
+
+Im Eingangssetup stehen sechs neue Quellen *VRH..VRM* mit *Off* oder *BT* bereit.
+*VRC..VRF* (i6X) bzw. *VRC..VRG* (i6S) bieten zusätzlich zu ihren bisherigen
+Modi *BT* an. VRA/VRB bleiben unverändert; VRG bleibt beim i6X reserviert.
+BT ersetzt den physischen Eingang, benötigt keine Kalibrierung und funktioniert
+bei abgeschalteter Analog-Erweiterung, auch mit `CORETX_EXTENDED_INPUTS=OFF`.
+Eine BT-Quelle bleibt bei ausgeschaltetem Bluetooth mit Wert null auswählbar.
+Erlaubt sind vorzeichenbehaftete Ganzzahlen -1024..1024; Schreibzugriffe sind
+nur für als BT konfigurierte Quellen möglich.
+Die Modi werden senderweit gespeichert, aktuelle Werte niemals.
+Start/Modellwechsel, Bluetooth-AUS/-Fehler und Heartbeat-Timeout setzen sie auf null.
+Null bedeutet Mitte, nicht zwingend Motor AUS; geeignete Mischersicherheit vorsehen.
+
+Die Quellenverfügbarkeit verwendet 32-Bit-Masken; Quellwerte bleiben 16 Bit.
+Modellformat 13 ändert die Quellkodierung ohne größere Datensätze oder weniger
+als acht Modellplätze. Bestehende Modelle vor dem Normalbetrieb konvertieren;
+ältere Firmware liest Format 13 nicht.
+Siehe link:BUILDING_de.adoc#model-converter[Modellkonvertierung].
+
+Der Parser hat einen festen 16-Byte-Zeilenpuffer und verarbeitet höchstens
+32 Eingangsbytes pro Main-Loop-Durchlauf. Nach Pufferüberlauf oder 1 s Pause in
+einer angefangenen Zeile wird bis einschließlich des nächsten LF verworfen.
+UART nutzt 128 Byte zirkulären DMA-RX und 256 Byte gepufferten DMA-TX.
+Rückmeldungen werden zusammengefasst und reihum höchstens alle 20 ms gesendet;
+Gesamtabfragen verteilen sich auf mehrere Durchläufe. Ein voller TX-Puffer
+verzögert Antworten/Rückmeldungen, statt die UART abzuschalten.
+UART-/DMA-Fehler oder RX-Überlauf stoppen Bluetooth
+mit sichtbarer Fehlermeldung; Bluetooth aus-/einschalten oder die Baudrate ändern
+erlaubt einen neuen Versuch. HF wird dadurch nicht abgeschaltet.
+
+WARNING: Bluetooth-Befehle können über Mxy-Bedingungen/Mischer auch bei internem
+HF Modellfunktionen auslösen. Verbindungsschutz erfolgt am Bluetooth-Modul;
+das ASCII-Protokoll hat keine eigene Authentifizierung. Der Momenttaster-Timeout
+ist kein allgemeiner Failsafe und setzt rastende Schalter nicht zurück.
+
 [[i6x]]
 == Flysky FS-i6X
 
@@ -188,7 +301,10 @@ Der kooperative Treiber erledigt Schreiben und Fertigmeldung ohne I2C-ISR.
 Kalibrierung, Sendereinstellungen, acht Modellspeicher und Eingangskonfiguration
 nutzen binäre, CRC-geschützte Datensätze mit Zwei-Bank-/Journal-Wiederherstellung.
 Modelldatensätze belegen 768 Byte pro Bank.
-Die Eingangskonfiguration nutzt Format 3 und liest ältere Formate 1/2.
+Die Eingangskonfiguration nutzt Format 5 und liest ältere Formate 1/2/3/4.
+Formate 1/2/3 starten mit Bluetooth AUS und 9600 Baud; alle älteren Datensätze
+setzen die sechs virtuellen Quellen auf AUS. Ältere Firmware liest Format 5 nicht.
+Modelldatensätze nutzen Format 13; Konvertierung siehe oben.
 Eine DFU-Sicherung des internen Flash enthält dieses EEPROM *nicht*.
 
 === Versorgung, Interrupts und ungenutzte Ressourcen
@@ -210,8 +326,10 @@ beide mit Priorität 0 (`boards/common/rf_interrupts.cpp`).
 Gemeinsamer HF-Zustand wird über geschützte Übergaben ausgetauscht.
 ADC/DMA, UART, EEPROM, Tasten, LCD und Buzzer werden aus der Main-Loop bedient.
 
-DMA1-Kanal 1 gehört zum ADC, Kanäle 6/7 zu CRSF-RX/TX; Kanäle 2 bis 5 sind frei.
-I2C1 und USART1 bleiben ungenutzt. USB, CAN, DAC, Komparatoren, SPI2 und weitere
+DMA1-Kanal 1 gehört zum ADC, Kanäle 6/7 zu CRSF-RX/TX.
+Optionales Bluetooth belegt USART1 und DMA-Kanäle 2/3; ohne Bluetooth sind
+USART1 und Kanäle 2/3 frei. Kanäle 4/5 und I2C1 bleiben ungenutzt.
+USB, CAN, DAC, Komparatoren, SPI2 und weitere
 Timer werden von der laufenden Anwendung nicht verwendet.
 USB-ROM-DFU ist eine Bootloaderfunktion, keine USB-Implementierung von CoreTX.
 Ungenutzte Peripherie bedeutet nicht, dass die zugehörigen Pins frei oder zugänglich sind.
@@ -464,7 +582,10 @@ Der kooperative Treiber erledigt Schreiben und Fertigmeldung ohne I2C-ISR.
 Kalibrierung, Sendereinstellungen, acht Modellspeicher und Eingangskonfiguration
 nutzen binäre, CRC-geschützte Datensätze mit Zwei-Bank-/Journal-Wiederherstellung.
 Modelldatensätze belegen 768 Byte pro Bank.
-Die Eingangskonfiguration nutzt Format 3 und liest ältere Formate 1/2.
+Die Eingangskonfiguration nutzt Format 5 und liest ältere Formate 1/2/3/4.
+Formate 1/2/3 starten mit Bluetooth AUS und 9600 Baud; alle älteren Datensätze
+setzen die sechs virtuellen Quellen auf AUS. Ältere Firmware liest Format 5 nicht.
+Modelldatensätze nutzen Format 13; Konvertierung siehe oben.
 Eine DFU-Sicherung des internen Flash enthält dieses EEPROM *nicht*.
 
 === Versorgung und sicheres Abschalten
@@ -504,7 +625,8 @@ Touch-EXTI12 ist nur eine gepollte Flankenmerker-Funktion, keine weitere ISR.
 ADC/DMA, UART, Touch-I2C, EEPROM, Tasten, LCD und Buzzer laufen aus der Main-Loop.
 
 DMA1-Kanal 1 gehört zum ADC, Kanal 2 zu CRSF-TX, Kanal 3 zu CRSF-RX;
-Kanäle 4 bis 7 sind ungenutzt. USART2, USB, CAN, DAC, Komparatoren, SPI2 und
+optionales Bluetooth belegt USART2 und Kanäle 6/7. Ohne Bluetooth bleiben
+USART2 und Kanäle 6/7 frei. Kanäle 4/5, USB, CAN, DAC, Komparatoren, SPI2 und
 weitere Timer werden von der laufenden Anwendung nicht verwendet.
 USB-ROM-DFU ist eine Bootloaderfunktion, keine USB-Implementierung von CoreTX.
 Ungenutzte Peripherie bedeutet nicht, dass die zugehörigen Pins frei oder zugänglich sind.
