@@ -20,6 +20,8 @@ struct Peripherals {
     std::array<std::uint8_t, 128 * 64> lcd{};
     coretx::firmware::CrsfClient crsf{};
     coretx::crsf::Telemetry telemetry{};
+    std::array<std::uint8_t, coretx::crsf::CRSF_MAX_PACKET_LEN> serial{};
+    std::uint32_t serial_baud{};
     fw::i6s::TouchSample contact{};
     std::array<fw::i6s::TouchSample, 64> touch_events{};
     std::uint32_t now{}, revision{}, touch_polled{};
@@ -180,7 +182,7 @@ struct Memory {
     }
 };
 
-// Protocol sessions are real, but these adapters have no transport or receiver.
+// The internal radio has no transport or receiver in the browser.
 struct Radio {
     static void initialize(TimestampUs) {}
     static void service(TimestampUs) {}
@@ -219,8 +221,18 @@ class Internal {
 };
 
 struct External {
-    static void power_off() {}
-    static void initialize(TimestampUs) {}
+    static void power_off() {
+        active_ = valid_ = false;
+        pages_ = nullptr;
+        io.crsf.close();
+        io.telemetry.invalidate();
+    }
+    static void initialize(TimestampUs) {
+        power_off();
+        active_ = true;
+        frames_ = 0;
+        last_multiswitch_ = false;
+    }
     static bool set_baud(std::size_t index, TimestampUs) {
         if (index >= fw::crsf_baudrates.size())
             return false;
@@ -230,20 +242,56 @@ struct External {
     static void next_baud(TimestampUs now) {
         (void)set_baud((baud_ + 1) % fw::crsf_baudrates.size(), now);
     }
-    static fw::CrsfError service(TimestampUs now, const coretx::crsf::Channels &, bool, TimestampUs,
-                                 coretx::multiswitch::Pages * = nullptr) {
+    static fw::CrsfError service(TimestampUs now, const coretx::crsf::Channels &channels,
+                                 bool valid, TimestampUs sampled_at,
+                                 coretx::multiswitch::Pages *pages = nullptr) {
+        channels_ = channels;
+        valid_ = valid;
+        sampled_at_ = sampled_at;
+        pages_ = pages;
+        io.telemetry.service(now, io.crsf);
         io.crsf.service(now);
         return {};
+    }
+    static int transmit(bool channels_due) {
+        const auto now = TimestampUs{io.now};
+        if (!active_ || !valid_ || !io.serial_baud || ((now - sampled_at_).count() >= 10'000))
+            return 0;
+        if (channels_due) {
+            const auto frame = coretx::crsf::encode(channels_);
+            std::copy(frame.begin(), frame.end(), io.serial.begin());
+            ++frames_;
+            return static_cast<int>(frame.size());
+        }
+        std::optional<std::size_t> slot{};
+        if constexpr (fw::features::multiswitch)
+            if (pages_ != nullptr)
+                slot = pages_->due(now);
+        if (last_multiswitch_ && io.crsf.next_frame_size() != 0)
+            slot.reset();
+        last_multiswitch_ = slot.has_value();
+        if (slot) {
+            const auto frame = pages_->frame(*slot);
+            std::copy(frame.begin(), frame.end(), io.serial.begin());
+            pages_->sent(*slot, now);
+            return static_cast<int>(frame.size());
+        }
+        return static_cast<int>(io.crsf.next_frame(now, io.serial));
     }
     static const auto &telemetry() { return io.telemetry; }
     static auto &config() { return io.crsf; }
     static fw::CrsfError error() { return {}; }
     static std::uint32_t baudrate() { return fw::crsf_baudrates[baud_].rate; }
-    static std::uint32_t actual_baudrate() { return baudrate(); }
-    static std::uint32_t frames() { return 0; }
+    static std::uint32_t actual_baudrate() { return io.serial_baud ? io.serial_baud : baudrate(); }
+    static std::uint32_t frames() { return frames_; }
     static std::uint32_t receive_errors_per_second() { return 0; }
     static std::uint32_t receive_overruns() { return 0; }
     inline static std::size_t baud_{fw::crsf_default_baudrate_index};
+    inline static coretx::crsf::Channels channels_{};
+    inline static coretx::multiswitch::Pages *pages_{};
+    inline static TimestampUs sampled_at_{};
+    inline static std::uint32_t frames_{};
+    inline static bool active_{}, valid_{}, last_multiswitch_{};
 };
 
 struct Board {
@@ -307,6 +355,8 @@ bool defaults() {
 
 extern "C" {
 void sim_init() {
+    io.serial_baud = 0;
+    External::power_off();
     io.adc.fill(2048);
     for (const auto index : fw::switch_indices)
         io.adc[index] = 0;
@@ -349,6 +399,35 @@ int sim_step(int elapsed_ms) {
             channels.fill(0);
     }
     return sim_status();
+}
+std::uint8_t *sim_crsf_buffer() { return io.serial.data(); }
+int sim_crsf_connect(int baudrate) {
+    if (baudrate != 0 &&
+        std::none_of(fw::crsf_baudrates.begin(), fw::crsf_baudrates.end(), [baudrate](auto baud) {
+            return baud.rate == static_cast<unsigned>(baudrate);
+        }))
+        return -1;
+    io.serial_baud = static_cast<std::uint32_t>(baudrate);
+    io.crsf.close();
+    io.telemetry.invalidate();
+    return 0;
+}
+int sim_crsf_receive(int size) {
+    if (size < 0 || static_cast<std::size_t>(size) > io.serial.size())
+        return -1;
+    if (io.serial_baud && sim_output() == 2)
+        for (int i = 0; i < size; ++i)
+            io.telemetry.push(io.serial[static_cast<std::size_t>(i)], TimestampUs{io.now}, io.crsf);
+    return 0;
+}
+int sim_crsf_transmit(int channels_due) {
+    if (sim_output() != 2 || (sim_status() & 4) == 0)
+        return 0;
+    return External::transmit(channels_due != 0);
+}
+std::uint32_t sim_crsf_received_frames() { return io.telemetry.frames(); }
+std::uint32_t sim_crsf_receive_errors() {
+    return io.telemetry.crc_errors() + io.telemetry.framing_errors();
 }
 // Analog indices: sticks 0..3, VRA/VRB 4..5, then the additional inputs VRC.. of the board.
 int sim_analog_count() { return static_cast<int>(6 + fw::extra_adc_count); }

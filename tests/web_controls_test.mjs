@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 
 // The deployed JS is a browser ES module; no repository-wide Node package mode is needed.
 const source = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
-const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates } =
+const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 test("EEPROM serialization round-trips all bytes without accepting malformed storage", () => {
@@ -42,4 +42,76 @@ test("physical stick ADC directions account for reversed right-hand sensors", ()
   assert.deepEqual(stickCoordinates(210, 220, rect, true), [0, 4095]);
   assert.deepEqual(stickCoordinates(110, 120, rect, false), [2048, 2048]);
   assert.deepEqual(stickCoordinates(-500, 999, rect, true), [4095, 4095]);
+});
+
+test("CRSF packet rates are independent clocks and never catch up missed packets", () => {
+  for (const rate of [50, 100, 250, 333]) {
+    const clock = new CrsfPacketClock(rate);
+    let packets = 0;
+    for (let ms = 0; ms < 1000; ++ms) packets += clock.due(ms);
+    assert.equal(packets, rate);
+    assert.equal(clock.due(5000), true);
+    assert.equal(clock.due(5000), false);
+    assert.equal(clock.due(5000.01), false);
+  }
+  assert.throws(() => new CrsfPacketClock(0));
+  assert.throws(() => new CrsfPacketClock(500));
+});
+
+test("serial transport receives concurrently with a blocked write without accumulating TX", async () => {
+  let input;
+  let finishWrite;
+  const received = [];
+  const sent = [];
+  const errors = [];
+  let closed = false;
+  const port = {
+    readable: new ReadableStream({ start(controller) { input = controller; } }),
+    writable: new WritableStream({
+      write(bytes) {
+        sent.push([...bytes]);
+        return new Promise(resolve => { finishWrite = resolve; });
+      },
+    }),
+    async close() {
+      assert.equal(this.readable.locked, false);
+      assert.equal(this.writable.locked, false);
+      closed = true;
+    },
+  };
+  const link = new SerialLink(port, bytes => received.push([...bytes]), error => errors.push(error));
+  assert.equal(link.write(new Uint8Array([1, 2, 3])), true);
+  assert.equal(link.write(new Uint8Array([4])), false);
+  input.enqueue(new Uint8Array([9]));
+  input.enqueue(new Uint8Array([8, 7]));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(received, [[9], [8, 7]]);
+  assert.deepEqual(sent, [[1, 2, 3]]);
+  assert.equal(link.received, 3);
+  finishWrite();
+  await link.writing;
+  assert.equal(link.sent, 3);
+  assert.equal(link.busy, false);
+  await link.close();
+  assert.equal(link.write(new Uint8Array([5])), false);
+  assert.equal(closed, true);
+  assert.deepEqual(errors, []);
+});
+
+test("unexpected serial EOF is reported and the port can still be released", async () => {
+  let input;
+  const errors = [];
+  let closed = false;
+  const port = {
+    readable: new ReadableStream({ start(controller) { input = controller; } }),
+    writable: new WritableStream(),
+    async close() { closed = true; },
+  };
+  const link = new SerialLink(port, () => {}, error => errors.push(error));
+  input.close();
+  await link.reading;
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /Empfang/);
+  await link.close();
+  assert.equal(closed, true);
 });

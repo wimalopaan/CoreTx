@@ -195,6 +195,64 @@ int main() {
         sim_step(100);
     }
 
+    if constexpr (fw::features::crsf) {
+        require(sim_crsf_connect(400'000) == 0, "Web Serial accepts a supported baudrate");
+        require(sim_crsf_transmit(1) == 0, "Connecting a port does not enable RF output");
+        require(sim_crsf_connect(-1) == -1, "Reject invalid serial baudrate");
+        require(sim_crsf_receive(65) == -1, "Reject oversized serial input");
+        data.radio.output = fw::RadioOutput::external;
+        if constexpr (fw::features::multiswitch)
+            data.model.multiswitch[0].address = 7;
+        require(fw::models::encode(data, 0, true, 500, record), "Encode external CRSF model");
+        std::copy(record.begin(), record.end(), memory.begin() + fw::models::base);
+        sim_init();
+        settle();
+        require(sim_output() == 2, "Native model selects the external RF module");
+        require(sim_crsf_transmit(1) == 0, "Simulator restart disconnects serial transport");
+        require(sim_crsf_connect(115'200) == 0, "Serial baudrate is independent of model settings");
+        const auto size = sim_crsf_transmit(1);
+        coretx::crsf::Channels values{};
+        std::copy_n(sim_channels(), values.size(), values.begin());
+        const auto expected = coretx::crsf::encode(values);
+        require(size == static_cast<int>(expected.size()) &&
+                    std::equal(expected.begin(), expected.end(), sim_crsf_buffer()),
+                "Serial channel frames use final native mixer outputs and real CRSF encoding");
+        if constexpr (fw::features::multiswitch) {
+            const auto auxiliary = coretx::multiswitch::encode(7, 0);
+            require(sim_crsf_transmit(0) == static_cast<int>(auxiliary.size()) &&
+                        std::equal(auxiliary.begin(), auxiliary.end(), sim_crsf_buffer()),
+                    "Serial auxiliary slots transmit the native MultiSwitch state");
+        }
+        std::array<std::uint8_t, 14> link{coretx::crsf::CRSF_ADDRESS_RADIO_TRANSMITTER,
+                                          12,
+                                          coretx::crsf::CRSF_FRAMETYPE_LINK_STATISTICS,
+                                          40,
+                                          42,
+                                          99,
+                                          5,
+                                          0,
+                                          0,
+                                          0,
+                                          0,
+                                          0,
+                                          0};
+        link.back() = coretx::crsf::crc8(std::span{link}.subspan(2, link.size() - 3));
+        std::copy_n(link.begin(), 5, sim_crsf_buffer());
+        require(sim_crsf_receive(5) == 0 && sim_crsf_received_frames() == 0,
+                "Serial RX accepts partial CRSF frames");
+        std::copy(link.begin() + 5, link.end(), sim_crsf_buffer());
+        require(sim_crsf_receive(static_cast<int>(link.size() - 5)) == 0 &&
+                    sim_crsf_received_frames() == 1,
+                "Serial RX feeds the real native telemetry decoder");
+        link.back() ^= 1;
+        std::copy(link.begin(), link.end(), sim_crsf_buffer());
+        require(sim_crsf_receive(static_cast<int>(link.size())) == 0 &&
+                    sim_crsf_receive_errors() != 0,
+                "Serial CRC errors remain visible");
+        require(sim_crsf_connect(0) == 0 && sim_crsf_transmit(1) == 0,
+                "Disconnect immediately stops channel transmission");
+    }
+
     // Unknown model versions must enter the real recovery dialog without touching the image.
     for (std::size_t bank = 0; bank < 2; ++bank) {
         const auto start = fw::models::base + bank * fw::models::record_size;

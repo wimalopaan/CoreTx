@@ -24,4 +24,11 @@ const std::uint8_t *sim_lcd();
 const std::int16_t *sim_channels();
 const char *sim_error();
 int sim_output();
+// Shared staging buffer for synchronous CRSF transfers, at most 64 bytes.
+std::uint8_t *sim_crsf_buffer();
+int sim_crsf_connect(int baudrate);
+int sim_crsf_receive(int size);
+int sim_crsf_transmit(int channels_due);
+std::uint32_t sim_crsf_received_frames();
+std::uint32_t sim_crsf_receive_errors();
 }

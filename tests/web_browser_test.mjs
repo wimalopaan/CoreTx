@@ -309,7 +309,142 @@ try {
   await other.close();
   assert.deepEqual(errors, []);
   await page.close();
-  console.log("Browser controls, LCD/touch, channels, profiles and file persistence passed");
+
+  const serialContext = await browser.newContext();
+  await serialContext.addInitScript(({ storageKey, eeprom }) => {
+    localStorage.setItem(storageKey, eeprom);
+    const mock = window.serialMock = { frames: [], opens: [], closes: 0 };
+    mock.packets = () => mock.frames.flatMap(bytes => {
+      const packets = [];
+      for (let offset = 0; offset < bytes.length;) {
+        const size = bytes[offset + 1] + 2;
+        packets.push(bytes.slice(offset, offset + size));
+        offset += size;
+      }
+      return packets;
+    });
+    mock.reply = (type, payload) => {
+      const frame = [0xea, payload.length + 2, type, ...payload];
+      let crc = 0;
+      for (const byte of frame.slice(2)) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = ((crc << 1) ^ ((crc & 128) ? 0xd5 : 0)) & 255;
+      }
+      frame.push(crc);
+      mock.input.enqueue(new Uint8Array(frame.slice(0, 5)));
+      mock.input.enqueue(new Uint8Array(frame.slice(5)));
+    };
+    const port = {
+      async open(options) {
+        if (mock.failOpen) throw new DOMException("Adapter unavailable", "NotFoundError");
+        mock.opens.push(options);
+        this.readable = new ReadableStream({ start(controller) { mock.input = controller; } });
+        this.writable = new WritableStream({
+          write(bytes) { mock.frames.push([...bytes]); },
+        });
+      },
+      async close() {
+        if (this.readable.locked || this.writable.locked) throw new Error("Port is still locked");
+        mock.closes++;
+      },
+    };
+    const serial = new EventTarget();
+    serial.requestPort = async () => port;
+    Object.defineProperty(navigator, "serial", { value: serial });
+  }, { storageKey: key + "i6x", eeprom: bytes.toString("base64") });
+  const serialPage = await serialContext.newPage();
+  serialPage.on("pageerror", error => errors.push(error.message));
+  serialPage.on("dialog", dialog => dialog.accept());
+  await serialPage.goto(url);
+  await serialPage.waitForFunction(() => !document.querySelector("#serial-connect").disabled);
+  assert.deepEqual(await serialPage.locator("#serial-rate option").allTextContents(),
+    ["50 Hz", "100 Hz", "250 Hz", "333 Hz"]);
+  await serialPage.locator("#serial-baud").selectOption("115200");
+  await serialPage.locator("#serial-rate").selectOption("333");
+  await serialPage.evaluate(() => { serialMock.failOpen = true; });
+  await serialPage.locator("#serial-connect").click();
+  await serialPage.waitForFunction(() => document.querySelector("#serial-status").textContent.includes("Adapter unavailable"));
+  await serialPage.evaluate(() => { serialMock.failOpen = false; });
+  await serialPage.locator("#serial-connect").click();
+  await serialPage.waitForFunction(() => document.querySelector("#serial-status").textContent.startsWith("Verbunden"));
+  await serialPage.waitForTimeout(100);
+  assert.equal(await serialPage.evaluate(() => serialMock.frames.length), 0, "Port connection does not activate RF");
+  assert.equal(await serialPage.evaluate(() => serialMock.opens[0].baudRate), 115200);
+  assert.equal(await serialPage.locator("#serial-baud").isDisabled(), true);
+
+  const external = Buffer.from(bytes);
+  for (const address of [2304, 2304 + 768]) {
+    if (external.toString("ascii", address, address + 4) !== "MDL1") continue;
+    external[address + 20] = 2; // Native model record: external radio output.
+    let crc = 0xffffffff;
+    for (const byte of external.subarray(address, address + 764)) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    external.writeUInt32LE((crc ^ 0xffffffff) >>> 0, address + 764);
+  }
+  await serialPage.locator("#expert-mode").check();
+  await serialPage.locator("#import-file").setInputFiles({
+    name: "external.bin", mimeType: "application/octet-stream", buffer: external,
+  });
+  await serialPage.waitForFunction(() => serialMock.closes === 1 &&
+    document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+  assert.equal(await serialPage.locator("#serial-disconnect").isDisabled(), true,
+    "Loading an EEPROM disconnects hardware before restarting");
+  await serialPage.locator("#serial-connect").click();
+  await serialPage.waitForFunction(() => serialMock.frames.length >= 10);
+  const frame = await serialPage.evaluate(() => serialMock.packets().find(bytes => bytes[2] === 0x16));
+  assert.equal(frame.length, 26, "Real WASM generates CRSF channel frames");
+  assert.equal(frame[0], 0xee);
+  await serialPage.locator("#serial-rate").selectOption("50");
+  const beforeHidden = await serialPage.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    return serialMock.frames.length;
+  });
+  await serialPage.waitForFunction(before => serialMock.frames.length >= before + 5, beforeHidden);
+  await serialPage.evaluate(() => {
+    serialMock.reply(0x14, [40, 42, 99, 5, 0, 0, 0, 0, 0, 0]);
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await serialPage.waitForFunction(() => document.querySelector("#serial-status").textContent.includes("1 Frames, 0 Fehler"));
+  await serialPage.locator('[data-key="5"]').hover();
+  await serialPage.mouse.down();
+  await serialPage.waitForTimeout(900);
+  await serialPage.mouse.up();
+  await serialPage.locator("#lcd").focus();
+  for (const key of ["ArrowDown", "ArrowDown", "Enter", "ArrowDown", "ArrowDown", "ArrowDown", "Enter"]) {
+    await serialPage.keyboard.press(key);
+    await serialPage.waitForTimeout(30);
+  }
+  await serialPage.waitForFunction(() => serialMock.packets().some(frame => frame[2] === 0x28));
+  await serialPage.evaluate(() => {
+    const info = [...new TextEncoder().encode("Mock module"), 0, ...new Array(14).fill(0)];
+    info[info.length - 2] = 1;
+    serialMock.reply(0x29, [0xea, 0xee, ...info]);
+  });
+  await serialPage.waitForFunction(() => document.querySelector("#serial-status").textContent.includes("2 Frames, 0 Fehler"));
+  await serialPage.keyboard.press("Enter");
+  await serialPage.waitForFunction(() => serialMock.packets().some(frame => frame[2] === 0x2c));
+  await serialPage.locator("#serial-disconnect").click();
+  await serialPage.waitForFunction(() => serialMock.closes === 2);
+  const stopped = await serialPage.evaluate(() => serialMock.frames.length);
+  await serialPage.waitForTimeout(80);
+  assert.equal(await serialPage.evaluate(() => serialMock.frames.length), stopped);
+  await serialPage.locator("#serial-connect").click();
+  await serialPage.waitForFunction(() => !document.querySelector("#serial-disconnect").disabled);
+  await serialPage.locator("#profile").selectOption("i6s");
+  await serialPage.waitForFunction(() => serialMock.closes === 3 &&
+    document.querySelector("#profile").value === "i6s" && !document.querySelector("#serial-connect").disabled);
+  await serialPage.locator("#serial-connect").click();
+  await serialPage.waitForFunction(() => !document.querySelector("#serial-disconnect").disabled);
+  await serialPage.evaluate(() => serialMock.input.error(new Error("USB adapter removed")));
+  await serialPage.waitForFunction(() => serialMock.closes === 4 &&
+    document.querySelector("#serial-status").textContent.includes("USB adapter removed"));
+  assert.deepEqual(errors, []);
+  await serialContext.close();
+  console.log("Browser controls, LCD/touch, channels, profiles, persistence and full-duplex Web Serial passed");
 } finally {
   if (browser) await browser.close();
   await new Promise(resolve => server.close(resolve));

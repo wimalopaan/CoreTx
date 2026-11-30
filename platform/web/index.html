@@ -65,6 +65,34 @@
         Ungueltige Ausgaenge werden nicht als letzter gueltiger Wert angezeigt.</p>
     </section>
 
+    <section class="panel" aria-labelledby="serial-heading">
+      <div class="section-heading"><h2 id="serial-heading">CRSF / serielle Schnittstelle</h2></div>
+      <div class="storage-actions">
+        <label for="serial-baud">UART-Baudrate
+          <select id="serial-baud">
+            <option>115200</option><option selected>400000</option><option>416666</option>
+            <option>420000</option><option>921600</option><option>1870000</option>
+            <option>3750000</option><option>5250000</option>
+          </select>
+        </label>
+        <label for="serial-rate">Kanalpaketrate
+          <select id="serial-rate">
+            <option value="50">50 Hz</option><option value="100">100 Hz</option>
+            <option value="250" selected>250 Hz</option><option value="333">333 Hz</option>
+          </select>
+        </label>
+        <button id="serial-connect" type="button" disabled>Port waehlen / verbinden</button>
+        <button id="serial-disconnect" type="button" disabled>Trennen</button>
+      </div>
+      <p id="serial-status" class="hint" role="status">Nicht verbunden.</p>
+      <p class="hint">Full Duplex ueber Web Serial (Chromium, HTTPS oder localhost).
+        Der Port wird im Browserdialog gewaehlt. Zum Senden im Sender das externe Modul aktivieren.
+        Die UART-Baudrate oben gilt fuer den echten Port, unabhaengig von der simulierten UART-Einstellung.
+        Die Kanalpaketrate aendert nicht die Funk-Paketrate des Moduls.
+        Hintergrundbetrieb ohne Echtzeitgarantie; bei Browser-Pause keine Ausgabe.
+        Profilwechsel und Simulator-Neustart trennen die Verbindung.</p>
+    </section>
+
     <section id="analog-panel" class="panel analog-panel" aria-labelledby="analog-heading" hidden>
       <div class="section-heading"><h2 id="analog-heading">Analoge Eingaenge</h2><span class="badge">ADC 0&ndash;4095</span></div>
       <fieldset id="analog-controls" disabled><legend class="sr-only">Analoge Rohwerte</legend><div id="axes" class="axes"></div></fieldset>
@@ -88,7 +116,7 @@
         Speichermangel koennen ihn verlieren lassen. Sichere wichtige Modelle als Datei.</p>
     </section>
   </main>
-  <footer>CoreTX &middot; Native Sender-Firmware im Browser &middot; Keine Verbindung zu einem echten Empfaenger<br>
+  <footer>CoreTX &middot; Native Sender-Firmware im Browser &middot; Optionale CRSF-Hardwareverbindung ueber Web Serial<br>
     <a href="https://github.com/wimalopaan/CoreTx">Quellcode und Lizenz (GPL-2.0-or-later)</a></footer>
 </body>
 </html>

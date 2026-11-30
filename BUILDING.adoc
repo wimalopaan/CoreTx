@@ -156,9 +156,36 @@ and calibrated virtual controls. The i6S supports LCD touch/mouse gestures and
 the real rear-button/pot setup navigation. The i6X offers only its four real
 Up, Down, OK and Back buttons; hold a button for a long press. The i6S helper
 buttons touch only the LCD header and OK/Back footer areas. Keyboard shortcuts
-follow the same profile-specific controls. All RF hardware is simulated.
+follow the same profile-specific controls. The internal RF hardware is simulated;
+the external CRSF output can optionally connect to real hardware through Web Serial.
 Stick centering preferences are saved separately per profile; control positions
 intentionally start neutral.
+
+=== Optional CRSF serial interface
+
+On Chromium-based desktop browsers using HTTPS or `localhost`, *Port waehlen /
+verbinden* opens the browser's port chooser for a local USB-UART adapter such as
+`/dev/ttyUSB0`. No bridge program is required. Use compatible TTL voltage levels,
+cross TX/RX, connect ground and provide the module's required power separately.
+
+The web panel's UART baudrate configures the physical port independently of the
+simulated UART setting in the sender menu. Select 50, 100, 250 or 333 Hz for channel
+packets; this does not change the module's RF packet rate. Enable external RF in
+the virtual sender to transmit. Channels, parameters and MultiSwitch frames use
+the real native protocol code; telemetry and parameter replies feed back into the
+application. Adapter/driver support for the selected baudrate is required.
+
+While connected, a worker clock services firmware and serial traffic independently
+of rendering, including hidden tabs. Firmware and data handoff still run on the
+main thread. Browser throttling/freezing or system sleep can interrupt output;
+there is no real-time guarantee, and missed channel packets are not replayed.
+Hiding the tab releases held controls as before; latched positions are retained.
+Disconnecting, changing profile, restarting the simulator or leaving the page
+closes the connection. Browsers without Web Serial can still run the offline
+simulator. After updating a running simulator, hard-reload the page
+(`Ctrl+Shift+R`) so cached JavaScript and WASM match.
+
+=== Building and running
 
 Build both profiles with Emscripten 7.x, CMake >= 3.30 and Ninja, then serve them
 together over HTTP (not `file://`). These commands use Bash:

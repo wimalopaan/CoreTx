@@ -166,9 +166,39 @@ Runter, OK und Zurueck; Langdruck erfolgt durch Halten. Beim i6S beruehren die
 Zusatzknoepfe ausschliesslich die LCD-Touchleisten Oben, OK und Zurueck.
 Tastaturkuerzel folgen derselben profilgerechten Bedienung.
 Die Ruecktaster SE/SF und die Potis verwenden im Setup dieselbe Navigation
-wie der reale Sender. Die HF-Ausgaenge sind ausschliesslich simuliert.
+wie der reale Sender. Der interne HF-Ausgang bleibt simuliert; der externe
+CRSF-Ausgang kann optional ueber Web Serial mit echter Hardware verbunden werden.
 Die Rueckstelloptionen der Knueppel werden getrennt von Modelldaten pro Profil
 gespeichert; Geberstellungen starten bewusst neutral.
+
+=== Optionale CRSF-Schnittstelle
+
+In einem Chromium-basierten Desktopbrowser unter HTTPS oder `localhost` erlaubt
+*Port waehlen / verbinden* den Zugriff auf einen lokalen USB-UART-Adapter, etwa
+`/dev/ttyUSB0`. Der Browser verlangt eine ausdrueckliche Portfreigabe; ein lokales
+Bridge-Programm ist nicht erforderlich. Der Port muss passende TTL-Pegel bieten,
+TX/RX gekreuzt und Masse verbunden sein; Modulversorgung separat sicherstellen.
+
+UART-Baudrate und Kanalpaketrate sind unabhaengig einstellbar. Fuer den echten
+Port gilt die Baudrate im Web-Panel, nicht die simulierte UART-Einstellung im
+Sendermenue. Die Kanalpaketraten 50, 100, 250 und 333 Hz bestimmen nur den Versand
+zum CRSF-Modul, nicht dessen Funk-Paketrate. Zum Senden muss im simulierten Sender
+das externe Modul aktiviert sein. Kanal-, Parameter- und MultiSwitch-Frames werden
+uebertragen; Telemetrie und Parameterantworten fliessen in die native Anwendung
+zurueck. Nicht jeder Adapter unterstuetzt jede angebotene Baudrate.
+
+Bei bestehender Verbindung treibt ein Worker-Takt die Firmware unabhaengig vom
+Bildaufbau weiter, auch bei verborgenem Tab. Firmware und Datenuebergabe laufen
+weiterhin im Hauptthread; Browser-Drosselung, Einfrieren und Standby koennen die
+Ausgabe unterbrechen. Es gibt keine Echtzeitgarantie. Verpasste Kanalpakete werden
+nicht nachtraeglich gesammelt versendet. Beim Verbergen werden gehaltene
+Bedienelemente wie bisher losgelassen; rastende Geberstellungen bleiben erhalten.
+Trennen, Profilwechsel, Simulator-Neustart und Verlassen der Seite beenden die
+Verbindung. Ohne Web-Serial-Unterstuetzung bleibt der Simulator offline nutzbar.
+Nach einem Update die geoeffnete Seite mit `Strg+Umschalt+R` vollstaendig neu laden,
+damit JavaScript und WASM nicht aus unterschiedlichen Cache-Staenden stammen.
+
+=== Bauen und starten
 
 Mit Emscripten 7.x, CMake >= 3.30 und Ninja beide Profile bauen und gemeinsam
 ueber HTTP ausliefern; direktes Oeffnen per `file://` funktioniert nicht:

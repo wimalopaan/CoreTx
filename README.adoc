@@ -7,7 +7,7 @@ Back up the original firmware and external EEPROM separately.
 Neutral channel output is not a guaranteed motor-off failsafe.
 
 Experimental firmware for the *Flysky FS-i6X and FS-i6S*, based on the STM32F072
-with 128 KiB flash and 16 KiB RAM. Current source firmware version: *9*
+with 128 KiB flash and 16 KiB RAM. Current source firmware version: *10*
 (`coretx/version.hpp`).
 
 == Goals
@@ -59,6 +59,10 @@ With i6X/i6S profiles, physical controls, the real LCD,
 16 output bars and local EEPROM file import/export:
 link:BUILDING.adoc#web-simulator[building and GitHub Pages].
 Simulation runs locally in the browser; model data is not uploaded.
+Optional Web Serial connects the simulator to a real CRSF module, with full-duplex
+telemetry/parameter access, selectable UART baudrate and 50/100/250/333 Hz channel
+packets. Requires Chromium on HTTPS/localhost; background operation is best-effort,
+not real-time. Enable external RF in the virtual sender to transmit.
 
 * *Curves:* four piecewise linear five-point curves for inputs and mixers,
   with editable inner X/all Y coordinates, a point editor and graphical preview.

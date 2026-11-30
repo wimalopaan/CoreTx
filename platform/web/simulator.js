@@ -42,6 +42,78 @@ export function stickCoordinates(clientX, clientY, rect, rightStick) {
   ];
 }
 
+export class CrsfPacketClock {
+  constructor(rate) {
+    if (![50, 100, 250, 333].includes(rate)) throw new Error("Ungueltige CRSF-Paketrate.");
+    this.period = 1000 / rate;
+    this.next = null;
+  }
+
+  due(now) {
+    if (this.next !== null && now < this.next) return false;
+    // Skip missed slots instead of queuing stale channel frames after a browser pause.
+    this.next = this.next === null ? now + this.period :
+      this.next + (Math.floor((now - this.next) / this.period) + 1) * this.period;
+    return true;
+  }
+}
+
+export class SerialLink {
+  constructor(port, receive, onError) {
+    this.port = port;
+    this.receive = receive;
+    this.onError = onError;
+    this.writer = port.writable.getWriter();
+    this.reader = port.readable.getReader();
+    this.busy = false;
+    this.closing = false;
+    this.sent = 0;
+    this.received = 0;
+    this.reading = this.readLoop().catch(error => {
+      if (!this.closing) this.onError(error);
+    });
+  }
+
+  async readLoop() {
+    try {
+      while (!this.closing) {
+        const { value, done } = await this.reader.read();
+        if (done) {
+          if (!this.closing) throw new Error("Serieller Empfang wurde beendet.");
+          break;
+        }
+        this.received += value.length;
+        this.receive(value);
+      }
+    } finally {
+      this.reader.releaseLock();
+      this.reader = null;
+    }
+  }
+
+  write(bytes) {
+    if (this.busy || this.closing) return false;
+    this.busy = true;
+    this.writing = this.writer.write(bytes).then(() => {
+      this.sent += bytes.length;
+    }).catch(error => {
+      if (!this.closing) this.onError(error);
+    }).finally(() => { this.busy = false; });
+    return true;
+  }
+
+  async close() {
+    this.closing = true;
+    const results = await Promise.allSettled([this.reader?.cancel(), this.writer.abort()]);
+    await Promise.all([this.reading, this.writing]);
+    this.writer.releaseLock();
+    const closed = await Promise.allSettled([this.port.close()]);
+    const errors = [...results, ...closed].filter(result => result.status === "rejected");
+    if (errors.length) throw new AggregateError(errors.map(result => result.reason),
+      `Serieller Port konnte nicht sauber geschlossen werden: ${errors.map(result => result.reason.message).join("; ")}`);
+  }
+}
+
 const AXES = [
   ["RH", "Rechter Knueppel horizontal"],
   ["RV", "Rechter Knueppel vertikal"],
@@ -73,6 +145,7 @@ function startBrowser() {
     "channels", "output-state", "run-status", "storage-status", "rf-status", "notice",
     "storage-warning", "fatal", "download", "import-file", "commit-import", "restore",
     "reset", "save-detail",
+    "serial-baud", "serial-rate", "serial-connect", "serial-disconnect", "serial-status",
   ].map(id => [id, $(id)]));
   const context = elements.lcd.getContext("2d", { alpha: false });
   const image = context?.createImageData(128, 64);
@@ -112,6 +185,147 @@ function startBrowser() {
   let failed = false;
   let saveDetail = "";
   let savedEncoded = null;
+  let serialLink = null;
+  let serialOpening = false;
+  let serialClosing = false;
+  let serialGeneration = 0;
+  let serialClock = null;
+  let packetClock = null;
+  let serialMessage = "";
+  const serialSupported = Boolean(navigator.serial && window.isSecureContext);
+
+  function serialStatus() {
+    elements["serial-status"].textContent = !serialSupported
+      ? "Web Serial nicht verfuegbar. Chromium ueber HTTPS oder localhost verwenden."
+      : serialOpening ? "Port wird geoeffnet ..."
+      : serialClosing ? "Port wird geschlossen ..."
+      : serialLink ? `Verbunden / TX ${serialLink.sent} Bytes / RX ${serialLink.received} Bytes ` +
+        `(${module._sim_crsf_received_frames()} Frames, ${module._sim_crsf_receive_errors()} Fehler). ` +
+        (module._sim_output() === 2 ? "Externes Modul aktiv." : "Kanalausgabe aus: externes Modul im Sender waehlen.")
+      : serialMessage || "Nicht verbunden.";
+  }
+
+  async function stopSerial(message = "") {
+    ++serialGeneration;
+    const link = serialLink;
+    serialLink = null;
+    serialClock?.terminate();
+    serialClock = null;
+    lastFrame = null;
+    if (module && initialized) module._sim_crsf_connect(0);
+    if (message) serialMessage = message;
+    if (!link) { updateEnabled(); return; }
+    serialClosing = true;
+    updateEnabled();
+    try {
+      await link.close();
+    } catch (error) {
+      serialMessage = error.message;
+      notice(error.message, true);
+    } finally {
+      serialClosing = false;
+      updateEnabled();
+    }
+  }
+
+  function serialFailure(error) {
+    notice(`CRSF-Verbindung unterbrochen: ${error.message}`, true);
+    void stopSerial(`Verbindungsfehler: ${error.message}`);
+  }
+
+  function receiveSerial(bytes) {
+    for (let offset = 0; offset < bytes.length; offset += 64) {
+      const chunk = bytes.subarray(offset, offset + 64);
+      module.HEAPU8.set(chunk, module._sim_crsf_buffer());
+      if (module._sim_crsf_receive(chunk.length) !== 0) throw new Error("CRSF-Empfang fehlgeschlagen.");
+    }
+  }
+
+  function startSerialClock() {
+    // A worker drives firmware/serial service independently of rendering, including hidden tabs.
+    // Acknowledgements bound pending work if the browser suspends the main thread.
+    const url = URL.createObjectURL(new Blob([
+      "onmessage = () => setTimeout(() => postMessage(0), 1);",
+    ], { type: "text/javascript" }));
+    try {
+      serialClock = new Worker(url);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    serialClock.onerror = event => {
+      event.preventDefault();
+      serialFailure(new Error(event.message || "CRSF-Hintergrundtakt ausgefallen."));
+    };
+    serialClock.onmessage = () => {
+      if (!serialLink || changing || !initialized || failed) return;
+      try {
+        const now = performance.now();
+        advanceFirmware(now);
+        if (module._sim_status() & STATUS.fatal) throw new Error(module.UTF8ToString(module._sim_error()));
+        if (!serialLink.busy) {
+          const bytes = new Uint8Array(128);
+          let length = 0;
+          // Service auxiliary traffic even when every browser tick has a channel packet due.
+          for (const due of packetClock.due(now) ? [1, 0] : [0]) {
+            const size = module._sim_crsf_transmit(due);
+            if (size < 0 || size > 64) throw new Error("Ungueltiger CRSF-Senderahmen.");
+            const pointer = module._sim_crsf_buffer();
+            bytes.set(module.HEAPU8.subarray(pointer, pointer + size), length);
+            length += size;
+          }
+          if (length) serialLink.write(bytes.subarray(0, length));
+        }
+      } catch (error) {
+        fatal(error);
+        return;
+      }
+      serialClock?.postMessage(0);
+    };
+    serialClock.postMessage(0);
+  }
+
+  async function connectSerial() {
+    if (!serialSupported || serialOpening || serialClosing || serialLink || !initialized || failed) return;
+    serialOpening = true;
+    serialMessage = "";
+    const generation = ++serialGeneration;
+    let port = null;
+    let opened = false;
+    updateEnabled();
+    try {
+      port = await navigator.serial.requestPort();
+      if (generation !== serialGeneration) return;
+      const baudRate = Number(elements["serial-baud"].value);
+      await port.open({ baudRate, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
+      opened = true;
+      if (generation !== serialGeneration) {
+        await port.close();
+        opened = false;
+        return;
+      }
+      if (!port.readable || !port.writable) throw new Error("Port bietet keinen Full-Duplex-Datenstrom.");
+      if (module._sim_crsf_connect(baudRate) !== 0) throw new Error("Ungueltige CRSF-Baudrate.");
+      serialLink = new SerialLink(port, receiveSerial, serialFailure);
+      opened = false;
+      packetClock = new CrsfPacketClock(Number(elements["serial-rate"].value));
+      lastFrame = null;
+      startSerialClock();
+    } catch (error) {
+      if (opened) {
+        try { await port.close(); } catch (closeError) {
+          notice(`Portfehler: ${error.message}; Schliessen fehlgeschlagen: ${closeError.message}`, true);
+        }
+      }
+      await stopSerial();
+      if (error.name !== "NotFoundError" || port) {
+        serialMessage = `Verbindung fehlgeschlagen: ${error.message}`;
+        notice(serialMessage, true);
+      }
+    } finally {
+      serialOpening = false;
+      updateEnabled();
+    }
+  }
 
   function notice(text, error = false) {
     elements.notice.textContent = text;
@@ -134,6 +348,7 @@ function startBrowser() {
 
   function fatal(error) {
     failed = true;
+    void stopSerial("Simulator angehalten; CRSF getrennt.");
     stopFrames();
     releaseAll();
     elements.fatal.textContent = `Simulator angehalten: ${error.message || error}. ` +
@@ -154,7 +369,13 @@ function startBrowser() {
     const active = initialized && !changing && !failed;
     elements["native-controls"].disabled = !active;
     elements["analog-controls"].disabled = !active;
-    elements.profile.disabled = changing;
+    const serialTransition = serialOpening || serialClosing;
+    elements.profile.disabled = changing || serialTransition;
+    elements["serial-connect"].disabled = !serialSupported || !active || serialTransition || Boolean(serialLink);
+    elements["serial-disconnect"].disabled = !serialLink;
+    elements["serial-baud"].disabled = serialTransition || Boolean(serialLink);
+    elements["serial-rate"].disabled = serialTransition;
+    serialStatus();
     elements["import-file"].disabled = !module || changing;
     elements.download.disabled = !initialized || changing;
     elements.reset.disabled = !module || changing;
@@ -248,6 +469,7 @@ function startBrowser() {
   }
 
   function startEEPROM(bytes, asStaged = false) {
+    void stopSerial("Simulator neu gestartet; CRSF getrennt.");
     stopFrames();
     releaseAll();
     initialized = false;
@@ -278,6 +500,7 @@ function startBrowser() {
     if (changing || (!first && nextProfile === profile)) return;
     if (!first && !allowDiscard("Senderprofil wechseln")) return;
     changing = true;
+    await stopSerial("Senderprofil gewechselt; CRSF getrennt.");
     releaseAll();
     stopFrames();
     updateEnabled();
@@ -288,6 +511,10 @@ function startBrowser() {
       for (const name of ["_sim_init", "_sim_step", "_sim_analog_count", "_sim_set_analog", "_sim_set_switch", "_sim_digital_inputs",
         "_sim_key", "_sim_trim", "_sim_touch", "_sim_eeprom", "_sim_revision", "_sim_busy",
         "_sim_status", "_sim_lcd", "_sim_channels", "_sim_error", "_sim_output", "UTF8ToString"]) {
+        if (typeof nextModule[name] !== "function") throw new Error(`WASM-Export fehlt: ${name}`);
+      }
+      for (const name of ["_sim_crsf_buffer", "_sim_crsf_connect", "_sim_crsf_receive", "_sim_crsf_transmit",
+        "_sim_crsf_received_frames", "_sim_crsf_receive_errors"]) {
         if (typeof nextModule[name] !== "function") throw new Error(`WASM-Export fehlt: ${name}`);
       }
       const stored = readStored(nextProfile);
@@ -944,17 +1171,24 @@ function startBrowser() {
     elements["storage-status"].textContent = storageState;
     elements["storage-status"].dataset.warning = String(isBusy || dirty || Boolean(persistentWarning));
     const output = module._sim_output();
-    elements["rf-status"].textContent = `RF simuliert: ${output === 1 ? "intern" : output === 2 ? "extern" : "AUS"} / kein Funk`;
+    elements["rf-status"].textContent = serialLink
+      ? `CRSF-Hardware verbunden / ${output === 2 ? "extern aktiv" : "externe Ausgabe AUS"}`
+      : `RF simuliert: ${output === 1 ? "intern" : output === 2 ? "extern" : "AUS"} / kein Funk`;
     updateEnabled();
+  }
+
+  function advanceFirmware(now) {
+    const elapsed = lastFrame === null ? 0 : Math.min(Math.floor(now - lastFrame), 100);
+    if (lastFrame === null || now - lastFrame > 100) lastFrame = now;
+    else lastFrame += elapsed;
+    if (elapsed) module._sim_step(elapsed);
   }
 
   function tick(now) {
     frame = null;
     if (document.hidden || changing || !initialized || failed) return;
     try {
-      const elapsed = lastFrame === null ? 0 : clamp(Math.round(now - lastFrame), 0, 50);
-      lastFrame = now;
-      if (elapsed) module._sim_step(elapsed);
+      if (!serialLink) advanceFirmware(now);
       render();
       const revision = module._sim_revision();
       if (revision !== observedRevision) {
@@ -970,7 +1204,7 @@ function startBrowser() {
   }
 
   function startFrames() {
-    lastFrame = null;
+    if (!serialLink) lastFrame = null;
     if (frame === null && initialized && !changing && !document.hidden && !failed) {
       frame = requestAnimationFrame(tick);
     }
@@ -979,7 +1213,7 @@ function startBrowser() {
   function stopFrames() {
     if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
-    lastFrame = null;
+    if (!serialLink) lastFrame = null;
   }
 
   function endTouch(cancel = false) {
@@ -1149,6 +1383,15 @@ function startBrowser() {
     } catch (error) { fatal(error); }
   });
 
+  elements["serial-connect"].addEventListener("click", connectSerial);
+  elements["serial-disconnect"].addEventListener("click", () => { void stopSerial("Verbindung getrennt."); });
+  elements["serial-rate"].addEventListener("change", () => {
+    packetClock = new CrsfPacketClock(Number(elements["serial-rate"].value));
+  });
+  navigator.serial?.addEventListener("disconnect", event => {
+    if (event.target === serialLink?.port) serialFailure(new Error("USB-UART-Adapter entfernt."));
+  });
+
   window.addEventListener("blur", releaseAll);
   window.addEventListener("storage", event => {
     if (event.storageArea === localStorage &&
@@ -1165,7 +1408,11 @@ function startBrowser() {
       if (initialized && !busy() && isDirty()) save(performance.now());
     } else startFrames();
   });
-  window.addEventListener("pagehide", () => { releaseAll(); stopFrames(); });
+  window.addEventListener("pagehide", () => {
+    void stopSerial("Seite verlassen; CRSF getrennt.");
+    releaseAll();
+    stopFrames();
+  });
   window.addEventListener("pageshow", startFrames);
   window.addEventListener("beforeunload", event => {
     if (initialized && !busy() && !staged && !protectedStorage) save(performance.now());

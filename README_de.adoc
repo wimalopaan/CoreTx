@@ -7,7 +7,7 @@ Originalfirmware und externes EEPROM getrennt sichern.
 Neutrale Kanalausgabe ist kein garantierter Motor-Aus-Failsafe.
 
 Experimentelle Firmware für *Flysky FS-i6X und FS-i6S* mit STM32F072,
-128 KiB Flash und 16 KiB RAM. Aktuelle Firmwareversion im Quellcode: *9*
+128 KiB Flash und 16 KiB RAM. Aktuelle Firmwareversion im Quellcode: *10*
 (`coretx/version.hpp`).
 
 == Ziele
@@ -59,6 +59,10 @@ Mit i6X-/i6S-Profilen, Geberpanel, echtem LCD, 16 Kanalbalken
 und lokalem EEPROM-Dateiimport/-export:
 link:BUILDING_de.adoc#web-simulator[Bauen und GitHub Pages].
 Die Berechnung erfolgt lokal im Browser; Modelldaten werden nicht hochgeladen.
+Optional verbindet Web Serial den Simulator mit einem echten CRSF-Modul:
+Full Duplex fuer Telemetrie/Parameter, waehlbare UART-Baudrate und Kanalpakete mit
+50/100/250/333 Hz. Chromium unter HTTPS/localhost erforderlich; Hintergrundbetrieb
+ohne Echtzeitgarantie. Zum Senden externe HF im virtuellen Sender aktivieren.
 
 * *Kurven:* vier stückweise lineare 5-Punkt-Kurven für Inputs und Mixer,
   mit bearbeitbaren inneren X-/allen Y-Werten, Punkteditor und grafischer Vorschau.
