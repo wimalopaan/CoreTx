@@ -70,6 +70,81 @@ export function firmwareURLs(profile, manifest, baseURL) {
   return { javascript: javascript.href, wasm: wasm.href };
 }
 
+export function gamepadAnalog(value, inverted, deadzone, trigger = false) {
+  if (!Number.isFinite(value) || !Number.isFinite(deadzone) || deadzone < 0 || deadzone > 0.4) {
+    throw new Error("Ungueltiger Gamepad-Achsenwert oder Totzone.");
+  }
+  let axis = trigger ? clamp(value, 0, 1) * 2 - 1 : clamp(value, -1, 1);
+  if (!trigger) axis = Math.abs(axis) <= deadzone ? 0 :
+    Math.sign(axis) * (Math.abs(axis) - deadzone) / (1 - deadzone);
+  return Math.round(((inverted ? -axis : axis) + 1) * 4095 / 2);
+}
+
+export function defaultGamepadSettings() {
+  return {
+    device: "",
+    deadzone: 0.05,
+    axes: AXES.map((_, index) => ({
+      source: ["axis:2", "axis:3", "axis:1", "axis:0", "button:6", "button:7"][index] || "none",
+      inverted: index === 0 || index === 2,
+    })),
+    buttons: [0, 1, 4, 5, 12, 13, 9, 8].map((source, index) => ({
+      source, mode: index === 1 || index === 2 ? "toggle" : "hold",
+    })),
+  };
+}
+
+export function validateGamepadSettings(value) {
+  const validSource = source => typeof source === "string" &&
+    /^(none|(?:axis|button):(?:0|[1-9][0-9]{0,2}))$/.test(source);
+  if (!value || typeof value.device !== "string" || value.device.length > 512 ||
+      !Number.isFinite(value.deadzone) || value.deadzone < 0 || value.deadzone > 0.4 ||
+      !Array.isArray(value.axes) || value.axes.length !== AXES.length ||
+      value.axes.some(axis => !axis || !validSource(axis.source) || typeof axis.inverted !== "boolean") ||
+      !Array.isArray(value.buttons) || value.buttons.length !== 8 ||
+      value.buttons.some((button, index) => !button || !Number.isInteger(button.source) ||
+        button.source < -1 || button.source > 999 ||
+        !["hold", "toggle"].includes(button.mode) || (index >= 4 && button.mode !== "hold"))) {
+    throw new Error("Ungueltige Gamepad-Zuordnung.");
+  }
+  return {
+    device: value.device, deadzone: value.deadzone,
+    axes: value.axes.map(axis => ({ source: axis.source, inverted: axis.inverted })),
+    buttons: value.buttons.map(button => ({ source: button.source, mode: button.mode })),
+  };
+}
+
+export class GamepadInput {
+  constructor(settings, pad, positions = [0, 0, 0, 0]) {
+    this.settings = validateGamepadSettings(settings);
+    this.previous = pad.buttons.map(button => button.pressed || button.value > 0.5);
+    this.positions = positions.slice(0, 4);
+  }
+
+  sample(pad) {
+    if (!pad || pad.connected === false) throw new Error("Controller wurde getrennt.");
+    const analogs = this.settings.axes.map(({ source, inverted }) => {
+      if (source === "none") return null;
+      const [kind, index] = source.split(":");
+      const value = kind === "axis" ? pad.axes[Number(index)] : pad.buttons[Number(index)]?.value;
+      if (!Number.isFinite(value)) throw new Error(`Gamepad-Eingang ${source} fehlt oder ist ungueltig.`);
+      return gamepadAnalog(value, inverted, this.settings.deadzone, kind === "button");
+    });
+    const pressed = pad.buttons.map(button => button.pressed || button.value > 0.5);
+    const buttons = this.settings.buttons.map(({ source, mode }, index) => {
+      if (source === -1) return null;
+      if (typeof pressed[source] !== "boolean") throw new Error(`Gamepad-Taste ${source} fehlt.`);
+      const down = pressed[source];
+      if (index >= 4) return down;
+      if (mode === "hold") this.positions[index] = down ? 2 : 0;
+      else if (down && !this.previous[source]) this.positions[index] = this.positions[index] === 2 ? 0 : 2;
+      return this.positions[index];
+    });
+    this.previous = pressed;
+    return { analogs, buttons };
+  }
+}
+
 export class SerialLink {
   constructor(port, receive, onError) {
     this.port = port;
@@ -144,6 +219,10 @@ const DIGITAL_NAMES = { i6x: ["SE", "SF"], i6s: ["SG", "SH", "SN", "SO", "SP"] }
 const STATUS = { loaded: 1, editable: 2, valid: 4, busy: 8, recovery: 16, off: 32, fatal: 64 };
 const STORAGE_PREFIX = "coretx.simulator.eeprom.v1.";
 const SETTINGS_PREFIX = "coretx.simulator.controls.v1.";
+const GAMEPAD_PREFIX = "coretx.simulator.gamepad.v1.";
+const GAMEPAD_NAV_KEYS = ["ArrowUp", "ArrowDown", "Enter", "Escape"];
+const GAMEPAD_BUTTON_NAMES = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Start",
+  "L-Stick", "R-Stick", "D-Pad hoch", "D-Pad runter", "D-Pad links", "D-Pad rechts", "Xbox"];
 
 if (typeof document !== "undefined") startBrowser();
 
@@ -158,6 +237,9 @@ function startBrowser() {
     "storage-warning", "fatal", "download", "import-file", "commit-import", "restore",
     "reset", "save-detail",
     "serial-baud", "serial-rate", "serial-connect", "serial-disconnect", "serial-status",
+    "gamepad-device", "gamepad-enable", "gamepad-disable", "gamepad-config",
+    "gamepad-deadzone", "gamepad-defaults", "gamepad-axes", "gamepad-buttons",
+    "gamepad-status", "gamepad-preview",
   ].map(id => [id, $(id)]));
   const context = elements.lcd.getContext("2d", { alpha: false });
   const image = context?.createImageData(128, 64);
@@ -168,6 +250,7 @@ function startBrowser() {
   const axisViews = [];
   const stickViews = [];
   const potViews = [];
+  const switchViews = new Map();
   let digitalSwitches = null;
   let digitalModes = -1;
   let digitalPushes = [];
@@ -205,6 +288,221 @@ function startBrowser() {
   let packetClock = null;
   let serialMessage = "";
   const serialSupported = Boolean(navigator.serial && window.isSecureContext);
+  let gamepadSettings = defaultGamepadSettings();
+  let gamepadActive = null;
+  let gamepadBefore = null;
+  let gamepadDevices = [];
+  let gamepadSignature = "";
+  let gamepadMessage = "";
+  let gamepadScanAt = 0;
+  let gamepadReadFailed = false;
+  const gamepadSupported = typeof navigator.getGamepads === "function";
+
+  function readGamepads() {
+    if (!gamepadSupported || gamepadReadFailed) return [];
+    try {
+      return Array.from(navigator.getGamepads()).filter(pad => pad?.connected);
+    } catch (error) {
+      gamepadReadFailed = true;
+      gamepadMessage = `Gamepad-Zugriff fehlgeschlagen: ${error.message}`;
+      stopGamepad(gamepadMessage);
+      notice(gamepadMessage, true);
+      return [];
+    }
+  }
+
+  function selectedGamepad() {
+    return gamepadDevices.find(pad => String(pad.index) === elements["gamepad-device"].value);
+  }
+
+  function gamepadStatus() {
+    elements["gamepad-status"].textContent = !gamepadSupported ? "Gamepad API nicht verfuegbar."
+      : gamepadActive ? "Gamepad aktiv / nur bei sichtbarem, fokussiertem Simulator."
+      : gamepadMessage || (gamepadDevices.length ? "Controller bereit. Zuordnung pruefen und bewusst aktivieren."
+        : "Kein Controller erkannt. Per USB anschliessen und eine Taste druecken.");
+    elements["gamepad-enable"].disabled = !initialized || changing || failed || !selectedGamepad() ||
+      Boolean(gamepadActive) || gamepadReadFailed;
+    elements["gamepad-disable"].disabled = !gamepadActive;
+    elements["gamepad-device"].disabled = Boolean(gamepadActive) || !gamepadDevices.length;
+    elements["gamepad-config"].disabled = Boolean(gamepadActive);
+    for (let index = 0; index < 4; ++index) {
+      const view = switchViews.get(index);
+      if (view) view.button.disabled = Boolean(gamepadActive && gamepadSettings.buttons[index].source !== -1);
+    }
+  }
+
+  function saveGamepadSettings() {
+    try {
+      localStorage.setItem(GAMEPAD_PREFIX + profile, JSON.stringify(gamepadSettings));
+    } catch (error) {
+      notice(`Gamepad-Zuordnung nur fuer diese Sitzung: Speichern fehlgeschlagen: ${error.message}`, true);
+    }
+  }
+
+  function loadGamepadSettings() {
+    gamepadSettings = defaultGamepadSettings();
+    try {
+      const encoded = localStorage.getItem(GAMEPAD_PREFIX + profile);
+      if (encoded !== null) gamepadSettings = validateGamepadSettings(JSON.parse(encoded));
+    } catch (error) {
+      notice(`Gamepad-Zuordnung nicht lesbar: ${error.message}. Standardbelegung ist aktiv.`, true);
+    }
+    gamepadMessage = "";
+    refreshGamepads(true);
+  }
+
+  function buildGamepadMapping() {
+    const pad = selectedGamepad();
+    const buttonName = index => `${index}: ${pad?.mapping === "standard" ? GAMEPAD_BUTTON_NAMES[index] || "Taste" : "Taste"}`;
+    const buttonOptions = [["-1", "Aus"],
+      ...Array.from({ length: pad?.buttons.length || 17 }, (_, index) => [String(index), buttonName(index)])];
+    const axisOptions = [["none", "Aus"],
+      ...Array.from({ length: pad?.axes.length || 4 }, (_, index) => [`axis:${index}`, `Achse ${index}`]),
+      ...buttonOptions.slice(1).map(([index, label]) => [`button:${index}`, `Taste ${label}`])];
+    function select(label, options, value, change) {
+      const input = document.createElement("select");
+      input.setAttribute("aria-label", label);
+      if (!options.some(([key]) => key === value)) options = [...options, [value, `${value} (nicht vorhanden)`]];
+      for (const [key, text] of options) input.add(new Option(text, key));
+      input.value = value;
+      input.addEventListener("change", () => { change(input.value); saveGamepadSettings(); });
+      return input;
+    }
+    elements["gamepad-deadzone"].value = Math.round(gamepadSettings.deadzone * 100);
+    elements["gamepad-axes"].replaceChildren();
+    gamepadSettings.axes.slice(0, analogCount).forEach((mapping, index) => {
+      const row = document.createElement("div");
+      row.className = "gamepad-row";
+      const name = document.createElement("span");
+      name.textContent = AXES[index][0];
+      const source = select(`Gamepad ${name.textContent} Quelle`, axisOptions, mapping.source,
+        value => { mapping.source = value; });
+      const label = document.createElement("label");
+      const inverted = document.createElement("input");
+      inverted.type = "checkbox";
+      inverted.checked = mapping.inverted;
+      inverted.setAttribute("aria-label", `Gamepad ${name.textContent} invertieren`);
+      inverted.addEventListener("change", () => {
+        mapping.inverted = inverted.checked;
+        saveGamepadSettings();
+      });
+      label.append(inverted, " Invertieren");
+      row.append(name, source, label);
+      elements["gamepad-axes"].append(row);
+    });
+    elements["gamepad-buttons"].replaceChildren();
+    ["SA", "SB", "SC", "SD", "Hoch", "Runter", "OK", "Zurueck"].forEach((name, index) => {
+      if (profile === "i6s" && index === 5) return;
+      const mapping = gamepadSettings.buttons[index];
+      const row = document.createElement("div");
+      row.className = "gamepad-row";
+      const caption = document.createElement("span");
+      caption.textContent = name;
+      const source = select(`Gamepad ${name} Taste`, buttonOptions, String(mapping.source),
+        value => { mapping.source = Number(value); });
+      row.append(caption, source);
+      if (index < 4) row.append(select(`Gamepad ${name} Verhalten`, [["hold", "Halten"], ["toggle", "Umschalten"]],
+        mapping.mode, value => { mapping.mode = value; }));
+      elements["gamepad-buttons"].append(row);
+    });
+  }
+
+  function refreshGamepads(force = false) {
+    gamepadDevices = readGamepads();
+    const signature = JSON.stringify(gamepadDevices.map(pad => [pad.index, pad.id, pad.axes.length, pad.buttons.length]));
+    if (force || signature !== gamepadSignature) {
+      gamepadSignature = signature;
+      const previous = selectedGamepad();
+      elements["gamepad-device"].replaceChildren();
+      for (const pad of gamepadDevices) elements["gamepad-device"].add(new Option(pad.id, String(pad.index)));
+      const selected = (previous?.id === gamepadSettings.device ? previous : null) ||
+        gamepadDevices.find(pad => pad.id === gamepadSettings.device) || previous || gamepadDevices[0];
+      if (selected) elements["gamepad-device"].value = String(selected.index);
+      buildGamepadMapping();
+    }
+    const pad = selectedGamepad();
+    elements["gamepad-preview"].textContent = pad
+      ? `Achsen: ${pad.axes.map((value, index) => `${index}: ${Math.round(value * 100)}%`).join(" / ")}. ` +
+        `Tasten: ${pad.buttons.flatMap((button, index) => button.pressed || button.value > 0.01
+          ? [`${index}: ${Math.round(button.value * 100)}%`] : []).join(", ") || "keine"}.`
+      : "";
+    gamepadStatus();
+  }
+
+  function stopGamepad(message) {
+    const active = gamepadActive;
+    gamepadActive = null;
+    if (message && active) gamepadMessage = message;
+    if (active) {
+      if (serialLink || serialOpening) void stopSerial("Gamepad deaktiviert; CRSF getrennt.");
+      if (profile === "i6s" && touch && holds.get(touch.id)?.sources.has("gamepad")) endTouch(true);
+      for (const key of GAMEPAD_NAV_KEYS) {
+        const control = navigationKeys.get(key);
+        if (control) setHold(control.id, "gamepad", false, control.setter);
+      }
+      gamepadSettings.axes.forEach((mapping, index) => {
+        if (mapping.source !== "none") setAnalog(index, gamepadBefore.analogs[index]);
+      });
+      gamepadSettings.buttons.slice(0, 4).forEach((mapping, index) => {
+        if (mapping.source !== -1) setSwitch(index, gamepadBefore.switches[index]);
+      });
+      gamepadBefore = null;
+    }
+    gamepadStatus();
+  }
+
+  function activateGamepad() {
+    if (!initialized || changing || failed || document.hidden || !document.hasFocus()) return;
+    refreshGamepads();
+    const pad = selectedGamepad();
+    if (!pad) return;
+    try {
+      if (pad.buttons.some(button => button.pressed || button.value > 0.5)) {
+        throw new Error("Zum Aktivieren alle Controller-Tasten und Trigger loslassen.");
+      }
+      const settings = validateGamepadSettings(gamepadSettings);
+      if (profile === "i6s") settings.buttons[5].source = -1;
+      settings.axes.slice(analogCount).forEach(mapping => { mapping.source = "none"; });
+      const input = new GamepadInput(settings, pad, Array.from(switches));
+      input.sample(pad);
+      releaseAll();
+      gamepadBefore = { analogs: analogs.slice(), switches: switches.slice() };
+      gamepadSettings.device = pad.id;
+      gamepadActive = { input, index: pad.index, id: pad.id };
+      saveGamepadSettings();
+      gamepadStatus();
+    } catch (error) {
+      gamepadMessage = `Gamepad nicht aktiviert: ${error.message}`;
+      notice(gamepadMessage, true);
+      gamepadStatus();
+    }
+  }
+
+  function sampleGamepad() {
+    if (!gamepadActive) return;
+    if (document.hidden || !document.hasFocus()) {
+      stopGamepad("Fokus verloren. Gamepad bewusst erneut aktivieren.");
+      return;
+    }
+    try {
+      const pad = readGamepads().find(pad => pad.index === gamepadActive?.index && pad.id === gamepadActive.id);
+      const sample = gamepadActive?.input.sample(pad);
+      if (!sample) return;
+      sample.analogs.forEach((value, index) => {
+        if (value !== null && analogs[index] !== value) setAnalog(index, value, true);
+      });
+      sample.buttons.slice(0, 4).forEach((value, index) => {
+        if (value !== null && switches[index] !== value) setSwitch(index, value, true);
+      });
+      GAMEPAD_NAV_KEYS.forEach((key, index) => {
+        const control = navigationKeys.get(key);
+        if (control) setHold(control.id, "gamepad", Boolean(sample.buttons[index + 4]), control.setter);
+      });
+    } catch (error) {
+      stopGamepad(error.message);
+      notice(`Gamepad deaktiviert: ${error.message}`, true);
+    }
+  }
 
   function serialStatus() {
     elements["serial-status"].textContent = !serialSupported
@@ -273,6 +571,7 @@ function startBrowser() {
       try {
         const now = performance.now();
         advanceFirmware(now);
+        if (!serialLink) return;
         if (module._sim_status() & STATUS.fatal) throw new Error(module.UTF8ToString(module._sim_error()));
         if (!serialLink.busy) {
           const bytes = new Uint8Array(128);
@@ -298,6 +597,7 @@ function startBrowser() {
 
   async function connectSerial() {
     if (!serialSupported || serialOpening || serialClosing || serialLink || !initialized || failed) return;
+    stopGamepad("Fuer die Portwahl deaktiviert. Danach Gamepad wieder aktivieren.");
     serialOpening = true;
     serialMessage = "";
     const generation = ++serialGeneration;
@@ -360,6 +660,7 @@ function startBrowser() {
 
   function fatal(error) {
     failed = true;
+    stopGamepad("Simulator angehalten; Gamepad deaktiviert.");
     void stopSerial("Simulator angehalten; CRSF getrennt.");
     stopFrames();
     releaseAll();
@@ -388,6 +689,7 @@ function startBrowser() {
     elements["serial-baud"].disabled = serialTransition || Boolean(serialLink);
     elements["serial-rate"].disabled = serialTransition;
     serialStatus();
+    gamepadStatus();
     elements["import-file"].disabled = !module || changing;
     elements.download.disabled = !initialized || changing;
     elements.reset.disabled = !module || changing;
@@ -481,6 +783,7 @@ function startBrowser() {
   }
 
   function startEEPROM(bytes, asStaged = false) {
+    stopGamepad("Simulator neu gestartet; Gamepad erneut aktivieren.");
     void stopSerial("Simulator neu gestartet; CRSF getrennt.");
     stopFrames();
     releaseAll();
@@ -512,6 +815,7 @@ function startBrowser() {
     if (changing || (!first && nextProfile === profile)) return;
     if (!first && !allowDiscard("Senderprofil wechseln")) return;
     changing = true;
+    stopGamepad("Senderprofil gewechselt; Gamepad erneut aktivieren.");
     await stopSerial("Senderprofil gewechselt; CRSF getrennt.");
     releaseAll();
     stopFrames();
@@ -564,6 +868,7 @@ function startBrowser() {
       changing = false;
       notice("");
       loadControlSettings();
+      loadGamepadSettings();
       if (stored.error) {
         elements["run-status"].textContent = "Browser-EEPROM beschaedigt: Start gesperrt";
         detail("Keine Daten wurden verworfen. Importieren oder leeren Teststand starten.");
@@ -596,7 +901,8 @@ function startBrowser() {
     return true;
   }
 
-  function setAnalog(index, value) {
+  function setAnalog(index, value, fromGamepad = false) {
+    if (gamepadActive && !fromGamepad && gamepadSettings.axes[index].source !== "none") return;
     if (!Number.isFinite(value)) return;
     analogs[index] = clamp(Math.round(value), 0, 4095);
     const view = axisViews[index];
@@ -607,6 +913,13 @@ function startBrowser() {
     updateStickPositions();
     potViews[index]?.update(analogs[index]);
     if (index < analogCount) nativeCall(() => module._sim_set_analog(index, analogs[index]));
+  }
+
+  function setSwitch(index, position, fromGamepad = false) {
+    if (gamepadActive && !fromGamepad && gamepadSettings.buttons[index].source !== -1) return;
+    switches[index] = position;
+    switchViews.get(index)?.update(position);
+    nativeCall(() => module._sim_set_switch(index, position));
   }
 
   function updateStickPositions() {
@@ -823,10 +1136,14 @@ function startBrowser() {
     button.title = `${threeWay ? 3 : 2} Stellungen; mit Klick, Enter oder Leertaste umschalten.`;
     const positions = threeWay ? [0, 1, 2] : [0, 2];
     let current = initial;
+    const update = value => {
+      current = value;
+      button.dataset.position = String(value);
+      position.textContent = ["Oben", "Mitte", "Unten"][value];
+    };
+    switchViews.set(id, { button, update });
     button.addEventListener("click", () => {
-      current = positions[(positions.indexOf(current) + 1) % positions.length];
-      button.dataset.position = String(current);
-      position.textContent = ["Oben", "Mitte", "Unten"][current];
+      update(positions[(positions.indexOf(current) + 1) % positions.length]);
       change(current);
     });
     label.append(caption, button, position);
@@ -1010,6 +1327,7 @@ function startBrowser() {
       pointerReleases.delete(release);
     }
     dynamicReleases.clear();
+    switchViews.clear();
     elements.switches.replaceChildren();
     buildPots();
     axisViews.forEach((view, index) => { if (view) view.row.hidden = index >= analogCount; });
@@ -1064,10 +1382,7 @@ function startBrowser() {
     }
     ["SA", "SB", "SC", "SD"].forEach((name, index) => {
       const threeWay = index === 2 || (index === 1 && profile === "i6s");
-      elements.switches.append(buildSwitch(name, index, threeWay, 0, position => {
-        switches[index] = position;
-        nativeCall(() => module._sim_set_switch(index, position));
-      }));
+      elements.switches.append(buildSwitch(name, index, threeWay, 0, position => setSwitch(index, position)));
     });
     digitalSwitches = document.createElement("div");
     digitalSwitches.className = "digital-switches";
@@ -1195,6 +1510,7 @@ function startBrowser() {
   }
 
   function advanceFirmware(now) {
+    sampleGamepad();
     const elapsed = lastFrame === null ? 0 : Math.min(Math.floor(now - lastFrame), 100);
     if (lastFrame === null || now - lastFrame > 100) lastFrame = now;
     else lastFrame += elapsed;
@@ -1206,6 +1522,10 @@ function startBrowser() {
     if (document.hidden || changing || !initialized || failed) return;
     try {
       if (!serialLink) advanceFirmware(now);
+      if (now >= gamepadScanAt) {
+        gamepadScanAt = now + 100;
+        refreshGamepads();
+      }
       render();
       const revision = module._sim_revision();
       if (revision !== observedRevision) {
@@ -1409,7 +1729,43 @@ function startBrowser() {
     if (event.target === serialLink?.port) serialFailure(new Error("USB-UART-Adapter entfernt."));
   });
 
-  window.addEventListener("blur", releaseAll);
+  elements["gamepad-enable"].addEventListener("click", activateGamepad);
+  elements["gamepad-disable"].addEventListener("click", () => stopGamepad("Gamepad deaktiviert; manuelle Eingaben aktiv."));
+  elements["gamepad-device"].addEventListener("change", () => {
+    gamepadSettings.device = selectedGamepad()?.id || "";
+    gamepadMessage = "";
+    saveGamepadSettings();
+    buildGamepadMapping();
+    gamepadStatus();
+  });
+  elements["gamepad-deadzone"].addEventListener("change", () => {
+    const input = elements["gamepad-deadzone"];
+    if (!input.checkValidity() || input.value === "") {
+      notice("Gamepad-Totzone muss zwischen 0 und 40 Prozent liegen.", true);
+      input.value = Math.round(gamepadSettings.deadzone * 100);
+      return;
+    }
+    gamepadSettings.deadzone = Number(input.value) / 100;
+    saveGamepadSettings();
+  });
+  elements["gamepad-defaults"].addEventListener("click", () => {
+    gamepadSettings = defaultGamepadSettings();
+    gamepadSettings.device = selectedGamepad()?.id || "";
+    saveGamepadSettings();
+    buildGamepadMapping();
+  });
+  window.addEventListener("gamepadconnected", () => {
+    if (!gamepadActive) gamepadMessage = "";
+    refreshGamepads(true);
+  });
+  window.addEventListener("gamepaddisconnected", event => {
+    if (event.gamepad.index === gamepadActive?.index) stopGamepad("Controller wurde getrennt. Erneut verbinden und aktivieren.");
+    refreshGamepads(true);
+  });
+  window.addEventListener("blur", () => {
+    stopGamepad("Fokus verloren. Gamepad bewusst erneut aktivieren.");
+    releaseAll();
+  });
   window.addEventListener("storage", event => {
     if (event.storageArea === localStorage &&
       (event.key === STORAGE_PREFIX + profile || event.key === null)) {
@@ -1420,12 +1776,14 @@ function startBrowser() {
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
+      stopGamepad("Tab verborgen. Gamepad bewusst erneut aktivieren.");
       releaseAll();
       stopFrames();
       if (initialized && !busy() && isDirty()) save(performance.now());
     } else startFrames();
   });
   window.addEventListener("pagehide", () => {
+    stopGamepad("Seite verlassen; Gamepad deaktiviert.");
     void stopSerial("Seite verlassen; CRSF getrennt.");
     releaseAll();
     stopFrames();

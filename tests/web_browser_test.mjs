@@ -334,6 +334,15 @@ try {
   const serialContext = await browser.newContext();
   await serialContext.addInitScript(({ storageKey, eeprom }) => {
     localStorage.setItem(storageKey, eeprom);
+    const pad = window.gamepadMock = {
+      id: "Xbox test controller", index: 0, connected: true, mapping: "standard",
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+    };
+    window.gamepadMocks = [pad];
+    Object.defineProperty(navigator, "getGamepads", {
+      value: () => gamepadMocks.map(pad => pad.connected ? pad : null),
+    });
     const mock = window.serialMock = { frames: [], opens: [], closes: 0 };
     mock.packets = () => mock.frames.flatMap(bytes => {
       const packets = [];
@@ -463,9 +472,136 @@ try {
   await serialPage.evaluate(() => serialMock.input.error(new Error("USB adapter removed")));
   await serialPage.waitForFunction(() => serialMock.closes === 4 &&
     document.querySelector("#serial-status").textContent.includes("USB adapter removed"));
+
+  await serialPage.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+  await serialPage.waitForFunction(() => !document.querySelector("#gamepad-enable").disabled);
+  assert.equal(await serialPage.locator("#gamepad-disable").isDisabled(), true);
+  await serialPage.evaluate(() => { gamepadMock.axes[2] = 1; });
+  await serialPage.waitForTimeout(80);
+  assert.equal(await serialPage.locator(".channel-value").first().textContent(), "0.0%",
+    "Detecting a controller does not activate it");
+  await serialPage.locator("#gamepad-enable").click();
+  await serialPage.evaluate(() => { gamepadMock.axes = [1, -1, 1, -1]; });
+  await serialPage.waitForFunction(() => [...document.querySelectorAll(".channel-value")].slice(0, 4)
+    .every(value => value.textContent === "+100.0%"));
+  await serialPage.evaluate(() => { gamepadMock.axes = [0.02, -0.02, 0.02, -0.02]; });
+  await serialPage.waitForFunction(() => [...document.querySelectorAll(".channel-value")].slice(0, 4)
+    .every(value => value.textContent === "0.0%"));
+  await serialPage.locator("#gamepad-disable").click();
+  await serialPage.locator(".gamepad-panel summary").click();
+  await serialPage.getByRole("combobox", { name: "Gamepad RH Quelle", exact: true }).selectOption("axis:0");
+  await serialPage.getByRole("checkbox", { name: "Gamepad RH invertieren", exact: true }).uncheck();
+  await serialPage.getByRole("combobox", { name: "Gamepad SB Taste", exact: true }).selectOption("-1");
+  await serialPage.getByRole("combobox", { name: "Gamepad SC Taste", exact: true }).selectOption("2");
+  await serialPage.locator("#gamepad-deadzone").fill("10");
+  await serialPage.locator("#gamepad-deadzone").press("Tab");
+  assert.equal(await serialPage.getByRole("combobox", { name: "Gamepad Runter Taste", exact: true }).count(), 0,
+    "i6S gamepad navigation has no synthetic Down key");
+  await serialPage.locator("#gamepad-enable").click();
+  assert.equal(await serialPage.getByRole("button", { name: "Schalter SA", exact: true }).isDisabled(), true);
+  assert.equal(await serialPage.getByRole("button", { name: "Schalter SB", exact: true }).isEnabled(), true);
+  await serialPage.evaluate(() => {
+    gamepadMock.axes[0] = 0.55;
+    gamepadMock.buttons[0] = { pressed: true, value: 1 };
+    gamepadMock.buttons[2] = { pressed: true, value: 1 };
+  });
+  await serialPage.waitForFunction(() => {
+    const percent = parseFloat(document.querySelector(".channel-value").textContent);
+    return percent < -49 && percent > -51 &&
+      document.querySelector("#switch-position-0").textContent === "Unten" &&
+      document.querySelector("#switch-position-2").textContent === "Unten";
+  });
+  await serialPage.waitForTimeout(100);
+  assert.equal(await serialPage.locator("#switch-position-2").textContent(), "Unten", "Held toggles do not repeat");
+  await serialPage.evaluate(() => {
+    gamepadMock.buttons[0] = { pressed: false, value: 0 };
+    gamepadMock.buttons[2] = { pressed: false, value: 0 };
+  });
+  await serialPage.waitForFunction(() => document.querySelector("#switch-position-0").textContent === "Oben");
+  assert.equal(await serialPage.locator("#switch-position-2").textContent(), "Unten");
+  await serialPage.evaluate(() => { gamepadMock.buttons[2] = { pressed: true, value: 1 }; });
+  await serialPage.waitForFunction(() => document.querySelector("#switch-position-2").textContent === "Oben");
+  await serialPage.evaluate(() => {
+    gamepadMock.buttons[2] = { pressed: false, value: 0 };
+    gamepadMock.axes = [0, 0, 0, 0];
+  });
+  await serialPage.waitForFunction(() => document.querySelector(".channel-value").textContent === "0.0%");
+  await serialPage.waitForTimeout(200);
+  const gamepadLCD = await serialPage.locator("#lcd").evaluate(canvas => canvas.toDataURL());
+  await serialPage.evaluate(() => { gamepadMock.buttons[9] = { pressed: true, value: 1 }; });
+  await serialPage.waitForTimeout(950);
+  assert.ok(await serialPage.locator("#lcd").evaluate(canvas => canvas.toDataURL()) !== gamepadLCD,
+    "Holding Start opens the real i6S touch menu");
+  const heldGamepadMenu = await serialPage.locator("#lcd").evaluate(canvas => canvas.toDataURL());
+  await serialPage.evaluate(() => { gamepadMock.buttons[9] = { pressed: false, value: 0 }; });
+  await serialPage.waitForTimeout(80);
+  assert.ok(await serialPage.locator("#lcd").evaluate(canvas => canvas.toDataURL()) === heldGamepadMenu,
+    "Releasing a real i6S gamepad long touch does not select a menu row");
+  await serialPage.evaluate(() => { gamepadMock.buttons[8] = { pressed: true, value: 1 }; });
+  await serialPage.waitForTimeout(50);
+  await serialPage.evaluate(() => { gamepadMock.buttons[8] = { pressed: false, value: 0 }; });
+  await serialPage.waitForFunction(before => document.querySelector("#lcd").toDataURL() !== before, heldGamepadMenu);
+  await serialPage.locator("#gamepad-disable").click();
+  await serialPage.locator("#serial-connect").click();
+  await serialPage.waitForFunction(() => !document.querySelector("#serial-disconnect").disabled);
+  await serialPage.locator("#gamepad-enable").click();
+  await serialPage.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await serialPage.waitForFunction(() => serialMock.closes === 5 && document.querySelector("#gamepad-disable").disabled);
+  assert.match(await serialPage.locator("#gamepad-status").textContent(), /Fokus verloren/);
+
+  await serialPage.reload();
+  await serialPage.waitForFunction(() => !document.querySelector("#profile").disabled &&
+    document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+  await serialPage.locator("#profile").selectOption("i6s");
+  await serialPage.waitForFunction(() => document.querySelector("#profile").value === "i6s" &&
+    !document.querySelector("#gamepad-enable").disabled);
+  await serialPage.locator(".gamepad-panel summary").click();
+  assert.equal(await serialPage.getByRole("combobox", { name: "Gamepad RH Quelle", exact: true }).inputValue(), "axis:0");
+  assert.equal(await serialPage.locator("#gamepad-deadzone").inputValue(), "10");
+  assert.equal(await serialPage.locator("#gamepad-disable").isDisabled(), true, "Activation is never restored");
+  await serialPage.locator("#serial-connect").click();
+  await serialPage.waitForFunction(() => !document.querySelector("#serial-disconnect").disabled);
+  await serialPage.locator("#gamepad-enable").click();
+  await serialPage.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await serialPage.waitForFunction(() => serialMock.closes === 1 && document.querySelector("#gamepad-disable").disabled);
+  await serialPage.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await serialPage.locator("#serial-connect").click();
+  await serialPage.waitForFunction(() => !document.querySelector("#serial-disconnect").disabled);
+  await serialPage.locator("#gamepad-enable").click();
+  await serialPage.evaluate(() => { gamepadMock.connected = false; });
+  await serialPage.waitForFunction(() => serialMock.closes === 2 && document.querySelector("#gamepad-disable").disabled);
+  assert.match(await serialPage.locator("#gamepad-status").textContent(), /getrennt/);
+  await serialPage.evaluate(() => { gamepadMock.connected = true; });
+  await serialPage.waitForFunction(() => !document.querySelector("#gamepad-enable").disabled);
+  assert.equal(await serialPage.locator("#gamepad-disable").isDisabled(), true, "Reconnect does not rearm controls");
+  await serialPage.locator("#gamepad-enable").click();
+  await serialPage.locator("#profile").selectOption("i6x");
+  await serialPage.waitForFunction(() => document.querySelector("#profile").value === "i6x" &&
+    !document.querySelector("#gamepad-enable").disabled);
+  assert.equal(await serialPage.locator("#gamepad-disable").isDisabled(), true, "Profile changes disarm gamepad controls");
+  assert.equal(await serialPage.getByRole("combobox", { name: "Gamepad RH Quelle", exact: true }).inputValue(), "axis:2");
+  assert.equal(await serialPage.locator("#gamepad-deadzone").inputValue(), "5", "Mappings stay profile-local");
+  await serialPage.evaluate(() => {
+    gamepadMocks.push({ ...gamepadMock, index: 1 });
+    window.dispatchEvent(new Event("gamepadconnected"));
+  });
+  await serialPage.locator("#gamepad-device").selectOption("1");
+  await serialPage.evaluate(() => window.dispatchEvent(new Event("gamepadconnected")));
+  assert.equal(await serialPage.locator("#gamepad-device").inputValue(), "1",
+    "Refreshing devices retains the selected index when two controllers share an ID");
+  await serialPage.locator("#gamepad-enable").click();
+  await serialPage.evaluate(() => { gamepadMocks[1].connected = false; });
+  await serialPage.waitForFunction(() => document.querySelector("#gamepad-disable").disabled);
+  assert.match(await serialPage.locator("#gamepad-status").textContent(), /getrennt/);
   assert.deepEqual(errors, []);
   await serialContext.close();
-  console.log("Browser controls, LCD/touch, channels, profiles, persistence and full-duplex Web Serial passed");
+  console.log("Browser controls, LCD/touch, profiles, persistence, full-duplex Web Serial and gamepad inputs passed");
 } finally {
   if (browser) await browser.close();
   await new Promise(resolve => server.close(resolve));

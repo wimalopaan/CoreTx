@@ -5,7 +5,8 @@ import { readFile } from "node:fs/promises";
 
 // The deployed JS is a browser ES module; no repository-wide Node package mode is needed.
 const source = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
-const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs } =
+const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs,
+  gamepadAnalog, defaultGamepadSettings, validateGamepadSettings, GamepadInput } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 test("EEPROM serialization round-trips all bytes without accepting malformed storage", () => {
@@ -131,4 +132,61 @@ test("firmware cache keys track both loader and WASM builds independently", () =
   for (const invalid of [null, {}, { javascript: "../wrong", wasm: manifest.wasm }]) {
     assert.throws(() => firmwareURLs("i6x", invalid, base));
   }
+});
+
+const controller = () => ({
+  connected: true, axes: [0, 0, 0, 0],
+  buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+});
+
+test("gamepad sticks use native ADC directions, rescaled deadzones and unipolar triggers", () => {
+  const pad = controller();
+  const input = new GamepadInput(defaultGamepadSettings(), pad);
+  assert.deepEqual(input.sample(pad).analogs.slice(0, 6), [2048, 2048, 2048, 2048, 0, 0]);
+  pad.axes = [1, -1, 1, -1];
+  pad.buttons[6].value = 1;
+  assert.deepEqual(input.sample(pad).analogs.slice(0, 6), [0, 0, 4095, 4095, 4095, 0]);
+  for (const value of [-0.05, 0, 0.02, 0.05]) assert.equal(gamepadAnalog(value, false, 0.05), 2048);
+  assert.equal(gamepadAnalog(0.525, false, 0.05), 3071);
+  assert.equal(gamepadAnalog(0.525, true, 0.05), 1024);
+  assert.equal(gamepadAnalog(0, false, 0.4, true), 0);
+  assert.equal(gamepadAnalog(0.5, false, 0.4, true), 2048);
+  assert.throws(() => gamepadAnalog(NaN, false, 0.05));
+});
+
+test("gamepad momentary switches and navigation follow holds, toggles only rising edges", () => {
+  const pad = controller();
+  const input = new GamepadInput(defaultGamepadSettings(), pad, [0, 0, 1, 0]);
+  const press = (index, down) => { pad.buttons[index] = { pressed: down, value: Number(down) }; };
+  press(0, true);
+  press(4, true);
+  press(9, true);
+  assert.deepEqual(input.sample(pad).buttons, [2, 0, 2, 0, false, false, true, false]);
+  assert.equal(input.sample(pad).buttons[2], 2, "Held toggle does not repeat");
+  press(0, false);
+  press(4, false);
+  press(9, false);
+  assert.deepEqual(input.sample(pad).buttons, [0, 0, 2, 0, false, false, false, false]);
+  press(4, true);
+  assert.equal(input.sample(pad).buttons[2], 0);
+});
+
+test("gamepad mappings round-trip separately from models and reject invalid or missing inputs", () => {
+  const settings = defaultGamepadSettings();
+  settings.axes[0] = { source: "none", inverted: false };
+  settings.buttons[0].source = -1;
+  const stored = JSON.parse(JSON.stringify(settings));
+  assert.deepEqual(validateGamepadSettings(stored), settings);
+  const pad = controller();
+  const input = new GamepadInput(stored, pad);
+  assert.equal(input.sample(pad).analogs[0], null);
+  assert.equal(input.sample(pad).buttons[0], null);
+  assert.throws(() => input.sample(null), /getrennt/);
+  pad.axes.pop();
+  assert.throws(() => input.sample(pad), /fehlt/);
+  for (const invalid of [{ ...settings, deadzone: 0.5 }, { ...settings, axes: [] }, null]) {
+    assert.throws(() => validateGamepadSettings(invalid));
+  }
+  stored.axes[1].source = "axis:999";
+  assert.throws(() => new GamepadInput(stored, controller()).sample(controller()), /fehlt/);
 });

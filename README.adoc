@@ -7,7 +7,7 @@ Back up the original firmware and external EEPROM separately.
 Neutral channel output is not a guaranteed motor-off failsafe.
 
 Experimental firmware for the *Flysky FS-i6X and FS-i6S*, based on the STM32F072
-with 128 KiB flash and 16 KiB RAM. Current source firmware version: *10*
+with 128 KiB flash and 16 KiB RAM. Current source firmware version: *11*
 (`coretx/version.hpp`).
 
 == Goals
@@ -51,7 +51,7 @@ for prerequisites, backups, `dfu-util` and `rdfu`.
 For subsequent updates, hold both horizontal trims inward (i6X) or both rear
 buttons SE/SF (i6S) while switching on to enter ROM DFU without opening the case.
 
-== Extensions
+== Browser simulator with USB hardware
 
 https://wimalopaan.github.io/CoreTx/[Open the browser simulator]
 (after deployment to GitHub Pages).
@@ -63,6 +63,81 @@ Optional Web Serial connects the simulator to a real CRSF module, with full-dupl
 telemetry/parameter access, selectable UART baudrate and 50/100/250/333 Hz channel
 packets. Requires Chromium on HTTPS/localhost; background operation is best-effort,
 not real-time. Enable external RF in the virtual sender to transmit.
+
+=== ELRS RX-as-TX via USB/serial
+
+A supported ExpressLRS receiver running *RX-as-TX firmware* can serve as the
+notebook's transmitter. A receiver running normal RX firmware is not a substitute.
+Use the correct ELRS target/configuration for the board and a *full-duplex,
+non-inverted CRSF UART with separate TX and RX pins*. In ELRS RX-as-TX terminology
+this is *internal*, not the *external* single-wire/half-duplex variant
+(see the https://github.com/ExpressLRS/ExpressLRS/blob/master/src/python/binary_configurator.py[ELRS configurator options]).
+Here, "internal" describes the ELRS UART mode; CoreTX still selects its
+*external* RF output. AirPort is a different serial-data-link mode, not this setup.
+
+[source,text]
+----
+USB gamepad ---> Notebook / CoreTX WASM
+                         |
+                        USB
+                         |
+                    USB-UART adapter
+                     TX ---> RX  ELRS RX-as-TX
+                     RX <--- TX
+                    GND ---- GND
+----
+
+Use a TTL USB-UART adapter with logic levels compatible with the module
+(typically 3.3 V), not an RS-232 adapter. Connect adapter TX to module RX, adapter
+RX to module TX, and share ground. Follow the board's RX-as-TX pinout rather than
+assuming every receiver uses identical pads. Supply the board with its specified
+voltage and sufficient current; do not assume the adapter's 3.3 V output can power
+the RF stage. Avoid backfeeding between supplies and never apply 5 V to a
+3.3 V signal pin. Attach the correct antenna before powering the transmitter.
+A board's USB connector is usable directly only if its firmware exposes the
+runtime CRSF interface there; a flashing/debug port alone is insufficient.
+
+1. Connect the adapter to the notebook; the OS should expose a serial port such
+   as `/dev/ttyUSB0`, `/dev/ttyACM0` or `COMx`.
+2. Open the simulator in Chromium over HTTPS or `localhost`. In *CRSF / serielle
+   Schnittstelle*, select the matching UART baudrate (start with 400000 if
+   supported/configured by the ELRS firmware) and the desired channel packet rate.
+3. Click *Port waehlen / verbinden* and grant access to the adapter. The browser
+   may display its USB product name instead of the device path. Close other serial
+   tools first and ensure your OS account has permission to access the device.
+4. Enable the external module in the virtual sender's setup and select CRSF as
+   its RF output. Configure/bind the ELRS link as required for your hardware.
+   The simulator's 50/100/250/333 Hz setting controls UART channel packets, not
+   the ELRS over-the-air packet rate.
+5. Check channel directions, telemetry and failsafe behavior with motors
+   disconnected/propellers removed. The browser has no real-time guarantee;
+   this is not a safety-certified transmitter.
+
+=== USB gamecontroller
+
+Connect an Xbox controller or another supported USB gamepad to the notebook,
+not to the ELRS board. Press a controller button while the simulator has focus
+so the browser can discover it. In *USB-Gamepad / Xbox-Controller*, select the
+device, release buttons/triggers, check *Achsen und Tasten zuordnen*, then click
+*Gamepad aktivieren*.
+
+The Xbox defaults map both sticks to the virtual transmitter sticks, LT/RT to
+VRA/VRB, A/B/LB/RB to SA/SB/SC/SD, and D-pad up/down plus Start/View to menu
+navigation. i6S navigation uses the native LCD touch areas without an extra Down
+button. Sources, inversion, deadzone and momentary/toggle switch behavior are
+configurable; the preview and channel bars show the result. Native calibration,
+stick modes, trims and mixers remain active.
+
+For combined gamepad/CRSF operation, *connect the serial port first, then activate
+the gamepad*: opening the port chooser disables gamepad control. Disabling,
+unplugging, losing focus, hiding the tab, restarting or changing sender profile
+disarms the gamepad and disconnects an active CRSF port. Reconnection never
+automatically reactivates gamepad control. Mappings are saved per sender profile
+in browser settings, not EEPROM. Controller sticks self-center, including throttle;
+neutral is not a guaranteed motor-off failsafe. These additions affect only the
+WASM simulator, not transmitter firmware or model-storage formats.
+
+== Extensions
 
 * *Curves:* four piecewise linear five-point curves for inputs and mixers,
   with editable inner X/all Y coordinates, a point editor and graphical preview.

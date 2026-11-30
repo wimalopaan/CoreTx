@@ -7,7 +7,7 @@ Originalfirmware und externes EEPROM getrennt sichern.
 Neutrale Kanalausgabe ist kein garantierter Motor-Aus-Failsafe.
 
 Experimentelle Firmware für *Flysky FS-i6X und FS-i6S* mit STM32F072,
-128 KiB Flash und 16 KiB RAM. Aktuelle Firmwareversion im Quellcode: *10*
+128 KiB Flash und 16 KiB RAM. Aktuelle Firmwareversion im Quellcode: *11*
 (`coretx/version.hpp`).
 
 == Ziele
@@ -51,7 +51,7 @@ link:BUILDING_de.adoc[Bauen, alle CMake-Optionen und Flashen].
 Für spätere Updates beim Einschalten beide horizontalen Trimmungen nach innen
 (i6X) beziehungsweise beide Rücktasten SE/SF (i6S) halten: ROM-DFU ohne Öffnen.
 
-== Erweiterungen
+== Browser-Simulator mit USB-Hardware
 
 https://wimalopaan.github.io/CoreTx/[Browser-Simulator online öffnen]
 (nach Veröffentlichung über GitHub Pages).
@@ -63,6 +63,85 @@ Optional verbindet Web Serial den Simulator mit einem echten CRSF-Modul:
 Full Duplex fuer Telemetrie/Parameter, waehlbare UART-Baudrate und Kanalpakete mit
 50/100/250/333 Hz. Chromium unter HTTPS/localhost erforderlich; Hintergrundbetrieb
 ohne Echtzeitgarantie. Zum Senden externe HF im virtuellen Sender aktivieren.
+
+=== ELRS RX-as-TX über USB/Serial
+
+Ein unterstützter ExpressLRS-Empfänger mit *RX-as-TX-Firmware* kann als Sendemodul
+am Notebook dienen. Normale Empfängerfirmware reicht dafür nicht aus.
+Das zum Board passende ELRS-Target mit einer *nicht invertierten
+Full-Duplex-CRSF-UART mit getrennten TX-/RX-Pins* verwenden. Bei ELRS RX-as-TX
+heißt diese Variante *internal*, nicht *external* mit Single-Wire/Half-Duplex
+(siehe https://github.com/ExpressLRS/ExpressLRS/blob/master/src/python/binary_configurator.py[ELRS-Konfiguratoroptionen]).
+„Internal“ bezeichnet hier den ELRS-UART-Modus; im CoreTX-Simulator wird trotzdem
+der *externe* HF-Ausgang gewählt. AirPort ist ein anderer serieller Datenlink-Modus
+und nicht der hier beschriebene Anschluss.
+
+[source,text]
+----
+USB-Gamepad ---> Notebook / CoreTX WASM
+                         |
+                        USB
+                         |
+                    USB-UART-Adapter
+                     TX ---> RX  ELRS RX-as-TX
+                     RX <--- TX
+                    GND ---- GND
+----
+
+Einen TTL-USB-UART-Adapter mit zum Modul passenden Logikpegeln verwenden
+(typischerweise 3,3 V), keinen RS-232-Adapter. Adapter-TX mit Modul-RX,
+Adapter-RX mit Modul-TX und die Massen verbinden. Maßgeblich ist die
+RX-as-TX-Pinbelegung des konkreten Boards; die Pads sind nicht überall gleich.
+Das Board mit der vorgeschriebenen Spannung und ausreichendem Strom versorgen;
+der 3,3-V-Ausgang eines Adapters reicht nicht zwangsläufig für die HF-Endstufe.
+Rückspeisung zwischen Versorgungen vermeiden und niemals 5 V auf einen
+3,3-V-Signalpin legen. Vor dem Einschalten die passende Antenne anschließen.
+Ein USB-Anschluss direkt am Board eignet sich nur, wenn dessen Firmware dort
+die laufende CRSF-Schnittstelle bereitstellt; ein reiner Flash-/Debug-Port genügt nicht.
+
+1. Adapter am Notebook anschließen. Das Betriebssystem muss einen seriellen Port
+   wie `/dev/ttyUSB0`, `/dev/ttyACM0` oder `COMx` bereitstellen.
+2. Simulator in Chromium über HTTPS oder `localhost` öffnen. Unter *CRSF /
+   serielle Schnittstelle* die passende UART-Baudrate einstellen, beispielsweise
+   zunächst 400000, sofern von der ELRS-Firmware unterstützt/entsprechend konfiguriert,
+   und die gewünschte Kanalpaketrate wählen.
+3. *Port waehlen / verbinden* anklicken und den Adapter freigeben. Im Browserdialog
+   kann dessen USB-Produktname statt des Gerätepfads stehen. Andere serielle
+   Programme vorher schließen und die Gerätezugriffsrechte des Benutzerkontos prüfen.
+4. Im virtuellen Sender das externe Modul im Setup freigeben und CRSF als
+   HF-Ausgabe wählen. ELRS-Verbindung passend zur Hardware konfigurieren/binden.
+   Die 50/100/250/333 Hz im Simulator betreffen UART-Kanalpakete, nicht die
+   ELRS-Funkpaketrate.
+5. Kanalrichtungen, Telemetrie und Failsafe mit abgeklemmten Motoren/entfernten
+   Propellern prüfen. Der Browser bietet keine Echtzeitgarantie; dies ist kein
+   sicherheitszertifizierter Sender.
+
+=== USB-Gamecontroller
+
+Xbox-Controller oder ein anderes unterstütztes USB-Gamepad am Notebook
+anschließen, nicht am ELRS-Board. Bei fokussiertem Simulator eine Controller-Taste
+drücken, damit der Browser das Gerät erkennt. Unter *USB-Gamepad / Xbox-Controller*
+das Gerät wählen, Tasten/Trigger loslassen, *Achsen und Tasten zuordnen* prüfen
+und anschließend *Gamepad aktivieren* anklicken.
+
+Die Xbox-Standardbelegung nutzt beide Sticks als virtuelle Senderknüppel,
+LT/RT für VRA/VRB, A/B/LB/RB für SA/SB/SC/SD und D-Pad hoch/runter sowie
+Start/View für die Menünavigation. Beim i6S werden die nativen LCD-Touchflächen
+bedient, ohne zusätzliche Runter-Taste. Quellen, Invertierung, Totzone sowie
+Halten/Umschalten sind einstellbar; Vorschau und Kanalbalken zeigen die Wirkung.
+Die normale Kalibrierung, Stickmodi, Trimmungen und Mischer bleiben wirksam.
+
+Für Gamepad und CRSF gemeinsam *zuerst den seriellen Port verbinden, danach das
+Gamepad aktivieren*: Die Portwahl deaktiviert die Gamepad-Steuerung.
+Deaktivieren, Abziehen, Fokusverlust, Verbergen des Tabs, Neustart oder Profilwechsel
+deaktivieren das Gamepad und trennen eine vorhandene CRSF-Verbindung.
+Erneutes Anschließen aktiviert die Steuerung nie automatisch. Die Belegung wird
+pro Senderprofil in den Browser-Einstellungen gespeichert, nicht im EEPROM.
+Controller-Knüppel sind selbstzentrierend, auch auf Gas; Neutral ist kein
+garantierter Motor-Aus-Failsafe. Diese Erweiterungen betreffen ausschließlich
+den WASM-Simulator, nicht Sender-Firmware oder Modelldatenformat.
+
+== Erweiterungen
 
 * *Kurven:* vier stückweise lineare 5-Punkt-Kurven für Inputs und Mixer,
   mit bearbeitbaren inneren X-/allen Y-Werten, Punkteditor und grafischer Vorschau.

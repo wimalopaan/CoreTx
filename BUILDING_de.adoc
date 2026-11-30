@@ -200,6 +200,33 @@ Simulator: Ihre Fingerabdruecke halten JavaScript und WASM auch bei Browser-Cach
 zusammen. Bereits vor dieser Korrektur geoeffnete Seiten einmal mit
 `Strg+Umschalt+R` vollstaendig neu laden.
 
+=== USB-Gamepad als virtuelle Geber
+
+Der WASM-Simulator kann einen vom Betriebssystem erkannten Xbox-/USB-Controller
+ueber die Gamepad API verwenden. Im Panel *USB-Gamepad / Xbox-Controller* das
+Geraet waehlen; falls es fehlt, eine Controller-Taste druecken. Vor dem bewussten
+Aktivieren alle Tasten und Trigger loslassen. Die Standardbelegung nutzt beide
+Sticks, LT/RT fuer VRA/VRB, A/B/LB/RB fuer SA/SB/SC/SD und D-Pad hoch/runter
+sowie Start/View fuer die Menuebedienung. Auf der i6S bedienen Menue-Tasten die
+nativen LCD-Touchflaechen; eine zusaetzliche Runter-Taste gibt es dort nicht.
+
+Achsenquellen und analoge Tasten lassen sich frei auf virtuelle Geber legen,
+Achsen invertieren und die Totzone zwischen 0 und 40 Prozent einstellen.
+Schalter koennen gehalten oder mit jeder neuen Betaetigung umgeschaltet werden;
+dreistufige Schalter werden dabei zwischen den Endstellungen betaetigt.
+Die Vorschau zeigt die rohen Controllerwerte. Zugeordnete Geber gehoeren waehrend
+der Aktivierung dem Gamepad; die normale Kalibrierung, Stickmodi, Trimmungen und
+Mischer arbeiten danach unveraendert. Controller-Knueppel sind selbstzentrierend,
+auch auf der Gasachse. Neutral ist kein garantierter Motor-Aus-Failsafe.
+
+Die Belegung liegt pro Senderprofil im Browser-Speicher, nicht im Modell-EEPROM.
+Nach Laden, Profilwechsel oder Neustart ist immer eine erneute bewusste Aktivierung
+noetig. Deaktivieren, Controllerverlust, Fokusverlust und Verbergen des Tabs
+trennen eine vorhandene CRSF-Verbindung und geben die manuellen Geber wieder frei.
+Die Portwahl deaktiviert das Gamepad ebenfalls; danach erneut aktivieren.
+Ohne aktives Gamepad bleibt der bisherige CRSF-Hintergrundbetrieb unveraendert.
+Sender-Firmware und Speicherformat werden durch diese Browser-Funktion nicht geaendert.
+
 === Bauen und starten
 
 Mit Emscripten 7.x, CMake >= 3.30 und Ninja beide Profile bauen und gemeinsam

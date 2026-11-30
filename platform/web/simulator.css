@@ -120,6 +120,14 @@ input[type="number"] { color: var(--text); background: var(--bg); border: 1px so
 .storage-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
 .storage-actions > * { font-size: .8rem; }
 .storage-actions .file-button { display: inline-flex; align-items: center; }
+.gamepad-panel select { min-width: 0; max-width: 100%; }
+.gamepad-panel .storage-actions > label { min-width: 0; max-width: 100%; }
+.gamepad-panel details { margin-top: 12px; }
+.gamepad-panel summary { cursor: pointer; }
+.gamepad-panel h3 { margin: 14px 0 8px; font-size: .9rem; }
+.gamepad-row { display: grid; grid-template-columns: 55px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px; margin-top: 8px; font-size: .8rem; }
+.gamepad-row label { display: flex; align-items: center; }
+#gamepad-preview { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .file-button:has(+ input:disabled) { opacity: .48; cursor: not-allowed; }
 .file-button:has(+ input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 3px; }
 footer { color: var(--muted); text-align: center; font-size: .75rem; padding: 28px 0 4px; }

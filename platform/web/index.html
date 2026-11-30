@@ -107,6 +107,41 @@
         Profilwechsel und Simulator-Neustart trennen die Verbindung.</p>
     </section>
 
+    <section class="panel gamepad-panel" aria-labelledby="gamepad-heading">
+      <div class="section-heading"><h2 id="gamepad-heading">USB-Gamepad / Xbox-Controller</h2></div>
+      <div class="storage-actions">
+        <label for="gamepad-device">Controller <select id="gamepad-device" disabled></select></label>
+        <button id="gamepad-enable" type="button" disabled>Gamepad aktivieren</button>
+        <button id="gamepad-disable" type="button" disabled>Gamepad deaktivieren</button>
+      </div>
+      <p id="gamepad-status" class="hint" role="status">Controller anschliessen und eine Taste druecken.</p>
+      <p id="gamepad-preview" class="hint"></p>
+      <details>
+        <summary>Achsen und Tasten zuordnen</summary>
+        <fieldset id="gamepad-config">
+          <legend class="sr-only">Gamepad-Zuordnung</legend>
+          <div class="storage-actions">
+            <label for="gamepad-deadzone">Achsen-Totzone (%)
+              <input id="gamepad-deadzone" type="number" min="0" max="40" step="1" value="5">
+            </label>
+            <button id="gamepad-defaults" type="button">Xbox-Standardbelegung</button>
+          </div>
+          <h3>Analoge Geber</h3>
+          <div id="gamepad-axes"></div>
+          <h3>Schalter und Menue</h3>
+          <div id="gamepad-buttons"></div>
+        </fieldset>
+      </details>
+      <p class="hint">Nur fuer diesen Browser-Simulator; Stickmodus, Trimmung und Mischer bleiben wirksam.
+        Standard: beide Sticks, LT/RT auf VRA/VRB, A/B/LB/RB auf SA/SB/SC/SD,
+        D-Pad hoch/runter und Start/View fuer das Menue. i6S-Menue ueber echte LCD-Touchflaechen, ohne Runter-Taste.
+        Zuordnung wird pro Senderprofil lokal gespeichert; Aktivierung nie automatisch.
+        Zugeordnete Geber gehoeren waehrenddessen dem Gamepad.
+        Bei Fokusverlust, verborgenem Tab, Controllerverlust oder Deaktivierung wird CRSF getrennt.
+        Fuer die Portwahl wird das Gamepad deaktiviert; danach bewusst erneut aktivieren.
+        Controller-Knueppel sind selbstzentrierend, auch auf Gas. Neutral ist kein Motor-Aus-Failsafe.</p>
+    </section>
+
     <section id="analog-panel" class="panel analog-panel" aria-labelledby="analog-heading" hidden>
       <div class="section-heading"><h2 id="analog-heading">Analoge Eingaenge</h2><span class="badge">ADC 0&ndash;4095</span></div>
       <fieldset id="analog-controls" disabled><legend class="sr-only">Analoge Rohwerte</legend><div id="axes" class="axes"></div></fieldset>

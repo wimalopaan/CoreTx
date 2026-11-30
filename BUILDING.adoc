@@ -186,6 +186,30 @@ simulator. Include the generated `coretx-i6x.json` and `coretx-i6s.json` build
 manifests: their fingerprints keep cached JavaScript and WASM matched.
 Hard-reload pages opened before this correction once (`Ctrl+Shift+R`).
 
+=== USB gamepad as virtual controls
+
+The WASM simulator accepts an OS-recognized Xbox/USB controller through the
+Gamepad API. Select it in *USB-Gamepad / Xbox-Controller*; press a controller
+button if it is not listed. Release buttons/triggers before explicitly enabling
+it. Defaults map both sticks, LT/RT to VRA/VRB, A/B/LB/RB to SA/SB/SC/SD,
+and D-pad up/down plus Start/View to menu navigation. i6S menu input uses the
+native LCD touch areas, with no synthetic Down button.
+
+Assign axes or analog buttons to virtual controls, invert axes and set a
+0..40 percent rescaled deadzone. Switch assignments support momentary holds
+or rising-edge toggles between end positions. The preview shows raw controller
+values. Assigned controls belong to the gamepad while enabled; native calibration,
+stick modes, trims and mixers remain active afterwards. Controller sticks are
+self-centering, including throttle; neutral is not a guaranteed motor-off failsafe.
+
+Mappings are saved per sender profile in browser settings, not model EEPROM.
+Activation is never restored automatically. Disabling, unplugging, losing focus,
+hiding the tab, restarting or changing profile disconnects an active CRSF port
+before returning controls to manual operation. Selecting a serial port also
+disables the gamepad; explicitly re-enable it afterwards. Existing background
+CRSF operation without a gamepad is unchanged. This is a browser-only feature;
+transmitter firmware and storage formats do not change.
+
 === Building and running
 
 Build both profiles with Emscripten 7.x, CMake >= 3.30 and Ninja, then serve them
