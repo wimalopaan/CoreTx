@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/application.hpp"
+#include "boards/common/usb_session.hpp"
 #include "boards/i6s/power.hpp"
 #include "boards/i6s/setup_controls.hpp"
 #include "boards/i6s/touch_input.hpp"
@@ -98,14 +99,16 @@ struct Context {
 };
 
 template <typename Test> struct Display {
+    inline static coretx::ui::Framebuffer frame{};
+    static coretx::ui::Framebuffer &framebuffer() { return frame; }
     static LcdError initialize() {
         auto &c = Test::context;
         ++c.display_initializations;
         return c.lcd_init_error;
     }
-    static LcdError service(const coretx::ui::Framebuffer &display) {
+    static LcdError service() {
         auto &c = Test::context;
-        c.display_bytes = display.bytes();
+        c.display_bytes = frame.bytes();
         ++c.display_calls;
         if (c.finish_frame)
             c.busy = false;
@@ -578,6 +581,25 @@ template <typename App> void bind_receiver(App &app, Context &c) {
     press_key(app, c, Key::down);
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
+}
+
+bool startup_framebuffer_reuse() {
+    struct DirtyScenario {};
+    struct CleanScenario {};
+    using Dirty = coretx::test::FakeApplication<DirtyScenario, Context, SenderBoard>;
+    using Clean = coretx::test::FakeApplication<CleanScenario, Context, SenderBoard>;
+    Dirty::reset();
+    Clean::reset();
+    auto &frame = Dirty::Board::Display::framebuffer();
+    frame.rectangle(0, 0, 128, 64);
+    frame.compact();
+    frame.clip_page(3);
+    fw::Application<Dirty::Board> dirty{};
+    fw::Application<Clean::Board> clean{};
+    if ((dirty.initialize() != fw::ApplicationState::starting) ||
+        (clean.initialize() != fw::ApplicationState::starting))
+        return false;
+    return frame.bytes() == Clean::Board::Display::framebuffer().bytes();
 }
 
 bool disabled_module_types() {
@@ -3347,6 +3369,157 @@ template <template <typename> typename BoardPolicy> bool bluetooth_control() {
 }
 #endif
 
+struct UsbTestLink {
+    inline static std::string input{}, output{};
+    inline static std::size_t position{};
+    inline static bool online{};
+    static bool connected() noexcept { return online; }
+    static std::size_t read(std::uint8_t *bytes, std::size_t size) noexcept {
+        if ((size == 0) || (position == input.size()))
+            return 0;
+        bytes[0] = static_cast<std::uint8_t>(input[position++]);
+        return 1;
+    }
+    static std::size_t write(const std::uint8_t *bytes, std::size_t size) {
+        const auto count = std::min(size, std::size_t{7});
+        output.append(reinterpret_cast<const char *>(bytes), count);
+        return count;
+    }
+};
+
+bool usb_model_session() {
+    namespace usb = fw::usb;
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
+    Test::reset();
+    auto &c = Test::context;
+    c.probe_state = fw::StorageProbeState::found;
+    c.eeprom.fill(0xFF);
+    c.samples.fill(2000);
+    c.adc_event = fw::ScanEvent::complete;
+    fw::Application<Test::Board> app{};
+    (void)app.initialize();
+    settle_menu(app, c);
+    if (!app.transfer_ready(0))
+        return false;
+    fw::usb::Session<UsbTestLink> session{};
+    UsbTestLink::input.clear();
+    UsbTestLink::output.clear();
+    UsbTestLink::position = 0;
+    UsbTestLink::online = true;
+    const auto pump = [&] {
+        session.service(app, coretx::TimestampUs{c.now});
+        (void)step(app, c, c.now + 1U);
+    };
+    const auto frame = [](const std::uint8_t type,
+                          const std::span<const std::uint8_t> payload = {}) {
+        std::array<std::uint8_t, usb::frame_size> buffer{};
+        const auto size = usb::encode(type, payload, buffer);
+        return std::string{reinterpret_cast<const char *>(buffer.data()), size};
+    };
+    const auto send = [&](const std::string &line, const std::string_view expected) {
+        UsbTestLink::input += line;
+        const auto start = UsbTestLink::output.size();
+        for (unsigned i = 0; i < 5000 && UsbTestLink::output.size() < start + expected.size(); ++i)
+            pump();
+        return UsbTestLink::output.substr(start) == expected;
+    };
+    const auto ok = frame(static_cast<std::uint8_t>(usb::Reply::ok));
+    const std::array<std::uint8_t, 1> wrong_slot{1};
+    const std::array<std::uint8_t, 1> unavailable{
+        static_cast<std::uint8_t>(usb::Error::unavailable)};
+    if (!send(frame(static_cast<std::uint8_t>(usb::Command::hello)), ok) ||
+        !send(frame(static_cast<std::uint8_t>(usb::Command::get), wrong_slot),
+              frame(static_cast<std::uint8_t>(usb::Reply::error), unavailable)))
+        return false;
+    auto incoming = app.models().data();
+    incoming.name = {'U', 'S', 'B'};
+    incoming.radio.transmitter = {0x11223344};
+    fw::models::Record record{};
+    if (!fw::models::encode(incoming, 7, true, 0, record))
+        return false;
+    std::array<std::uint8_t, 7> header{};
+    usb::put_word(header.data() + 1, 768);
+    usb::put_dword(header.data() + 3, coretx::storage::crc32(record));
+    if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok))
+        return false;
+    for (std::size_t offset = 0; offset < record.size(); offset += 32) {
+        std::array<std::uint8_t, 34> data{};
+        usb::put_word(data.data(), static_cast<std::uint16_t>(offset));
+        std::copy_n(record.begin() + static_cast<std::ptrdiff_t>(offset), 32, data.begin() + 2);
+        if (!send(frame(static_cast<std::uint8_t>(usb::Command::data), data), ok))
+            return false;
+    }
+    c.finish_frame = false;
+    if (!send(frame(static_cast<std::uint8_t>(usb::Command::commit)),
+              frame(static_cast<std::uint8_t>(usb::Reply::wait))) ||
+        (app.usb_transfer_state() != fw::UsbTransferState::confirm))
+        return false;
+    press_key(app, c, Key::ok);
+    if (app.usb_transfer_state() != fw::UsbTransferState::confirm)
+        return false;
+    c.key = Key::none;
+    c.finish_frame = true;
+    (void)step(app, c, c.now + 25'000U);
+    (void)step(app, c, c.now + 25'000U);
+    press_key(app, c, Key::ok);
+    c.key = Key::none;
+    if (app.usb_transfer_state() != fw::UsbTransferState::approved)
+        return false;
+    const auto start = UsbTestLink::output.size();
+    const auto saved = frame(static_cast<std::uint8_t>(usb::Reply::saved));
+    for (unsigned i = 0; i < 5000 && UsbTestLink::output.size() < start + saved.size(); ++i)
+        pump();
+    if ((UsbTestLink::output.substr(start) != saved) ||
+        (app.models().data().name != incoming.name) ||
+        (app.models().data().radio.transmitter != Test::Board::transmitter_id()) ||
+        (app.output() != fw::RadioOutput::off))
+        return false;
+    fw::models::Record exported{};
+    if (!app.export_active_model(0, exported))
+        return false;
+    std::array<std::uint8_t, 6> info{};
+    usb::put_word(info.data(), 768);
+    usb::put_dword(info.data() + 2, coretx::storage::crc32(exported));
+    const std::array<std::uint8_t, 1> slot{0};
+    if (!send(frame(static_cast<std::uint8_t>(usb::Command::get), slot),
+              frame(static_cast<std::uint8_t>(usb::Reply::info), info)))
+        return false;
+    const auto sent = UsbTestLink::output.size();
+    const auto end = frame(static_cast<std::uint8_t>(usb::Reply::end));
+    for (unsigned i = 0; i < 10000 && !UsbTestLink::output.ends_with(end); ++i)
+        pump();
+    auto expected = std::string{};
+    for (std::size_t offset = 0; offset < exported.size(); offset += 32) {
+        std::array<std::uint8_t, 34> data{};
+        usb::put_word(data.data(), static_cast<std::uint16_t>(offset));
+        std::copy_n(exported.begin() + static_cast<std::ptrdiff_t>(offset), 32, data.begin() + 2);
+        expected += frame(static_cast<std::uint8_t>(usb::Reply::data), data);
+    }
+    expected += end;
+    if (UsbTestLink::output.substr(sent) != expected ||
+        app.usb_transfer_state() != fw::UsbTransferState::idle)
+        return false;
+    if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok))
+        return false;
+    UsbTestLink::online = false;
+    pump();
+    if (app.usb_transfer_state() != fw::UsbTransferState::idle)
+        return false;
+    UsbTestLink::online = true;
+    if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok))
+        return false;
+    session.service(app, coretx::TimestampUs{c.now + 60'000'001U});
+    const std::array<std::uint8_t, 1> timeout{static_cast<std::uint8_t>(usb::Error::timeout)};
+    const auto timeout_reply = frame(static_cast<std::uint8_t>(usb::Reply::error), timeout);
+    const auto timeout_start = UsbTestLink::output.size();
+    for (unsigned i = 0;
+         i < 100 && UsbTestLink::output.size() < timeout_start + timeout_reply.size(); ++i)
+        pump();
+    return UsbTestLink::output.substr(timeout_start) == timeout_reply &&
+           app.usb_transfer_state() == fw::UsbTransferState::idle;
+}
+
 } // namespace
 
 int main() {
@@ -3357,7 +3530,9 @@ int main() {
         passed = false;                                                                            \
     }
     RUN(touch_lifecycle());
+    RUN(usb_model_session());
     RUN(disabled_module_types());
+    RUN(startup_framebuffer_reuse());
     RUN(trim_controls());
     RUN(active_model_background_loading<SenderBoard>());
     RUN(active_model_background_loading<TouchSenderBoard>());

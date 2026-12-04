@@ -632,6 +632,73 @@ try {
   assert.match(await serialPage.locator("#gamepad-status").textContent(), /getrennt/);
   assert.deepEqual(errors, []);
   await serialContext.close();
+  const usbContext = await browser.newContext();
+  await usbContext.addInitScript(({ model }) => {
+    const mock = window.usbMock = { model, commands: [], closes: 0, signals: [] };
+    const crc32 = bytes => {
+      let crc = 0xffffffff;
+      for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++)
+          crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+      }
+      return (crc ^ 0xffffffff) >>> 0;
+    };
+    const respond = (type, payload = []) => {
+      const bytes = new Uint8Array(10 + payload.length);
+      bytes.set([0x43, 0x54, 1, type, payload.length, 0]);
+      bytes.set(payload, 6);
+      new DataView(bytes.buffer).setUint32(bytes.length - 4, crc32(bytes.subarray(0, -4)), true);
+      mock.input.enqueue(bytes.subarray(0, 3));
+      mock.input.enqueue(bytes.subarray(3));
+    };
+    const port = {
+      async open() {
+        this.readable = new ReadableStream({ start(controller) { mock.input = controller; } });
+        this.writable = new WritableStream({
+          write(bytes) {
+            const command = bytes[3];
+            mock.commands.push(command);
+            if (command === 1) respond(0x80);
+            else if (command === 2) {
+              const info = new Uint8Array(6);
+              const view = new DataView(info.buffer);
+              view.setUint16(0, 768, true);
+              view.setUint32(2, crc32(mock.model), true);
+              respond(0x81, info);
+              for (let offset = 0; offset < mock.model.length; offset += 32)
+                respond(0x82, [offset & 255, offset >> 8, ...mock.model.slice(offset, offset + 32)]);
+              respond(0x83);
+            } else if (command === 3 || command === 4) respond(0x80);
+            else if (command === 5) { respond(0x84); respond(0x85); }
+          },
+        });
+      },
+      async setSignals(signals) { mock.signals.push(signals); },
+      async close() {
+        if (this.readable.locked || this.writable.locked) throw new Error("USB port is still locked");
+        mock.closes++;
+      },
+    };
+    const serial = new EventTarget();
+    serial.requestPort = async () => port;
+    Object.defineProperty(navigator, "serial", { value: serial });
+  }, { model: Array.from(bytes.subarray(2304, 2304 + 768)) });
+  const usbPage = await usbContext.newPage();
+  usbPage.on("pageerror", error => errors.push(error.message));
+  usbPage.on("dialog", dialog => dialog.accept());
+  await usbPage.goto(url);
+  await usbPage.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+  await usbPage.locator("#expert-mode").check();
+  await usbPage.locator("#usb-read-model").click();
+  await usbPage.waitForFunction(() => document.querySelector("#usb-model-status").textContent.includes("im Simulator gespeichert"));
+  await usbPage.locator("#usb-write-model").click();
+  await usbPage.waitForFunction(() => document.querySelector("#usb-model-status").textContent.includes("auf dem Sender gespeichert"));
+  assert.equal(await usbPage.evaluate(() => usbMock.closes), 2);
+  assert.equal(await usbPage.evaluate(() => usbMock.signals.every(signal => signal.dataTerminalReady)), true);
+  assert.equal(await usbPage.evaluate(() => usbMock.commands.filter(command => command === 4).length), 24);
+  assert.deepEqual(errors, []);
+  await usbContext.close();
   console.log("Browser controls, LCD/touch, profiles, persistence, full-duplex Web Serial and gamepad inputs passed");
 } finally {
   if (browser) await browser.close();

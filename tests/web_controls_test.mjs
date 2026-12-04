@@ -6,8 +6,93 @@ import { readFile } from "node:fs/promises";
 // The deployed JS is a browser ES module; no repository-wide Node package mode is needed.
 const source = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
 const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs,
+  modelCRC32, encodeUSBFrame, ModelSerial, receiveUSBModel, sendUSBModel,
   gamepadAnalog, defaultGamepadSettings, validateGamepadSettings, GamepadInput } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+
+test("USB model protocol handles complete uploads and rejects corrupt or misordered downloads", async () => {
+  const bytes = Uint8Array.from({ length: 768 }, (_, i) => i & 255);
+  assert.equal(modelCRC32(new TextEncoder().encode("123456789")), 0xcbf43926);
+  const info = new Uint8Array(6);
+  const infoView = new DataView(info.buffer);
+  infoView.setUint16(0, 768, true);
+  infoView.setUint32(2, modelCRC32(bytes), true);
+  const rows = [];
+  for (let offset = 0; offset < bytes.length; offset += 32) {
+    const payload = new Uint8Array(34);
+    new DataView(payload.buffer).setUint16(0, offset, true);
+    payload.set(bytes.subarray(offset, offset + 32), 2);
+    rows.push({ type: 0x82, payload });
+  }
+  const packet = (type, payload = new Uint8Array()) => ({ type, payload });
+  const mock = responses => ({
+    responses: [...responses], writes: [],
+    async write(type, payload = new Uint8Array()) { this.writes.push(packet(type, payload)); },
+    async frame() { return this.responses.shift(); },
+    async expect(expected, timeout, length = 0) {
+      const result = await this.frame();
+      assert.equal(result.type, expected);
+      assert.equal(result.payload.length, length);
+      return result.payload;
+    },
+  });
+  const download = mock([packet(0x80), packet(0x81, info), ...rows, packet(0x83)]);
+  assert.deepEqual(await receiveUSBModel(download, 2), bytes);
+  assert.deepEqual(download.writes, [packet(1), packet(2, Uint8Array.of(2))]);
+  const wrongOffset = mock([packet(0x80), packet(0x81, info), rows[1], packet(0x83)]);
+  await assert.rejects(receiveUSBModel(wrongOffset, 2), /Datenblock/);
+  const badInfo = info.slice();
+  badInfo[2] ^= 1;
+  const wrongCRC = mock([packet(0x80), packet(0x81, badInfo), ...rows, packet(0x83)]);
+  await assert.rejects(receiveUSBModel(wrongCRC, 2), /CRC/);
+  const upload = mock([packet(0x80), packet(0x80), ...Array(24).fill(packet(0x80)), packet(0x84), packet(0x85)]);
+  let confirmed = false;
+  await sendUSBModel(upload, 3, bytes, () => { confirmed = true; });
+  assert.equal(confirmed, true);
+  assert.equal(upload.writes[1].type, 3);
+  assert.equal(upload.writes[1].payload[0], 3);
+  assert.equal(new DataView(upload.writes[1].payload.buffer).getUint32(3, true), modelCRC32(bytes));
+  assert.equal(upload.writes.at(-1).type, 5);
+  assert.equal(upload.writes.length, 27);
+});
+
+test("USB serial frames tolerate fragmented input and release both stream locks", async () => {
+  let input;
+  let closed = false;
+  const written = [];
+  const port = {
+    readable: new ReadableStream({ start(controller) { input = controller; } }),
+    writable: new WritableStream({ write(bytes) { written.push([...bytes]); } }),
+    async close() { closed = !this.readable.locked && !this.writable.locked; },
+  };
+  const link = new ModelSerial(port);
+  const packet = encodeUSBFrame(0x80);
+  input.enqueue(packet.subarray(0, 3));
+  input.enqueue(packet.subarray(3));
+  assert.equal((await link.frame()).type, 0x80);
+  await link.write(1);
+  assert.deepEqual(written, [[...encodeUSBFrame(1)]]);
+  await link.close();
+  assert.equal(closed, true);
+});
+
+test("USB serial rejects corrupt frames and releases locks after timeout", async () => {
+  let input;
+  const port = {
+    readable: new ReadableStream({ start(controller) { input = controller; } }),
+    writable: new WritableStream(),
+    async close() { assert.equal(this.readable.locked || this.writable.locked, false); },
+  };
+  const link = new ModelSerial(port);
+  const corrupt = encodeUSBFrame(0x80);
+  corrupt[6] ^= 1;
+  input.enqueue(corrupt);
+  await assert.rejects(link.frame(), /CRC/);
+  input.enqueue(encodeUSBFrame(0xff, Uint8Array.of(1)));
+  await assert.rejects(link.frame(), /Senderplatz nicht aktiv/);
+  await assert.rejects(link.frame(10), /Antwortzeit/);
+  await link.close();
+});
 
 test("EEPROM serialization round-trips all bytes without accepting malformed storage", () => {
   const bytes = Uint8Array.from({ length: 16384 }, (_, i) => i % 256);

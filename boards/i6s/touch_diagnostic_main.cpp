@@ -13,7 +13,6 @@ using Board = fw::SenderBoard<Io>;
 using Touch = fw::i6s::Touch<Io>;
 using Display = Board::Display;
 using Watchdog = Board::Watchdog;
-constinit coretx::ui::Framebuffer framebuffer{};
 
 [[noreturn]] void halt() noexcept {
     Watchdog::record_failure(0x80);
@@ -128,11 +127,12 @@ struct Stroke {
 void hex_byte(const int x, const int y, const std::uint8_t value) noexcept {
     constexpr std::string_view hex = "0123456789ABCDEF";
     const std::array<char, 2> text{hex[value >> 4U], hex[value & 15U]};
-    framebuffer.text(x, y, {text.data(), text.size()});
+    Display::framebuffer().text(x, y, {text.data(), text.size()});
 }
 
 void render(const coretx::TimestampUs now, const fw::Key key, const std::uint32_t actions,
             const Registers &registers, const Stroke &stroke) noexcept {
+    auto &framebuffer = Display::framebuffer();
     framebuffer.clear();
     framebuffer.compact();
     framebuffer.text(0, 0, "TOUCH DIAG RF OFF");
@@ -216,7 +216,7 @@ extern "C" [[noreturn]] int main() noexcept {
                 halt();
             continue;
         }
-        if (!Board::stack_intact() || (Display::service(framebuffer) != fw::LcdError::none))
+        if (!Board::stack_intact() || (Display::service() != fw::LcdError::none))
             halt();
         const auto now = Board::now_us();
         const auto event = Touch::service(now);

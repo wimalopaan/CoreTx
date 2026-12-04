@@ -160,6 +160,19 @@
         <button id="restore" type="button" disabled>Browser-Stand neu laden</button>
         <button id="reset" type="button" class="danger" disabled>Simulator-Werkseinstellungen</button>
       </div>
+      <p>USB-Modelltransfer (experimentell): HF an beiden Sendern ausschalten und auf beiden
+        das gewuenschte Modell aktivieren. Vor dem Ueberschreiben ein EEPROM-Backup speichern.</p>
+      <div class="storage-actions">
+        <label for="usb-slot">Aktives Sender-Modell</label>
+        <select id="usb-slot">
+          <option value="0">1</option><option value="1">2</option><option value="2">3</option>
+          <option value="3">4</option><option value="4">5</option><option value="5">6</option>
+          <option value="6">7</option><option value="7">8</option>
+        </select>
+        <button id="usb-read-model" type="button" disabled>Sender &rarr; Simulator</button>
+        <button id="usb-write-model" type="button" disabled>Simulator &rarr; Sender</button>
+      </div>
+      <p id="usb-model-status" class="hint" aria-live="polite">USB-Modelltransfer nicht verbunden.</p>
       <p id="save-detail" class="hint" aria-live="polite">Noch nicht gestartet.</p>
       <p class="hint">Browser-Speicher ist kein Backup. Private Fenster, geloeschte Websitedaten oder
         Speichermangel koennen ihn verlieren lassen. Sichere wichtige Modelle als Datei.</p>

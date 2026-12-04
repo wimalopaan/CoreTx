@@ -75,7 +75,10 @@ template <typename Io, typename Assignment = Hardware> struct SenderBoard {
                      stm32f072::HardwareError::none) ||
                     (Display::initialize() != LcdError::none))
                     return false;
-                coretx::ui::Framebuffer display{};
+                auto &display = Display::framebuffer();
+                display.reset_clip();
+                display.compact(false);
+                display.clear();
                 display.text(46, 8, "CoreTX");
                 const std::string_view action{coretx::ui::tr::power_on_action};
                 const std::string_view hold{coretx::ui::tr::power_on_hold};
@@ -105,18 +108,18 @@ template <typename Io, typename Assignment = Hardware> struct SenderBoard {
                         display.rectangle(14, 54, static_cast<int>(held_ms * 100U / hold_ms), 4);
                         Display::begin_frame();
                     }
-                    if (Display::service(display) != LcdError::none) {
+                    if (Display::service() != LcdError::none) {
                         Bootloader::stop_sampling();
                         return false;
                     }
                 }
                 Bootloader::stop_sampling();
                 i6s::hold_power<Io, Hardware>();
-                if (!finish_display_frame(display))
+                if (!finish_display_frame())
                     return false;
                 display.rectangle(14, 54, 100, 4);
                 Display::begin_frame();
-                if (!finish_display_frame(display))
+                if (!finish_display_frame())
                     return false;
             }
         }
@@ -167,17 +170,18 @@ template <typename Io, typename Assignment = Hardware> struct SenderBoard {
              stm32f072::HardwareError::none) ||
             (Display::initialize() != LcdError::none))
             return false;
-        coretx::ui::Framebuffer display{};
+        auto &display = Display::framebuffer();
+        display.reset_clip();
+        display.compact(false);
+        display.clear();
         display.text(22, 28, "DFU-Bootloader");
         Display::begin_frame();
-        return finish_display_frame(display);
+        return finish_display_frame();
     }
-    [[nodiscard]] static bool
-    finish_display_frame(const coretx::ui::Framebuffer &display) noexcept {
+    [[nodiscard]] static bool finish_display_frame() noexcept {
         const auto started = Io::now_us();
         for (std::uint32_t attempt = 0; attempt < stm32f072::ready_timeout; ++attempt) {
-            if ((Display::service(display) != LcdError::none) ||
-                ((Io::now_us() - started) >= 250_ms))
+            if ((Display::service() != LcdError::none) || ((Io::now_us() - started) >= 250_ms))
                 return false;
             if (!Display::busy())
                 return true;

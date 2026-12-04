@@ -1662,6 +1662,10 @@ bool bootloader_message() {
     using Board = hw::SenderBoard<Test::Io>;
     Test::reset_registers();
     auto &io = Test::registers;
+    auto &shared = Board::Display::framebuffer();
+    shared.rectangle(0, 0, 128, 64);
+    shared.compact();
+    shared.clip_page(3);
     if (!Board::bootloader_message() || Board::Display::busy() || io.lcd_timing_error ||
         (io.cell(reg::tim2_psc) != 7) ||
         ((io.cell(reg::rcc_cr) & (RCC_CR_HSEON | RCC_CR_PLLON)) != 0))
@@ -1698,20 +1702,19 @@ bool lcd_irregular_timing() {
     io.timer_stopped = true;
     io.cell(reg::tim2_cnt) = 0xFFFFF000U;
     using Display = coretx::firmware::Lcd<Test::Io, coretx::firmware::Hardware>;
-    coretx::ui::Framebuffer display{};
-    if ((Display::service(display) != LcdError::not_initialized) ||
+    if ((Display::service() != LcdError::not_initialized) ||
         (Display::initialize() != LcdError::none)) {
         return false;
     }
     Display::begin_frame(); // May be queued while reset/initialization is still in progress.
     const auto start = io.cell(reg::tim2_cnt);
     io.cell(reg::tim2_cnt) = start + 1'000U;
-    (void)Display::service(display);
+    (void)Display::service();
     if ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_4) != 0) {
         return false;
     }
     io.cell(reg::tim2_cnt) = start + 1'001U;
-    (void)Display::service(display);
+    (void)Display::service();
     if ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_4) == 0) {
         return false;
     }
@@ -1719,7 +1722,7 @@ bool lcd_irregular_timing() {
     for (std::size_t i = 0; Display::busy() && (i < 50'000); ++i) {
         io.cell(reg::tim2_cnt) += steps[i % steps.size()];
         const auto before = io.cell(reg::tim2_cnt);
-        if ((Display::service(display) != LcdError::none) || (io.cell(reg::tim2_cnt) != before)) {
+        if ((Display::service() != LcdError::none) || (io.cell(reg::tim2_cnt) != before)) {
             return false;
         }
     }
@@ -1743,27 +1746,27 @@ bool lcd_bounded_transfer() {
     Test::reset_registers();
     auto &io = Test::registers;
     io.timer_stopped = true;
-    coretx::ui::Framebuffer display{};
+    auto &display = Display::framebuffer();
     display.rectangle(0, 0, 128, 64);
     if (Display::initialize() != LcdError::none)
         return false;
     for (unsigned i = 0; Display::busy() && (i < 500); ++i) {
         io.cell(reg::tim2_cnt) += 100;
-        (void)Display::service(display);
+        (void)Display::service();
     }
     if (Display::busy())
         return false;
     const auto initial_bytes = io.lcd_count;
     Display::begin_frame();
     const auto stopped_at = io.cell(reg::tim2_cnt);
-    if ((Display::service(display) != LcdError::none) || (io.cell(reg::tim2_cnt) != stopped_at) ||
+    if ((Display::service() != LcdError::none) || (io.cell(reg::tim2_cnt) != stopped_at) ||
         (io.lcd_count != initial_bytes))
         return false;
     io.cell(reg::tim2_cnt) = 0xFFFFFF00U;
     io.timer_stopped = false;
     for (unsigned calls = 0; Display::busy() && (calls < 150); ++calls) {
         const auto before = Test::Io::now_us();
-        if ((Display::service(display) != LcdError::none) ||
+        if ((Display::service() != LcdError::none) ||
             ((Test::Io::now_us() - before) > coretx::DurationUs{110}))
             return false;
     }
@@ -1793,11 +1796,11 @@ bool lcd_bus_and_board() {
         (io.lcd_count != 0) || !Display::busy()) {
         return false;
     }
-    coretx::ui::Framebuffer display{};
+    auto &display = Display::framebuffer();
     display.pixel(0, 0);
     display.pixel(127, 63);
     for (std::size_t i = 0; Display::busy() && (i < 100'000); ++i) {
-        if (Display::service(display) != LcdError::none) {
+        if (Display::service() != LcdError::none) {
             return false;
         }
     }
@@ -1808,7 +1811,7 @@ bool lcd_bus_and_board() {
     const auto first = io.lcd_count;
     Display::begin_frame();
     for (std::size_t i = 0; Display::busy() && (i < 100'000); ++i) {
-        if (Display::service(display) != LcdError::none)
+        if (Display::service() != LcdError::none)
             return false;
     }
     if (Display::busy()) {
@@ -1835,7 +1838,7 @@ bool lcd_bus_and_board() {
     Display::begin_frame();
     const auto before = io.lcd_count;
     for (std::size_t i = 0; Display::busy() && (i < 100'000); ++i) {
-        if (Display::service(display) != LcdError::none)
+        if (Display::service() != LcdError::none)
             return false;
     }
     if (Display::busy() || ((io.lcd_count - before) != (8 * (3 + 128))) || io.lcd_timing_error)
@@ -1845,7 +1848,7 @@ bool lcd_bus_and_board() {
     Display::begin_frame();
     const auto stopped = io.lcd_count;
     for (std::size_t i = 0; i < 10; ++i) {
-        if ((Display::service(display) != LcdError::none) || (io.lcd_count != stopped)) {
+        if ((Display::service() != LcdError::none) || (io.lcd_count != stopped)) {
             return false;
         }
     }
@@ -1859,7 +1862,6 @@ bool cooperative_adc_lcd() {
     auto &io = Test::registers;
     using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, hw::stock_inputs>;
     using Display = coretx::firmware::Lcd<Test::Io, coretx::firmware::Hardware>;
-    coretx::ui::Framebuffer display{};
     if ((Display::initialize() != LcdError::none) || (Adc::initialize(4) != hw::AdcError::none)) {
         return false;
     }
@@ -1867,7 +1869,7 @@ bool cooperative_adc_lcd() {
     std::size_t scans{};
     for (std::size_t i = 0; Display::busy() && (i < 100'000); ++i) {
         const auto event = Adc::service(coretx::TimestampUs{io.now_us()});
-        if ((event == hw::ScanEvent::failed) || (Display::service(display) != LcdError::none)) {
+        if ((event == hw::ScanEvent::failed) || (Display::service() != LcdError::none)) {
             return false;
         }
         if (event == hw::ScanEvent::complete) {
@@ -2599,7 +2601,6 @@ bool cooperative_persistence() {
     hw::Diagnostics diagnostics{};
     using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, hw::stock_inputs>;
     using Display = coretx::firmware::Lcd<Test::Io, coretx::firmware::Hardware>;
-    coretx::ui::Framebuffer display{};
     if ((Adc::initialize(4) != hw::AdcError::none) || (Display::initialize() != LcdError::none)) {
         return false;
     }
@@ -2614,7 +2615,7 @@ bool cooperative_persistence() {
         Probe::service(coretx::TimestampUs{now});
         storage.service(coretx::TimestampUs{now}, Probe::result(), diagnostics);
         const auto event = Adc::service(coretx::TimestampUs{now});
-        if ((event == hw::ScanEvent::failed) || (Display::service(display) != LcdError::none)) {
+        if ((event == hw::ScanEvent::failed) || (Display::service() != LcdError::none)) {
             return false;
         }
         if (event == hw::ScanEvent::complete) {

@@ -16,7 +16,6 @@ using Buttons =
     std::conditional_t<Board::Hardware::power_latch, fw::i6s::SetupControls<Io, Board::Hardware>,
                        fw::i6x::detail::KeysState<Io, Board::Hardware>>;
 constinit Converter converter{};
-constinit coretx::ui::Framebuffer display{};
 constinit Buttons buttons{};
 constinit fw::i6s::PowerButton power{};
 
@@ -56,6 +55,7 @@ template <typename Sender> void service_power(const coretx::TimestampUs now) noe
     }
 }
 void render(const char *error, const bool ready) noexcept {
+    auto &display = Board::Display::framebuffer();
     display.clear();
     display.compact();
     display.text(0, 0, "CoreTX CONVERTER RF OFF");
@@ -168,7 +168,7 @@ extern "C" [[noreturn]] int main() noexcept {
         }
         if (preview_visible && released(buttons))
             confirmation_armed = true;
-        if (Board::Display::service(display) != fw::LcdError::none)
+        if (Board::Display::service() != fw::LcdError::none)
             halt();
         if (!Board::Display::busy() && (shown == Converter::State::preview))
             preview_visible = true;

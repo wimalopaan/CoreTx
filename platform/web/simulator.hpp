@@ -17,6 +17,10 @@ void sim_trim(int button, int down);
 // down < 0 cancels a stroke without recognizing a tap or swipe.
 void sim_touch(int x, int y, int down);
 std::uint8_t *sim_eeprom();
+std::uint8_t *sim_model_buffer();
+int sim_model_slot();
+int sim_model_export();
+int sim_model_import();
 std::uint32_t sim_revision();
 int sim_busy();
 int sim_status();

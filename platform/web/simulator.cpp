@@ -16,6 +16,7 @@ using coretx::TimestampUs;
 
 struct Peripherals {
     std::array<std::uint8_t, fw::models::memory_size> eeprom{};
+    fw::models::Record model_transfer{};
     std::array<std::uint16_t, fw::sender_inputs.size()> adc{};
     std::array<std::uint8_t, 128 * 64> lcd{};
     coretx::firmware::CrsfClient crsf{};
@@ -123,8 +124,10 @@ struct Adc {
 };
 
 struct Display {
+    inline static coretx::ui::Framebuffer frame{};
+    static coretx::ui::Framebuffer &framebuffer() { return frame; }
     static fw::LcdError initialize() { return {}; }
-    static fw::LcdError service(const coretx::ui::Framebuffer &frame) {
+    static fw::LcdError service() {
         if (!io.display_busy)
             return {};
         for (int y = 0; y < 64; ++y)
@@ -512,6 +515,16 @@ void sim_touch(int x, int y, int down) {
 std::uint8_t *sim_eeprom() { return io.eeprom.data(); }
 std::uint32_t sim_revision() { return io.revision; }
 int sim_busy() { return !io.started || app.storage_pending(); }
+std::uint8_t *sim_model_buffer() { return io.model_transfer.data(); }
+int sim_model_slot() {
+    return io.started ? static_cast<int>(app.models().active()) : -1;
+}
+int sim_model_export() {
+    return io.started && app.export_active_model(app.models().active(), io.model_transfer) ? 0 : -1;
+}
+int sim_model_import() {
+    return io.started && app.import_active_model(app.models().active(), io.model_transfer) ? 0 : -1;
+}
 int sim_status() {
     if (!io.started)
         return 0;

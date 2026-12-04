@@ -133,6 +133,32 @@ template <typename Memory> class ModelStorage {
         message_ = coretx::ui::tr::models_saving;
         return true;
     }
+    [[nodiscard]] constexpr bool export_active(models::Record &record) const noexcept {
+        return loaded_ && writable_ && !busy() &&
+               models::encode(data_, active_, true, entries_[active_].generation, record);
+    }
+    [[nodiscard]] constexpr models::Record *transfer_buffer() noexcept {
+        return available() ? &record_ : nullptr;
+    }
+    // The caller must enforce RF-off and explicit sender-side confirmation.
+    constexpr bool import_active(const models::Record &record) noexcept {
+        if (!available() || (record[4] != models::format_version) ||
+            (record[5] >= models::count))
+            return false;
+        coretx::storage::detail::Reader header{record};
+        header.position = 12;
+        std::uint32_t source_transmitter{};
+        header.word(source_transmitter);
+        models::Info info{};
+        if ((models::decode(record, record[5], afhds2a::TxId{source_transmitter}, scratch_, info) !=
+             1) ||
+            !info.present)
+            return false;
+        scratch_.radio = data_.radio;
+        scratch_.radio.output = RadioOutput::off;
+        scratch_.baud_index = data_.baud_index;
+        return begin_save(active_, true, true);
+    }
     constexpr bool select(const std::size_t index) noexcept {
         if (!available())
             return false;

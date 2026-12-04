@@ -7,7 +7,7 @@
 namespace coretx::ui::detail {
 
 // Three ink columns in a 4x6 cell; bit zero is the top row.
-constexpr std::array<std::uint8_t, 3> micro_glyph(const char ch) noexcept {
+constexpr std::array<std::uint8_t, 3> micro_glyph_definition(const char ch) noexcept {
     switch (ch) {
     case '0':
         return {31, 17, 31};
@@ -188,6 +188,18 @@ constexpr std::array<std::uint8_t, 3> micro_glyph(const char ch) noexcept {
     default:
         return {1, 21, 3};
     }
+}
+
+inline constexpr auto micro_font_columns = [] {
+    std::array<std::array<std::uint8_t, 3>, '~' - ' ' + 1> font{};
+    for (std::size_t i = 0; i < font.size(); ++i)
+        font[i] = micro_glyph_definition(static_cast<char>(' ' + i));
+    return font;
+}();
+
+constexpr std::array<std::uint8_t, 3> micro_glyph(const char ch) noexcept {
+    return micro_font_columns[(ch >= ' ') && (ch <= '~') ? static_cast<std::size_t>(ch - ' ')
+                                                         : static_cast<std::size_t>('?' - ' ')];
 }
 
 } // namespace coretx::ui::detail

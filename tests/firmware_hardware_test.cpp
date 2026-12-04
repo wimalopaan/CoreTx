@@ -474,6 +474,11 @@ bool power_on_startup() {
         io.power_press_from = timing.press;
         io.power_release_at = timing.release;
         io.power_repress_at = timing.repress;
+        auto &shared = I6S::Display::framebuffer();
+        shared.reset_clip();
+        shared.rectangle(0, 0, 128, 64);
+        shared.compact();
+        shared.clip_page(3);
         I6S::prepare_power();
         if ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_15) != 0)
             return false;

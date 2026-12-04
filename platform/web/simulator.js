@@ -201,6 +201,151 @@ export class SerialLink {
   }
 }
 
+export const MODEL_RECORD_SIZE = 768;
+
+export function modelCRC32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++)
+      crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+export function encodeUSBFrame(type, payload = new Uint8Array()) {
+  if (!(payload instanceof Uint8Array) || payload.length > 34) throw new Error("USB-Paket zu lang");
+  const frame = new Uint8Array(10 + payload.length);
+  frame.set([0x43, 0x54, 1, type, payload.length, 0]);
+  frame.set(payload, 6);
+  new DataView(frame.buffer).setUint32(frame.length - 4, modelCRC32(frame.subarray(0, -4)), true);
+  return frame;
+}
+
+export class ModelSerial {
+  constructor(port) {
+    this.port = port;
+    this.reader = port.readable.getReader();
+    this.writer = port.writable.getWriter();
+    this.input = new Uint8Array();
+  }
+  async write(type, payload = new Uint8Array()) {
+    await this.writer.write(encodeUSBFrame(type, payload));
+  }
+  async frame(timeout = 5000) {
+    const deadline = Date.now() + timeout;
+    for (;;) {
+      if (this.input.length >= 6) {
+        const [c, t, version, type, low, high] = this.input;
+        const length = low | (high << 8);
+        if (c !== 0x43 || t !== 0x54 || version !== 1 || length > 34)
+          throw new Error("Ungueltiger USB-Paketkopf");
+        const size = 10 + length;
+        if (this.input.length >= size) {
+          const bytes = this.input.slice(0, size);
+          this.input = this.input.slice(size);
+          const crc = new DataView(bytes.buffer).getUint32(size - 4, true);
+          if (crc !== modelCRC32(bytes.subarray(0, -4))) throw new Error("USB-Paket-CRC falsch");
+          const payload = bytes.slice(6, size - 4);
+          if (type === 0xff) {
+            const errors = ["", "Nicht bereit oder Senderplatz nicht aktiv", "PUT ungueltig",
+              "Datenblock ungueltig", "COMMIT ungueltig", "Sender beschaeftigt",
+              "Am Sender abgebrochen", "Zeitlimit abgelaufen", "Modellimport abgelehnt",
+              "EEPROM-Speicherfehler", "Befehl ungueltig", "Transferfehler"];
+            const code = payload.length === 1 ? payload[0] : 0;
+            throw new Error(`Sender meldet USB-Fehler ${code}: ${errors[code] || "unbekannt"}`);
+          }
+          return { type, payload };
+        }
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error("USB-Antwortzeit ueberschritten");
+      let timer;
+      try {
+        const { value, done } = await Promise.race([
+          this.reader.read(),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error("USB-Antwortzeit ueberschritten")), remaining);
+          }),
+        ]);
+        if (done) throw new Error("USB-Verbindung beendet");
+        if (this.input.length + value.length > 4096) throw new Error("USB-Antwort zu lang");
+        const combined = new Uint8Array(this.input.length + value.length);
+        combined.set(this.input);
+        combined.set(value, this.input.length);
+        this.input = combined;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+  async expect(expected, timeout, length = 0) {
+    const result = await this.frame(timeout);
+    if (result.type !== expected || result.payload.length !== length)
+      throw new Error(`Unerwartetes USB-Paket ${result.type}`);
+    return result.payload;
+  }
+  async close() {
+    const result = await Promise.allSettled([this.reader.cancel(), this.writer.abort()]);
+    this.reader.releaseLock();
+    this.writer.releaseLock();
+    result.push(...await Promise.allSettled([this.port.close()]));
+    const errors = result.filter(item => item.status === "rejected");
+    if (errors.length) throw new AggregateError(errors.map(item => item.reason), "USB-Port konnte nicht geschlossen werden");
+  }
+}
+
+export async function receiveUSBModel(link, slot) {
+  if (!Number.isInteger(slot) || slot < 0 || slot > 7) throw new Error("Ungueltiger Sender-Slot");
+  await link.write(1);
+  await link.expect(0x80);
+  await link.write(2, Uint8Array.of(slot));
+  const header = await link.expect(0x81, undefined, 6);
+  const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  if (view.getUint16(0, true) !== MODEL_RECORD_SIZE) throw new Error("Ungueltige Modellgroesse");
+  const bytes = new Uint8Array(MODEL_RECORD_SIZE);
+  let offset = 0;
+  for (;;) {
+    const frame = await link.frame();
+    if (frame.type === 0x83 && frame.payload.length === 0) break;
+    if (frame.type !== 0x82 || frame.payload.length < 3 || frame.payload.length > 34 ||
+      (frame.payload[0] | frame.payload[1] << 8) !== offset ||
+      offset + frame.payload.length - 2 > bytes.length)
+      throw new Error("Ungueltiger USB-Datenblock");
+    bytes.set(frame.payload.subarray(2), offset);
+    offset += frame.payload.length - 2;
+  }
+  if (offset !== bytes.length || modelCRC32(bytes) !== view.getUint32(2, true))
+    throw new Error("USB-Modell unvollstaendig oder CRC falsch");
+  return bytes;
+}
+
+export async function sendUSBModel(link, slot, bytes, onConfirm = () => {}) {
+  if (!(bytes instanceof Uint8Array) || bytes.length !== MODEL_RECORD_SIZE)
+    throw new Error("Ungueltige Modellgroesse");
+  if (!Number.isInteger(slot) || slot < 0 || slot > 7) throw new Error("Ungueltiger Sender-Slot");
+  await link.write(1);
+  await link.expect(0x80);
+  const metadata = new Uint8Array(7);
+  metadata[0] = slot;
+  const header = new DataView(metadata.buffer);
+  header.setUint16(1, bytes.length, true);
+  header.setUint32(3, modelCRC32(bytes), true);
+  await link.write(3, metadata);
+  await link.expect(0x80);
+  for (let offset = 0; offset < bytes.length; offset += 32) {
+    const payload = new Uint8Array(34);
+    new DataView(payload.buffer).setUint16(0, offset, true);
+    payload.set(bytes.subarray(offset, offset + 32), 2);
+    await link.write(4, payload);
+    await link.expect(0x80);
+  }
+  await link.write(5);
+  await link.expect(0x84);
+  onConfirm();
+  await link.expect(0x85, 65000);
+}
+
 const AXES = [
   ["RH", "Rechter Knueppel horizontal"],
   ["RV", "Rechter Knueppel vertikal"],
@@ -235,7 +380,7 @@ function startBrowser() {
     "navigation", "control-hint", "pots",
     "channels", "output-state", "run-status", "storage-status", "rf-status", "notice",
     "storage-warning", "fatal", "download", "import-file", "commit-import", "restore",
-    "reset", "save-detail",
+    "reset", "save-detail", "usb-slot", "usb-read-model", "usb-write-model", "usb-model-status",
     "serial-baud", "serial-rate", "serial-connect", "serial-disconnect", "serial-status",
     "gamepad-device", "gamepad-enable", "gamepad-disable", "gamepad-config",
     "gamepad-deadzone", "gamepad-defaults", "gamepad-axes", "gamepad-buttons",
@@ -287,6 +432,7 @@ function startBrowser() {
   let serialClock = null;
   let packetClock = null;
   let serialMessage = "";
+  let usbBusy = false;
   const serialSupported = Boolean(navigator.serial && window.isSecureContext);
   let gamepadSettings = defaultGamepadSettings();
   let gamepadActive = null;
@@ -679,21 +825,25 @@ function startBrowser() {
   }
 
   function updateEnabled() {
-    const active = initialized && !changing && !failed;
+    const active = initialized && !changing && !failed && !usbBusy;
     elements["native-controls"].disabled = !active;
     elements["analog-controls"].disabled = !active;
     const serialTransition = serialOpening || serialClosing;
-    elements.profile.disabled = changing || serialTransition;
+    elements.profile.disabled = changing || serialTransition || usbBusy;
     elements["serial-connect"].disabled = !serialSupported || !active || serialTransition || Boolean(serialLink);
     elements["serial-disconnect"].disabled = !serialLink;
-    elements["serial-baud"].disabled = serialTransition || Boolean(serialLink);
-    elements["serial-rate"].disabled = serialTransition;
+    elements["serial-baud"].disabled = serialTransition || Boolean(serialLink) || usbBusy;
+    elements["serial-rate"].disabled = serialTransition || usbBusy;
     serialStatus();
     gamepadStatus();
-    elements["import-file"].disabled = !module || changing;
-    elements.download.disabled = !initialized || changing;
-    elements.reset.disabled = !module || changing;
-    elements.restore.disabled = !module || changing;
+    elements["import-file"].disabled = !module || changing || usbBusy;
+    elements.download.disabled = !initialized || changing || usbBusy;
+    elements.reset.disabled = !module || changing || usbBusy;
+    elements.restore.disabled = !module || changing || usbBusy;
+    const usbUnavailable = !serialSupported || !active || serialTransition || Boolean(serialLink);
+    elements["usb-read-model"].disabled = usbUnavailable;
+    elements["usb-write-model"].disabled = usbUnavailable;
+    elements["usb-slot"].disabled = usbUnavailable;
     elements["commit-import"].hidden = !staged;
     elements["commit-import"].disabled = !active ||
       !(flags & STATUS.loaded) || Boolean(flags & (STATUS.recovery | STATUS.fatal | STATUS.off)) ||
@@ -830,7 +980,8 @@ function startBrowser() {
         locateFile: path => path.endsWith(".wasm") ? urls.wasm : new URL(path, urls.javascript).href,
       });
       for (const name of ["_sim_init", "_sim_step", "_sim_analog_count", "_sim_set_analog", "_sim_set_switch", "_sim_digital_inputs",
-        "_sim_key", "_sim_trim", "_sim_touch", "_sim_eeprom", "_sim_revision", "_sim_busy",
+        "_sim_key", "_sim_trim", "_sim_touch", "_sim_eeprom", "_sim_model_buffer",
+        "_sim_model_slot", "_sim_model_export", "_sim_model_import", "_sim_revision", "_sim_busy",
         "_sim_status", "_sim_lcd", "_sim_channels", "_sim_error", "_sim_output", "UTF8ToString"]) {
         if (typeof nextModule[name] !== "function") throw new Error(`WASM-Export fehlt: ${name}`);
       }
@@ -1586,7 +1737,7 @@ function startBrowser() {
 
   document.addEventListener("keydown", event => {
     if (event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
-      isFormEdit(event.target) || !initialized || failed || changing) return;
+      isFormEdit(event.target) || !initialized || failed || changing || usbBusy) return;
     const control = navigationKeys.get(event.key);
     if (!control) return;
     event.preventDefault();
@@ -1630,6 +1781,85 @@ function startBrowser() {
     document.body.classList.toggle("expert-mode", expert);
   });
   elements.profile.addEventListener("change", () => changeProfile(elements.profile.value));
+  async function transferUSBModel(toSender) {
+    if (usbBusy || !initialized || changing || failed || serialLink || serialOpening || serialClosing)
+      return;
+    if (staged || protectedStorage) {
+      notice("USB-Transfer gesperrt: Teststand erst uebernehmen oder Browser-Stand wiederherstellen.", true);
+      return;
+    }
+    if (module._sim_model_export() !== 0) {
+      notice("USB-Transfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten.", true);
+      return;
+    }
+    const target = module._sim_model_slot();
+    const senderSlot = Number(elements["usb-slot"].value);
+    const activeModule = module;
+    const activeProfile = profile;
+    const source = module.HEAPU8.slice(module._sim_model_buffer(),
+      module._sim_model_buffer() + MODEL_RECORD_SIZE);
+    const action = toSender ? "Das aktive Sender-Modell ersetzen" : "Das aktive Simulator-Modell ersetzen";
+    if (!window.confirm(`${action}?\n\nVorher das EEPROM sichern. HF muss ausgeschaltet sein. ` +
+      "Sender und Simulator muessen jeweils das gewuenschte Modell aktiv haben.")) return;
+    usbBusy = true;
+    updateEnabled();
+    let port;
+    let link;
+    let opened = false;
+    let error = null;
+    try {
+      elements["usb-model-status"].textContent = "USB-Port auswaehlen ...";
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      opened = true;
+      await port.setSignals({ dataTerminalReady: true });
+      link = new ModelSerial(port);
+      if (toSender) {
+        await sendUSBModel(link, senderSlot, source, () => {
+          elements["usb-model-status"].textContent = "Am Sender das Ersetzen des Modells bestaetigen.";
+        });
+        elements["usb-model-status"].textContent = "Modell auf dem Sender gespeichert; HF bleibt aus.";
+      } else {
+        const received = await receiveUSBModel(link, senderSlot);
+        if (module !== activeModule || profile !== activeProfile || module._sim_model_slot() !== target ||
+            module._sim_model_export() !== 0)
+          throw new Error("Simulatorzustand hat sich geaendert; Modell wurde nicht ersetzt");
+        const current = module.HEAPU8.subarray(module._sim_model_buffer(),
+          module._sim_model_buffer() + MODEL_RECORD_SIZE);
+        if (!source.every((byte, index) => byte === current[index]))
+          throw new Error("Simulator-Modell hat sich geaendert; Modell wurde nicht ersetzt");
+        module.HEAPU8.set(received, module._sim_model_buffer());
+        if (module._sim_model_import() !== 0)
+          throw new Error("Sender-Modell ungueltig oder Simulator nicht bereit");
+        const started = performance.now();
+        while (module._sim_busy()) {
+          if (performance.now() - started > 10000)
+            throw new Error("Simulator speichert noch; Ergebnis bitte am LCD pruefen");
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        if (module._sim_model_export() !== 0)
+          throw new Error("Simulator-Modell konnte nicht gespeichert werden");
+        elements["usb-model-status"].textContent = "Sender-Modell im Simulator gespeichert; HF bleibt aus.";
+      }
+    } catch (caught) {
+      error = caught;
+    } finally {
+      try {
+        if (link) await link.close();
+        else if (opened) await port.close();
+      } catch (closeError) {
+        error = error ? new AggregateError([error, closeError], `${error.message}; ${closeError.message}`) : closeError;
+      }
+      usbBusy = false;
+      updateEnabled();
+    }
+    if (error) {
+      elements["usb-model-status"].textContent = `USB-Transfer fehlgeschlagen: ${error.message}`;
+      notice(elements["usb-model-status"].textContent, true);
+    }
+  }
+  elements["usb-read-model"].addEventListener("click", () => void transferUSBModel(false));
+  elements["usb-write-model"].addEventListener("click", () => void transferUSBModel(true));
   elements.download.addEventListener("click", () => {
     try {
       const bytes = snapshot();

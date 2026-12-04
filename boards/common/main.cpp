@@ -2,6 +2,10 @@
 #include "boards/common/application.hpp"
 #include "boards/common/board.hpp"
 #include "platform/stm32f072/mmio.hpp"
+#ifdef CORETX_USB
+#include "boards/common/usb_session.hpp"
+#include "platform/stm32f072/usb/device.hpp"
+#endif
 
 #include <optional>
 
@@ -16,8 +20,11 @@ namespace hw = coretx::firmware;
 using Board = hw::SenderBoard<hw::stm32f072::Mmio>;
 using Sender = hw::Application<Board, Board::Input>;
 
-// Construct in place in main so zero-filled framebuffers do not occupy flash.
+// Construct in place in main, after startup hardware initialization.
 constinit std::optional<Sender> application_storage{};
+#ifdef CORETX_USB
+constinit hw::usb::Session<hw::usb::Link> usb_session{};
+#endif
 
 [[noreturn]] void halt(const std::uint8_t failure = 0x80) noexcept {
     Board::Watchdog::record_failure(failure);
@@ -44,7 +51,15 @@ extern "C" [[noreturn]] int main() noexcept {
     if (Board::Watchdog::start_runtime(Board::now_us()) != hw::WatchdogError::none) {
         halt();
     }
+#ifdef CORETX_USB
+    if (!hw::usb::initialize())
+        halt();
+#endif
     for (;;) {
+#ifdef CORETX_USB
+        hw::usb::service();
+        usb_session.service(application, Board::now_us());
+#endif
         if (application.service(Board::now_us()) == hw::ApplicationState::fatal) {
             halt(static_cast<std::uint8_t>(0x80U | static_cast<unsigned>(application.failure())));
         }

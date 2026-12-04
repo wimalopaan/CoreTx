@@ -31,6 +31,16 @@ int main() {
     require((sim_status() & 7) == 7, "Factory model, calibration and inputs load");
     require(!sim_busy(), "Native journals reach idle");
     require(sim_output() == 0, "New sender starts RF OFF");
+    require(sim_model_slot() == 0 && sim_model_export() == 0,
+            "Active model can be exported through the simulator bridge");
+    fw::models::Record transfer{};
+    std::copy_n(sim_model_buffer(), transfer.size(), transfer.begin());
+    sim_model_buffer()[100] ^= 1;
+    require(sim_model_import() != 0, "Corrupt incoming model is rejected");
+    std::copy(transfer.begin(), transfer.end(), sim_model_buffer());
+    require(sim_model_import() == 0 && sim_busy(), "Valid model import starts journaled write");
+    settle();
+    require(!sim_busy() && sim_model_export() == 0, "Imported model remains usable");
     require(std::any_of(sim_lcd(), sim_lcd() + 8192, [](auto v) { return v != 0; }),
             "Real application renders LCD");
     sim_set_analog(0, 0);

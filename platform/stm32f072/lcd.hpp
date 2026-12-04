@@ -5,6 +5,8 @@
 #include "platform/stm32f072/gpio.hpp"
 #include "platform/stm32f072/peripherals.hpp"
 
+#include <optional>
+
 namespace coretx::firmware {
 
 enum class LcdError : std::uint8_t { none, not_initialized, frame_busy };
@@ -251,16 +253,22 @@ template <typename Io, typename Assignment> class Lcd {
   public:
     Lcd() = delete;
 
+    // Keep the buffer unchanged from begin_frame() until the transfer is complete.
+    [[nodiscard]] static coretx::ui::Framebuffer &framebuffer() noexcept {
+        if (!framebuffer_)
+            framebuffer_.emplace();
+        return *framebuffer_;
+    }
     [[nodiscard]] static LcdError initialize() noexcept { return state_.initialize(); }
     static void begin_frame() noexcept { state_.begin_frame(); }
-    [[nodiscard]] static LcdError service(const coretx::ui::Framebuffer &display) noexcept {
-        return state_.service(display);
-    }
+    [[nodiscard]] static LcdError service() noexcept { return state_.service(framebuffer()); }
     [[nodiscard]] static bool busy() noexcept { return state_.busy(); }
     [[nodiscard]] static LcdError error() noexcept { return state_.error(); }
 
   private:
     inline static constinit detail::LcdState<Io, Assignment> state_{};
+    // Construct on first use so the mostly-zero framebuffer remains in BSS, not flash.
+    inline static constinit std::optional<coretx::ui::Framebuffer> framebuffer_{};
 };
 
 } // namespace coretx::firmware

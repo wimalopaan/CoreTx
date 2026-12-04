@@ -20,6 +20,9 @@ namespace coretx::firmware {
 
 enum class ApplicationState : std::uint8_t { starting, running, input_error, fatal, powered_off };
 enum class ApplicationFailure : std::uint8_t { none, not_initialized, hardware, lcd, stack };
+#ifdef CORETX_USB
+enum class UsbTransferState : std::uint8_t { idle, receiving, confirm, approved, saving, cancelled };
+#endif
 
 namespace application_detail {
 template <typename Board> struct BoardPower {
@@ -91,12 +94,18 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         storage_.initialize(Board::transmitter_id());
         model_applied_ = false;
         recovery_ = Recovery::none;
+#ifdef CORETX_USB
+        usb_state_ = UsbTransferState::idle;
+        usb_confirm_drawn_ = false;
+#endif
         recovery_selected_ = 0;
         recovery_drawn_ = false;
         menu_ = {};
         if constexpr (has_external_rf)
             crsf_.reset();
+        framebuffer_.reset_clip();
         framebuffer_.compact(false);
+        framebuffer_.clear();
 
         render();
         drawn_at_ = Board::now_us();
@@ -111,7 +120,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         if constexpr (has_power)
             service_power_button(now);
-        if (Display::service(framebuffer_) != LcdError::none) {
+        if (Display::service() != LcdError::none) {
             return fail(ApplicationFailure::lcd);
         }
         if (!Board::stack_intact()) {
@@ -172,11 +181,79 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     [[nodiscard]] constexpr const ModelStorage<Memory> &models() const noexcept {
         return storage_.models;
     }
+    [[nodiscard]] constexpr bool transfer_ready(const std::size_t slot) const noexcept {
+        return (slot == storage_.models.active()) && (output_ == RadioOutput::off) &&
+               (state_ == ApplicationState::running) && (recovery_ == Recovery::none) &&
+               !shutting_down() && !menu_.visible() && !input_menu_.visible() &&
+               (diagnostics_.phase() == CalibrationPhase::idle) && storage_.shutdown_ready() &&
+               storage_.models.editable() &&
+               (!has_crsf_ui || !crsf_menu_visible());
+    }
+    [[nodiscard]] constexpr bool export_active_model(const std::size_t slot,
+                                                     models::Record &record) const noexcept {
+        return transfer_ready(slot) && storage_.models.export_active(record);
+    }
+    constexpr bool import_active_model(const std::size_t slot,
+                                       const models::Record &record) noexcept {
+        return transfer_ready(slot) && storage_.models.import_active(record);
+    }
+#ifdef CORETX_USB
+    [[nodiscard]] constexpr UsbTransferState usb_transfer_state() const noexcept {
+        return usb_state_;
+    }
+    constexpr bool usb_begin(const std::size_t slot) noexcept {
+        if ((usb_state_ != UsbTransferState::idle) || !transfer_ready(slot))
+            return false;
+        usb_state_ = UsbTransferState::receiving;
+        overview_phase_ = 0;
+        drawn_at_ = Board::now_us() - redraw_interval;
+        return true;
+    }
+    constexpr bool usb_confirm() noexcept {
+        if (usb_state_ != UsbTransferState::receiving)
+            return false;
+        usb_state_ = UsbTransferState::confirm;
+        usb_confirm_drawn_ = false;
+        overview_phase_ = 0;
+        drawn_at_ = Board::now_us() - redraw_interval;
+        return true;
+    }
+    [[nodiscard]] constexpr models::Record *usb_buffer() noexcept {
+        return usb_state_ == UsbTransferState::receiving ? storage_.models.transfer_buffer()
+                                                         : nullptr;
+    }
+    constexpr bool usb_import(const models::Record &record) noexcept {
+        if ((usb_state_ != UsbTransferState::approved) ||
+            !transfer_ready(storage_.models.active()) || !storage_.models.import_active(record))
+            return false;
+        usb_state_ = UsbTransferState::saving;
+        drawn_at_ = Board::now_us() - redraw_interval;
+        return true;
+    }
+    constexpr void usb_end() noexcept {
+        if (usb_state_ != UsbTransferState::saving || !storage_.models.busy()) {
+            usb_state_ = UsbTransferState::idle;
+            overview_phase_ = 0;
+            drawn_at_ = Board::now_us() - redraw_interval;
+        }
+    }
+#endif
 
   private:
+    [[nodiscard]] constexpr bool crsf_menu_visible() const noexcept {
+        if constexpr (has_crsf_ui)
+            return crsf_.menu.visible();
+        return false;
+    }
     // A held power button closes all menus, switches RF off and starts the shutdown screen.
     constexpr void service_power_button(const TimestampUs now) noexcept {
         if (power_.update(now, Board::power_button_pressed())) {
+#ifdef CORETX_USB
+            if ((usb_state_ == UsbTransferState::receiving) ||
+                (usb_state_ == UsbTransferState::confirm) ||
+                (usb_state_ == UsbTransferState::approved))
+                usb_state_ = UsbTransferState::cancelled;
+#endif
             if (storage_.models.recovery_required()) {
                 recovery_ = Recovery::power_off;
                 drawn_at_ = now - redraw_interval;
@@ -283,6 +360,17 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         // Keep RC evaluation out of nested UI handlers on the 2 KiB stack.
         diagnostics_.defer_refresh();
         if (!shutting_down()) {
+#ifdef CORETX_USB
+            if (usb_state_ != UsbTransferState::idle) {
+                if ((key == Key::cancel) || (key == Key::cancel_long))
+                    if ((usb_state_ == UsbTransferState::receiving) ||
+                        (usb_state_ == UsbTransferState::confirm))
+                        usb_state_ = UsbTransferState::cancelled;
+                if ((key == Key::ok) && (usb_state_ == UsbTransferState::confirm) &&
+                    usb_confirm_drawn_ && !Display::busy())
+                    usb_state_ = UsbTransferState::approved;
+            } else
+#endif
             if (recovery_ != Recovery::none)
                 handle_recovery(key, now);
             else if (storage_.models.loaded())
@@ -297,7 +385,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         diagnostics_.flush_refresh();
         if constexpr (!Input::touch) {
             const auto buttons = input_.trim_buttons();
-            if (shutting_down() || (diagnostics_.phase() != CalibrationPhase::idle))
+            if (shutting_down() || (diagnostics_.phase() != CalibrationPhase::idle)
+#ifdef CORETX_USB
+                || (usb_state_ != UsbTransferState::idle)
+#endif
+            )
                 trim_keys_.reset();
             else if (storage_.models.editable() &&
                      trim_keys_.update(storage_.models.data().model, diagnostics_.setup(), buttons,
@@ -415,6 +507,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
 #endif
     [[nodiscard]] constexpr SenderInputContext input_context() const noexcept {
         SenderInputContext context{};
+#ifdef CORETX_USB
+        if (usb_state_ != UsbTransferState::idle) {
+            context.taps = true;
+            return context;
+        }
+#endif
         if (recovery_ != Recovery::none) {
             context.taps = true;
             return context;
@@ -854,6 +952,28 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             Display::begin_frame();
             return;
         }
+#ifdef CORETX_USB
+        if (usb_state_ != UsbTransferState::idle) {
+            framebuffer_.clear();
+            framebuffer_.compact();
+            framebuffer_.text(0, 0, "USB");
+            framebuffer_.text(0, 20, usb_state_ == UsbTransferState::confirm
+                                        ? coretx::ui::tr::usb_replace_model
+                                    : usb_state_ == UsbTransferState::saving
+                                        ? coretx::ui::tr::models_saving
+                                        : coretx::ui::tr::usb_receiving);
+            if (usb_state_ == UsbTransferState::confirm) {
+                framebuffer_.text(0, 50, "OK");
+                framebuffer_.text(72, 50, coretx::ui::tr::touch_cancel);
+                usb_confirm_drawn_ = true;
+            } else if (usb_state_ == UsbTransferState::receiving)
+                framebuffer_.text(72, 50, coretx::ui::tr::touch_cancel);
+            framebuffer_.compact(false);
+            overview_phase_ = 0;
+            Display::begin_frame();
+            return;
+        }
+#endif
         if constexpr (has_external_rf) {
             if (crsf_.menu.visible() || crsf_dashboard_page()) {
                 begin_menu_band();
@@ -1110,7 +1230,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     telemetry::Pool telemetry_{};
     [[no_unique_address]]
     std::conditional_t<has_internal_rf, InternalRFModule, DisabledFeature> internal_{};
-    coretx::ui::Framebuffer framebuffer_{};
+    coretx::ui::Framebuffer &framebuffer_{Display::framebuffer()};
     TimestampUs drawn_at_{};
     TimestampUs sampled_at_{};
     ApplicationState state_{ApplicationState::fatal};
@@ -1122,6 +1242,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     bool model_applied_{};
     bool input_applied_{};
     bool adc_extended_{};
+#ifdef CORETX_USB
+    UsbTransferState usb_state_{UsbTransferState::idle};
+    bool usb_confirm_drawn_{};
+#endif
     Recovery recovery_{};
     std::uint8_t recovery_selected_{};
     bool recovery_drawn_{};

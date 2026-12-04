@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/menu.hpp"
+#include "boards/common/usb_protocol.hpp"
 #include "static_fixture.hpp"
 
 #include <cstdio>
@@ -333,6 +334,146 @@ bool obsolete_models_can_be_recreated() {
     (void)settle(store);
     return !store.editable() && store.can_initialize() && store.initialize_models() &&
            settle(store) && store.editable() && (store.data().radio.output == RadioOutput::off);
+}
+
+bool model_transfer() {
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
+    using Store = fw::ModelStorage<Test::Board>;
+    Test::reset();
+    Store store{};
+    if (!boot(store))
+        return false;
+    md::Record original{};
+    if (!store.export_active(original))
+        return false;
+    auto incoming = store.data();
+    incoming.radio.transmitter = {0x11223344};
+    incoming.radio.receiver = {0x99887766};
+    incoming.radio.output = RadioOutput::external;
+    incoming.name = {'U', 'S', 'B'};
+    incoming.model.inputs[0].weight_percent = coretx::InputWeight::constant<61>();
+    md::Record record{};
+    if (!md::encode(incoming, 7, true, 10, record))
+        return false;
+    const auto before = Test::context.bytes;
+    auto invalid = record;
+    invalid[100] ^= 1;
+    if (store.import_active(invalid) || (Test::context.bytes != before))
+        return false;
+    invalid = record;
+    invalid[4] = md::format_version - 1;
+    coretx::storage::detail::Writer crc{std::span{invalid}.last(4)};
+    crc.word(coretx::storage::crc32(std::span{invalid}.first(md::record_size - 4)));
+    if (store.import_active(invalid) || (Test::context.bytes != before))
+        return false;
+    if (!md::encode(incoming, 7, false, 10, invalid) || store.import_active(invalid) ||
+        (Test::context.bytes != before))
+        return false;
+    const auto local_radio = store.data().radio;
+    const auto local_baud = store.data().baud_index;
+    if (!store.import_active(record) || store.export_active(invalid) || store.import_active(record))
+        return false;
+    if (!settle(store) || !store.take_changed() || (store.data().name != incoming.name) ||
+        (store.data().model.inputs[0].weight_percent != incoming.model.inputs[0].weight_percent) ||
+        (store.data().radio.transmitter != local_radio.transmitter) ||
+        (store.data().radio.receiver != local_radio.receiver) ||
+        (store.data().radio.output != RadioOutput::off) ||
+        (store.data().baud_index != local_baud))
+        return false;
+    Store reboot{};
+    if (!boot(reboot) || (reboot.data().name != incoming.name) ||
+        (reboot.data().model.inputs[0].weight_percent != incoming.model.inputs[0].weight_percent) ||
+        (reboot.data().radio.output != RadioOutput::off))
+        return false;
+    return std::equal(before.begin(), before.begin() + md::base, Test::context.bytes.begin()) &&
+           std::equal(before.begin() + fw::model_migration::address, before.end(),
+                      Test::context.bytes.begin() + fw::model_migration::address);
+}
+
+bool usb_protocol_parser() {
+    namespace usb = fw::usb;
+    usb::Parser parser{};
+    const auto send = [&](const usb::Command command, const std::span<const std::uint8_t> payload,
+                          const bool corrupt = false) {
+        std::array<std::uint8_t, usb::frame_size> frame{};
+        const auto size = usb::encode(static_cast<std::uint8_t>(command), payload, frame);
+        if (corrupt)
+            frame[size - 1] ^= 1;
+        usb::Request result{};
+        for (std::size_t i = 0; i < size; ++i)
+            result = parser.receive(frame[i]);
+        return result;
+    };
+    std::array<std::uint8_t, 1> slot{7};
+    if ((send(usb::Command::hello, {}).command != usb::Command::hello) ||
+        (send(usb::Command::get, slot).slot != 7))
+        return false;
+    slot[0] = 8;
+    if (send(usb::Command::get, slot).command != usb::Command::invalid)
+        return false;
+    std::array<std::uint8_t, 7> begin{3};
+    usb::put_word(begin.data() + 1, 768);
+    usb::put_dword(begin.data() + 3, 0xABCD1234U);
+    const auto put = send(usb::Command::put, begin);
+    if ((put.command != usb::Command::put) || (put.slot != 3) ||
+        (put.checksum != 0xABCD1234U))
+        return false;
+    std::array<std::uint8_t, 4> payload{0xFE, 0x02, 0, 0xFF};
+    const auto data = send(usb::Command::data, payload);
+    if ((data.command != usb::Command::data) || (data.offset != 766) || (data.size != 2) ||
+        (data.data[0] != 0) || (data.data[1] != 255))
+        return false;
+    payload[0] = 0xFF;
+    if ((send(usb::Command::data, payload).command != usb::Command::invalid) ||
+        (send(usb::Command::data, std::span{payload}.first(2)).command != usb::Command::invalid) ||
+        (send(usb::Command::hello, {}, true).command != usb::Command::invalid))
+        return false;
+    return (send(usb::Command::commit, {}).command == usb::Command::commit) &&
+           (send(usb::Command::abort, {}).command == usb::Command::abort);
+}
+
+bool usb_upload() {
+    namespace usb = fw::usb;
+    md::Data source{};
+    source.radio = legacy_radio;
+    md::Record record{};
+    if (!md::encode(source, 0, true, 0, record))
+        return false;
+    usb::Request start{usb::Command::put};
+    start.slot = 3;
+    start.checksum = coretx::storage::crc32(record);
+    usb::Upload upload{};
+    md::Record buffer{};
+    if (!upload.begin(start, buffer) || upload.begin(start, buffer) || upload.finish() ||
+        upload.record())
+        return false;
+    for (std::size_t offset = 0; offset < record.size(); offset += 32) {
+        usb::Request data{usb::Command::data};
+        data.offset = static_cast<std::uint16_t>(offset);
+        data.size = 32;
+        std::copy_n(record.begin() + static_cast<std::ptrdiff_t>(offset), 32, data.data.begin());
+        if (!upload.append(data) || upload.append(data))
+            return false;
+    }
+    if (!upload.finish() || !upload.record() || (*upload.record() != record) ||
+        (upload.slot() != 3) || upload.finish())
+        return false;
+    upload.abort();
+    if (upload.record())
+        return false;
+    ++start.checksum;
+    if (!upload.begin(start, buffer))
+        return false;
+    for (std::size_t offset = 0; offset < record.size(); offset += 32) {
+        usb::Request data{usb::Command::data};
+        data.offset = static_cast<std::uint16_t>(offset);
+        data.size = 32;
+        std::copy_n(record.begin() + static_cast<std::ptrdiff_t>(offset), 32, data.data.begin());
+        if (!upload.append(data))
+            return false;
+    }
+    return !upload.finish() && !upload.record();
 }
 
 bool readable_old_formats_require_conversion() {
@@ -1817,6 +1958,9 @@ int main() {
         }
     };
     check(codec(), "bounded model codec, CRC, identity and version");
+    check(model_transfer(), "model transfer validates records and preserves local radio settings");
+    check(usb_protocol_parser(), "bounded CRC-checked USB frame parsing");
+    check(usb_upload(), "USB upload rejects incomplete, duplicated and corrupt chunks");
 #if CORETX_MODUL_TANKMIX
     check(tank_codec(), "maximum-size firmware tank settings and module ownership roundtrip");
 #endif

@@ -64,6 +64,42 @@ höherem Ressourcenbedarf. `touch-diagnostic` ist ein eigenständiger Touchtest 
 HF- oder EEPROM-Zugriffe. `measurement` ist Messfirmware, nicht die normale
 Senderanwendung. Diese Abbilder nicht mit der normalen Betriebsfirmware verwechseln.
 
+== Experimenteller USB-Modelltransfer
+
+Für den jeweiligen Sender mit `cmake --preset i6x -DCORETX_USB=ON` beziehungsweise
+`cmake --preset i6s -DCORETX_USB=ON` konfigurieren und wie oben bauen. Die Option
+ist standardmäßig aus und gilt nur für die STM32-Betriebsfirmware, nicht für das
+separate Konverterabbild. Sie lädt TinyUSB 0.18.0; bei Weitergabe des USB-Builds
+ist dessen MIT-Lizenz in link:COPYING.TinyUSB[COPYING.TinyUSB] beizulegen.
+Die verwendete USB-Kennung `CAFE:4001` ist eine experimentelle TinyUSB-Testkennung,
+keine Produktionskennung. Die USB-Anbindung wurde noch nicht an einem echten Sender
+verifiziert.
+
+Vorher das externe EEPROM sichern. Im Browser-Simulator den Expertenmodus öffnen;
+ein Browser mit Web Serial und sicherem Kontext (HTTPS oder localhost) ist nötig.
+Am Sender und im Simulator HF ausschalten, Menüs schließen und Speichervorgänge
+abwarten. Auf beiden Seiten das gewünschte Modell aktivieren und im Browser den
+aktiven Senderplatz 1–8 auswählen. Es wird ausschließlich das aktive Modell
+übertragen. Beim Schreiben zum Sender muss das Ersetzen dort zusätzlich mit OK
+(i6X) bzw. linker Rücktaste oder linker LCD-Fußfläche (i6S) bestätigt werden;
+Abbrechen oder 60 Sekunden Inaktivität brechen den Transfer ab.
+Beim Import bleiben Sender-/Empfängerkennung, Kanalmodus und Baudrate des Ziels
+erhalten; HF bleibt aus. Nur aktuelle native CoreTX-Modelldatensätze werden
+akzeptiert, keine anderen Speicherformate. Vor erneutem HF-Betrieb das Modell und
+seine Empfängerzuordnung prüfen.
+
+Das binäre CDC-Protokoll verwendet `CT`, Version `1`, Typ und eine 16-Bit-Länge
+in Little Endian, danach höchstens 34 Nutzdatenbytes und CRC-32/ISO-HDLC über
+Kopf und Nutzdaten (Little Endian). Befehle: `01` HELLO, `02` GET (Slot 0–7),
+`03` PUT (Slot, 16-Bit-Länge 768, 32-Bit-Datensatz-CRC), `04` DATA (16-Bit-Offset,
+1–32 Bytes), `05` COMMIT und `06` ABORT. Antworten: `80` OK, `81` INFO (Länge,
+Datensatz-CRC), `82` DATA, `83` END, `84` WAIT, `85` SAVED und `FF` ERROR
+(ein Fehlerbyte). Alle Mehrbytewerte sind Little Endian; DATA-Offsets müssen
+lückenlos aufsteigen. SAVED folgt erst nach abgeschlossenem EEPROM-Journal.
+Fehlercodes: `1` nicht bereit/Slot nicht aktiv, `2` PUT, `3` DATA, `4` COMMIT,
+`5` belegt, `6` abgebrochen, `7` Zeitlimit, `8` Import, `9` Speicher,
+`10` Befehl, `11` Transfer.
+
 [[model-converter]]
 == Modellspeicher-Wiederherstellung und Konverter
 
@@ -316,6 +352,8 @@ Die folgenden Projektoptionen gelten ohne Überschreibung durch Preset/Cache:
 |Browser-Simulator mit Emscripten; separates Build-Verzeichnis pro `CORETX_BOARD`.
 |`CORETX_STM32F072` |`OFF`
 |Bare-Metal-ARM-Firmware; in den Board-Presets eingeschaltet, benötigt ARM-GCC-Toolchain.
+|`CORETX_USB` |`OFF`
+|Experimenteller USB-CDC-Modelltransfer; benötigt `CORETX_STM32F072=ON`.
 |`CORETX_ADC_COHERENT_SNAPSHOTS` |`OFF`
 |Nur i6X-Firmware: zwei DMA-Hälften für kohärente ADC-Snapshots, benötigt zusätzliches RAM.
  Aktiviert diesen Modus nicht in der i6S-Firmware.

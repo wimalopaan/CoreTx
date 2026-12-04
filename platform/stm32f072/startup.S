@@ -29,15 +29,18 @@ vector_table:
     .word Default_Handler
     .endr
     .word TIM2_IRQHandler
-    .rept 16
+    .rept 15
     .word Default_Handler
     .endr
+    .word USB_IRQHandler
 .size vector_table, . - vector_table
 
 .weak TIM2_IRQHandler
 .thumb_set TIM2_IRQHandler, Default_Handler
 .weak EXTI2_3_IRQHandler
 .thumb_set EXTI2_3_IRQHandler, Default_Handler
+.weak USB_IRQHandler
+.thumb_set USB_IRQHandler, Default_Handler
 
 .section .text.Reset_Handler, "ax", %progbits
 .global Reset_Handler

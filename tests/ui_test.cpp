@@ -16,6 +16,16 @@ using coretx::ui::Page;
 using coretx::ui::PointerKind;
 int failures{};
 
+constexpr bool micro_font_matches_definition() {
+    for (unsigned i = 0; i < 256; ++i) {
+        const auto ch = static_cast<char>(i);
+        if (coretx::ui::detail::micro_glyph(ch) != coretx::ui::detail::micro_glyph_definition(ch))
+            return false;
+    }
+    return true;
+}
+static_assert(micro_font_matches_definition());
+
 void check(const bool passed, const char *const description) {
     if (!passed) {
         std::fprintf(stderr, "FAILED: %s\n", description);
