@@ -8,7 +8,7 @@ namespace {
 namespace fw = coretx::firmware;
 namespace md = fw::models;
 constexpr coretx::afhds2a::TxId tx{0x12345678};
-constexpr auto fixture_versions = std::to_array<std::uint8_t>({6, 7, 8, 9, 10, 11, 12});
+constexpr auto fixture_versions = std::to_array<std::uint8_t>({6, 7, 8, 9, 10, 11, 12, 13});
 static_assert(fixture_versions.front() == coretx::storage::oldest_format_version);
 static_assert(fixture_versions.back() + 1 == fw::converter_target &&
                   fixture_versions.size() ==
@@ -62,9 +62,10 @@ md::Record fixture(std::uint8_t version, std::uint8_t slot = 0, std::uint32_t ge
     constexpr std::array<std::uint8_t, 6> mixer{0x13, 0x00, 0x04, 0xCF, 0xF2, 0x2A};
     constexpr std::array<std::uint8_t, 7> v11_input{0x10, 0x14, 0x40, 0xDC, 0x48, 0x3C, 0x1A};
     constexpr std::array<std::uint8_t, 6> v11_mixer{0x03, 0x21, 0x00, 0xCF, 0xF2, 0x2A};
+    constexpr std::array<std::uint8_t, 6> v13_mixer{0x03, 0x22, 0x00, 0xCF, 0xF2, 0x2A};
     for (const auto byte : version >= 11 ? v11_input : version >= 8 ? curve_input : old_input)
         r[p++] = byte;
-    for (const auto byte : version >= 11 ? v11_mixer : mixer)
+    for (const auto byte : version >= 13 ? v13_mixer : version >= 11 ? v11_mixer : mixer)
         r[p++] = byte;
     for (unsigned i = 0; i < 16; ++i)
         for (auto byte : {0xF4, 0x41, 0x9C, 0xE8, 0x03})
@@ -140,19 +141,20 @@ void source_formats() {
             const auto code = static_cast<std::uint8_t>(version >= 11 ? index : index << 2);
             const auto record = source_fixture(version, code);
             const auto status = md::decode(record, 0, tx, data, info);
-            if (index >= 16) {
+            if (index >= (version >= 13 ? coretx::analog_count : 16U)) {
                 CHECK(status == 2);
             } else {
                 CHECK(status == 1 && data.model.inputs[0].source.kind == SourceKind::analog &&
                       data.model.inputs[0].source.index == index);
                 md::Record upgraded{};
                 CHECK(md::encode(data, 0, true, 10, upgraded));
-                CHECK(upgraded[4] == 13 && md::decode(upgraded, 0, tx, data, info) == 1);
+                CHECK(upgraded[4] == fw::converter_target &&
+                      md::decode(upgraded, 0, tx, data, info) == 1);
                 CHECK(data.model.inputs[0].source.kind == SourceKind::analog &&
                       data.model.inputs[0].source.index == index);
             }
         }
-        const auto maximum = source_fixture(version, version >= 11 ? 32 : 3);
+        const auto maximum = source_fixture(version, version >= 13 ? 48 : version >= 11 ? 32 : 3);
         CHECK(md::decode(maximum, 0, tx, data, info) == 1);
         CHECK(data.model.inputs[0].source.kind == SourceKind::maximum &&
               data.model.inputs[0].source.index == 0);
@@ -184,22 +186,24 @@ void logical_operand_formats() {
             auto record = fixture(version);
             record[logical_offset] = 1; // Historical greater comparison.
             record[logical_offset + 1] = static_cast<std::uint8_t>(operand);
-            record[logical_offset + 3] = 16;
+            record[logical_offset + 3] = version >= 13 ? coretx::analog_count : 16;
             seal(record);
             md::Data data{md::empty_model};
             md::Info info{};
-            if (operand == 36) {
+            if (operand >= (version >= 13 ? coretx::analog_count + coretx::switch_count : 36U)) {
                 CHECK(md::decode(record, 0, tx, data, info) == 2);
                 continue;
             }
             CHECK(md::decode(record, 0, tx, data, info) == 1);
             const auto &line = data.model.logical_switches[0];
-            CHECK(line.a == (operand < 16 ? operand : operand - 16 + coretx::analog_count));
+            const auto expected =
+                version >= 13 || operand < 16 ? operand : operand - 16 + coretx::analog_count;
+            CHECK(line.a == expected);
             CHECK(line.b == coretx::analog_count);
             md::Record upgraded{};
             CHECK(md::encode(data, 0, true, 1, upgraded));
             CHECK(md::decode(upgraded, 0, tx, data, info) == 1);
-            CHECK(line.a == (operand < 16 ? operand : operand - 16 + coretx::analog_count));
+            CHECK(line.a == expected);
             CHECK(line.b == coretx::analog_count);
         }
         auto record = fixture(version);
@@ -293,6 +297,8 @@ void seed() {
     directory(1, 1, 0);
     for (unsigned i = 0; i < md::base; ++i)
         Memory::bytes[i] = static_cast<std::uint8_t>(i * 13);
+    std::fill_n(Memory::bytes.begin() + fw::calibration_storage::base_address,
+                2 * fw::calibration_storage::record_size, 0xFF);
 }
 void converted(const std::array<std::uint8_t, 16384> &original) {
     CHECK(std::equal(original.begin(), original.begin() + md::base, Memory::bytes.begin()));
@@ -564,7 +570,8 @@ void fixture_contract() {
         CHECK(data.model.tank.reverse_steering == (version < 9));
         Memory::reset();
         put(record, 0);
-        directory(0, 0, 1);
+        if (version != 13)
+            directory(0, 0, 1); // Empty directories select model 0 in normal firmware.
         Converter converter;
         converter.initialize(tx);
         CHECK(settle(converter) == State::preview);
@@ -581,11 +588,148 @@ void fixture_contract() {
         CHECK(data.model.tank.reverse_steering == (version < 9));
     }
 }
+
+void physical_stick_migration() {
+    constexpr std::array<std::array<std::uint8_t, 4>, 4> modes{
+        std::array<std::uint8_t, 4>{0, 2, 1, 3}, {0, 1, 2, 3}, {3, 1, 2, 0}, {3, 2, 1, 0}};
+    for (const auto &mapping : modes) {
+        Memory::reset();
+        coretx::ControlSetup setup{};
+        setup.calibration.fill({0, 2048, 4095});
+        for (std::size_t i = 0; i < mapping.size(); ++i)
+            setup.mapping[i] = {mapping[i], mapping[i] < 2};
+        coretx::ControlSetup older{};
+        older.calibration.fill({0, 2048, 4095});
+        older.mapping[0].reversed = older.mapping[1].reversed = true;
+        const auto old_calibration = fw::calibration_storage::encode(older, 0xFFFFFFFFU);
+        std::copy(old_calibration.begin(), old_calibration.end(),
+                  Memory::bytes.begin() + fw::calibration_storage::base_address);
+        const auto calibration = fw::calibration_storage::encode(setup, 5);
+        std::copy(calibration.begin(), calibration.end(),
+                  Memory::bytes.begin() + fw::calibration_storage::base_address + 64);
+        md::Data original{md::empty_model};
+        original.radio.transmitter = tx;
+        md::four_channel_model(original.model);
+        original.model.inputs[0].trim = coretx::TrimSource::stick3;
+        original.model.inputs[1].trim = coretx::TrimSource::none;
+        original.model.mixes[2].source = {coretx::SourceKind::analog, 1, true};
+        original.model.logical_switches[0].function = coretx::LogicalFunction::greater;
+        original.model.logical_switches[0].a = 3;
+        original.model.trims = {
+            coretx::TrimSteps::constant<11>(), coretx::TrimSteps::constant<-23>(),
+            coretx::TrimSteps::constant<47>(), coretx::TrimSteps::constant<-91>()};
+        for (unsigned slot = 0; slot < 2; ++slot) {
+            md::Record record{};
+            CHECK(md::encode(original, slot, true, 10, record));
+            record[4] = 13;
+            seal(record);
+            put(record, slot);
+        }
+        directory(0, 0, 0);
+        const auto before = Memory::bytes;
+        Converter converter;
+        converter.initialize(tx);
+        CHECK(settle(converter) == State::preview && Memory::bytes == before);
+        CHECK(converter.confirm() && settle(converter) == State::complete);
+        for (unsigned slot = 0; slot < 2; ++slot) {
+            md::Record record{};
+            std::copy_n(Memory::bytes.begin() + md::base + (slot * 2 + 1) * md::record_size,
+                        record.size(), record.begin());
+            md::Data actual{md::empty_model};
+            md::Info info{};
+            CHECK(md::decode(record, slot, tx, actual, info) == 1 && record[4] == 14);
+            CHECK(actual.model.inputs[0].source.index == mapping[0]);
+            CHECK(actual.model.inputs[0].trim ==
+                  static_cast<coretx::TrimSource>(
+                      static_cast<unsigned>(coretx::TrimSource::stick1) + mapping[2]));
+            CHECK(actual.model.inputs[1].trim == coretx::TrimSource::none);
+            CHECK(actual.model.mixes[2].source.index == mapping[1]);
+            CHECK(actual.model.logical_switches[0].a == mapping[3]);
+            coretx::Controls old_controls{}, new_controls{};
+            for (std::size_t i = 0; i < mapping.size(); ++i) {
+                old_controls.analogs[i] =
+                    static_cast<std::int16_t>(static_cast<int>(i) * 200 - 300);
+                old_controls.trims[i] = original.model.trims[i];
+                new_controls.analogs[mapping[i]] = old_controls.analogs[i];
+                new_controls.trims[mapping[i]] = old_controls.trims[i];
+            }
+            const auto old_result = coretx::evaluate(original.model, old_controls);
+            const auto new_result = coretx::evaluate(actual.model, new_controls);
+            CHECK(old_result.status && new_result.status);
+            CHECK(old_result.frame.channels == new_result.frame.channels);
+            CHECK(old_result.frame.logical.active == new_result.frame.logical.active);
+        }
+    }
+
+    seed();
+    Memory::bytes[fw::calibration_storage::base_address] = 0;
+    const auto before = Memory::bytes;
+    Converter invalid;
+    invalid.initialize(tx);
+    CHECK(settle(invalid) == State::failed && Memory::bytes == before && Memory::writes == 0);
+
+    seed();
+    coretx::ControlSetup setup{};
+    setup.calibration.fill({0, 2048, 4095});
+    setup.mapping[0].reversed = setup.mapping[1].reversed = true;
+    const auto first = fw::calibration_storage::encode(setup, 3);
+    setup.mapping[1] = {2, false};
+    setup.mapping[2] = {1, true};
+    const auto conflicting = fw::calibration_storage::encode(setup, 3);
+    std::copy(first.begin(), first.end(),
+              Memory::bytes.begin() + fw::calibration_storage::base_address);
+    std::copy(conflicting.begin(), conflicting.end(),
+              Memory::bytes.begin() + fw::calibration_storage::base_address + 64);
+    const auto ambiguous_before = Memory::bytes;
+    Converter ambiguous;
+    ambiguous.initialize(tx);
+    CHECK(settle(ambiguous) == State::failed && Memory::bytes == ambiguous_before &&
+          Memory::writes == 0);
+}
+
+void physical_stick_interruption() {
+    seed();
+    coretx::ControlSetup setup{};
+    setup.calibration.fill({0, 2048, 4095});
+    constexpr std::array<std::uint8_t, 4> mapping{3, 2, 1, 0};
+    for (std::size_t i = 0; i < mapping.size(); ++i)
+        setup.mapping[i] = {mapping[i], mapping[i] < 2};
+    const auto calibration = fw::calibration_storage::encode(setup, 8);
+    std::copy(calibration.begin(), calibration.end(),
+              Memory::bytes.begin() + fw::calibration_storage::base_address);
+    const auto before = Memory::bytes;
+    Converter baseline;
+    baseline.initialize(tx);
+    CHECK(settle(baseline) == State::preview);
+    CHECK(baseline.confirm() && settle(baseline) == State::complete);
+    const auto expected = Memory::bytes;
+    const auto writes = Memory::writes;
+    for (unsigned cut = 1; cut <= writes; ++cut) {
+        Memory::bytes = before;
+        Memory::writes = 0;
+        Memory::cut = cut;
+        Memory::tear = 17;
+        Memory::failure = fw::I2cError::none;
+        Converter first;
+        first.initialize(tx);
+        CHECK(settle(first) == State::preview);
+        CHECK(first.confirm() && settle(first) == State::failed);
+        Memory::cut = 0;
+        Memory::failure = fw::I2cError::none;
+        Converter resumed;
+        resumed.initialize(tx);
+        CHECK(settle(resumed) == State::preview);
+        CHECK(resumed.confirm() && settle(resumed) == State::complete);
+        CHECK(Memory::bytes == expected);
+    }
+}
 } // namespace
 int main() {
     source_formats();
     logical_operand_formats();
     fixture_contract();
+    physical_stick_migration();
+    physical_stick_interruption();
     basic();
     refusals();
     interruptions();

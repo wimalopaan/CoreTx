@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/common/calibration_storage.hpp"
 #include "boards/common/model_codec.hpp"
 #include "boards/common/model_migration.hpp"
 #include "boards/common/slot_transfer.hpp"
@@ -8,7 +9,7 @@
 namespace coretx::firmware {
 
 // Updating the native format requires explicit converter/fixture review.
-inline constexpr std::uint8_t converter_target = 13;
+inline constexpr std::uint8_t converter_target = 14;
 static_assert(converter_target == storage::format_version,
               "Update the converter and its independent version fixtures");
 static_assert(storage::oldest_format_version == 6,
@@ -19,6 +20,8 @@ template <typename Memory> class ModelConversion {
     using Transfer = SlotTransfer<Memory>;
     enum class Stage : std::uint8_t {
         marker,
+        calibration_first,
+        calibration_second,
         directory,
         scan,
         preview,
@@ -102,6 +105,63 @@ template <typename Memory> class ModelConversion {
             }
             resume_ = status == model_migration::Status::valid;
             repair_marker_ = status == model_migration::Status::invalid;
+            stage_ = Stage::calibration_first;
+            transfer_.read(calibration_storage::base_address, page());
+            break;
+        }
+        case Stage::calibration_first: {
+            calibration_storage::Record bytes{};
+            std::copy_n(record_.begin(), bytes.size(), bytes.begin());
+            const auto decoded = calibration_storage::decode(bytes);
+            first_calibration_status_ = decoded.status;
+            first_calibration_generation_ = decoded.generation;
+            first_calibration_crc_ = storage::crc32(std::span{bytes}.first(bytes.size() - 4));
+            if (decoded.valid()) {
+                if (!Diagnostics::valid_setup(decoded.setup)) {
+                    fail("Calibration mapping invalid");
+                    return;
+                }
+                for (std::size_t i = 0; i < trim_count; ++i)
+                    mapping_[i] = decoded.setup.mapping[i].physical_index;
+            }
+            stage_ = Stage::calibration_second;
+            transfer_.read(calibration_storage::base_address + calibration_storage::record_size,
+                           page());
+            break;
+        }
+        case Stage::calibration_second: {
+            calibration_storage::Record bytes{};
+            std::copy_n(record_.begin(), bytes.size(), bytes.begin());
+            const auto decoded = calibration_storage::decode(bytes);
+            const bool first_valid = first_calibration_status_ == SettingsStatus::ready;
+            if ((first_calibration_status_ != SettingsStatus::ready &&
+                 first_calibration_status_ != SettingsStatus::empty) ||
+                (decoded.status != SettingsStatus::ready &&
+                 decoded.status != SettingsStatus::empty)) {
+                fail("Calibration journal invalid");
+                return;
+            }
+            if (first_valid && decoded.valid()) {
+                const auto delta = decoded.generation - first_calibration_generation_;
+                if ((delta == 0x80000000U) ||
+                    ((delta == 0) &&
+                     first_calibration_crc_ !=
+                         storage::crc32(std::span{bytes}.first(bytes.size() - 4)))) {
+                    fail("Calibration ambiguous");
+                    return;
+                }
+            }
+            if (decoded.valid() &&
+                (!first_valid ||
+                 ((decoded.generation != first_calibration_generation_) &&
+                  ((decoded.generation - first_calibration_generation_) < 0x80000000U)))) {
+                if (!Diagnostics::valid_setup(decoded.setup)) {
+                    fail("Calibration mapping invalid");
+                    return;
+                }
+                for (std::size_t i = 0; i < trim_count; ++i)
+                    mapping_[i] = decoded.setup.mapping[i].physical_index;
+            }
             stage_ = Stage::directory;
             transfer_.read(models::directory_base, page());
             break;
@@ -112,7 +172,7 @@ template <typename Memory> class ModelConversion {
             if (++bank_ < 2)
                 transfer_.read(static_cast<std::uint16_t>(models::directory_base + 64), page());
             else {
-                if (!directory_valid_) {
+                if (!directory_valid_ && !directory_empty_) {
                     fail("No native directory");
                     return;
                 }
@@ -153,8 +213,13 @@ template <typename Memory> class ModelConversion {
             models::Info info{};
             const auto &source = banks_[slot_ * 2 + selected_[slot_]];
             if ((models::decode(record_, slot_, transmitter_, data_, info) != 1) ||
-                (info.checksum != source.info.checksum) ||
-                !models::encode(data_, slot_, info.present, info.generation + 1U, record_)) {
+                (info.checksum != source.info.checksum)) {
+                fail("Model changed / invalid");
+                return;
+            }
+            if (source.version < 14)
+                model_migration::map_sticks(data_.model, mapping_);
+            if (!models::encode(data_, slot_, info.present, info.generation + 1U, record_)) {
                 fail("Model changed / invalid");
                 return;
             }
@@ -214,6 +279,7 @@ template <typename Memory> class ModelConversion {
         const auto bytes = page();
         if (empty(bytes))
             return true;
+        directory_empty_ = false;
         storage::detail::Reader in{bytes};
         storage::detail::Reader crc{bytes.last(4)};
         std::uint32_t magic{}, generation{}, checksum{};
@@ -273,6 +339,8 @@ template <typename Memory> class ModelConversion {
         if (bank.status == 1) {
             versions_ |= static_cast<std::uint16_t>(1U << bank.version);
             // Preflight representability before even creating the migration marker.
+            if (bank.version < 14)
+                model_migration::map_sticks(data_.model, mapping_);
             if (!models::encode(data_, slot_, bank.info.present, bank.info.generation, record_)) {
                 fail("Unrepresentable model");
                 return false;
@@ -354,15 +422,19 @@ template <typename Memory> class ModelConversion {
     models::Data &data_;
     std::array<Bank, models::count * 2> banks_{};
     std::array<std::uint8_t, models::count> selected_{};
+    std::array<std::uint8_t, trim_count> mapping_{0, 1, 2, 3};
     Transfer transfer_{};
     afhds2a::TxId transmitter_{};
     std::uint32_t directory_generation_{};
+    std::uint32_t first_calibration_generation_{}, first_calibration_crc_{};
     std::uint16_t versions_{};
     std::size_t slot_{}, bank_{}, active_{};
     unsigned model_count_{};
     const char *error_ = "";
     Stage stage_{Stage::marker};
+    SettingsStatus first_calibration_status_{SettingsStatus::empty};
     bool resume_{}, repair_marker_{}, writing_{}, directory_valid_{}, final_scan_{};
+    bool directory_empty_{true};
 };
 
 template <typename Memory> class ModelConverter {

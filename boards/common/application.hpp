@@ -426,7 +426,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 context.layout = diagnostics_.model().multiswitch[*slot].layout;
             }
         }
-        context.taps = !context.active && (crsf_dashboard_page() || menu_.visible());
+        context.taps = !context.active && (crsf_dashboard_page() || menu_.visible() ||
+                                           (diagnostics_.phase() != CalibrationPhase::idle));
         if constexpr (requires { input_.rear_buttons(); }) {
             context.jog_enabled = diagnostics_.valid() && !input_menu_.visible() &&
                                   (diagnostics_.phase() == CalibrationPhase::idle);
@@ -696,9 +697,6 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             if (!storage_.calibration.busy() && !storage_.models.busy())
                 diagnostics_.begin_calibration();
             menu_.handle(Key::cancel_long, storage_.models, diagnostics_, output_);
-            break;
-        case MenuCommand::stick_mode:
-            storage_.calibration.save_setup(diagnostics_);
             break;
         case MenuCommand::input_setup:
             input_menu_.open();

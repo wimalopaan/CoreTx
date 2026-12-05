@@ -29,7 +29,7 @@ constexpr int touch_zone(const int x, const int y) noexcept {
 }
 
 inline constexpr std::array<std::string_view, analog_count> analog_names{
-    "AIL", "ELE", "THR", "RUD", "VRA", "VRB", "SA",  "SB",  "SC",  "SD",  "VRC",
+    "RH",  "RV",  "LV",  "LH",  "VRA", "VRB", "SA",  "SB",  "SC",  "SD",  "VRC",
     "VRD", "VRE", "VRF", "VRG", "A16", "VRH", "VRI", "VRJ", "VRK", "VRL", "VRM"};
 inline constexpr std::array<std::string_view, 10> input_fields{
     "SOURCE", "WEIGHT %", "EXPO %", "OFFSET %", "TRIM",
@@ -318,7 +318,9 @@ constexpr void control_label(Framebuffer &display, const int y, const std::size_
             {SourceKind::switch_position, static_cast<std::uint8_t>(index - analogs), false}, ink,
             names);
     } else {
-        indexed_label(display, 1, y, "TRM", index - analogs - switch_count, ink);
+        draw_source(display, 1, y,
+                    {SourceKind::analog, static_cast<std::uint8_t>(index - analogs - switch_count)},
+                    ink, names);
     }
 }
 

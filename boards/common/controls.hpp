@@ -157,11 +157,17 @@ class Diagnostics {
         if (!coretx::validate(setup)) {
             return false;
         }
+        std::uint8_t sticks{};
         for (std::size_t i = 0; i < calibration_count; ++i) {
             const auto physical = setup.mapping[i].physical_index;
             if ((i < 4 ? physical >= 4 : physical != i) ||
                 (setup.mapping[i].reversed != (physical < 2))) {
                 return false;
+            }
+            if (i < trim_count) {
+                if ((sticks & (1U << physical)) != 0)
+                    return false;
+                sticks |= static_cast<std::uint8_t>(1U << physical);
             }
             const auto &axis = setup.calibration[i];
             if ((axis.maximum > 4095) || ((i < analog_indices.size()) &&
@@ -170,7 +176,7 @@ class Diagnostics {
                 return false;
             }
         }
-        return stick_mode(setup) != 0;
+        return true;
     }
 
     [[nodiscard]] constexpr bool restore_calibration(const ControlSetup &setup) noexcept {
@@ -178,6 +184,8 @@ class Diagnostics {
             return false;
         }
         setup_ = setup;
+        for (std::size_t i = 0; i < trim_count; ++i)
+            setup_.mapping[i] = {static_cast<std::uint8_t>(i), i < 2};
         if (!custom_inputs_) {
             input_setup_.calibration[4] = setup.calibration[4];
             input_setup_.calibration[5] = setup.calibration[5];
@@ -372,29 +380,6 @@ class Diagnostics {
         refresh(commit);
     }
     [[nodiscard]] constexpr const Model &model() const noexcept { return *model_; }
-    inline static constexpr std::array<std::array<std::uint8_t, 4>, 4> stick_mappings{
-        std::array<std::uint8_t, 4>{0, 2, 1, 3}, {0, 1, 2, 3}, {3, 1, 2, 0}, {3, 2, 1, 0}};
-    [[nodiscard]] constexpr std::size_t stick_mode() const noexcept { return stick_mode(setup_); }
-    [[nodiscard]] static constexpr std::size_t stick_mode(const ControlSetup &setup) noexcept {
-        for (std::size_t m = 0; m < stick_mappings.size(); ++m) {
-            bool match = true;
-            for (std::size_t i = 0; i < 4; ++i)
-                match = match && (setup.mapping[i].physical_index == stick_mappings[m][i]);
-            if (match)
-                return m + 1;
-        }
-        return 0;
-    }
-    [[nodiscard]] constexpr bool set_stick_mode(const std::size_t mode) noexcept {
-        if ((mode < 1) || (mode > 4) || (phase_ != CalibrationPhase::idle))
-            return false;
-        for (std::size_t i = 0; i < 4; ++i) {
-            const auto physical = stick_mappings[mode - 1][i];
-            setup_.mapping[i] = {physical, physical < 2};
-        }
-        refresh();
-        return true;
-    }
     constexpr void begin_calibration() noexcept {
         page_ = 0;
         phase_ = CalibrationPhase::center;

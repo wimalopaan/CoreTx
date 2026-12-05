@@ -16,7 +16,6 @@ enum class MenuCommand : std::uint8_t {
     bind,
     baud,
     calibrate,
-    stick_mode,
     crsf_config,
     input_setup,
     trim_beep,
@@ -48,7 +47,7 @@ enum class MenuScreen : std::uint8_t {
 };
 
 namespace menu_detail {
-inline constexpr std::size_t trim_beep_row = features::crsf ? 4U : 3U;
+inline constexpr std::size_t trim_beep_row = features::crsf ? 3U : 2U;
 inline constexpr std::size_t external_module_row = trim_beep_row + 1;
 inline constexpr std::size_t bluetooth_row = external_module_row + 1;
 inline constexpr std::size_t bluetooth_baud_row = bluetooth_row + 1;
@@ -583,11 +582,10 @@ class Menu {
                                             (selected_ == menu_detail::bluetooth_baud_row);
                 const auto maximum = bluetooth_baud
                                          ? static_cast<int>(bluetooth_baudrates.size() - 1)
-                                     : screen_ == MenuScreen::radio ? 4
-                                     : rf_field(selected_) == 0     ? 2
-                                     : rf_field(selected_) == 1     ? 1
-                                                                    : 7;
-                const int minimum = (screen_ == MenuScreen::radio) && !bluetooth_baud ? 1 : 0;
+                                     : rf_field(selected_) == 0 ? 2
+                                     : rf_field(selected_) == 1 ? 1
+                                                                : 7;
+                const int minimum = 0;
                 draft_value_ += key == Key::up ? 1 : -1;
                 if (draft_value_ < minimum)
                     draft_value_ = maximum;
@@ -607,11 +605,7 @@ class Menu {
                 if (screen_ == MenuScreen::radio) {
                     if (features::bluetooth && (selected_ == menu_detail::bluetooth_baud_row))
                         return MenuCommand::bluetooth_baud;
-                    if (!diagnostics.set_stick_mode(static_cast<std::size_t>(draft_value_))) {
-                        notice_ = coretx::ui::tr::bad_request;
-                        return {};
-                    }
-                    return MenuCommand::stick_mode;
+                    return {};
                 }
                 return rf_field(selected_) == 0   ? MenuCommand::output
                        : rf_field(selected_) == 1 ? MenuCommand::format
@@ -681,7 +675,7 @@ class Menu {
                 details_ = false;
                 break;
             case MenuScreen::radio:
-                if (features::crsf && (selected_ == 3))
+                if (features::crsf && (selected_ == 2))
                     return MenuCommand::crsf_config;
                 if (features::secure_ui && (output != RadioOutput::off)) {
                     notice_ = coretx::ui::tr::menu_rf_off;
@@ -691,9 +685,9 @@ class Menu {
                     notice_ = store.message();
                     break;
                 }
-                if (selected_ == 1)
+                if (selected_ == 0)
                     return MenuCommand::calibrate;
-                if (selected_ == 2)
+                if (selected_ == 1)
                     return MenuCommand::input_setup;
                 if (selected_ == menu_detail::trim_beep_row)
                     return MenuCommand::trim_beep;
@@ -711,8 +705,6 @@ class Menu {
                     editing_ = true;
                     break;
                 }
-                draft_value_ = static_cast<int>(diagnostics.stick_mode());
-                editing_ = true;
                 break;
             case MenuScreen::rf:
                 if (!store.editable() && (rf_field(selected_) == 0) &&
@@ -829,7 +821,7 @@ class Menu {
                     menu_detail::list_y + static_cast<int>(i - first) * menu_detail::row_height;
                 const bool ink = i != selected_;
                 row(display, i, selected_, first, "");
-                coretx::ui::detail::indexed_label(display, 1, y, "T", physical, ink);
+                display.text(1, y, control_names[physical], ink);
                 display.text(22, y, mode ? tr::trim_mode : tr::trim_value, ink);
                 if (!mode && (axis < trim_count))
                     coretx::ui::detail::draw_source(
@@ -925,9 +917,8 @@ class Menu {
                 } else if (screen_ == MenuScreen::curves)
                     label = tr::menu_curve;
                 else if (screen_ == MenuScreen::radio)
-                    label = i == 0                                  ? tr::menu_stick_mode
-                            : i == 1                                ? tr::menu_calibration
-                            : i == 2                                ? tr::menu_input_setup
+                    label = i == 0                                  ? tr::menu_calibration
+                            : i == 1                                ? tr::menu_input_setup
                             : i == menu_detail::trim_beep_row       ? tr::menu_trim_beep
                             : i == menu_detail::external_module_row ? tr::menu_external_module
                             : i == menu_detail::bluetooth_row       ? tr::menu_bluetooth
@@ -956,10 +947,6 @@ class Menu {
                 const bool ink = i != selected_;
                 if (screen_ == MenuScreen::curves)
                     coretx::ui::detail::indexed_label(display, 110, y, "C", i, ink);
-                if ((screen_ == MenuScreen::radio) && (i == 0))
-                    display.number(
-                        127, y,
-                        editing_ ? draft_value_ : static_cast<int>(diagnostics.stick_mode()), ink);
                 if ((screen_ == MenuScreen::radio) &&
                     ((i == menu_detail::trim_beep_row) || (i == menu_detail::external_module_row) ||
                      (features::bluetooth && (i == menu_detail::bluetooth_row)))) {

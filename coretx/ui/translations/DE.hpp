@@ -96,7 +96,6 @@ inline constexpr auto menu_empty = text<24>("<leer>");
 inline constexpr auto menu_yes = text<24>("Ja");
 inline constexpr auto menu_no = text<24>("Nein");
 inline constexpr auto menu_rf_off = text<32>("Erst Funkausgang AUS schalten");
-inline constexpr auto menu_stick_mode = text<24>("Stickmodus");
 inline constexpr auto menu_calibration = text<24>("Sticks kalibrieren");
 inline constexpr auto menu_source = text<24>("Quelle");
 inline constexpr auto menu_weight = text<24>("Gewicht %");

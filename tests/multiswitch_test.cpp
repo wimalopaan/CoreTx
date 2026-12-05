@@ -434,10 +434,14 @@ constexpr bool fast_touch_swipes() {
     return true;
 }
 
-// Switch index physical_switch_count is T1 on the i6X and SE on the i6S.
+// The first extra switch is TRH on the i6X and SE on the i6S.
 constexpr auto first_extra_label = [] {
     const auto name = fw::switch_names[coretx::physical_switch_count];
-    return std::array<char, 3>{name[0], name[1], 'v'};
+    std::array<char, 4> result{};
+    for (std::size_t i = 0; i < name.size(); ++i)
+        result[i] = name[i];
+    result[name.size()] = 'v';
+    return result;
 }();
 
 constexpr bool bound_tile_rendering() {
@@ -457,7 +461,14 @@ constexpr bool bound_tile_rendering() {
         {true, coretx::switch_count + 1, SwitchPosition::up, true},
     }};
     constexpr std::array<std::string_view, 8> labels{
-        "SA^", "SBv", "SC-", "VRA4", {first_extra_label.data(), 3}, "!VRA4", "L1", "L2"};
+        "SA^",
+        "SBv",
+        "SC-",
+        "VRA4",
+        {first_extra_label.data(), fw::switch_names[coretx::physical_switch_count].size() + 1},
+        "!VRA4",
+        "L1",
+        "L2"};
     for (std::size_t i = 0; i < conditions.size(); ++i)
         if (!page.controls[i].set_condition(conditions[i]))
             return false;

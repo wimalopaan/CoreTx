@@ -96,7 +96,6 @@ inline constexpr auto menu_empty = text<24>("<empty>");
 inline constexpr auto menu_yes = text<24>("Yes");
 inline constexpr auto menu_no = text<24>("No");
 inline constexpr auto menu_rf_off = text<32>("First switch RF output OFF");
-inline constexpr auto menu_stick_mode = text<24>("Stick mode");
 inline constexpr auto menu_calibration = text<24>("Calibrate sticks");
 inline constexpr auto menu_source = text<24>("Source");
 inline constexpr auto menu_weight = text<24>("Weight %");

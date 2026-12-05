@@ -277,6 +277,37 @@ try {
   await page.mouse.up();
   await page.waitForFunction(before => document.querySelector("#lcd").toDataURL() !== before, beforeTouch);
   await page.locator('[data-touch="96,55"]').click();
+
+  const lcdImage = () => page.locator("#lcd").evaluate(canvas => canvas.toDataURL());
+  const waitLCDChange = before =>
+    page.waitForFunction(image => document.querySelector("#lcd").toDataURL() !== image, before);
+  const swipeDown = async () => {
+    const before = await lcdImage();
+    const box = await page.locator("#lcd").boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * .3);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * .65, { steps: 4 });
+    await page.mouse.up();
+    await waitLCDChange(before);
+  };
+  const tapLCD = async point => {
+    const before = await lcdImage();
+    await page.locator(`[data-touch="${point}"]`).click();
+    await waitLCDChange(before);
+  };
+  const dashboardBeforeCalibration = await lcdImage();
+  await page.locator('[data-touch="32,55"]').hover();
+  await page.mouse.down();
+  await page.waitForTimeout(900);
+  await page.mouse.up();
+  await waitLCDChange(dashboardBeforeCalibration);
+  await swipeDown();
+  await swipeDown();
+  await tapLCD("32,55");
+  await tapLCD("32,55");
+  await tapLCD("32,55"); // Center capture must open the range page.
+  await tapLCD("96,55"); // The range page must also allow cancellation.
+
   await page.locator("#profile").selectOption("i6x");
   await page.waitForFunction(() => document.querySelector("#profile").value === "i6x" &&
     document.querySelector("#output-state").textContent.startsWith("Gueltige"));
@@ -444,7 +475,7 @@ try {
   await serialPage.waitForTimeout(900);
   await serialPage.mouse.up();
   await serialPage.locator("#lcd").focus();
-  for (const key of ["ArrowDown", "ArrowDown", "Enter", "ArrowDown", "ArrowDown", "ArrowDown", "Enter"]) {
+  for (const key of ["ArrowDown", "ArrowDown", "Enter", "ArrowDown", "ArrowDown", "Enter"]) {
     await serialPage.keyboard.press(key);
     await serialPage.waitForTimeout(30);
   }

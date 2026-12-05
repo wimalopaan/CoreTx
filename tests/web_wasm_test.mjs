@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 for (const directory of process.argv.slice(2)) {
   const profile = directory.includes("i6s") ? "i6s" : "i6x";
+  const cache = await readFile(resolve(directory, "CMakeCache.txt"), "utf8");
+  const converterEnabled = /^CORETX_STORAGE_CONVERTER:BOOL=ON$/m.test(cache);
   const { default: create } = await import(pathToFileURL(resolve(directory, `coretx-${profile}.js`)));
   const module = await create();
   const address = module._sim_eeprom();
@@ -77,5 +80,44 @@ for (const directory of process.argv.slice(2)) {
       assert.equal(pixel(67, 42), 1, "i6S: enlarged tile responds to touch");
     }
   }
+  module.HEAPU8.set(snapshot, address);
+  module.HEAPU8[record + 4] = 13;
+  seal();
+  module._sim_init();
+  step(100);
+  assert.ok(module._sim_status() & 16, "Old model requires conversion");
+  const down = () => {
+    if (profile === "i6x") {
+      module._sim_key(2, 1);
+      step();
+      module._sim_key(2, 0);
+      step();
+    } else {
+      module._sim_touch(64, 20, 1);
+      step();
+      module._sim_touch(64, 40, 1);
+      step();
+      module._sim_touch(64, 40, 0);
+      step();
+    }
+  };
+  down();
+  down();
+  if (!converterEnabled) {
+    assert.ok(module._sim_status() & 16, "Conversion remains blocked when disabled");
+    console.log(`${profile}: WASM application, controls, LCD and native EEPROM passed`);
+    continue;
+  }
+  if (profile === "i6x") {
+    module._sim_key(5, 1);
+    step();
+    module._sim_key(5, 0);
+    step();
+  } else
+    touch(32, 55);
+  step(200);
+  assert.equal(module._sim_status() & 7, 7,
+    `Old EEPROM converts in the simulator: ${module.UTF8ToString(module._sim_error())}`);
+  assert.equal(module.HEAPU8[record + recordSize + 4], 14, "Converted model is format 14");
   console.log(`${profile}: WASM application, controls, LCD and native EEPROM passed`);
 }

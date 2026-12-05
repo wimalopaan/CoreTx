@@ -1247,6 +1247,94 @@ constexpr bool stock_dashboard_empty() {
     return display.bytes() != empty;
 }
 
+constexpr bool overview_trim_markers() {
+    using Layout = hw::OverviewLayout;
+    hw::Diagnostics state{};
+    calibrate(state);
+    coretx::Model model{};
+    model.dashboard_channels = {5, 0, 0, 0, 0, 0, 0, 0};
+    model.inputs.resize<2>();
+    model.inputs[0].destination = 0;
+    model.inputs[0].source.index = 1;
+    model.inputs[0].condition = {true, 0, coretx::SwitchPosition::up, false};
+    model.inputs[1].destination = 0;
+    model.inputs[1].source.index = 2;
+    model.mixes.resize<1>();
+    model.mixes[0].destination = 4;
+    model.mixes[0].source = {coretx::SourceKind::input, 0, true};
+    model.trims[1] = coretx::TrimSteps::constant<127>();
+    model.trims[2] = coretx::TrimSteps::constant<-127>();
+    state.use_model(model);
+    const auto selected =
+        state.prepared().controls.switches[0] == coretx::SwitchPosition::up ? 1 : 2;
+    if (hw::overview_trim_origin(state, 4) != selected)
+        return false;
+    const auto render_and_check = [&](const int expected_y, const bool visible) constexpr {
+        coretx::ui::Framebuffer display{};
+        hw::render_overview(state, display, {}, hw::RadioOutput::off, {}, "", nullptr);
+        for (int y = Layout::bar_top; y <= Layout::bar_bottom; ++y) {
+            const bool marker = visible && y == expected_y;
+            if ((display.pixel_at(Layout::zero_left, y) != marker) ||
+                (display.pixel_at(Layout::bar_right + 1, y) != marker))
+                return false;
+        }
+        return display.pixel_at(Layout::fill_left, Layout::zero_y);
+    };
+    const int initial_y = Layout::zero_y + (selected == 1 ? -Layout::maximum_fill_height
+                                                          : Layout::maximum_fill_height);
+    if (!render_and_check(initial_y, true))
+        return false;
+    model.trims[static_cast<std::size_t>(selected)] = coretx::TrimSteps::constant<-127>();
+    state.refresh_model();
+    if (!render_and_check(Layout::zero_y + Layout::maximum_fill_height, true))
+        return false;
+    model.trims[static_cast<std::size_t>(selected)] = {};
+    state.refresh_model();
+    if (!render_and_check(Layout::zero_y, true))
+        return false;
+    model.inputs[0].trim = model.inputs[1].trim = coretx::TrimSource::none;
+    state.refresh_model();
+    if (!render_and_check(0, false))
+        return false;
+    model.inputs[0].trim = model.inputs[1].trim = coretx::TrimSource::stick4;
+    model.trims[3] = coretx::TrimSteps::constant<127>();
+    state.refresh_model();
+    if (!render_and_check(Layout::zero_y - Layout::maximum_fill_height, true))
+        return false;
+    model.mixes[0].carry_trim = false;
+    state.refresh_model();
+    if (!render_and_check(0, false))
+        return false;
+    model.mixes[0].carry_trim = true;
+    model.mixes[0].source = {coretx::SourceKind::analog, 3, false};
+    model.trims[3] = coretx::TrimSteps::constant<127>();
+    state.refresh_model();
+    if (!render_and_check(Layout::zero_y - Layout::maximum_fill_height, true))
+        return false;
+    model.trim_switches = static_cast<std::uint8_t>(1U << state.setup().mapping[3].physical_index);
+    state.refresh_model();
+    if (!render_and_check(0, false))
+        return false;
+    model.trim_switches = 0;
+    model.mixes.resize<2>();
+    model.mixes[1].destination = 4;
+    model.mixes[1].source = {coretx::SourceKind::analog, 0, false};
+    state.refresh_model();
+    if (!render_and_check(0, false))
+        return false;
+    model.mixes[1].carry_trim = false;
+    state.refresh_model();
+    if (!render_and_check(Layout::zero_y - Layout::maximum_fill_height, true))
+        return false;
+    model.mixes[1].multiplex = coretx::Multiplex::replace;
+    state.refresh_model();
+    if (!render_and_check(0, false))
+        return false;
+    model.mixes[1].condition = {true, 0, state.prepared().controls.switches[0], true};
+    state.refresh_model();
+    return render_and_check(Layout::zero_y - Layout::maximum_fill_height, true);
+}
+
 constexpr bool overview_and_latch_lifecycle() {
     using coretx::LogicalFunction;
     hw::Diagnostics state{};
@@ -2585,6 +2673,7 @@ int main() {
         Check{"stock_switches", stock_switches},
         Check{"stock_keys", stock_keys},
         Check{"stock_dashboard", stock_dashboard},
+        Check{"overview_trim_markers", overview_trim_markers},
         Check{"overview_and_latch_lifecycle", overview_and_latch_lifecycle},
         Check{"extended_physical_footer", extended_physical_footer},
         Check{"adc_deferred_enable", adc_deferred_enable},

@@ -375,6 +375,21 @@ template <typename Memory> class ModelStorage {
         case Stage::migration_load:
             if (!std::all_of(record_.begin(), record_.begin() + Memory::page_size,
                              [](const auto b) { return b == 0xFF; })) {
+#if CORETX_STORAGE_CONVERTER
+                model_migration::Record marker{};
+                std::copy_n(record_.begin(), marker.size(), marker.begin());
+                model_migration::Info info{};
+                const auto status = model_migration::decode(marker, info);
+                if ((status == model_migration::Status::invalid) ||
+                    ((status == model_migration::Status::valid) &&
+                     (info.kind == model_migration::Kind::conversion) &&
+                     (info.target == converter_target))) {
+                    stage_ = Stage::conversion_check;
+                    message_ = coretx::ui::tr::models_loading;
+                    conversion_.initialize(transmitter_);
+                    return false;
+                }
+#endif
                 resettable_ = true;
                 finish(coretx::ui::tr::models_migration, false);
                 return false;

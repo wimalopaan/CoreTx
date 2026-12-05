@@ -1,0 +1,158 @@
+= Potenziale zur Speicheroptimierung
+
+== Messgrundlage
+
+Die folgende Bestandsaufnahme bezieht sich auf den experimentellen USB-Stand
+Commit `47891d7` auf `usb_test`, nicht auf den jeweiligen Stand von `main`.
+USB-spezifische Optionen und Optimierungen sind auf `main` möglicherweise
+noch nicht vorhanden. Werte und Vorschläge müssen für andere Commits neu
+geprüft werden.
+
+Messung: ARM GCC 16.2.0, `MinSizeRel`, i6S-DE. Die
+Referenzfirmware aktiviert USB, Bluetooth, integrierten Speicherkonverter,
+Secure UI und die übrigen Funktionsoptionen; CRSF verwendet 256 Parameter-IDs
+und 1.280 Cache-Bytes. Diese bewusst große Konfiguration ist nicht die
+Standardkonfiguration.
+
+[cols="3,2",options="header"]
+|===
+|Ressource |Belegung
+|Flash (`.text` einschließlich Vektortabelle und `.data`) |125.532 von 131.072 Byte
+|Statisches RAM (`.data` und `.bss`) |13.624 von 16.384 Byte
+|Reservierter Stack |2.048 Byte
+|Rechnerisch freies RAM nach Stackreservierung |712 Byte
+|===
+
+Der Compiler meldet für den i6S-Startbildschirm einen Stackframe von 48 Byte.
+Das ist kein Nachweis für die maximale Stacktiefe: Aufrufketten, Interrupts und
+deren Verschachtelung müssen zusätzlich berücksichtigt werden. Insbesondere
+sollte die Stackreserve nicht allein aufgrund dieser Zahl verringert werden.
+
+Die größten statischen Objekte sind die Anwendung mit 7.152 Byte, der
+CRSF-Treiber mit 3.944 Byte und der LCD-Puffer mit 1.027 Byte. USB-Stack,
+Deskriptor und Transfersitzung belegen zusammen rund 1.143 Byte; weitere
+Treiber und Ausrichtung erklären den Rest. Der LCD-Puffer wird bereits für
+Start-, DFU- und normale Anzeige gemeinsam verwendet.
+
+== Bereits per Konfiguration einsparbar
+
+Die folgenden Abweichungen wurden jeweils *einzeln* gegenüber der obigen
+Referenz gemessen. Die Werte hängen von Board, Sprache, Compiler und übrigen
+Optionen ab und sind wegen Optimierungen und Ausrichtung nicht sicher addierbar.
+Ein Minus bedeutet weniger Verbrauch.
+
+[cols="3,2,2,5",options="header"]
+|===
+|Änderung |Flash |Statisches RAM |Auswirkung
+|`CORETX_STORAGE_CONVERTER=OFF` |-3.388 Byte |-720 Byte
+|Keine integrierte Startkonvertierung. Formatwarnung und separates
+Konverterabbild bleiben erhalten. Dies ist bereits die Standardeinstellung.
+|`CORETX_BLUETOOTH=OFF` |-4.692 Byte |-592 Byte
+|Keine Bluetooth-/RoboRemo-Steuerung und Rückmeldung. Dies ist bereits die
+Standardeinstellung.
+|`CORETX_USB=OFF` |-10.624 Byte |-1.148 Byte
+|Kein USB-Modelltransfer; ebenfalls Standardeinstellung. Für ein USB-Abbild
+ist dies keine geeignete Optimierung.
+|`CORETX_CRSF_PARAMETER_IDS=128` und `CORETX_CRSF_CACHE_BYTES=768`
+|+72 Byte |-1.168 Byte
+|CRSF-Geräte mit Parameter-IDs ab 128 können die Speichergrenze erreichen;
+ein kleinerer Cache kann häufigeres Nachladen verursachen.
+|===
+
+Der CRSF-ID-Wert begrenzt IDs auf den Bereich `0..Wert-1`, nicht nur die
+Anzahl sichtbarer Menüzeilen. Die fünf ID-Tabellen benötigen zusammen fünf Byte
+pro ID, hinzu kommt eine Bitmap. Der Cache ist separat einstellbar. Eine
+Reduktion muss mit den tatsächlich verwendeten Modulen und Empfängern geprüft
+werden; die Bereiche sind in link:BUILDING_de.adoc#presets-und-cmake-optionen[den CMake-Optionen]
+beschrieben. CRSF ganz abzuschalten entfernt auch MultiSwitch; Bluetooth
+benötigt beide Funktionen. Dafür ist hier keine aktuelle Ersparnis vermessen.
+
+== Größte Ansatzpunkte für Codeänderungen
+
+Die folgenden Punkte sind *Untersuchungsvorschläge*, keine gemessenen
+Einsparungen. Eine Obergrenze für ein betroffenes Objekt ist nicht automatisch
+auch die tatsächlich erreichbare Einsparung.
+
+=== Modell-Arbeitsspeicher
+
+`ModelStorage` belegt in der Referenz 4.228 Byte: aktives Modell und
+Arbeitskopie je 1.228 Byte, ein 768-Byte-Datensatzpuffer, 720 Byte
+Konverterzustand, 192 Byte Verzeichnis und 92 Byte sonstige Verwaltung.
+Das Modell selbst ist im RAM größer als der serialisierte Datensatz.
+
+* *Arbeitskopie untersuchen:* Der zweite Modelldatensatz ist der größte
+  einzelne Kandidat. Eine kompaktere Zwischenrepräsentation oder eine andere
+  Verarbeitung könnte einen Teil der 1.228 Byte einsparen. Die Kopie wird
+  jedoch auch für Prüfung, Modellwechsel, Kopieren, Speichern und USB-Import
+  benötigt; das aktive Modell darf nicht vor erfolgreichem Abschluss oder durch
+  fehlerhafte Daten verändert werden. Eine Verlagerung auf den Stack wäre
+  keine echte RAM-Ersparnis und könnte dessen Reserve überschreiten.
+* *Konverterzustand prüfen:* Der optionale Konverter hält unter anderem
+  Bankinformationen für die Vorprüfung. Ein kompakteres Format oder
+  wiederverwendeter Speicher könnte einen Teil der 720 Byte sparen. Die
+  schreibfreie Vorprüfung, Wiederaufnahme nach Unterbrechung und
+  Datenintegrität müssen erhalten bleiben.
+* Der 768-Byte-Datensatzpuffer wird bereits für EEPROM und USB gemeinsam
+  genutzt. Weitere gemeinsame Nutzung erfordert einen Nachweis, dass die
+  jeweiligen Operationen nie gleichzeitig darauf zugreifen.
+
+=== CRSF-Parameterverwaltung
+
+Der CRSF-Treiber belegt in der Referenz 3.944 Byte, davon entfallen 3.444 Byte
+auf den Parameterclient. Darin liegen insbesondere 1.280 Byte Cache, fünf
+256-Byte-ID-Tabellen, eine 32-Byte-Bitmap und ein 512-Byte-Puffer zum
+Zusammensetzen von Parametern. Neben der bereits möglichen Konfiguration
+könnten eine kompaktere Baumdarstellung oder eine andere Zwischenspeicherung
+untersucht werden. Sie dürfen Geräte mit hohen IDs, verschachtelte Ordner,
+mehrteilige Antworten, Schreibbestätigung und Fehlerbehandlung nicht
+beschädigen; zusätzliche Nachladevorgänge können die Bedienung verlangsamen.
+
+=== Flash bei beibehaltenen Funktionen
+
+* *USB:* Der TinyUSB-Stack ist der größte gemessene zuschaltbare
+  Flash-Anteil. Prüfen, ob ein kleinerer CDC-Aufbau oder ein anderer
+  USB-Stack bei gleicher Zuverlässigkeit möglich ist. Deskriptoren,
+  Enumeration, Puffergrenzen und Übertragung auf echter Hardware prüfen;
+  kein Ersatz ohne ausreichende USB- und Lizenzprüfung.
+* *Bluetooth:* Parser, Rückmeldung und MultiSwitch-/Analogfunktionen auf
+  gemeinsame oder kompaktere Verarbeitung prüfen. Das vollständige Abschalten
+  spart zwar 4.692 Byte, entfernt aber die Funktion.
+* *Konvertierung:* Gemeinsamen Code von regulärer Speicherung und
+  integriertem Konverter auf Duplikate untersuchen. Nicht benötigte integrierte
+  Konvertierung kann bereits per Option entfallen; das separate Wartungsabbild
+  muss weiterhin alle unterstützten Formate sicher behandeln.
+* *UI und Compiler:* Wiederholte Menü-/Darstellungslogik und Schriftdaten
+  messen, bevor sie zusammengeführt werden. Die Microfont-Tabelle und LTO
+  ausschließlich für TinyUSB sind bereits umgesetzt; deren frühere
+  Einsparungen dürfen nicht erneut als verfügbares Potenzial gezählt werden.
+  Weitere Compiler-/Inlining- oder globale LTO-Änderungen sind Experimente,
+  keine garantierten Einsparungen, und erfordern Größen- und Verhaltenstests.
+
+== Nachmessen und Absicherung
+
+Ein separates Build-Verzeichnis verhindert Änderungen an bestehenden
+Konfigurationen. Das folgende Beispiel muss in einem Checkout von Commit
+`47891d7` ausgeführt werden, nicht im `main`-Checkout. Für Vergleiche jeweils
+nur die zu prüfende Option ändern:
+
+[source,shell]
+----
+cmake -S . -B build-i6s-memory -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/arm-none-eabi-gcc.cmake" \
+  -DCMAKE_BUILD_TYPE=MinSizeRel -DCORETX_STM32F072=ON -DCORETX_BOARD=I6S \
+  -DCORETX_USB=ON -DCORETX_BLUETOOTH=ON -DCORETX_STORAGE_CONVERTER=ON \
+  -DCORETX_SECURE_UI=ON -DCORETX_CRSF_PARAMETER_IDS=256 \
+  -DCORETX_CRSF_CACHE_BYTES=1280
+cmake --build build-i6s-memory --target coretx-i6s-de
+cat build-i6s-memory/coretx-i6s-de-resource-report.txt
+arm-none-eabi-nm --demangle -S --size-sort build-i6s-memory/coretx-i6s-de.elf
+----
+
+Der Report enthält statische Belegung, Stackreserve und einzelne
+Compiler-Stackframes, aber keine maximale Aufrufkette. Für relevante
+Änderungen i6X und i6S, DE und EN sowie benötigte Optionskombinationen
+nachmessen. Modellwechsel, Abbruch, Stromausfall/Wiederaufnahme, USB-Import
+und CRSF-Geräteverhalten passend zur Änderung testen. Stackverbrauch
+einschließlich verschachtelter Interrupts auf echter Hardware unter Last
+untersuchen; insbesondere fehlen noch USB-Hardwaretests und eine Messung des
+Stack-Maximums im normalen Betrieb.

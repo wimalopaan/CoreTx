@@ -1228,8 +1228,8 @@ bool rf_ui_interlocks() {
     diagnostics.use_model(store.data().model);
     for (const auto output : {RadioOutput::off, RadioOutput::internal, RadioOutput::external}) {
         const bool allowed = !coretx::firmware::features::secure_ui || (output == RadioOutput::off);
-        for (const auto &[row, command] : {std::pair{1U, fw::MenuCommand::calibrate},
-                                           std::pair{2U, fw::MenuCommand::input_setup}}) {
+        for (const auto &[row, command] : {std::pair{0U, fw::MenuCommand::calibrate},
+                                           std::pair{1U, fw::MenuCommand::input_setup}}) {
             fw::Menu menu{};
             menu.open();
             const auto press = [&](const Key key) {
@@ -1241,19 +1241,6 @@ bool rf_ui_interlocks() {
             for (unsigned i = 0; i < row; ++i)
                 (void)press(Key::down);
             if (press(Key::ok) != (allowed ? command : fw::MenuCommand::none))
-                return false;
-        }
-        {
-            fw::Menu menu{};
-            menu.open();
-            const auto press = [&](const Key key) {
-                return menu.handle(key, store, diagnostics, output);
-            };
-            (void)press(Key::down);
-            (void)press(Key::down);
-            (void)press(Key::ok);
-            (void)press(Key::ok);
-            if (press(Key::ok) != (allowed ? fw::MenuCommand::stick_mode : fw::MenuCommand::none))
                 return false;
         }
         if constexpr (coretx::firmware::features::a7105 || coretx::firmware::features::crsf) {
@@ -1364,6 +1351,9 @@ bool pending_migration_blocks_models() {
         using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
         Test::reset();
         auto &c = Test::context;
+        fw::ModelStorage<Test::Board> initial{};
+        if (!boot(initial))
+            return false;
         md::Data data{};
         data.radio = legacy_radio;
         md::Record record{};
@@ -1382,14 +1372,22 @@ bool pending_migration_blocks_models() {
         store.initialize(tx);
         (void)settle(store);
         if (store.editable() || !store.recovery_required() || store.take_changed() ||
-            store.save() || (c.bytes != before) ||
-            (store.message() != coretx::ui::tr::models_migration))
+            store.save() || (c.bytes != before))
+            return false;
+        if constexpr (fw::features::storage_converter) {
+            if (variant == 0) {
+                if (!store.can_convert() || !store.convert_models() || !settle(store) ||
+                    !store.editable())
+                    return false;
+            } else if (store.can_convert())
+                return false;
+        } else if (store.message() != coretx::ui::tr::models_migration)
             return false;
     }
     return true;
 }
 
-bool stick_modes() {
+bool fixed_sticks() {
     fw::Diagnostics diagnostics{};
     coretx::ControlSetup setup{};
     for (auto &axis : setup.calibration)
@@ -1403,22 +1401,15 @@ bool stick_modes() {
     samples[2] = 4095;
     samples[3] = 1024;
     diagnostics.observe(samples, coretx::TimestampUs{100});
-    constexpr std::array<std::array<std::int16_t, 4>, 4> expected{
-        std::array<std::int16_t, 4>{1024, 1024, 0, -512},
-        {1024, 0, 1024, -512},
-        {-512, 0, 1024, 1024},
-        {-512, 1024, 0, 1024}};
-    for (std::size_t i = 0; i < expected.size(); ++i) {
-        if (!diagnostics.set_stick_mode(i + 1) ||
-            !fw::Diagnostics::valid_setup(diagnostics.setup()) ||
-            (diagnostics.stick_mode() != (i + 1)) ||
-            !std::equal(expected[i].begin(), expected[i].end(),
-                        diagnostics.prepared().controls.analogs.begin()))
-            return false;
-    }
-    setup.mapping[0] = {1, true};
-    setup.mapping[1] = {0, true};
-    return !fw::Diagnostics::valid_setup(setup) && !diagnostics.set_stick_mode(0);
+    constexpr std::array<std::int16_t, 4> expected{1024, 0, 1024, -512};
+    setup.mapping[1] = {2, false};
+    setup.mapping[2] = {1, true};
+    if (!diagnostics.restore_calibration(setup) ||
+        !std::equal(expected.begin(), expected.end(),
+                    diagnostics.prepared().controls.analogs.begin()))
+        return false;
+    setup.mapping[0] = setup.mapping[1];
+    return !fw::Diagnostics::valid_setup(setup);
 }
 
 bool menu_scrolling() {
@@ -1852,7 +1843,7 @@ int main() {
     check(interrupted_model_reset(),
           "interrupted model resets remain blocked and can be restarted");
     check(pending_migration_blocks_models(), "pending or torn migration markers block startup");
-    check(stick_modes(), "global stick modes preserve physical calibration and polarity");
+    check(fixed_sticks(), "physical sticks preserve calibration and polarity");
     check(menu_scrolling(), "6x10 model actions scroll the fifth row into view");
     check(editor_navigation(), "compact menu, live editor, cancellation and RF-off gate");
     check(curves_menu_persistence(), "curve point editor, X/Y selection, cancellation and reboot");

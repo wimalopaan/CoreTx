@@ -38,8 +38,8 @@ their provenance remain independent of this implementation layout.
 | EdgeTX source | CoreTX equivalent | Scope
 | `mixer.cpp`: `evalInputs()`
 | `Controls`, input source resolution
-| Controls arrive calibrated and logically mapped; ADC and stick-mode mapping
-  remain the board/application's responsibility.
+| Controls arrive calibrated; ADC and physical-axis mapping remain the
+  board/application's responsibility.
 | `mixer.cpp`: `applyExpos()`, `expo()`, `expou()`
 | Input evaluation loop, `expo()`, `positive_expo()`
 | First matching line, side selection, expo, weight, offset, trim assignment.

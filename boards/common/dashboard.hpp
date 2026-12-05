@@ -43,7 +43,6 @@ struct OverviewLayout {
     static constexpr int zero_y = bar_top + bar_height / 2;
     static constexpr int zero_padding = 2;
     static constexpr int zero_left = bar_left - zero_padding;
-    static constexpr int zero_width = bar_width + 2 * zero_padding;
     static constexpr int fill_padding = 2;
     static constexpr int fill_left = bar_left + fill_padding;
     static constexpr int fill_width = bar_width - 2 * fill_padding;
@@ -257,6 +256,58 @@ constexpr void render_physical_switches(coretx::ui::Framebuffer &display,
 
 enum class OverviewSection : std::uint8_t { all, header, channel, footer };
 
+// Show the raw trim position only when one active additive mixer carries it.
+[[nodiscard]] constexpr int overview_trim_origin(const Diagnostics &state,
+                                                 const std::uint8_t channel) noexcept {
+    const auto &model = state.model();
+    const auto &controls = state.prepared().controls;
+    const auto &frame = state.evaluation().frame;
+    int origin = -1;
+    unsigned active_lines = 0;
+    bool non_additive = false;
+    for (const auto &mix : model.mixes) {
+        if (mix.destination != channel)
+            continue;
+#if CORETX_MODUL_TANKMIX
+        if (!tank_mix_active(mix.role, frame))
+            continue;
+#endif
+        if (!coretx::detail::matches(mix.condition, controls, frame.logical))
+            continue;
+        ++active_lines;
+        non_additive = non_additive || mix.multiplex != Multiplex::add;
+        if (!mix.carry_trim || mix.weight_percent.value() == 0)
+            continue;
+        int candidate = -1;
+        if ((mix.source.kind == SourceKind::analog) && (mix.source.index < trim_count))
+            candidate = mix.source.index;
+        else if (mix.source.kind == SourceKind::input) {
+            for (const auto &input : model.inputs) {
+                if ((input.destination != mix.source.index) ||
+                    !coretx::detail::matches(input.condition, controls, frame.logical))
+                    continue;
+                const auto value = coretx::detail::source_value(input.source, controls, frame);
+                if (((input.side == InputSide::negative) && (value >= 0)) ||
+                    ((input.side == InputSide::positive) && (value < 0)))
+                    continue;
+                candidate = coretx::detail::trim_origin(input);
+                break;
+            }
+        }
+        if (candidate < 0)
+            continue;
+        if (origin >= 0)
+            return -1;
+        origin = candidate;
+    }
+    if ((origin < 0) || ((active_lines > 1) && non_additive))
+        return -1;
+    const auto physical = state.setup().mapping[static_cast<std::size_t>(origin)].physical_index;
+    if ((physical < trim_count) && ((model.trim_switches & (1U << physical)) != 0))
+        return -1;
+    return origin;
+}
+
 constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer &display,
                                const telemetry::Pool &pool, const RadioOutput output,
                                const TimestampUs now, const std::string_view model_name,
@@ -335,8 +386,20 @@ constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer
                                   Layout::bar_height);
                 display.rectangle(x + Layout::bar_right, Layout::bar_top, Layout::border_width,
                                   Layout::bar_height);
-                display.rectangle(x + Layout::zero_left, Layout::zero_y, Layout::zero_width,
+                display.rectangle(x + Layout::bar_left, Layout::zero_y, Layout::bar_width,
                                   Layout::border_width);
+                const auto origin = overview_trim_origin(state, channel - 1);
+                if (origin >= 0) {
+                    const auto trim =
+                        state.prepared().controls.trims[static_cast<std::size_t>(origin)].value();
+                    constexpr int trim_max = TrimSteps::maximum;
+                    const auto offset = (static_cast<int>(trim) * Layout::maximum_fill_height +
+                                         (trim < 0 ? -trim_max / 2 : trim_max / 2)) /
+                                        trim_max;
+                    const auto y = Layout::zero_y - offset;
+                    display.rectangle(x + Layout::zero_left, y, Layout::zero_padding, 1);
+                    display.rectangle(x + Layout::bar_right + 1, y, Layout::zero_padding, 1);
+                }
                 const auto value = std::clamp(state.evaluation().frame.channels[channel - 1],
                                               std::int16_t{-resolution}, resolution);
                 const int height =
@@ -401,11 +464,20 @@ constexpr void render_dashboard(const Diagnostics &state, const char *const adc_
         display.text(Layout::left, Layout::title_y, coretx::ui::tr::cal_center);
         display.text(Layout::left, Layout::instructions_y, coretx::ui::tr::sticks_to_mid);
         display.text(Layout::left, Layout::throttle_y, coretx::ui::tr::gas_also_mid);
-        display.text(Layout::left, Layout::capture_y,
-                     state.calibration_error() == CalibrationError::no_sample
-                         ? coretx::ui::tr::wait_for_adc
-                         : coretx::ui::tr::ok_capture);
-        display.text(Layout::left, Layout::cancel_y, coretx::ui::tr::cancel_back);
+        if constexpr (features::i6s) {
+            if (state.calibration_error() == CalibrationError::no_sample)
+                display.text(Layout::left, Layout::capture_y, coretx::ui::tr::wait_for_adc);
+            display.compact();
+            display.text(0, 55, "OK");
+            display.text(72, 55, coretx::ui::tr::touch_cancel);
+            display.compact(false);
+        } else {
+            display.text(Layout::left, Layout::capture_y,
+                         state.calibration_error() == CalibrationError::no_sample
+                             ? coretx::ui::tr::wait_for_adc
+                             : coretx::ui::tr::ok_capture);
+            display.text(Layout::left, Layout::cancel_y, coretx::ui::tr::cancel_back);
+        }
         return;
     }
     if (state.phase() == CalibrationPhase::range) {

@@ -14,6 +14,31 @@ struct Info {
     Kind kind{};
     std::uint16_t target{};
 };
+
+constexpr void map_sticks(Model &model,
+                          const std::array<std::uint8_t, trim_count> &mapping) noexcept {
+    const auto source = [&](Source &value) constexpr {
+        if ((value.kind == SourceKind::analog) && (value.index < trim_count))
+            value.index = mapping[value.index];
+    };
+    for (auto &input : model.inputs) {
+        source(input.source);
+        if (input.trim >= TrimSource::stick1 && input.trim <= TrimSource::stick4) {
+            const auto index =
+                static_cast<std::size_t>(input.trim) - static_cast<std::size_t>(TrimSource::stick1);
+            input.trim = static_cast<TrimSource>(static_cast<std::size_t>(TrimSource::stick1) +
+                                                 mapping[index]);
+        }
+    }
+    for (auto &mix : model.mixes)
+        source(mix.source);
+    for (auto &logical : model.logical_switches)
+        if (!coretx::detail::boolean_function(logical.function) && logical.a < trim_count)
+            logical.a = mapping[logical.a];
+    const auto trims = model.trims;
+    for (std::size_t i = 0; i < trim_count; ++i)
+        model.trims[mapping[i]] = trims[i];
+}
 static_assert((address % record_size) == 0);
 static_assert(address + record_size <= 16'384);
 

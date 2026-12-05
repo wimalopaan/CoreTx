@@ -51,6 +51,13 @@ link:BUILDING_de.adoc[Bauen, alle CMake-Optionen und Flashen].
 Für spätere Updates beim Einschalten beide horizontalen Trimmungen nach innen
 (i6X) beziehungsweise beide Rücktasten SE/SF (i6S) halten: ROM-DFU ohne Öffnen.
 
+== Sticks und Trimmungen
+
+Die Quellen `LV`, `LH`, `RV` und `RH` bezeichnen die physische linke beziehungsweise
+rechte vertikale und horizontale Achse. Einen globalen Stickmodus gibt es nicht.
+Pro Eingang ist die Trimmquelle automatisch, ausgeschaltet oder ausdrücklich als
+eine dieser vier Trimmungen einstellbar; im Mischer lässt sich die Übernahme abschalten.
+
 == Browser-Simulator mit USB-Hardware
 
 https://wimalopaan.github.io/CoreTx/[Browser-Simulator online öffnen]
@@ -123,7 +130,7 @@ LT/RT für VRA/VRB, A/B/LB/RB für SA/SB/SC/SD und D-Pad hoch/runter sowie
 Start/View für die Menünavigation. Beim i6S werden die nativen LCD-Touchflächen
 bedient, ohne zusätzliche Runter-Taste. Quellen, Invertierung, Totzone sowie
 Halten/Umschalten sind einstellbar; Vorschau und Kanalbalken zeigen die Wirkung.
-Die normale Kalibrierung, Stickmodi, Trimmungen und Mischer bleiben wirksam.
+Die normale Kalibrierung, Trimmungen und Mischer bleiben wirksam.
 
 Für Gamepad und CRSF gemeinsam *zuerst den seriellen Port verbinden, danach das
 Gamepad aktivieren*: Die Portwahl deaktiviert die Gamepad-Steuerung.
@@ -170,7 +177,7 @@ den WASM-Simulator, nicht Sender-Firmware oder Modelldatenformat.
   BT-Analogwerte reichen von -1024 bis +1024 und werden bei Heartbeat-Timeout
   auf null gesetzt. Keine Telemetrieweiterleitung.
   Anschluss und Protokoll: link:PERIPHERALS_de.adoc#bluetooth[Bluetooth].
-  Im Format 13 gespeicherte Modelle sind mit älterer Firmware nicht lesbar;
+  Im Format 14 gespeicherte Modelle sind mit älterer Firmware nicht lesbar;
   bestehende Modelle über den link:BUILDING_de.adoc#model-converter[Konverter] umstellen.
 +
 .FS-i6S mit quer montiertem RoboRemo-Smartphone: KI-generierte Konzeptdarstellung

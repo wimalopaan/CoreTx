@@ -44,7 +44,7 @@ bool viewport(SDL_Window *const window, Viewport &view) {
 // The simulator is a board of its own; it uses the FS-i6X input names.
 constexpr coretx::ui::SwitchNames switch_names{"SA",  "SB",  "SC",  "SD",  "VRA", "VRB", "VRC",
                                                "VRD", "VRE", "VRF", "VRG", "SE",  "SF",  "SG",
-                                               "SH",  "SI",  "T1",  "T2",  "T3",  "T4"};
+                                               "SH",  "SI",  "TRH", "TRV", "TLV", "TLH"};
 
 bool pointer(SDL_Window *const window, coretx::ui::Interface &ui, coretx::Model &model,
              coretx::RawControls &controls, coretx::ControlSetup &setup, const PointerKind &kind,

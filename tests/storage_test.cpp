@@ -683,11 +683,13 @@ void source_formats() {
         CHECK(store::decode(record, restored));
         CHECK(restored.model.logical_switches[0].a == logical.a &&
               restored.model.logical_switches[0].b == logical.b);
-        // Historical kind/index fields cannot make new virtual analogs valid.
-        state.model.inputs[0].source = {SourceKind::analog, 16, false};
-        store::detail::Writer rejected{record};
-        CHECK(!store::detail::transfer(rejected, old, version >= 7, version >= 8, version >= 9,
-                                       version >= 10, version >= 11, version >= 12, version));
+        if (version < 13) {
+            // Historical kind/index fields cannot make new virtual analogs valid.
+            state.model.inputs[0].source = {SourceKind::analog, 16, false};
+            store::detail::Writer rejected{record};
+            CHECK(!store::detail::transfer(rejected, old, version >= 7, version >= 8, version >= 9,
+                                           version >= 10, version >= 11, version >= 12, version));
+        }
     }
 }
 

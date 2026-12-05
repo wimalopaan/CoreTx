@@ -671,7 +671,6 @@ bool touch_lifecycle() {
         swipe(s::Gesture::down);
         swipe(s::Gesture::down);
         swipe(s::Gesture::right);
-        swipe(s::Gesture::down);
         swipe(s::Gesture::right);
         if ((app.diagnostics().phase() != fw::CalibrationPhase::center) || app.menu().visible())
             return false;
@@ -697,11 +696,48 @@ bool touch_lifecycle() {
         c.touch_sample.contacts = 0;
         c.touch_sample.gesture = s::Gesture::none;
         (void)step(app, c, c.now + 1U);
-        c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
-        (void)step(app, c, c.now + 1U);
-        c.touch_sample.x = 80;
-        (void)step(app, c, c.now + 1U);
+        const auto tap = [&](const std::uint8_t x, const std::uint8_t y) {
+            c.touch_sample = {0, 0, x, y, 1, s::Gesture::none};
+            (void)step(app, c, c.now + 1U);
+            c.touch_sample.contacts = 0;
+            (void)step(app, c, c.now + 1U);
+        };
+        tap(64, 32);
+        if (app.diagnostics().phase() != fw::CalibrationPhase::center)
+            return false;
+        tap(32, 55);
         if ((app.diagnostics().phase() != fw::CalibrationPhase::range) || (c.key_calls != 0))
+            return false;
+        tap(32, 55);
+        if ((app.diagnostics().phase() != fw::CalibrationPhase::range) ||
+            (app.diagnostics().calibration_error() != fw::CalibrationError::range))
+            return false;
+        tap(96, 55);
+        if (app.diagnostics().phase() != fw::CalibrationPhase::idle)
+            return false;
+        c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
+        for (unsigned i = 0; i < 82; ++i)
+            (void)step(app, c, c.now + 10'000U);
+        c.touch_sample.contacts = 0;
+        (void)step(app, c, c.now + 1U);
+        if (!app.menu().visible())
+            return false;
+        swipe(s::Gesture::down);
+        swipe(s::Gesture::down);
+        swipe(s::Gesture::right);
+        swipe(s::Gesture::right);
+        if (app.diagnostics().phase() != fw::CalibrationPhase::center)
+            return false;
+        tap(32, 55);
+        if (app.diagnostics().phase() != fw::CalibrationPhase::range)
+            return false;
+        c.samples.fill(0);
+        (void)step(app, c, c.now + 1U);
+        c.samples.fill(4095);
+        (void)step(app, c, c.now + 1U);
+        tap(32, 55);
+        if ((app.diagnostics().phase() != fw::CalibrationPhase::idle) ||
+            !app.diagnostics().calibrated())
             return false;
     }
     return true;
@@ -766,7 +802,6 @@ bool sender_lifecycle() {
         return false;
     settle_menu(app, c);
     open_sender_setup(app, c);
-    press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
     c.key = Key::ok;
     (void)step(app, c, 10'000);
@@ -1109,7 +1144,6 @@ template <template <typename> typename BoardPolicy> bool input_setup_recovery() 
     press(Key::down);
     press(Key::ok);
     press(Key::down);
-    press(Key::down);
     press(Key::ok);
     press(Key::ok);
     press(Key::down);
@@ -1272,7 +1306,6 @@ bool overview_keeps_channels_live() {
     // The real input-setup menu uses the same eight-band path.
     set_output(app, c, coretx::firmware::RadioOutput::off);
     open_sender_setup(app, c);
-    press_key(app, c, Key::down);
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
     c.key = Key::none;
@@ -1682,7 +1715,6 @@ template <template <typename> typename BoardPolicy> bool calibration_reboot() {
     press_key(app, c, Key::down);
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
-    press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
     if (app.diagnostics().phase() != fw::CalibrationPhase::center)
         return false;
@@ -1714,7 +1746,6 @@ template <template <typename> typename BoardPolicy> bool calibration_reboot() {
     settle_menu(restored, reboot);
     return restored.diagnostics().calibrated() && restored.diagnostics().output_valid() &&
            (restored.diagnostics().setup().calibration == app.diagnostics().setup().calibration) &&
-           (restored.diagnostics().stick_mode() == app.diagnostics().stick_mode()) &&
            (restored.diagnostics().input_setup() == app.diagnostics().input_setup());
 }
 
@@ -1780,7 +1811,6 @@ bool expanded_input_reboot() {
         press(Key::down);
         press(Key::down);
         press(Key::ok);
-        press(Key::down);
         press(Key::down);
         press(Key::ok);
         press(Key::ok);
@@ -2078,14 +2108,14 @@ bool crsf_configuration_menu(const bool dashboard = false) {
         press_key(app, c, Key::ok);
     } else {
         open_sender_setup(app, c);
-        for (unsigned i = 0; i < 3; ++i)
+        for (unsigned i = 0; i < 2; ++i)
             press_key(app, c, Key::down);
         press_key(app, c, Key::ok);
         if (app.crsf_menu().visible() || (app.output() != coretx::firmware::RadioOutput::off))
             return false;
         set_output(app, c, coretx::firmware::RadioOutput::external);
         open_sender_setup(app, c);
-        for (unsigned i = 0; i < 3; ++i)
+        for (unsigned i = 0; i < 2; ++i)
             press_key(app, c, Key::down);
         press_key(app, c, Key::ok);
     }
@@ -2410,7 +2440,7 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
         swipe(s::Gesture::down);
         swipe(s::Gesture::down);
         swipe(s::Gesture::right);
-        for (unsigned i = 0; i < 3; ++i)
+        for (unsigned i = 0; i < 2; ++i)
             swipe(s::Gesture::down);
         swipe(s::Gesture::right);
         if (!app.crsf_menu().visible() ||
@@ -2878,7 +2908,6 @@ bool trim_application() {
             press(Key::down);
             press(Key::down);
             press(Key::ok);
-            press(Key::down);
             press(Key::ok);
             if (app.diagnostics().phase() == fw::CalibrationPhase::idle)
                 return false;
