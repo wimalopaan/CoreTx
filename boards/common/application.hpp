@@ -320,7 +320,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         return true;
     }
     constexpr void usb_end() noexcept {
-        if (usb_state_ != UsbTransferState::saving || !storage_.models.busy()) {
+        if ((usb_state_ != UsbTransferState::idle) &&
+            ((usb_state_ != UsbTransferState::saving) || !storage_.models.busy())) {
             usb_state_ = UsbTransferState::idle;
             overview_phase_ = 0;
             drawn_at_ = Board::now_us() - redraw_interval;

@@ -3503,6 +3503,57 @@ struct UsbTestLink {
     }
 };
 
+bool usb_idle_touch_menu() {
+    for (const bool connected : {false, true}) {
+        struct Scenario {};
+        using Test = coretx::test::FakeApplication<Scenario, Context, TouchSenderBoard>;
+        Test::reset();
+        auto &c = Test::context;
+        c.probe_state = fw::StorageProbeState::found;
+        c.eeprom.fill(0xFF);
+        c.samples.fill(2048);
+        c.adc_event = fw::ScanEvent::complete;
+        c.touch_ready = true;
+        c.touch_event = s::TouchEvent::sample;
+        coretx::ControlSetup calibration{};
+        calibration.calibration.fill({0, 2048, 4095});
+        calibration.mapping[0].reversed = calibration.mapping[1].reversed = true;
+        const auto record = fw::calibration_storage::encode(calibration, 0);
+        std::copy(record.begin(), record.end(),
+                  c.eeprom.begin() + fw::calibration_storage::base_address);
+        fw::Application<Test::Board, Test::Board::Input> app{};
+        (void)app.initialize();
+        fw::usb::Session<UsbTestLink> session{};
+        UsbTestLink::input.clear();
+        UsbTestLink::output.clear();
+        UsbTestLink::position = 0;
+        UsbTestLink::online = connected;
+        UsbTestLink::fault = false;
+        const auto pump = [&] {
+            c.now += 20'000U;
+            session.service(app, coretx::TimestampUs{c.now});
+            (void)step(app, c, c.now);
+        };
+        for (unsigned i = 0; i < 1000; ++i)
+            pump();
+        if (!app.diagnostics().calibrated() || app.menu().visible())
+            return false;
+        c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
+        for (unsigned i = 0; i < 42; ++i)
+            pump();
+        c.touch_sample.contacts = 0;
+        pump();
+        if (!app.menu().visible())
+            return false;
+        const auto draws = c.draws;
+        for (unsigned i = 0; i < 32; ++i)
+            pump();
+        if (c.draws == draws)
+            return false;
+    }
+    return true;
+}
+
 bool usb_model_session() {
     namespace usb = fw::usb;
     struct Scenario {};
@@ -3662,6 +3713,7 @@ int main() {
     RUN(touch_lifecycle());
     RUN(i6s_startup_calibration());
     RUN(i6s_first_calibration_reboot());
+    RUN(usb_idle_touch_menu());
     RUN(usb_model_session());
     RUN(disabled_module_types());
     RUN(startup_framebuffer_reuse());
