@@ -75,7 +75,14 @@ link:COPYING.TinyUSB[COPYING.TinyUSB], when distributing USB-enabled builds.
 USB ID `CAFE:4001` is an experimental TinyUSB test ID, not a production identity.
 The USB connection has not yet been verified on physical transmitters.
 
-Alternatively, presets `i6x-raw-serial` and `i6s-raw-serial` select
+*Raw Serial is intended as a future replacement for USB CDC if flash space
+becomes scarce as features are added.* USB remains the default for now.
+The experimental alternative saves approximately 6.6 KiB of flash and 840 bytes
+of static RAM in the documented comparison, but requires a special cable and
+transfers data much more slowly. Hardware validation is required before replacing
+USB in normal use; there is no automatic fallback when flash runs out.
+
+For experiments, presets `i6x-raw-serial` and `i6s-raw-serial` select
 `CORETX_RAW_SERIAL=ON` and `CORETX_USB=OFF`, for example:
 
 [source,sh]

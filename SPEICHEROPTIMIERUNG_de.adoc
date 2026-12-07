@@ -130,6 +130,13 @@ beschädigen; zusätzliche Nachladevorgänge können die Bedienung verlangsamen.
 
 == Experiment: Raw Serial statt USB CDC
 
+Raw Serial ist als zukünftiger Ersatz für USB CDC vorgesehen, wenn der
+Flash-Speicher durch weitere Funktionen knapp wird. USB bleibt vorerst
+standardmäßig eingeschaltet; Raw Serial ist eine gezielt auswählbare
+Flash-Sparoption, keine automatische Ausweichlösung. Vor einer Umstellung
+des Standards sind Hardwareprüfung und Bewertung des Spezialkabels sowie
+der längeren Übertragungsdauer erforderlich.
+
 Separate Messung vom 7. Dezember 2026 mit ARM GCC 16.2.0, `MinSizeRel`,
 DE und den Standard-Funktionsoptionen der Sender-Presets. Verglichen werden
 `CORETX_USB=ON, CORETX_RAW_SERIAL=OFF` und

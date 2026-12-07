@@ -77,7 +77,15 @@ Die verwendete USB-Kennung `CAFE:4001` ist eine experimentelle TinyUSB-Testkennu
 keine Produktionskennung. Die USB-Anbindung wurde noch nicht an einem echten Sender
 verifiziert.
 
-Alternativ verwenden die Presets `i6x-raw-serial` und `i6s-raw-serial`
+*Raw Serial ist als zukünftiger Ersatz für USB CDC vorgesehen, falls der
+Flash-Speicher für weitere Funktionen knapp wird.* USB bleibt vorerst der
+Standard. Die experimentelle Alternative spart in der dokumentierten
+Vergleichsmessung rund 6,6 KiB Flash und 840 Byte statisches RAM, benötigt aber
+ein Spezialkabel und überträgt deutlich langsamer. Vor einem regulären Ersatz
+ist die Prüfung auf echter Hardware erforderlich; eine automatische Umschaltung
+bei Flash-Mangel gibt es nicht.
+
+Für Versuche verwenden die Presets `i6x-raw-serial` und `i6s-raw-serial`
 `CORETX_RAW_SERIAL=ON` und `CORETX_USB=OFF`, zum Beispiel:
 
 [source,sh]
