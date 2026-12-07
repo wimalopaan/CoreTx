@@ -60,6 +60,76 @@ constexpr bool constant_pipeline() {
 
 static_assert(constant_pipeline());
 
+constexpr bool line_activity() {
+    using namespace coretx;
+    auto model = direct_model();
+    model.inputs.resize<4>();
+    model.inputs[0].condition = {true, 0, SwitchPosition::down};
+    model.inputs[1].side = InputSide::negative;
+    model.inputs[2].side = InputSide::positive;
+    model.inputs[3].destination = 1;
+    model.inputs[3].weight_percent = InputWeight::constant<0>();
+    model.mixes.resize<4>();
+    model.mixes[0].condition = {true, 0, SwitchPosition::up};
+    model.mixes[1].weight_percent = MixWeight::constant<0>();
+    model.mixes[2].multiplex = Multiplex::replace;
+    model.mixes[3].condition = model.inputs[0].condition;
+    Controls controls{};
+    controls.switches[0] = SwitchPosition::up;
+    auto result = evaluate(model, controls);
+    if (!result || result.frame.active_input_lines[0] || result.frame.active_input_lines[1] ||
+        !result.frame.active_input_lines[2] || !result.frame.active_input_lines[3] ||
+        !result.frame.active_mix_lines[0] || !result.frame.active_mix_lines[1] ||
+        !result.frame.active_mix_lines[2] || result.frame.active_mix_lines[3] ||
+        result.frame.channels[0] != 0 || result.frame.inputs[1] != 0)
+        return false;
+    controls.analogs[0] = -512;
+    result = evaluate(model, controls);
+    if (!result || result.frame.active_input_lines[0] || !result.frame.active_input_lines[1] ||
+        result.frame.active_input_lines[2])
+        return false;
+    controls.switches[0] = SwitchPosition::down;
+    result = evaluate(model, controls);
+    if (!result || !result.frame.active_input_lines[0] || result.frame.active_input_lines[1] ||
+        result.frame.active_input_lines[2] || result.frame.active_mix_lines[0] ||
+        !result.frame.active_mix_lines[1] || !result.frame.active_mix_lines[2] ||
+        !result.frame.active_mix_lines[3])
+        return false;
+    model.inputs.resize<max_input_lines>();
+    model.mixes.resize<max_mix_lines>();
+    for (auto &line : model.inputs) {
+        line = {};
+        line.condition = {true, 0, SwitchPosition::up};
+    }
+    for (auto &line : model.mixes) {
+        line = {};
+        line.condition = {true, 0, SwitchPosition::up};
+    }
+    model.inputs[max_input_lines - 1].condition = {};
+    model.mixes[max_mix_lines - 1].condition = {};
+    result = evaluate(model, controls);
+    if (!result)
+        return false;
+    for (std::size_t i = 0; i < max_input_lines; ++i)
+        if (result.frame.active_input_lines[i] != (i == max_input_lines - 1))
+            return false;
+    for (std::size_t i = 0; i < max_mix_lines; ++i)
+        if (result.frame.active_mix_lines[i] != (i == max_mix_lines - 1))
+            return false;
+    model.mixes[max_mix_lines - 1].source.index = 255;
+    result = evaluate(model, controls);
+    if (result)
+        return false;
+    for (std::size_t i = 0; i < max_input_lines; ++i)
+        if (result.frame.active_input_lines[i])
+            return false;
+    for (std::size_t i = 0; i < max_mix_lines; ++i)
+        if (result.frame.active_mix_lines[i])
+            return false;
+    return true;
+}
+static_assert(line_activity());
+
 constexpr bool curve_interpolation() {
     using namespace coretx;
     constexpr Curve identity{};
@@ -772,6 +842,10 @@ void validation_and_overflow() {
         CHECK(result.status.code == code);
         CHECK(result.status.stage == stage);
         CHECK(result.status.index == index);
+        for (std::size_t i = 0; i < coretx::max_input_lines; ++i)
+            CHECK(!result.frame.active_input_lines[i]);
+        for (std::size_t i = 0; i < coretx::max_mix_lines; ++i)
+            CHECK(!result.frame.active_mix_lines[i]);
     };
     CHECK(!model.inputs.try_resize(coretx::max_input_lines + 1));
     CHECK(coretx::validate(model));
@@ -839,11 +913,17 @@ constexpr bool tank_pipeline() {
         (result.frame.channels[2] != 300) || (result.frame.channels[5] != -123) ||
         (result.frame.logical.available != 0xFF) || (result.frame.logical.active != 0xFF))
         return false;
+    for (std::size_t i = 0; i < model.mixes.size(); ++i)
+        if (result.frame.active_mix_lines[i] != tank_mix_active(model.mixes[i].role, result.frame))
+            return false;
     controls.analogs[0] = -400;
     result = evaluate(model, controls, state);
     if (!result || !result.frame.tank_reverse || (result.frame.channels[3] != -500) ||
         (result.frame.channels[2] != -300) || (state.latches != 0))
         return false;
+    for (std::size_t i = 0; i < model.mixes.size(); ++i)
+        if (result.frame.active_mix_lines[i] != tank_mix_active(model.mixes[i].role, result.frame))
+            return false;
     // Direction follows processed drive input, not separately carried trim or steering.
     controls.trims[0] = TrimSteps::constant<127>();
     for (const auto drive : {-31, -30, 0, 30, 31}) {
@@ -1148,6 +1228,7 @@ int main() {
     CHECK(tank_unavailable());
 #endif
     CHECK(curve_interpolation());
+    CHECK(line_activity());
     CHECK(curve_pipeline());
     CHECK(curve_validation());
     CHECK(logical_predicates());

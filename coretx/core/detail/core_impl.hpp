@@ -704,7 +704,8 @@ constexpr Evaluation evaluate(const Model &model, const Controls &controls,
     origins.fill(-1);
     FixedBitset<input_count> reversed{};
     FixedBitset<input_count> selected{};
-    for (const auto &line : model.inputs) {
+    for (std::size_t i = 0; i < model.inputs.size(); ++i) {
+        const auto &line = model.inputs[i];
         const auto destination = line.destination;
         if (selected[destination] || !detail::matches(line.condition, controls, frame.logical)) {
             continue;
@@ -728,6 +729,7 @@ constexpr Evaluation evaluate(const Model &model, const Controls &controls,
             reversed.set(destination);
         }
         selected.set(destination);
+        frame.active_input_lines.set(i);
     }
 #if CORETX_MODUL_TANKMIX
     if (model.tank.enabled && model.tank.reverse_steering) {
@@ -766,6 +768,7 @@ constexpr Evaluation evaluate(const Model &model, const Controls &controls,
         } else {
             accumulated = contribution;
         }
+        frame.active_mix_lines.set(i);
     }
     for (std::size_t i = 0; i < channel_count; ++i) {
         frame.channels[i] = detail::apply_output(frame.mixes[i], model.outputs[i]);

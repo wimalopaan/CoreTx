@@ -1582,6 +1582,66 @@ bool menu_scrolling() {
     return true;
 }
 
+bool editor_activity_markers() {
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
+    using Store = fw::ModelStorage<Test::Board>;
+    Test::reset();
+    Store store{};
+    if (!boot(store))
+        return false;
+    auto &model = store.data().model;
+    model = {};
+    model.inputs.resize<2>();
+    model.mixes.resize<2>();
+    model.inputs[0].condition = model.mixes[0].condition = {true, 0, coretx::SwitchPosition::down};
+    fw::Diagnostics diagnostics{};
+    coretx::ControlSetup setup{};
+    setup.calibration.fill({0, 2048, 4095});
+    setup.mapping[0].reversed = setup.mapping[1].reversed = true;
+    if (!diagnostics.restore_calibration(setup))
+        return false;
+    diagnostics.use_model(model);
+    fw::StockSamples samples{};
+    samples.fill(2048);
+    coretx::TimestampUs now{1000};
+    for (const auto input : {true, false}) {
+        fw::Menu menu{};
+        menu.open();
+        const auto press = [&](const Key key) {
+            (void)menu.handle(key, store, diagnostics, RadioOutput::off);
+        };
+        press(Key::down);
+        press(Key::ok);
+        if (!input)
+            press(Key::down);
+        press(Key::ok);
+        for (const auto selected : {0, 1}) {
+            if (selected == 1)
+                press(Key::down);
+            for (const auto down : {false, true}) {
+                samples[fw::switch_indices[0]] = down ? 4095 : 0;
+                diagnostics.observe(samples, now);
+                now = now + coretx::DurationUs{25'000};
+                diagnostics.observe(samples, now);
+                now = now + coretx::DurationUs{25'000};
+                coretx::ui::Framebuffer display{};
+                menu.render(store, diagnostics, RadioOutput::off, display);
+                for (int row = 0; row < 2; ++row) {
+                    const int y = 12 + row * 10;
+                    const bool ink = row != selected;
+                    const bool active = row == 0 ? down : input ? !down : true;
+                    if (display.pixel_at(0, y + 2) != ink ||
+                        display.pixel_at(1, y + 4) != (active ? ink : !ink) ||
+                        display.pixel_at(4, y - 1) != !ink)
+                        return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 bool editor_navigation() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
@@ -1990,6 +2050,8 @@ int main() {
     check(fixed_sticks(), "physical sticks preserve calibration and polarity");
     check(menu_scrolling(), "6x10 model actions scroll the fifth row into view");
     check(editor_navigation(), "compact menu, live editor, cancellation and RF-off gate");
+    check(editor_activity_markers(),
+          "input/mixer execution markers remain distinct from selection");
     check(curves_menu_persistence(), "curve point editor, X/Y selection, cancellation and reboot");
 #if CORETX_MODUL_TANKMIX
     check(tank_menu_persistence(), "tank setup, owned read-only mixers, disable and reboot");

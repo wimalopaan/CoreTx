@@ -825,6 +825,43 @@ void touch_actions() {
           "invalid external model cannot enter target editing");
 }
 
+void line_activity_markers() {
+    coretx::Model model{};
+    model.inputs.resize<2>();
+    model.mixes.resize<2>();
+    model.inputs[0].condition = model.mixes[0].condition = {true, 0, coretx::SwitchPosition::down};
+    coretx::Controls controls{};
+    controls.switches[0] = coretx::SwitchPosition::up;
+    for (const auto page : {Page::inputs, Page::mixes}) {
+        Interface ui{};
+        ui.open(page);
+        for (const auto selected : {0, 1}) {
+            if (selected == 1)
+                press(ui, model, controls, Key::down);
+            for (const auto position : {coretx::SwitchPosition::up, coretx::SwitchPosition::down}) {
+                controls.switches[0] = position;
+                const auto evaluation = coretx::evaluate(model, controls);
+                Framebuffer display{};
+                ui.render(model, controls, evaluation, display);
+                for (std::size_t row = 0; row < 2; ++row) {
+                    const int y = 17 + static_cast<int>(row) * 10;
+                    const bool ink = static_cast<int>(row) != selected;
+                    const bool active = row == 0 ? position == coretx::SwitchPosition::down
+                                        : page == Page::inputs
+                                            ? position == coretx::SwitchPosition::up
+                                            : true;
+                    check(display.pixel_at(0, y + 2) == ink &&
+                              display.pixel_at(1, y + 4) == (active ? ink : !ink),
+                          "input/mixer activity markers follow actual execution, including zero "
+                          "values");
+                    check(display.pixel_at(4, y - 1) == !ink,
+                          "activity is distinct from the selected row background");
+                }
+            }
+        }
+    }
+}
+
 void rendering() {
     auto model = coretx::ui::simulator_model();
     auto state = coretx::ui::simulator_controls();
@@ -1104,6 +1141,7 @@ int main() {
     targets_and_conditions();
     touch_actions();
     rendering();
+    line_activity_markers();
     curves();
 #if CORETX_MODUL_TANKMIX
     tank_mixer();

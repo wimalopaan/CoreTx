@@ -58,6 +58,14 @@ rechte vertikale und horizontale Achse. Einen globalen Stickmodus gibt es nicht.
 Pro Eingang ist die Trimmquelle automatisch, ausgeschaltet oder ausdrücklich als
 eine dieser vier Trimmungen einstellbar; im Mischer lässt sich die Übernahme abschalten.
 
+== Aktive Input- und Mischerzeilen
+
+Die Markierung links vor jeder Input-/Mischerzeile ist bei ausgeführten Zeilen
+gefüllt, sonst leer. Die Hervorhebung der ausgewählten Zeile bleibt unabhängig
+davon erhalten. Bei Inputs gilt die erste passende Zeile pro Ziel; bei Mischern
+können mehrere Zeilen gleichzeitig aktiv sein, auch mit einem aktuellen
+Beitrag von null. Die Live-Anzeige funktioniert am Sender und in den Simulatoren.
+
 == Browser-Simulator mit USB-Hardware
 
 https://wimalopaan.github.io/CoreTx/[Browser-Simulator online öffnen]

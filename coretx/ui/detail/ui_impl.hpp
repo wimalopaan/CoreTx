@@ -278,6 +278,13 @@ constexpr void indexed_label(Framebuffer &display, const int x, const int y,
     display.number(right, y, static_cast<std::int32_t>(index + 1), ink);
 }
 
+constexpr void activity_marker(Framebuffer &display, const int y, const bool active,
+                               const bool ink) noexcept {
+    display.rectangle(0, y + 2, 4, 5, ink);
+    if (!active)
+        display.rectangle(1, y + 3, 2, 3, !ink);
+}
+
 // Switch sources need the board's names; without them they are shown as "?".
 constexpr void draw_source(Framebuffer &display, const int x, const int y, const Source &source,
                            const bool ink, const SwitchNames *const names) noexcept {
@@ -1582,20 +1589,22 @@ constexpr void Interface::render(const Model &model, const Controls &controls,
             display.number(126, y, current, ink);
         } else if ((page_ == Page::inputs) || (page_ == Page::mixes)) {
             const bool input = page_ == Page::inputs;
+            const bool active = input ? evaluation.frame.active_input_lines[line]
+                                      : evaluation.frame.active_mix_lines[line];
+            detail::activity_marker(display, y, active, ink);
 #if CORETX_MODUL_TANKMIX
             if (!input && (model.mixes[line].role != MixRole::manual)) {
                 const auto &mix = model.mixes[line];
-                detail::indexed_label(display, 1, y, "CH", mix.destination, ink);
+                detail::indexed_label(display, 6, y, "CH", mix.destination, ink);
                 display.small_text(31, y + 2, detail::tank_label(mix.role), ink);
-                display.text(104, y, tank_mix_active(mix.role, evaluation.frame) ? "ON" : "OFF",
-                             ink);
+                display.text(104, y, active ? "ON" : "OFF", ink);
                 continue;
             }
 #endif
             const auto destination =
                 input ? model.inputs[line].destination : model.mixes[line].destination;
             const auto source = input ? model.inputs[line].source : model.mixes[line].source;
-            detail::indexed_label(display, 1, y, input ? "I" : "CH", destination, ink);
+            detail::indexed_label(display, 6, y, input ? "I" : "CH", destination, ink);
             detail::draw_source(display, 31, y, source, ink, switch_names_);
             const auto condition =
                 input ? model.inputs[line].condition : model.mixes[line].condition;

@@ -4,6 +4,7 @@
 
 #include "coretx/core/mix_value.hpp"
 #include "coretx/utility/bounded_value.hpp"
+#include "coretx/utility/fixed_bitset.hpp"
 #include "coretx/utility/fixed_vector.hpp"
 
 #include <array>
@@ -351,6 +352,8 @@ struct Frame {
     std::array<MixValue, channel_count> mixes{};
     std::array<std::int16_t, channel_count> channels{};
     LogicalFrame logical{};
+    FixedBitset<max_input_lines> active_input_lines{};
+    FixedBitset<max_mix_lines> active_mix_lines{};
 #if CORETX_MODUL_TANKMIX
     bool tank_reverse{};
 #endif

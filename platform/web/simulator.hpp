@@ -5,6 +5,7 @@
 
 // Each module contains one sender profile. EEPROM contents survive sim_init().
 extern "C" {
+int sim_version();
 void sim_init();
 int sim_step(int elapsed_ms);
 int sim_analog_count();

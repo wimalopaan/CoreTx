@@ -388,7 +388,7 @@ if (typeof document !== "undefined") startBrowser();
 function startBrowser() {
   const $ = id => document.getElementById(id);
   const elements = Object.fromEntries([
-    "profile", "expert-mode", "analog-panel", "storage-panel", "external-devices", "serial-panel", "gamepad-panel",
+    "profile", "firmware-version", "expert-mode", "analog-panel", "storage-panel", "external-devices", "serial-panel", "gamepad-panel",
     "input-help", "text-help", "text-label", "text-value", "text-hint", "text-error", "text-apply", "text-cancel",
     "value-number", "value-choice", "value-toggle",
     "native-controls", "analog-controls", "switches", "sticks", "stick-centering",
@@ -1004,7 +1004,7 @@ function startBrowser() {
       const nextModule = await createCoreTX({
         locateFile: path => path.endsWith(".wasm") ? urls.wasm : new URL(path, urls.javascript).href,
       });
-      for (const name of ["_sim_init", "_sim_step", "_sim_analog_count", "_sim_set_analog", "_sim_set_switch", "_sim_digital_inputs",
+      for (const name of ["_sim_version", "_sim_init", "_sim_step", "_sim_analog_count", "_sim_set_analog", "_sim_set_switch", "_sim_digital_inputs",
         "_sim_key", "_sim_trim", "_sim_touch", "_sim_eeprom", "_sim_model_buffer",
         "_sim_model_slot", "_sim_model_export", "_sim_model_import", "_sim_revision", "_sim_busy",
         "_sim_status", "_sim_lcd", "_sim_channels", "_sim_error", "_sim_output", "UTF8ToString"]) {
@@ -1025,6 +1025,8 @@ function startBrowser() {
       const stored = readStored(nextProfile);
       module = nextModule;
       profile = nextProfile;
+      elements["firmware-version"].textContent = `v${module._sim_version()}`;
+      elements["firmware-version"].hidden = false;
       analogCount = Math.min(module._sim_analog_count(), AXES.length);
       initialized = false;
       failed = false;

@@ -51,6 +51,14 @@ for prerequisites, backups, `dfu-util` and `rdfu`.
 For subsequent updates, hold both horizontal trims inward (i6X) or both rear
 buttons SE/SF (i6S) while switching on to enter ROM DFU without opening the case.
 
+== Active input and mixer lines
+
+The marker at the left of each input/mixer row is filled when the line is
+executed and hollow otherwise, independently of the selected-row highlight.
+Inputs use the first matching line per destination; several mixer lines can
+be active at once, including lines whose current contribution is zero.
+This live indication works on the transmitter and in the simulators.
+
 == Browser simulator with USB hardware
 
 https://wimalopaan.github.io/CoreTx/[Open the browser simulator]

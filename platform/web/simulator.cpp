@@ -4,6 +4,7 @@
 #include "boards/common/application.hpp"
 #include "boards/i6s/setup_controls.hpp"
 #include "boards/i6s/touch_input.hpp"
+#include "coretx/version.hpp"
 #include "platform/stm32f072/a7105.hpp"
 
 #include <algorithm>
@@ -393,6 +394,8 @@ bool defaults() {
 } // namespace
 
 extern "C" {
+int sim_version() { return coretx::firmware_version; }
+
 void sim_init() {
     io.serial_baud = 0;
     External::power_off();

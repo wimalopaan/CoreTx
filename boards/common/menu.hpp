@@ -1311,10 +1311,11 @@ class Menu {
         const bool managed =
             (screen_ == MenuScreen::editor) && editor_.managed_mix(store.data().model);
         if (managed) {
-            const auto &line = store.data().model.mixes[editor_.selected_row(store.data().model)];
+            const auto selected = editor_.selected_row(store.data().model);
+            const auto &line = store.data().model.mixes[selected];
             display.small_text(0, 52, menu_detail::tank_label(line.role));
             display.small_text(
-                104, 52, tank_mix_active(line.role, diagnostics.evaluation().frame) ? "ON" : "OFF");
+                104, 52, diagnostics.evaluation().frame.active_mix_lines[selected] ? "ON" : "OFF");
         } else
 #endif
             display.small_text(0, 52,
@@ -1664,8 +1665,6 @@ class Menu {
             }
             return;
         }
-#else
-        (void)frame;
 #endif
         if (page == coretx::ui::Page::curves) {
             editor_.render_curve(model, display, menu_detail::list_y, 40);
@@ -1772,9 +1771,13 @@ class Menu {
                     menu_detail::percent(display, 114, y, out.maximum_permille.value(), ink);
                     display.text(116, y, out.reversed ? "<-" : "->", ink);
                 } else {
+                    const bool active = page == coretx::ui::Page::inputs
+                                            ? frame.active_input_lines[i]
+                                            : frame.active_mix_lines[i];
+                    coretx::ui::detail::activity_marker(display, y, active, ink);
                     const auto draw = [&](const auto &line) constexpr {
                         coretx::ui::detail::indexed_label(
-                            display, 0, y, page == coretx::ui::Page::inputs ? "I" : "CH",
+                            display, 6, y, page == coretx::ui::Page::inputs ? "I" : "CH",
                             line.destination, ink);
                         coretx::ui::detail::draw_source(display, 30, y, line.source, ink,
                                                         &switch_names);
@@ -1789,11 +1792,10 @@ class Menu {
                         const auto &line = model.mixes[i];
 #if CORETX_MODUL_TANKMIX
                         if (line.role != MixRole::manual) {
-                            coretx::ui::detail::indexed_label(display, 0, y, "CH", line.destination,
+                            coretx::ui::detail::indexed_label(display, 6, y, "CH", line.destination,
                                                               ink);
                             display.small_text(30, y + 2, menu_detail::tank_label(line.role), ink);
-                            display.small_text(
-                                104, y + 2, tank_mix_active(line.role, frame) ? "ON" : "OFF", ink);
+                            display.small_text(104, y + 2, active ? "ON" : "OFF", ink);
                         } else
 #endif
                         {

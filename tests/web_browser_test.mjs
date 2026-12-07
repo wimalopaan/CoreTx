@@ -6,6 +6,8 @@ import { resolve, extname, sep } from "node:path";
 
 const { chromium } = await import(process.env.CORETX_PLAYWRIGHT || "playwright");
 const root = resolve(process.argv[2] || "_site");
+const versionHeader = await readFile(new URL("../coretx/version.hpp", import.meta.url), "utf8");
+const firmwareVersion = `v${/firmware_version = (\d+)/.exec(versionHeader)[1]}`;
 const server = createServer(async (request, response) => {
   const file = resolve(root, "." + new URL(request.url, "http://localhost").pathname.replace(/\/$/, "/index.html"));
   if (!file.startsWith(root + sep)) {
@@ -51,6 +53,9 @@ try {
   assert.ok(await page.locator(".brand img").evaluate(image => image.complete && image.naturalWidth === 64),
             "The supplied logo loads beside the page title");
   assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"), "./logo.png");
+  assert.equal(await page.locator("#firmware-version").textContent(), firmwareVersion,
+               "The page header shows the loaded firmware version");
+  assert.ok(await page.locator("#firmware-version").isVisible());
   const profileLabelBesideSelector = () => page.evaluate(() => {
     const label = document.querySelector(".profile-label span").getBoundingClientRect();
     const select = document.querySelector("#profile").getBoundingClientRect();
@@ -381,6 +386,9 @@ try {
   await page.locator("#profile").selectOption("i6s");
   await page.waitForFunction(() => document.querySelector("#profile").value === "i6s" &&
     document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+  assert.equal(await page.locator("#firmware-version").textContent(), firmwareVersion,
+               "The firmware version remains visible after changing sender profiles");
+  assert.ok(await page.locator("#firmware-version").isVisible());
   assert.equal(await inputHelp.isChecked(), true, "Assistance setting survives profile changes");
   assert.equal(await page.locator("#text-help").isVisible(), false, "Profile changes clear the field");
   assert.equal(await page.locator(".stick-edge .push-button").count(), 2);
