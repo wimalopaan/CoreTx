@@ -11,6 +11,7 @@ else()
     set(web_profile i6x)
 endif()
 add_executable(coretx_web platform/web/simulator.cpp)
+target_compile_definitions(coretx_web PRIVATE CORETX_WEB_INPUT_HELP=1)
 target_link_libraries(coretx_web PRIVATE coretx coretx_stm32f072_cmsis)
 set_target_properties(coretx_web PROPERTIES
     OUTPUT_NAME "coretx-${web_profile}" SUFFIX ".js" CXX_SCAN_FOR_MODULES OFF)
@@ -21,7 +22,7 @@ target_link_options(coretx_web PRIVATE
     -sENVIRONMENT=web,node
     -sALLOW_MEMORY_GROWTH=1
     -sSTACK_SIZE=1048576
-    "-sEXPORTED_FUNCTIONS=['_sim_init','_sim_step','_sim_analog_count','_sim_set_analog','_sim_set_switch','_sim_digital_inputs','_sim_key','_sim_trim','_sim_touch','_sim_eeprom','_sim_model_buffer','_sim_model_slot','_sim_model_export','_sim_model_import','_sim_revision','_sim_busy','_sim_status','_sim_lcd','_sim_channels','_sim_error','_sim_output','_sim_crsf_buffer','_sim_crsf_connect','_sim_crsf_receive','_sim_crsf_transmit','_sim_crsf_received_frames','_sim_crsf_receive_errors']"
+    "-sEXPORTED_FUNCTIONS=['_sim_init','_sim_step','_sim_analog_count','_sim_set_analog','_sim_set_switch','_sim_digital_inputs','_sim_key','_sim_trim','_sim_touch','_sim_eeprom','_sim_model_buffer','_sim_model_slot','_sim_model_export','_sim_model_import','_sim_revision','_sim_busy','_sim_status','_sim_lcd','_sim_channels','_sim_error','_sim_output','_sim_crsf_buffer','_sim_crsf_connect','_sim_crsf_receive','_sim_crsf_transmit','_sim_crsf_received_frames','_sim_crsf_receive_errors','_sim_text_token','_sim_text_label','_sim_text_value','_sim_text_characters','_sim_text_limit','_sim_text_buffer','_sim_text_submit','_sim_text_error','_sim_input_token','_sim_input_kind','_sim_input_label','_sim_value_unit','_sim_value_current','_sim_value_minimum','_sim_value_maximum','_sim_value_step','_sim_value_decimals','_sim_value_option_count','_sim_value_option_label','_sim_value_option_value','_sim_value_submit']"
     "-sEXPORTED_RUNTIME_METHODS=['HEAPU8','HEAP16','UTF8ToString']"
 )
 set_property(TARGET coretx_web APPEND PROPERTY LINK_DEPENDS
@@ -34,7 +35,7 @@ add_custom_command(TARGET coretx_web POST_BUILD
         -P "${PROJECT_SOURCE_DIR}/cmake/web_manifest.cmake"
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/coretx-${web_profile}.json"
     VERBATIM)
-foreach(asset index.html simulator.js simulator.css)
+foreach(asset index.html simulator.js simulator.css logo.png)
     configure_file("${PROJECT_SOURCE_DIR}/platform/web/${asset}"
                    "${CMAKE_CURRENT_BINARY_DIR}/${asset}" COPYONLY)
 endforeach()

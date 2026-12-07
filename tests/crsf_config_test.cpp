@@ -535,6 +535,137 @@ void string_write_and_disconnected_edit() {
     require(!menu.visible(), "lost link remains escapable");
 }
 
+void web_text_input() {
+    using coretx::firmware::Key;
+    Link link{};
+    coretx::firmware::CrsfMenu menu{};
+    menu.open(link.client, coretx::TimestampUs{});
+    link.start(1);
+    link.entry(0, folder(0, {1}));
+    link.request(1);
+    Bytes text{0, c::CRSF_STRING};
+    string(text, "Name");
+    string(text, "A");
+    text.push_back(20);
+    link.entry(1, text);
+    const auto field = menu.text_input(link.client);
+    require(field.id != 0 && field.label == "Name" && field.value == "A" && field.limit == 20,
+            "selected CRSF string exposes its native metadata without opening an edit");
+    require(menu.submit_text("Not allowed!", link.client, {}) != nullptr && !menu.editing() &&
+                !link.client.pending_write(),
+            "invalid characters do not begin an edit or a remote write");
+    require(menu.submit_text(std::string(21, 'A'), link.client, {}) != nullptr,
+            "remote string limit is enforced");
+    const std::string value = "Abc-_.:/;01234567890";
+    require(value.size() == 20 && menu.submit_text(value, link.client, {}) == nullptr,
+            "maximum-length CRSF string uses the existing write transaction");
+    require(menu.text_input(link.client).id == 0, "pending writes have no input help");
+    require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 28 &&
+                std::equal(value.begin(), value.end(), link.outbound.begin() + 6) &&
+                link.outbound[26] == 0,
+            "text submission transmits the complete value with NUL terminator");
+    Bytes reply{1};
+    reply.insert(reply.end(), value.begin(), value.end());
+    reply.push_back(0);
+    link.reply(0x2D, reply);
+    link.request(0);
+    link.entry(0, folder(0, {1}));
+    link.request(1);
+    link.entry(1, text);
+    menu.handle(Key::ok, link.client, {});
+    require(menu.text_input(link.client).value == "A", "open native text edit exposes its draft");
+    link.client.transport_lost();
+    require(menu.text_input(link.client).id == 0 &&
+                menu.submit_text("Lost", link.client, {}) != nullptr &&
+                !link.client.pending_write() && link.client.error() == cfg::Error::link,
+            "disconnected CRSF fields cannot be changed by web text input");
+}
+
+void web_value_input() {
+    using coretx::firmware::Key;
+    using coretx::ui::InputKind;
+    {
+        Link link{};
+        coretx::firmware::CrsfMenu menu{};
+        menu.open(link.client, {});
+        link.start(1);
+        link.entry(0, folder(0, {1}));
+        link.request(1);
+        link.entry(1, number(0));
+        auto field = menu.value_input(link.client);
+        require(field.kind == InputKind::number && field.value == 12 && field.minimum == 0 &&
+                    field.maximum == 100 && field.step == 1,
+                "CRSF numeric metadata comes from the remote parameter");
+        require(menu.submit_value(101, link.client, {}) != nullptr &&
+                    !link.client.pending_write() && !menu.editing(),
+                "invalid CRSF numeric values do not begin an edit");
+        require(menu.submit_value(99, link.client, {}) == nullptr &&
+                    menu.value_input(link.client).id == 0,
+                "numeric submission waits for native remote verification");
+        require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 8 &&
+                    link.outbound[6] == 99,
+                "CRSF uint8 submission uses the native wire format");
+    }
+    {
+        Link link{};
+        coretx::firmware::CrsfMenu menu{};
+        menu.open(link.client, {});
+        link.start(1);
+        link.entry(0, folder(0, {1}));
+        link.request(1);
+        Bytes selection{0, c::CRSF_TEXT_SELECTION};
+        string(selection, "Mode");
+        string(selection, "Low;Medium;High");
+        selection.insert(selection.end(), {1, 1, 2, 1, 0});
+        link.entry(1, selection);
+        const auto field = menu.value_input(link.client);
+        require(field.kind == InputKind::choice && field.options.size() == 2 &&
+                    field.options[0].value == 1 && field.options[0].label == "Medium" &&
+                    field.options[1].value == 2 && field.options[1].label == "High",
+                "CRSF dropdown respects nonzero minimum and native option indices");
+        require(menu.submit_value(0, link.client, {}) != nullptr,
+                "unavailable CRSF options cannot be injected");
+        require(menu.submit_value(2, link.client, {}) == nullptr,
+                "CRSF selection uses the existing write transaction");
+    }
+    {
+        Link link{};
+        coretx::firmware::CrsfMenu menu{};
+        menu.open(link.client, {});
+        link.start(1);
+        link.entry(0, folder(0, {1}));
+        link.request(1);
+        Bytes floating{0, c::CRSF_FLOAT};
+        string(floating, "Frequency");
+        const auto integer = [&](const std::int32_t value) {
+            const auto raw = static_cast<std::uint32_t>(value);
+            for (unsigned i = 0; i < 4; ++i)
+                floating.push_back(static_cast<std::uint8_t>(raw >> ((3U - i) * 8U)));
+        };
+        integer(-125);
+        integer(-200);
+        integer(200);
+        integer(0);
+        floating.push_back(2);
+        integer(5);
+        string(floating, "MHz");
+        link.entry(1, floating);
+        const auto field = menu.value_input(link.client);
+        require(field.decimals == 2 && field.value == -125 && field.step == 5 &&
+                    field.unit == "MHz",
+                "fixed-point CRSF metadata preserves decimals, step and unit");
+        require(menu.submit_value(126, link.client, {}) != nullptr,
+                "fixed-point step is enforced before a remote write");
+        menu.handle(Key::ok, link.client, {});
+        require(menu.submit_value(125, link.client, {}) == nullptr,
+                "web assistance can confirm an already open native numeric edit");
+        require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 11 &&
+                    link.outbound[6] == 0 && link.outbound[7] == 0 && link.outbound[8] == 0 &&
+                    link.outbound[9] == 125,
+                "fixed-point value is transmitted as a big-endian scaled integer");
+    }
+}
+
 void root_uses_selected_device_name() {
     Link link{};
     coretx::firmware::CrsfMenu menu{};
@@ -844,6 +975,8 @@ int main() {
     remote_retries();
     fixed_point_and_command();
     string_write_and_disconnected_edit();
+    web_text_input();
+    web_value_input();
     root_uses_selected_device_name();
     menu_titles_and_value_details();
     progressive_menu_and_editing();

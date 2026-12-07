@@ -19,6 +19,60 @@ class InputMenu {
     }
     [[nodiscard]] constexpr bool visible() const noexcept { return visible_; }
     [[nodiscard]] constexpr bool editing() const noexcept { return editing_; }
+#ifdef CORETX_WEB_INPUT_HELP
+    [[nodiscard]] coretx::ui::ValueInput value_input(const Diagnostics &diagnostics) const {
+        namespace ui = coretx::ui;
+        namespace tr = ui::tr;
+        if (!visible_ || confirming_)
+            return {};
+        const auto item = entry(diagnostics, selected_);
+        if (item.kind == Kind::calibration)
+            return {};
+        ui::ValueInput field{};
+        field.id = 0x40000000U + (static_cast<std::uint32_t>(item.kind) << 12) +
+                   static_cast<std::uint32_t>(item.index) + (editing_ ? 0x10000U : 0U);
+        field.value = editing_ ? draft_ : value(diagnostics);
+        field.kind = ui::InputKind::choice;
+        if (item.kind == Kind::analog_enable) {
+            field.label = tr::menu_extra_analog;
+            field.kind = ui::InputKind::toggle;
+            field.maximum = 1;
+        } else if (item.kind == Kind::virtual_analog) {
+            field.label = virtual_analog_names[item.index];
+            field.options = {{0, "Off"}, {1, "BT"}};
+        } else if (item.kind == Kind::digital) {
+            field.label = switch_names[auxiliary_count + item.index];
+            const auto maximum = item.index == 0 || item.index == 2 ? 2 : 1;
+            for (int i = 0; i <= maximum; ++i)
+                field.options.push_back(
+                    {i, std::string{digital_mode_names[static_cast<std::size_t>(i)]}});
+        } else {
+            field.label = auxiliary_names[item.index];
+            const auto maximum = features::bluetooth && item.index >= 6 ? 6 : 5;
+            for (int i = 0; i <= maximum; ++i) {
+                if constexpr (features::bluetooth && !features::extended_inputs)
+                    if (item.index >= 6 && i != 0 && i != static_cast<int>(InputMode::bluetooth))
+                        continue;
+                field.options.push_back(
+                    {i, std::string{input_mode_names[static_cast<std::size_t>(i)]}});
+            }
+        }
+        return field;
+    }
+    const char *prepare_value(const std::int64_t value, Diagnostics &diagnostics,
+                              const RadioOutput output, const bool writable, const bool busy,
+                              const char *storage_message) {
+        if (!value_input(diagnostics).accepts(value))
+            return coretx::ui::tr::bad_request;
+        if (!editing_)
+            (void)handle(Key::ok, diagnostics, output, writable, busy, storage_message);
+        if (!editing_)
+            return notice_ ? notice_ : coretx::ui::tr::bad_request;
+        draft_ = static_cast<int>(value);
+        return nullptr;
+    }
+    [[nodiscard]] const char *value_notice() const noexcept { return notice_; }
+#endif
     [[nodiscard]] constexpr InputMenuCommand handle(const Key key, Diagnostics &diagnostics,
                                                     const RadioOutput output, const bool writable,
                                                     const bool busy,

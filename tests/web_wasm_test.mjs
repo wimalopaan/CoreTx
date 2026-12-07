@@ -47,6 +47,193 @@ for (const directory of process.argv.slice(2)) {
     step();
   };
   const pixel = (x, y) => module.HEAPU8[module._sim_lcd() + y * 128 + x];
+  const press = (key, long = false) => {
+    if (profile === "i6x") {
+      module._sim_key(key, 1);
+      step(long ? 9 : 1);
+      module._sim_key(key, 0);
+      step();
+    } else if (key === 2) {
+      module._sim_touch(64, 20, 1);
+      step();
+      module._sim_touch(64, 40, 1);
+      step();
+      module._sim_touch(64, 40, 0);
+      step();
+    } else {
+      const [x, y] = key === 5 ? [32, 55] : key === 6 ? [96, 55] : [64, 3];
+      module._sim_touch(x, y, 1);
+      step(long ? 9 : 1);
+      module._sim_touch(x, y, 0);
+      step();
+    }
+  };
+  const submitText = (value, token = module._sim_text_token()) => {
+    const bytes = new TextEncoder().encode(value);
+    module.HEAPU8.set(bytes, module._sim_text_buffer());
+    return module._sim_text_submit(token, bytes.length);
+  };
+  const readText = () => module.UTF8ToString(module._sim_text_value());
+  assert.equal(module._sim_text_token(), 0, "Dashboard has no text input");
+  press(5, true);
+  press(5); // Models.
+  press(5); // Active model actions.
+  for (let i = 0; i < 3; i++) press(2);
+  press(5); // Rename.
+  assert.ok(module._sim_text_token(), `${profile}: rename has text metadata`);
+  const initialName = readText();
+  const renameToken = module._sim_text_token();
+  assert.equal(submitText("bad.name"), -1, "Native bridge rejects invalid model-name characters");
+  assert.equal(readText(), initialName, "Rejected text leaves the LCD draft unchanged");
+  assert.ok(module.UTF8ToString(module._sim_text_error()), "Rejected text reports an error");
+  assert.equal(submitText("A".repeat(module._sim_text_limit() + 1)), -1, "Model name limit is enforced");
+  press(6);
+  for (let i = 0; i < 3; i++) press(2);
+  press(5);
+  assert.notEqual(module._sim_text_token(), renameToken, "Reopening the same field changes its token");
+  assert.equal(submitText("Stale", renameToken), -1, "Stale field submissions cannot rename a model");
+  const newName = "N".repeat(module._sim_text_limit());
+  assert.equal(submitText(newName), 0, "Maximum-length model name uses native rename/save");
+  step(50);
+  press(5);
+  for (let i = 0; i < 3; i++) press(2);
+  press(5);
+  assert.equal(readText(), newName, "Saved model name is visible on reopening");
+  module.HEAPU8.set(snapshot, address);
+  module._sim_init();
+  step(50);
+  assert.equal(submitText("Stale", renameToken), -1, "Restart invalidates old submissions");
+  press(5, true);
+  press(2);
+  press(5); // Model setup.
+  for (let i = 0; i < 6; i++) press(2);
+  press(5); // Multiswitch pages.
+  press(5); // Page 1.
+  press(2);
+  press(5); // Button 1, text row selected but not editing.
+  assert.ok(module._sim_text_token(), "Selected multiswitch label has text metadata");
+  assert.equal(submitText("LIGHT."), 0, "Full six-character label is accepted");
+  step(50);
+  assert.equal(readText(), "LIGHT.", "Multiswitch label is saved through the native menu");
+  assert.equal(submitText("TOOLONG"), -1, "Multiswitch label limit is enforced");
+  assert.equal(submitText("x/y"), -1, "Multiswitch alphabet is enforced");
+  assert.equal(submitText(""), 0, "Empty multiswitch label restores the default label");
+  step(50);
+  assert.equal(readText(), "");
+  const submitValue = (value, token = module._sim_input_token()) => module._sim_value_submit(token, value);
+  const scalar = () => {
+    module._sim_input_token();
+    return module._sim_value_current();
+  };
+  const options = () => Array.from({ length: module._sim_value_option_count() }, (_, i) =>
+    [module._sim_value_option_value(i), module.UTF8ToString(module._sim_value_option_label(i))]);
+  press(2); // Button mode.
+  assert.equal(module._sim_input_kind(), 3);
+  assert.deepEqual(options(), [[0, "S"], [1, "T"]]);
+  assert.equal(submitValue(1), 0);
+  step(50);
+  assert.equal(scalar(), 1);
+  press(2);
+  press(2); // Address override.
+  assert.equal(module._sim_input_kind(), 2);
+  assert.equal(submitValue(256), -1);
+  assert.equal(submitValue(-1), 0);
+  step(50);
+  const reset = () => {
+    module.HEAPU8.set(snapshot, address);
+    module._sim_init();
+    step(50);
+  };
+  reset();
+  press(5, true);
+  press(2);
+  press(5);
+  press(5); // Inputs list.
+  press(5); // Input fields.
+  assert.equal(module._sim_input_kind(), 3, "Input source exposes a dropdown");
+  assert.ok(options().some(([, label]) => label === "RH"));
+  assert.ok(!options().some(([, label]) => label === "VRC"), "Inactive sources are excluded");
+  const sourceToken = module._sim_input_token();
+  press(2); // Weight.
+  assert.equal(module._sim_input_kind(), 2, "Input weight exposes a number field");
+  assert.equal(submitValue(50, sourceToken), -1, "A source token cannot write a numeric field");
+  assert.equal(submitValue(NaN), -1);
+  assert.equal(submitValue(50.5), -1, "Raw native values must be integral");
+  assert.equal(submitValue(module._sim_value_maximum() + 1), -1, "Native bounds are enforced");
+  assert.equal(submitValue(50), 0);
+  step(50);
+  assert.equal(scalar(), 50, "Input weight is committed through native storage");
+  assert.equal(module.HEAP16[module._sim_channels() / 2], 0);
+  for (let i = 0; i < 5; ++i) press(2); // Invert.
+  assert.equal(module._sim_input_kind(), 4, "Source inversion exposes a checkbox");
+  assert.equal(submitValue(2), -1, "Checkbox only accepts 0 or 1");
+  assert.equal(submitValue(1), 0);
+  step(50);
+  assert.equal(scalar(), 1);
+  press(2); // Target.
+  assert.ok(options().some(([, label]) => label === "I2"));
+  press(2); // Condition.
+  assert.ok(options().some(([, label]) => label === "SA^"));
+  assert.ok(options().some(([, label]) => label === "!SA^"));
+  assert.equal(submitValue(999999), -1, "Unavailable conditions cannot be injected");
+  press(6); // Input list.
+  press(6); // Setup.
+  press(2);
+  press(2); // Outputs.
+  press(5);
+  press(5);
+  assert.equal(module._sim_input_kind(), 2);
+  assert.equal(module._sim_value_decimals(), 1, "Output travel is displayed in percent, not raw permille");
+  assert.equal(submitValue(-900), 0);
+  step(50);
+  assert.equal(scalar(), -900);
+  assert.equal(submitValue(1600), -1);
+  reset();
+  press(5, true);
+  press(2);
+  press(5);
+  for (let i = 0; i < 5; ++i) press(2);
+  press(5); // Logical switches.
+  press(5); // Logical editor.
+  assert.equal(module._sim_input_kind(), 3);
+  assert.ok(options().some(([, label]) => label === "AND"));
+  assert.equal(submitValue(7), 0);
+  step(50);
+  press(5); // Reopen saved logical switch.
+  assert.equal(scalar(), 7, "Logical function is saved with the existing long-confirm path");
+  press(2); // Operand.
+  const booleanOptions = options();
+  assert.ok(booleanOptions.length > 1);
+  assert.equal(submitValue(booleanOptions.find(([, label]) => label === "SA^")[0]), 0);
+  step(50);
+  reset();
+  press(5, true);
+  press(2);
+  press(2);
+  press(5); // Radio setup.
+  for (let i = 0; i < 3; ++i) press(2);
+  assert.equal(module._sim_input_kind(), 4, "Trim beep exposes a checkbox");
+  const oldBeep = scalar();
+  assert.equal(submitValue(1 - oldBeep), 0);
+  step(50);
+  assert.equal(scalar(), 1 - oldBeep, "Settings commands are applied, not just menu drafts");
+  assert.equal(submitValue(1 - oldBeep), 0, "Reapplying a toggle does not toggle it back");
+  step(50);
+  assert.equal(scalar(), 1 - oldBeep);
+  press(1);
+  press(1); // Input setup.
+  press(5);
+  assert.equal(module._sim_input_kind(), 4);
+  assert.equal(submitValue(1), 0);
+  step(50);
+  assert.equal(scalar(), 1, "Input settings commit through the input storage command");
+  press(2); // Input mode.
+  assert.equal(module._sim_input_kind(), 3);
+  assert.ok(options().some(([, label]) => label === "Pot"));
+  reset();
+  module.HEAPU8.set(snapshot, address);
+  module._sim_init();
+  step(50);
   for (const [layout, topGap, middle] of [[0, 0, 1], [1, 1, 1], [2, 1, 0]]) {
     module.HEAPU8.set(snapshot, address);
     // Format 12: address 0, layout in bits 9..10.

@@ -16,7 +16,7 @@ const server = createServer(async (request, response) => {
     const bytes = await readFile(file);
     response.setHeader("Content-Type", {
       ".js": "text/javascript", ".html": "text/html", ".css": "text/css",
-      ".wasm": "application/wasm",
+      ".wasm": "application/wasm", ".png": "image/png",
     }[extname(file)] || "application/octet-stream");
     response.end(bytes);
   } catch (error) {
@@ -48,6 +48,9 @@ try {
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
   assert.equal(await page.locator(".channel").count(), 16);
+  assert.ok(await page.locator(".brand img").evaluate(image => image.complete && image.naturalWidth === 64),
+            "The supplied logo loads beside the page title");
+  assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"), "./logo.png");
   const profileLabelBesideSelector = () => page.evaluate(() => {
     const label = document.querySelector(".profile-label span").getBoundingClientRect();
     const select = document.querySelector("#profile").getBoundingClientRect();
@@ -78,12 +81,30 @@ try {
   assert.equal(await expert.isChecked(), false);
   assert.equal(await page.locator("#analog-panel").isVisible(), false);
   assert.equal(await page.locator("#storage-panel").isVisible(), false);
+  assert.equal(await page.locator("#serial-panel").isVisible(), false);
+  assert.equal(await page.locator("#gamepad-panel").isVisible(), false);
+  const inputHelp = page.getByRole("checkbox", { name: "Eingabehilfe", exact: true });
+  assert.equal(await inputHelp.isChecked(), false);
+  assert.equal(await page.locator("#text-help").isVisible(), false);
   await expert.check();
   assert.equal(await page.locator("#analog-panel").isVisible(), true);
   assert.equal(await page.locator("#storage-panel").isVisible(), true);
+  assert.equal(await page.locator("#serial-panel").isVisible(), false);
+  assert.equal(await page.locator("#gamepad-panel").isVisible(), false);
   await expert.uncheck();
   assert.equal(await page.locator("#analog-panel").isVisible(), false);
   assert.equal(await page.locator("#storage-panel").isVisible(), false);
+  assert.equal(await page.locator("#serial-panel").isVisible(), false);
+  assert.equal(await page.locator("#gamepad-panel").isVisible(), false);
+  const externalDevices = page.locator("#external-devices");
+  assert.equal(await externalDevices.isChecked(), false);
+  await externalDevices.check();
+  assert.equal(await page.locator("#serial-panel").isVisible(), true);
+  assert.equal(await page.locator("#gamepad-panel").isVisible(), true);
+  assert.equal(await expert.isChecked(), false, "External devices are independent of expert mode");
+  await externalDevices.uncheck();
+  assert.equal(await page.locator("#serial-panel").isVisible(), false);
+  assert.equal(await page.locator("#gamepad-panel").isVisible(), false);
   await expert.check();
   const checkSwitch = async (name, states) => {
     const button = page.getByRole("button", { name: `Schalter ${name}`, exact: true });
@@ -227,6 +248,131 @@ try {
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(100);
   assert.equal(await page.locator("#lcd").evaluate(canvas => canvas.toDataURL()), menu);
+  const senderClick = async key => {
+    await page.locator(`[data-key="${key}"]`).click();
+    await page.waitForTimeout(150);
+  };
+  await senderClick(5); // Models.
+  await senderClick(5); // Model actions.
+  for (let i = 0; i < 3; i++) await senderClick(2);
+  await senderClick(5); // Rename.
+  assert.equal(await page.locator("#text-help").isVisible(), false, "Assistance is opt-in");
+  const renameLCD = await page.locator("#lcd").evaluate(canvas => canvas.toDataURL());
+  await inputHelp.check();
+  await page.locator("#text-help").waitFor({ state: "visible" });
+  assert.ok(await page.locator("#text-help").evaluate(help => {
+    const controls = document.querySelector("#native-controls").getBoundingClientRect();
+    const panel = help.closest(".panel");
+    return help.getBoundingClientRect().top - controls.bottom >= 32 &&
+      getComputedStyle(help).backgroundColor !== getComputedStyle(panel).backgroundColor;
+  }), "Input assistance is visually separated from the transmitter controls");
+  assert.equal(await page.locator("#text-help").getByRole("heading", { name: "Eingabehilfe" }).isVisible(), true);
+  const compactTextHelp = (singleRow = true) => page.locator("#text-help").evaluate((help, singleRow) => {
+    const heading = help.querySelector("h2").getBoundingClientRect();
+    const label = help.querySelector("label").getBoundingClientRect();
+    const input = help.querySelector("input").getBoundingClientRect();
+    const apply = help.querySelector("#text-apply").getBoundingClientRect();
+    const cancel = help.querySelector("#text-cancel").getBoundingClientRect();
+    const style = getComputedStyle(help);
+    const aligned = heading.right <= label.left && label.right <= input.left &&
+      input.right <= apply.left && apply.right <= cancel.left &&
+      [heading, label, apply, cancel].every(rect => rect.top < input.bottom && rect.bottom > input.top);
+    return (!singleRow || aligned) && input.width >= 64 &&
+      help.scrollWidth <= help.clientWidth &&
+      ["Top", "Right", "Bottom", "Left"].every(side => style[`border${side}Style`] === "solid");
+  }, singleRow);
+  assert.ok(await compactTextHelp(), "Heading, label, input and both actions share one row");
+  assert.equal(await page.locator("#text-hint").isVisible(), false, "Detailed hints are collapsed to save height");
+  const textHelpViewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 800 });
+  assert.ok(await compactTextHelp(false), "Compact text assistance fits narrow screens without overflow");
+  await page.setViewportSize(textHelpViewport);
+  assert.equal(await page.locator("#lcd").evaluate(canvas => canvas.toDataURL()), renameLCD,
+               "Enabling assistance does not change the LCD");
+  assert.equal(await page.locator("#text-value").evaluate(input => document.activeElement === input), false,
+               "Assistance does not steal keyboard focus");
+  const originalName = await page.locator("#text-value").inputValue();
+  await page.locator("#text-value").fill("Draft");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#text-value").inputValue(), originalName);
+  assert.equal(await page.locator("#lcd").evaluate(canvas => canvas.toDataURL()), renameLCD,
+               "Typing and Escape do not operate sender buttons");
+  await page.locator("#text-value").fill("bad.name");
+  await page.locator("#text-apply").click();
+  assert.equal(await page.locator("#text-error").isVisible(), true);
+  assert.equal(await page.locator("#lcd").evaluate(canvas => canvas.toDataURL()), renameLCD);
+  await page.locator("#text-value").fill("Unsaved");
+  await senderClick(6);
+  assert.equal(await page.locator("#text-help").isVisible(), false, "Leaving the field discards the HTML draft");
+  for (let i = 0; i < 3; i++) await senderClick(2);
+  await senderClick(5);
+  assert.equal(await page.locator("#text-value").inputValue(), originalName);
+  await page.locator("#text-value").fill("Web_Name");
+  await page.locator("#text-value").press("Enter");
+  await page.locator("#text-help").waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.querySelector("#storage-status").textContent === "Browser-Stand gesichert");
+  await senderClick(5);
+  for (let i = 0; i < 3; i++) await senderClick(2);
+  await senderClick(5);
+  assert.equal(await page.locator("#text-value").inputValue(), "Web_Name", "HTML submission saves the native model name");
+  await page.locator("#text-value").fill("Cancel");
+  await page.locator("#text-cancel").click();
+  assert.equal(await page.locator("#text-value").inputValue(), "Web_Name");
+  await inputHelp.uncheck();
+  assert.equal(await page.locator("#text-help").isVisible(), false);
+  await inputHelp.check();
+  assert.equal(await page.locator("#text-value").inputValue(), "Web_Name", "Disabling assistance discards its draft");
+  await senderClick(6);
+  await senderClick(6);
+  await senderClick(6); // Root menu, as before.
+  await senderClick(2);
+  await senderClick(5); // Model setup.
+  await senderClick(5); // Inputs.
+  await senderClick(5); // First input's fields.
+  await page.locator("#value-choice").waitFor({ state: "visible" });
+  assert.ok((await page.locator("#value-choice option").allTextContents()).includes("RH"));
+  await senderClick(2); // Weight.
+  await page.locator("#value-number").waitFor({ state: "visible" });
+  const initialWeight = await page.locator("#value-number").inputValue();
+  await page.locator("#value-number").fill("57");
+  await page.locator("#text-cancel").click();
+  assert.equal(await page.locator("#value-number").inputValue(), initialWeight);
+  await page.locator("#value-number").fill("57");
+  await page.locator("#value-number").press("Enter");
+  await page.waitForFunction(() => !document.querySelector("#value-number").hidden &&
+    document.querySelector("#value-number").value === "57");
+  await senderClick(6);
+  await senderClick(5);
+  assert.equal(await page.locator("#value-number").inputValue(), "57", "Number input commits the native model field");
+  for (let i = 0; i < 5; ++i) await senderClick(2); // Invert.
+  await page.locator("#value-toggle").waitFor({ state: "visible" });
+  await page.locator("#value-toggle").check();
+  await page.locator("#text-apply").click();
+  await page.waitForFunction(() => !document.querySelector("#value-toggle").hidden &&
+    document.querySelector("#value-toggle").checked);
+  await senderClick(2); // Target.
+  await page.locator("#value-choice").selectOption("1");
+  await page.locator("#text-apply").click();
+  await page.waitForFunction(() => !document.querySelector("#value-choice").hidden &&
+    document.querySelector("#value-choice").value === "1");
+  await page.locator("#value-choice").selectOption("0");
+  await page.locator("#text-apply").click();
+  await page.waitForFunction(() => !document.querySelector("#value-choice").hidden &&
+    document.querySelector("#value-choice").value === "0");
+  await senderClick(1);
+  await page.locator("#value-toggle").uncheck();
+  await page.locator("#text-apply").click();
+  await page.waitForFunction(() => !document.querySelector("#value-toggle").hidden &&
+    !document.querySelector("#value-toggle").checked);
+  for (let i = 0; i < 5; ++i) await senderClick(1);
+  await page.locator("#value-number").fill(initialWeight);
+  await page.locator("#text-apply").click();
+  await page.waitForFunction(value => !document.querySelector("#value-number").hidden &&
+    document.querySelector("#value-number").value === value, initialWeight);
+  await senderClick(6);
+  await senderClick(6);
+  await senderClick(6); // Root.
   await page.locator('[data-key="6"]').hover();
   await page.mouse.down();
   await page.waitForTimeout(900);
@@ -235,6 +381,8 @@ try {
   await page.locator("#profile").selectOption("i6s");
   await page.waitForFunction(() => document.querySelector("#profile").value === "i6s" &&
     document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+  assert.equal(await inputHelp.isChecked(), true, "Assistance setting survives profile changes");
+  assert.equal(await page.locator("#text-help").isVisible(), false, "Profile changes clear the field");
   assert.equal(await page.locator(".stick-edge .push-button").count(), 2);
   assert.deepEqual(await page.locator(".stick-edge .push-label").allTextContents(), ["SE", "SF"]);
   await checkSwitch("SB", ["Mitte", "Unten", "Oben"]);
@@ -338,6 +486,8 @@ try {
   const other = await page.context().newPage();
   await other.goto(url);
   await other.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+  assert.equal(await other.locator("#input-help").isChecked(), true,
+               "A newly loaded page restores the saved assistance setting");
   const concurrent = Buffer.from(bytes);
   concurrent[16383] ^= 1;
   const newer = concurrent.toString("base64");
@@ -417,6 +567,7 @@ try {
   serialPage.on("pageerror", error => errors.push(error.message));
   serialPage.on("dialog", dialog => dialog.accept());
   await serialPage.goto(url);
+  await serialPage.locator("#external-devices").check();
   await serialPage.waitForFunction(() => !document.querySelector("#serial-connect").disabled);
   assert.deepEqual(await serialPage.locator("#serial-rate option").allTextContents(),
     ["50 Hz", "100 Hz", "250 Hz", "333 Hz"]);
@@ -488,8 +639,45 @@ try {
   await serialPage.waitForFunction(() => document.querySelector("#serial-status").textContent.includes("2 Frames, 0 Fehler"));
   await serialPage.keyboard.press("Enter");
   await serialPage.waitForFunction(() => serialMock.packets().some(frame => frame[2] === 0x2c));
+  await serialPage.evaluate(() => {
+    serialMock.reply(0x2b, [0xea, 0xee, 0, 0, 0, 11, ...new TextEncoder().encode("Folder"), 0, 1, 255]);
+  });
+  await serialPage.waitForFunction(() => serialMock.packets().some(frame => frame[2] === 0x2c && frame[5] === 1));
+  await serialPage.evaluate(() => {
+    serialMock.reply(0x2b, [0xea, 0xee, 1, 0, 0, 10,
+      ...new TextEncoder().encode("Name"), 0, ...new TextEncoder().encode("Remote"), 0, 20]);
+  });
+  await serialPage.locator("#input-help").check();
+  await serialPage.locator("#text-help").waitFor({ state: "visible" });
+  assert.equal(await serialPage.locator("#text-value").inputValue(), "Remote");
+  await serialPage.locator("#text-value").fill("Web_Remote");
+  await serialPage.locator("#text-apply").click();
+  await serialPage.waitForFunction(() => serialMock.packets().some(frame => frame[2] === 0x2d && frame[5] === 1));
+  const textWrite = await serialPage.evaluate(() => serialMock.packets().find(frame => frame[2] === 0x2d && frame[5] === 1));
+  assert.equal(Buffer.from(textWrite.slice(6, -2)).toString(), "Web_Remote",
+               "HTML CRSF text input uses the native serial write transaction");
+  assert.equal(await serialPage.locator("#text-help").isVisible(), false,
+               "Pending remote writes cannot be edited again");
+  const readsBeforeEcho = await serialPage.evaluate(() => serialMock.packets().filter(frame => frame[2] === 0x2c).length);
+  await serialPage.evaluate(() => {
+    serialMock.reply(0x2d, [0xea, 0xee, 1, ...new TextEncoder().encode("Web_Remote"), 0]);
+  });
+  await serialPage.waitForFunction(count => serialMock.packets().filter(frame => frame[2] === 0x2c).length > count,
+                                   readsBeforeEcho);
+  await serialPage.evaluate(() => {
+    serialMock.reply(0x2b, [0xea, 0xee, 0, 0, 0, 11, ...new TextEncoder().encode("Folder"), 0, 1, 255]);
+  });
+  await serialPage.waitForFunction(count => serialMock.packets().filter(frame => frame[2] === 0x2c).length > count + 1,
+                                   readsBeforeEcho);
+  await serialPage.evaluate(() => {
+    serialMock.reply(0x2b, [0xea, 0xee, 1, 0, 0, 10,
+      ...new TextEncoder().encode("Name"), 0, ...new TextEncoder().encode("Web_Remote"), 0, 20]);
+  });
+  await serialPage.waitForFunction(() => !document.querySelector("#text-help").hidden &&
+    document.querySelector("#text-value").value === "Web_Remote");
   await serialPage.locator("#serial-disconnect").click();
   await serialPage.waitForFunction(() => serialMock.closes === 2);
+  await serialPage.locator("#text-help").waitFor({ state: "hidden" });
   const stopped = await serialPage.evaluate(() => serialMock.frames.length);
   await serialPage.waitForTimeout(80);
   assert.equal(await serialPage.evaluate(() => serialMock.frames.length), stopped);
@@ -581,6 +769,7 @@ try {
   assert.match(await serialPage.locator("#gamepad-status").textContent(), /Fokus verloren/);
 
   await serialPage.reload();
+  await serialPage.locator("#external-devices").check();
   await serialPage.waitForFunction(() => !document.querySelector("#profile").disabled &&
     document.querySelector("#output-state").textContent.startsWith("Gueltige"));
   await serialPage.locator("#profile").selectOption("i6s");

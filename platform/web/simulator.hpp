@@ -35,4 +35,26 @@ int sim_crsf_receive(int size);
 int sim_crsf_transmit(int channels_due);
 std::uint32_t sim_crsf_received_frames();
 std::uint32_t sim_crsf_receive_errors();
+// Text metadata is a snapshot identified by a token; submissions reject stale fields.
+std::uint32_t sim_text_token();
+const char *sim_text_label();
+const char *sim_text_value();
+const char *sim_text_characters();
+int sim_text_limit();
+char *sim_text_buffer();
+int sim_text_submit(std::uint32_t token, int size);
+const char *sim_text_error();
+std::uint32_t sim_input_token();
+int sim_input_kind();
+const char *sim_input_label();
+const char *sim_value_unit();
+double sim_value_current();
+double sim_value_minimum();
+double sim_value_maximum();
+double sim_value_step();
+int sim_value_decimals();
+int sim_value_option_count();
+const char *sim_value_option_label(int index);
+double sim_value_option_value(int index);
+int sim_value_submit(std::uint32_t token, double value);
 }

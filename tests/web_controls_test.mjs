@@ -5,10 +5,19 @@ import { readFile } from "node:fs/promises";
 
 // The deployed JS is a browser ES module; no repository-wide Node package mode is needed.
 const source = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
-const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs,
+const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs, inputRawValue,
   modelCRC32, encodeUSBFrame, ModelSerial, receiveUSBModel, sendUSBModel,
   gamepadAnalog, defaultGamepadSettings, validateGamepadSettings, GamepadInput } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+
+test("input assistance preserves scaled integers and rejects empty or imprecise numbers", () => {
+  assert.equal(inputRawValue("-12.5", 1), -125);
+  assert.equal(inputRawValue("0.15", 2), 15);
+  assert.equal(inputRawValue("4294967295", 0), 4294967295);
+  for (const [value, decimals] of [["", 0], [" ", 0], ["abc", 0], ["Infinity", 0], ["1.234", 2], ["2", 10]]) {
+    assert.throws(() => inputRawValue(value, decimals));
+  }
+});
 
 test("USB model protocol handles complete uploads and rejects corrupt or misordered downloads", async () => {
   const bytes = Uint8Array.from({ length: 768 }, (_, i) => i & 255);

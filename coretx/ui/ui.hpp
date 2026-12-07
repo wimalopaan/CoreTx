@@ -5,6 +5,9 @@
 
 #include <array>
 #include <string_view>
+#ifdef CORETX_WEB_INPUT_HELP
+#include "coretx/ui/input_help.hpp"
+#endif
 
 namespace coretx::ui {
 
@@ -251,6 +254,10 @@ class Interface {
                                             const std::uint8_t field) const noexcept {
         return value(model, field);
     }
+#ifdef CORETX_WEB_INPUT_HELP
+    [[nodiscard]] ValueInput value_input(const Model &model) const;
+    const char *submit_value(Model &model, std::int64_t value);
+#endif
     [[nodiscard]] constexpr const char *notice() const noexcept { return notice_; }
     [[nodiscard]] constexpr LineAction action() const noexcept { return action_; }
     [[nodiscard]] constexpr bool confirm_delete() const noexcept { return confirm_delete_; }
@@ -305,6 +312,12 @@ class Interface {
     [[nodiscard]] constexpr int value(const Model &model, std::uint8_t field) const noexcept;
     constexpr void set_value(Model &model, int value) noexcept;
     constexpr void change(Model &model, int direction, bool coarse) noexcept;
+    struct FieldRange {
+        int minimum{}, maximum{1}, step{1};
+    };
+    [[nodiscard]] constexpr FieldRange field_range(const Model &model, bool coarse) const noexcept;
+    [[nodiscard]] constexpr bool source_available(const Source &source,
+                                                  const Model &model) const noexcept;
     constexpr void begin_edit(const Model &model) noexcept;
     constexpr void cancel_edit(Model &model) noexcept;
     constexpr void commit_edit(Model &model) noexcept;

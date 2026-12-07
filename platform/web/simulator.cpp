@@ -8,7 +8,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <limits>
 #include <memory>
+#include <string>
 
 namespace {
 namespace fw = coretx::firmware;
@@ -329,6 +332,39 @@ struct Board {
 using Application = fw::Application<Board, Board::Input>;
 Application app{};
 std::array<std::int16_t, 16> channels{};
+struct TextBridge {
+    std::uint32_t token{}, id{}, input_revision{};
+    std::string label{}, value{}, characters{};
+    std::size_t limit{};
+    std::array<char, coretx::crsf::config::maximum_value_bytes> buffer{};
+    const char *error{};
+    coretx::ui::ValueInput scalar{};
+};
+TextBridge text{};
+
+void refresh_text() {
+    const auto field = app.text_input();
+    auto scalar = field.id == 0 ? app.value_input() : coretx::ui::ValueInput{};
+    std::string value{field.value};
+    if (field.fixed_width) {
+        std::replace(value.begin(), value.end(), '\0', ' ');
+        while (!value.empty() && value.back() == ' ')
+            value.pop_back();
+    }
+    if (text.id == field.id && text.label == field.label && text.value == value &&
+        text.characters == field.characters && text.limit == field.limit && text.scalar == scalar &&
+        text.input_revision == app.input_revision())
+        return;
+    text.id = field.id;
+    text.label = field.label;
+    text.value = std::move(value);
+    text.characters = field.characters;
+    text.limit = field.limit;
+    text.scalar = std::move(scalar);
+    text.input_revision = app.input_revision();
+    if (++text.token == 0)
+        ++text.token;
+}
 
 bool defaults() {
     coretx::ControlSetup setup{};
@@ -389,19 +425,103 @@ void sim_init() {
     std::destroy_at(&app);
     std::construct_at(&app);
     (void)app.initialize();
+    text.id = 0;
+    text.label.clear();
+    text.value.clear();
+    text.characters.clear();
+    text.limit = 0;
+    text.scalar = {};
+    text.error = nullptr;
+    if (++text.token == 0)
+        ++text.token;
 }
 int sim_step(int elapsed_ms) {
     if (io.started && bridge_error == nullptr) {
         for (int ms = 0; ms < std::clamp(elapsed_ms, 0, 100); ++ms) {
             io.now += 1000;
             (void)app.service(TimestampUs{io.now});
+            refresh_text();
         }
         if ((sim_status() & 4) != 0)
             channels = app.diagnostics().evaluation().frame.channels;
         else
             channels.fill(0);
+        refresh_text();
     }
     return sim_status();
+}
+std::uint32_t sim_text_token() {
+    refresh_text();
+    return text.id == 0 ? 0 : text.token;
+}
+const char *sim_text_label() { return text.label.c_str(); }
+const char *sim_text_value() { return text.value.c_str(); }
+const char *sim_text_characters() { return text.characters.c_str(); }
+int sim_text_limit() { return static_cast<int>(text.limit); }
+char *sim_text_buffer() { return text.buffer.data(); }
+const char *sim_text_error() { return text.error ? text.error : ""; }
+std::uint32_t sim_input_token() {
+    refresh_text();
+    return text.id == 0 && text.scalar.id == 0 ? 0 : text.token;
+}
+int sim_input_kind() {
+    return text.id != 0 ? 1 : text.scalar.id != 0 ? 1 + static_cast<int>(text.scalar.kind) : 0;
+}
+const char *sim_input_label() {
+    return text.id != 0 ? text.label.c_str() : text.scalar.label.c_str();
+}
+const char *sim_value_unit() { return text.scalar.unit.c_str(); }
+double sim_value_current() { return static_cast<double>(text.scalar.value); }
+double sim_value_minimum() { return static_cast<double>(text.scalar.minimum); }
+double sim_value_maximum() { return static_cast<double>(text.scalar.maximum); }
+double sim_value_step() { return static_cast<double>(text.scalar.step); }
+int sim_value_decimals() { return text.scalar.decimals; }
+int sim_value_option_count() { return static_cast<int>(text.scalar.options.size()); }
+const char *sim_value_option_label(const int index) {
+    if (index < 0 || static_cast<std::size_t>(index) >= text.scalar.options.size()) {
+        text.error = "Ungueltige Auswahloption.";
+        return "";
+    }
+    return text.scalar.options[static_cast<std::size_t>(index)].label.c_str();
+}
+double sim_value_option_value(const int index) {
+    if (index < 0 || static_cast<std::size_t>(index) >= text.scalar.options.size()) {
+        text.error = "Ungueltige Auswahloption.";
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    return static_cast<double>(text.scalar.options[static_cast<std::size_t>(index)].value);
+}
+int sim_value_submit(const std::uint32_t token, const double value) {
+    refresh_text();
+    text.error = nullptr;
+    if (text.scalar.id == 0 || token != text.token) {
+        text.error = "Feld wurde gewechselt. Eingabe verworfen.";
+        return -1;
+    }
+    if (!std::isfinite(value) || std::trunc(value) != value ||
+        value < static_cast<double>(std::numeric_limits<std::int32_t>::min()) ||
+        value > static_cast<double>(std::numeric_limits<std::uint32_t>::max())) {
+        text.error = "Ungueltiger Zahlenwert.";
+        return -1;
+    }
+    text.error = app.submit_value(static_cast<std::int64_t>(value));
+    refresh_text();
+    return text.error ? -1 : 0;
+}
+int sim_text_submit(const std::uint32_t token, const int size) {
+    refresh_text();
+    text.error = nullptr;
+    if ((text.id == 0) || (token != text.token)) {
+        text.error = "Textfeld wurde gewechselt. Eingabe verworfen.";
+        return -1;
+    }
+    if ((size < 0) || (static_cast<std::size_t>(size) >= text.buffer.size())) {
+        text.error = "Text ist zu lang.";
+        return -1;
+    }
+    text.error = app.submit_text({text.buffer.data(), static_cast<std::size_t>(size)});
+    refresh_text();
+    return text.error ? -1 : 0;
 }
 std::uint8_t *sim_crsf_buffer() { return io.serial.data(); }
 int sim_crsf_connect(int baudrate) {
@@ -516,9 +636,7 @@ std::uint8_t *sim_eeprom() { return io.eeprom.data(); }
 std::uint32_t sim_revision() { return io.revision; }
 int sim_busy() { return !io.started || app.storage_pending(); }
 std::uint8_t *sim_model_buffer() { return io.model_transfer.data(); }
-int sim_model_slot() {
-    return io.started ? static_cast<int>(app.models().active()) : -1;
-}
+int sim_model_slot() { return io.started ? static_cast<int>(app.models().active()) : -1; }
 int sim_model_export() {
     return io.started && app.export_active_model(app.models().active(), io.model_transfer) ? 0 : -1;
 }

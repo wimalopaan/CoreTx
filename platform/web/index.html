@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101924">
   <title>CoreTx</title>
+  <link rel="icon" type="image/png" sizes="64x64" href="./logo.png">
   <link rel="stylesheet" href="./simulator.css">
   <script type="module">
     try {
@@ -24,12 +25,14 @@
 </head>
 <body>
   <header class="page-header">
-    <div><h1>CoreTx</h1></div>
+    <div class="brand"><img src="./logo.png" width="48" height="48" alt=""><h1>CoreTx</h1></div>
     <div class="profile-settings">
       <label class="profile-label" for="profile"><span>Senderprofil</span>
         <select id="profile"><option value="i6x">FlySky FS-i6X</option><option value="i6s">FlySky FS-i6S</option></select>
       </label>
       <label class="expert-toggle"><input id="expert-mode" type="checkbox" aria-controls="analog-panel storage-panel">Expertenmodus</label>
+      <label class="expert-toggle"><input id="external-devices" type="checkbox" aria-controls="serial-panel gamepad-panel">Externe Geraete</label>
+      <label class="expert-toggle"><input id="input-help" type="checkbox" aria-controls="text-help">Eingabehilfe</label>
     </div>
   </header>
 
@@ -67,6 +70,29 @@
         </div>
         <div id="navigation" class="navigation" aria-label="Sendertasten"></div>
       </fieldset>
+      <form id="text-help" class="text-help" hidden aria-label="Eingabehilfe fuer LCD-Felder">
+        <div class="text-help-row">
+          <h2>Eingabehilfe</h2>
+          <div class="text-help-field">
+            <label for="text-value" id="text-label">Text</label>
+            <input id="text-value" type="text" autocomplete="off" spellcheck="false" aria-describedby="text-hint text-error">
+            <input id="value-number" type="number" hidden disabled aria-describedby="text-hint text-error">
+            <select id="value-choice" hidden disabled aria-describedby="text-hint text-error"></select>
+            <input id="value-toggle" type="checkbox" hidden disabled aria-describedby="text-hint text-error">
+          </div>
+          <div class="storage-actions">
+            <button id="text-apply" type="submit" class="primary">Uebernehmen</button>
+            <button id="text-cancel" type="button">Abbrechen</button>
+          </div>
+        </div>
+        <div class="text-help-footer">
+          <details>
+            <summary>Hinweise</summary>
+            <p id="text-hint" class="hint"></p>
+          </details>
+        </div>
+        <p id="text-error" class="hint" role="alert" hidden></p>
+      </form>
       <p id="control-hint" class="hint"></p>
     </section>
 
@@ -79,7 +105,7 @@
         Ungueltige Ausgaenge werden nicht als letzter gueltiger Wert angezeigt.</p>
     </section>
 
-    <section class="panel" aria-labelledby="serial-heading">
+    <section id="serial-panel" class="panel" aria-labelledby="serial-heading" hidden>
       <div class="section-heading"><h2 id="serial-heading">CRSF / serielle Schnittstelle</h2></div>
       <div class="storage-actions">
         <label for="serial-baud">UART-Baudrate
@@ -107,7 +133,7 @@
         Profilwechsel und Simulator-Neustart trennen die Verbindung.</p>
     </section>
 
-    <section class="panel gamepad-panel" aria-labelledby="gamepad-heading">
+    <section id="gamepad-panel" class="panel gamepad-panel" aria-labelledby="gamepad-heading" hidden>
       <div class="section-heading"><h2 id="gamepad-heading">USB-Gamepad / Xbox-Controller</h2></div>
       <div class="storage-actions">
         <label for="gamepad-device">Controller <select id="gamepad-device" disabled></select></label>

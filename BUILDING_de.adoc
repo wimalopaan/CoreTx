@@ -212,6 +212,30 @@ CRSF-Ausgang kann optional ueber Web Serial mit echter Hardware verbunden werden
 Die Rueckstelloptionen der Knueppel werden getrennt von Modelldaten pro Profil
 gespeichert; Geberstellungen starten bewusst neutral.
 
+=== Optionale Eingabehilfe
+
+*Eingabehilfe* ist standardmaessig ausgeschaltet; die Auswahl wird lokal im
+Browser gespeichert. Beim Umbenennen eines Modells sowie bei ausgewaehlten
+MultiSwitch-Beschriftungen und editierbaren CRSF-Textparametern erscheint ein
+Textfeld unter der Senderbedienung. Fuer Zahlen und Prozentwerte gibt es
+Zahlenfelder, fuer Quellen, Schalter und Funktionen Auswahllisten und fuer
+Ein/Aus-Werte Checkboxen. Unterstuetzt werden Input-/Mixer-/Output-Details,
+Kettenmischer, logische Schalter, Trimmungen, Dashboard-Kanaele,
+MultiSwitch-Einstellungen, Sender-/Eingangssetup und CRSF-Zahlen-/Auswahlparameter;
+Kurvenpunkte bleiben bei der LCD-Bedienung. Das LCD selbst bleibt unveraendert.
+Zeichenvorrat, Laenge, Wertebereiche, Schrittweiten und verfuegbare Optionen
+stammen aus der jeweiligen Menuefunktion; CRSF-Festkommawerte erscheinen mit
+ihren Nachkommastellen und ihrer Einheit.
+*Uebernehmen* bestaetigt ueber die native Menue- und Speicherlogik; CRSF-Werte
+werden weiterhin vom Modul bestaetigt. *Abbrechen* oder Escape verwirft nur die
+Browser-Eingabe, nicht das offene LCD-Menue. Feldwechsel, Neustart, Profilwechsel
+und Ausschalten der Hilfe verwerfen unbestaetigte Browser-Eingaben.
+Beim Bedienen der HTML-Felder werden keine Sendertasten ausgeloest.
+Die Eingabehilfe ist ausschliesslich im Web-Simulator enthalten.
+*Externe Geraete* blendet unabhaengig vom Expertenmodus die CRSF-/Web-Serial-
+und USB-Gamepad-Panels ein. Der Schalter ist beim Laden der Seite ausgeschaltet;
+Ausblenden trennt keine bereits aktivierten Geraete.
+
 === Optionale CRSF-Schnittstelle
 
 In einem Chromium-basierten Desktopbrowser unter HTTPS oder `localhost` erlaubt
@@ -282,7 +306,7 @@ for profile in i6x i6s; do
   cmake --build "build-web-$profile" --parallel 2
 done
 mkdir -p build-web-site
-cp platform/web/{index.html,simulator.js,simulator.css} build-web-site/
+cp platform/web/{index.html,simulator.js,simulator.css,logo.png} build-web-site/
 cp build-web-i6x/coretx-i6x.{js,wasm,json} build-web-i6s/coretx-i6s.{js,wasm,json} build-web-site/
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build-web-site
 ----

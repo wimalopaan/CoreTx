@@ -2,6 +2,19 @@
 export const EEPROM_SIZE = 16384;
 export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
+export function inputRawValue(value, decimals) {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 9 ||
+      typeof value !== "string" || value.trim() === "") {
+    throw new Error("Ungueltiger Zahlenwert.");
+  }
+  const scaled = Number(value) * 10 ** decimals;
+  const raw = Math.round(scaled);
+  if (!Number.isFinite(scaled) || !Number.isSafeInteger(raw) || Math.abs(scaled - raw) > 0.000001) {
+    throw new Error("Ungueltiger Zahlenwert oder zu viele Nachkommastellen.");
+  }
+  return raw;
+}
+
 export function decodeEEPROM(encoded) {
   // Reject partial decodes, whitespace and noncanonical padding, not just wrong lengths.
   if (typeof encoded !== "string" || encoded.length !== 21848 ||
@@ -365,6 +378,7 @@ const STATUS = { loaded: 1, editable: 2, valid: 4, busy: 8, recovery: 16, off: 3
 const STORAGE_PREFIX = "coretx.simulator.eeprom.v1.";
 const SETTINGS_PREFIX = "coretx.simulator.controls.v1.";
 const GAMEPAD_PREFIX = "coretx.simulator.gamepad.v1.";
+const INPUT_HELP_KEY = "coretx.simulator.input-help.v1";
 const GAMEPAD_NAV_KEYS = ["ArrowUp", "ArrowDown", "Enter", "Escape"];
 const GAMEPAD_BUTTON_NAMES = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Start",
   "L-Stick", "R-Stick", "D-Pad hoch", "D-Pad runter", "D-Pad links", "D-Pad rechts", "Xbox"];
@@ -374,7 +388,9 @@ if (typeof document !== "undefined") startBrowser();
 function startBrowser() {
   const $ = id => document.getElementById(id);
   const elements = Object.fromEntries([
-    "profile", "expert-mode", "analog-panel", "storage-panel",
+    "profile", "expert-mode", "analog-panel", "storage-panel", "external-devices", "serial-panel", "gamepad-panel",
+    "input-help", "text-help", "text-label", "text-value", "text-hint", "text-error", "text-apply", "text-cancel",
+    "value-number", "value-choice", "value-toggle",
     "native-controls", "analog-controls", "switches", "sticks", "stick-centering",
     "trims-left", "trims-right", "axes", "lcd", "lcd-frame", "lcd-controls", "lcd-hint",
     "navigation", "control-hint", "pots",
@@ -407,6 +423,7 @@ function startBrowser() {
   const pointerReleases = new Set();
   const dynamicReleases = new Set();
   let module = null;
+  let textField = null;
   let initialized = false;
   let profile = "i6x";
   let analogCount = AXES.length;
@@ -827,6 +844,14 @@ function startBrowser() {
   function updateEnabled() {
     const active = initialized && !changing && !failed && !usbBusy;
     elements["native-controls"].disabled = !active;
+    for (const id of ["text-value", "value-number", "value-choice", "value-toggle"])
+      elements[id].disabled = !active || elements[id].hidden;
+    elements["text-apply"].disabled = !active;
+    elements["text-cancel"].disabled = !active;
+    if (!active) {
+      textField = null;
+      elements["text-help"].hidden = true;
+    }
     elements["analog-controls"].disabled = !active;
     const serialTransition = serialOpening || serialClosing;
     elements.profile.disabled = changing || serialTransition || usbBusy;
@@ -983,6 +1008,14 @@ function startBrowser() {
         "_sim_key", "_sim_trim", "_sim_touch", "_sim_eeprom", "_sim_model_buffer",
         "_sim_model_slot", "_sim_model_export", "_sim_model_import", "_sim_revision", "_sim_busy",
         "_sim_status", "_sim_lcd", "_sim_channels", "_sim_error", "_sim_output", "UTF8ToString"]) {
+        if (typeof nextModule[name] !== "function") throw new Error(`WASM-Export fehlt: ${name}`);
+      }
+      for (const name of ["_sim_text_token", "_sim_text_label", "_sim_text_value", "_sim_text_characters",
+        "_sim_text_limit", "_sim_text_buffer", "_sim_text_submit", "_sim_text_error",
+        "_sim_input_token", "_sim_input_kind", "_sim_input_label", "_sim_value_unit",
+        "_sim_value_current", "_sim_value_minimum", "_sim_value_maximum", "_sim_value_step",
+        "_sim_value_decimals", "_sim_value_option_count", "_sim_value_option_label",
+        "_sim_value_option_value", "_sim_value_submit"]) {
         if (typeof nextModule[name] !== "function") throw new Error(`WASM-Export fehlt: ${name}`);
       }
       for (const name of ["_sim_crsf_buffer", "_sim_crsf_connect", "_sim_crsf_receive", "_sim_crsf_transmit",
@@ -1632,6 +1665,7 @@ function startBrowser() {
     }
     renderChannels();
     updateDigitalSwitches();
+    renderTextHelp();
     let state;
     if (flags & STATUS.fatal) state = "Fataler Firmware-Fehler";
     else if (flags & STATUS.off) state = "Sender ausgeschaltet";
@@ -1735,6 +1769,138 @@ function startBrowser() {
       Boolean(target.closest("input, textarea, select, button, summary, a, [contenteditable]:not([contenteditable='false'])"));
   }
 
+  function textError(message) {
+    elements["text-error"].textContent = message;
+    elements["text-error"].hidden = !message;
+  }
+
+  function renderTextHelp() {
+    const token = elements["input-help"].checked && !changing && !failed && !usbBusy
+      ? module._sim_input_token() >>> 0 : 0;
+    elements["text-help"].hidden = token === 0;
+    if (!token) {
+      textField = null;
+      elements["text-value"].value = "";
+      textError("");
+      return;
+    }
+    if (textField?.token === token) return;
+    const kind = module._sim_input_kind();
+    textField = { token, kind };
+    const controls = ["text-value", "value-number", "value-choice", "value-toggle"];
+    controls.forEach((id, index) => {
+      elements[id].hidden = index + 1 !== kind;
+      elements[id].disabled = index + 1 !== kind;
+    });
+    elements["text-label"].htmlFor = controls[kind - 1];
+    elements["text-label"].textContent = module.UTF8ToString(module._sim_input_label());
+    let hint;
+    if (kind === 1) {
+      textField.value = module.UTF8ToString(module._sim_text_value());
+      textField.characters = module.UTF8ToString(module._sim_text_characters());
+      textField.limit = module._sim_text_limit();
+      elements["text-value"].maxLength = textField.limit;
+      hint = `Maximal ${textField.limit} Zeichen. Erlaubt: ${textField.characters}. `;
+    } else {
+      textField.value = module._sim_value_current();
+      textField.decimals = module._sim_value_decimals();
+      const scale = 10 ** textField.decimals;
+      const minimum = module._sim_value_minimum() / scale;
+      const maximum = module._sim_value_maximum() / scale;
+      const step = module._sim_value_step() / scale;
+      const unit = module.UTF8ToString(module._sim_value_unit());
+      if (kind === 2) {
+        elements["value-number"].min = minimum;
+        elements["value-number"].max = maximum;
+        elements["value-number"].step = step;
+        hint = `${minimum} bis ${maximum}${unit ? " " + unit : ""}; Schrittweite ${step}. `;
+      } else if (kind === 3) {
+        elements["value-choice"].replaceChildren();
+        for (let i = 0; i < module._sim_value_option_count(); ++i) {
+          const option = document.createElement("option");
+          option.value = module._sim_value_option_value(i);
+          option.textContent = module.UTF8ToString(module._sim_value_option_label(i));
+          elements["value-choice"].append(option);
+        }
+        hint = "Auswahl aus den fuer dieses Feld verfuegbaren Werten. ";
+      } else {
+        hint = "Ein/Aus. ";
+      }
+    }
+    resetHelpValue();
+    elements["text-hint"].textContent = hint +
+      "Nur Uebernehmen aendert den Senderwert; Feldwechsel verwirft die Eingabe.";
+    textError("");
+  }
+
+  function resetHelpValue() {
+    if (!textField) return;
+    if (textField.kind === 1) elements["text-value"].value = textField.value;
+    else if (textField.kind === 2)
+      elements["value-number"].value = (textField.value / 10 ** textField.decimals).toFixed(textField.decimals);
+    else if (textField.kind === 3) elements["value-choice"].value = textField.value;
+    else elements["value-toggle"].checked = Boolean(textField.value);
+  }
+
+  elements["text-help"].addEventListener("submit", event => {
+    event.preventDefault();
+    if (!textField || changing || failed || usbBusy) return;
+    const value = elements["text-value"].value;
+    if (textField.kind === 1 &&
+        (value.length > textField.limit || [...value].some(c => !textField.characters.includes(c)))) {
+      textError("Text zu lang oder nicht erlaubte Zeichen. Bitte die angegebenen Zeichen verwenden.");
+      return;
+    }
+    let raw;
+    if (textField.kind !== 1) {
+      try {
+        raw = textField.kind === 4 ? Number(elements["value-toggle"].checked)
+          : inputRawValue(elements[textField.kind === 2 ? "value-number" : "value-choice"].value,
+            textField.kind === 2 ? textField.decimals : 0);
+      } catch (error) {
+        textError(error.message);
+        return;
+      }
+    }
+    nativeCall(() => {
+      let result;
+      if (textField.kind === 1) {
+        const bytes = new TextEncoder().encode(value);
+        module.HEAPU8.set(bytes, module._sim_text_buffer());
+        result = module._sim_text_submit(textField.token, bytes.length);
+      } else {
+        result = module._sim_value_submit(textField.token, raw);
+      }
+      const error = result !== 0 ? module.UTF8ToString(module._sim_text_error()) : "";
+      if (!error) textField = null;
+      renderTextHelp();
+      if (error) textError(error);
+    });
+  });
+  elements["text-cancel"].addEventListener("click", () => {
+    resetHelpValue();
+    textError("");
+  });
+  elements["text-help"].addEventListener("keydown", event => {
+    if (event.key === "Escape" && !event.isComposing) {
+      event.preventDefault();
+      elements["text-cancel"].click();
+    }
+  });
+  elements["input-help"].addEventListener("change", () => {
+    try {
+      localStorage.setItem(INPUT_HELP_KEY, String(elements["input-help"].checked));
+    } catch (error) {
+      notice(`Eingabehilfe-Einstellung konnte nicht gespeichert werden: ${error.message}`, true);
+    }
+    if (initialized) nativeCall(renderTextHelp);
+  });
+  try {
+    elements["input-help"].checked = localStorage.getItem(INPUT_HELP_KEY) === "true";
+  } catch (error) {
+    notice(`Eingabehilfe-Einstellung konnte nicht gelesen werden: ${error.message}`, true);
+  }
+
   document.addEventListener("keydown", event => {
     if (event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
       isFormEdit(event.target) || !initialized || failed || changing || usbBusy) return;
@@ -1779,6 +1945,11 @@ function startBrowser() {
     elements["analog-panel"].hidden = !expert;
     elements["storage-panel"].hidden = !expert;
     document.body.classList.toggle("expert-mode", expert);
+  });
+  elements["external-devices"].addEventListener("change", () => {
+    const visible = elements["external-devices"].checked;
+    elements["serial-panel"].hidden = !visible;
+    elements["gamepad-panel"].hidden = !visible;
   });
   elements.profile.addEventListener("change", () => changeProfile(elements.profile.value));
   async function transferUSBModel(toSender) {

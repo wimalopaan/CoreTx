@@ -39,7 +39,7 @@ jobs:
       - name: Assemble website
         run: |
           mkdir _site
-          cp platform/web/index.html platform/web/simulator.js platform/web/simulator.css _site/
+          cp platform/web/index.html platform/web/simulator.js platform/web/simulator.css platform/web/logo.png _site/
           cp build-web-i6x/coretx-i6x.{js,wasm,json} build-web-i6s/coretx-i6s.{js,wasm,json} _site/
           touch _site/.nojekyll
       - name: Test real browser
@@ -74,7 +74,7 @@ jobs:
         working-directory: simulator
         run: |
           python3 -m zipfile -c ../coretx-browser-simulator.zip \
-            index.html simulator.js simulator.css \
+            index.html simulator.js simulator.css logo.png \
             coretx-i6x.js coretx-i6x.wasm coretx-i6x.json \
             coretx-i6s.js coretx-i6s.wasm coretx-i6s.json
       - name: Publish with firmware release

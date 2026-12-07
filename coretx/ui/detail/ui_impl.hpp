@@ -324,6 +324,48 @@ constexpr void control_label(Framebuffer &display, const int y, const std::size_
     }
 }
 
+#ifdef CORETX_WEB_INPUT_HELP
+inline std::string source_name(const Source &source, const SwitchNames *names) {
+    switch (source.kind) {
+    case SourceKind::analog:
+        return std::string{analog_names[source.index]};
+    case SourceKind::input:
+        return "I" + std::to_string(source.index + 1);
+    case SourceKind::maximum:
+        return "MAX";
+    case SourceKind::switch_position:
+        if (logical_index(source.index))
+            return "L" + std::to_string(source.index - switch_count + 1);
+        if (multiswitch_index(source.index)) {
+            const auto index = source.index - multiswitch_switch_base;
+            return "M" + std::to_string(index / multiswitch_function_count + 1) +
+                   std::to_string(index % multiswitch_function_count + 1);
+        }
+        return names ? std::string{(*names)[source.index]} : "?";
+    }
+    return "?";
+}
+
+inline void condition_options(ValueInput &field, const SwitchChoices &choices,
+                              const std::size_t count, const SwitchNames *names,
+                              const bool allow_off = true) {
+    const int limit = static_cast<int>(count) * condition_positions;
+    for (int value = -limit; value <= limit; ++value) {
+        if (value == 0) {
+            if (allow_off)
+                field.options.push_back({0, "--"});
+        } else {
+            const auto condition = select_condition(value);
+            if (condition_available(condition, choices)) {
+                std::array<char, 6> label{};
+                field.options.push_back(
+                    {value, std::string{condition_label(condition, label, names)}});
+            }
+        }
+    }
+}
+#endif
+
 constexpr void bar(Framebuffer &display, const int y, const std::int32_t value, const int range,
                    const bool ink) noexcept {
     constexpr int center = 52;
@@ -743,7 +785,8 @@ constexpr void Interface::set_value(Model &model, const int value) noexcept {
     }
 }
 
-constexpr void Interface::change(Model &model, const int direction, const bool coarse) noexcept {
+constexpr Interface::FieldRange Interface::field_range(const Model &model,
+                                                       const bool coarse) const noexcept {
     const auto field = fields_[detail::page_index(page_)];
     int minimum{};
     int maximum{1};
@@ -751,13 +794,6 @@ constexpr void Interface::change(Model &model, const int direction, const bool c
     const int extra = detail::extra_field(page_, field);
     if (extra == 0) {
         maximum = static_cast<int>(page_ == Page::inputs ? input_count : channel_count) - 1;
-    } else if (extra == 1) {
-        const auto current = value(model);
-        const auto next =
-            detail::step_condition(current, direction, switch_choices(model), condition_count);
-        if (next != current)
-            set_value(model, next);
-        return;
     } else if (page_ == Page::inputs) {
         if (field == 0) {
             maximum = detail::source_choices - 1;
@@ -804,7 +840,7 @@ constexpr void Interface::change(Model &model, const int direction, const bool c
         if (field == 0) {
             const auto point = row(model);
             if ((point == 0) || (point == 4))
-                return;
+                return {value(model), value(model), 1};
             const auto &curve = model.curves[curve_slot_];
             minimum = point == 1 ? -99 : curve.x[point - 2] + 1;
             maximum = point == 3 ? 99 : curve.x[point] - 1;
@@ -823,21 +859,132 @@ constexpr void Interface::change(Model &model, const int direction, const bool c
         step = coarse && (selected >= 5) ? 10 : 1;
     }
 #endif
+    return {minimum, maximum, step};
+}
+
+constexpr bool Interface::source_available(const Source &source,
+                                           const Model &model) const noexcept {
+    const auto choices = switch_choices(model);
+    return source.kind == SourceKind::analog ? (analog_sources_ & (1U << source.index)) != 0
+           : source.kind == SourceKind::switch_position
+               ? (source.index < switch_count ? (choices.switches & (1U << source.index)) != 0
+                  : multiswitch_index(source.index)
+                      ? (choices.multiswitch & (1U << (source.index - multiswitch_switch_base))) !=
+                            0
+                      : false)
+               : true;
+}
+
+#ifdef CORETX_WEB_INPUT_HELP
+inline ValueInput Interface::value_input(const Model &model) const {
+    if (dialog_ != Dialog::none || managed_mix(model) ||
+        (page_ != Page::inputs && page_ != Page::mixes && page_ != Page::outputs
+#if CORETX_MODUL_TANKMIX
+         && page_ != Page::tank
+#endif
+         ) ||
+        row_count(model) == 0)
+        return {};
+    const auto selected = row(model);
+    const auto field = selected_field();
+#if CORETX_MODUL_TANKMIX
+    if (page_ == Page::tank && selected == 10)
+        return {};
+#endif
+    ValueInput result{};
+    result.id = 0x200000U + (static_cast<std::uint32_t>(page_) << 12) +
+                static_cast<std::uint32_t>(selected) * 16U + field + (editing_ ? 0x10000U : 0U);
+    const auto range = field_range(model, false);
+    result.value = value(model);
+    result.minimum = range.minimum;
+    result.maximum = range.maximum;
+    result.step = range.step;
+    result.kind = InputKind::choice;
+    const auto extra = detail::extra_field(page_, field);
+    if (extra == 1) {
+        detail::condition_options(result, switch_choices(model), condition_count, switch_names_);
+    } else if (line_page() && field == 0) {
+        for (int i = range.minimum; i <= range.maximum; ++i) {
+            const auto source = detail::select_source(i, false);
+            if (source_available(source, model))
+                result.options.push_back({i, detail::source_name(source, switch_names_)});
+        }
+    } else if (extra == 0) {
+        for (int i = range.minimum; i <= range.maximum; ++i)
+            result.options.push_back(
+                {i, (page_ == Page::inputs ? "I" : "CH") + std::to_string(i + 1)});
+    } else if ((page_ == Page::inputs && field >= 1 && field <= 3) ||
+               (page_ == Page::mixes && (field == 1 || field == 2)) ||
+               (page_ == Page::outputs && field < 3)) {
+        result.kind = InputKind::number;
+        result.unit = "%";
+        result.decimals = page_ == Page::outputs ? 1 : 0;
+    } else if ((page_ == Page::inputs && field == 6) ||
+               (page_ == Page::mixes && (field == 4 || field == 5)) ||
+               (page_ == Page::outputs && field == 3)) {
+        result.kind = InputKind::toggle;
+    } else if (page_ == Page::inputs && field == 4) {
+        result.options = {{0, "AUTO"}, {1, "OFF"}};
+        for (int i = 2; i <= range.maximum; ++i)
+            result.options.push_back(
+                {i, std::string{detail::analog_names[static_cast<std::size_t>(i - 2)]}});
+    } else if (page_ == Page::inputs && field == 5) {
+        result.options = {{0, "+/-"}, {1, "-"}, {2, "+"}};
+    } else if (page_ == Page::mixes && field == 3) {
+        result.options = {{0, "+="}, {1, "*="}, {2, ":="}};
+    } else if ((page_ == Page::inputs && field == detail::input_curve_field) ||
+               (page_ == Page::mixes && field == detail::mix_curve_field)) {
+        result.options.push_back({0, "--"});
+        for (int i = 1; i <= range.maximum; ++i)
+            result.options.push_back({i, "C" + std::to_string(i)});
+    }
+#if CORETX_MODUL_TANKMIX
+    else if (page_ == Page::tank) {
+        if (selected == 0 || selected == 7 || selected == 8)
+            result.kind = InputKind::toggle;
+        else if (selected == 5 || selected == 6) {
+            result.kind = InputKind::number;
+            result.unit = "%";
+        } else
+            for (int i = range.minimum; i <= range.maximum; ++i)
+                result.options.push_back({i, (selected <= 2 ? "I" : "CH") + std::to_string(i + 1)});
+    }
+#endif
+    return result;
+}
+
+inline const char *Interface::submit_value(Model &model, const std::int64_t candidate) {
+    if (!value_input(model).accepts(candidate))
+        return "VALUE OUT OF RANGE";
+    notice_ = nullptr;
+    if (!editing_)
+        begin_edit(model);
+    if (!editing_)
+        return notice_ ? notice_ : "READ ONLY";
+    set_value(model, static_cast<int>(candidate));
+    if (notice_)
+        return notice_;
+    commit_edit(model);
+    return notice_;
+}
+#endif
+
+constexpr void Interface::change(Model &model, const int direction, const bool coarse) noexcept {
+    const auto field = selected_field();
+    if (detail::extra_field(page_, field) == 1) {
+        const auto current = value(model);
+        const auto next =
+            detail::step_condition(current, direction, switch_choices(model), condition_count);
+        if (next != current)
+            set_value(model, next);
+        return;
+    }
+    const auto [minimum, maximum, step] = field_range(model, coarse);
     int next = std::clamp(value(model) + direction * step, minimum, maximum);
     if (line_page() && (field == 0)) {
-        const auto choices = switch_choices(model);
         for (;;) {
             const auto source = detail::select_source(next, false);
-            const bool available =
-                source.kind == SourceKind::analog ? (analog_sources_ & (1U << source.index)) != 0
-                : source.kind == SourceKind::switch_position
-                    ? (source.index < switch_count ? (choices.switches & (1U << source.index)) != 0
-                       : multiswitch_index(source.index)
-                           ? (choices.multiswitch &
-                              (1U << (source.index - multiswitch_switch_base))) != 0
-                           : false)
-                    : true;
-            if (available)
+            if (source_available(source, model))
                 break;
             next += direction;
             if ((next < minimum) || (next > maximum))
