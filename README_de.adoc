@@ -26,6 +26,11 @@ Experimentelle Firmware für *Flysky FS-i6X und FS-i6S* mit STM32F072,
 
 == Releases, Bauen und Flashen
 
+Zur ursprünglichen Freescale-FS-i6:
+link:boards/i6/README.adoc[Hardwaregrundlage, Rechenkern-Build und Diagnoseprototyp].
+Das Preset `i6` erhält den Originalbootloader, lässt den Funk aus und greift
+nicht aufs EEPROM zu. Noch keine betriebsbereite Senderfirmware; keine i6X-/i6S-Abbilder verwenden.
+
 Senderspezifische Binärdateien stehen unter
 https://github.com/wimalopaan/CoreTx/releases[GitHub Releases].
 Falls für einen Sender kein Abbild angeboten wird, lokal bauen; niemals eine

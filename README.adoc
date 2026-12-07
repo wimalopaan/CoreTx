@@ -26,6 +26,11 @@ with 128 KiB flash and 16 KiB RAM. Current source firmware version: *12*
 
 == Releases, building and flashing
 
+For the original Freescale-based FS-i6, see
+link:boards/i6/README.adoc[hardware groundwork, core probe and experimental diagnostic].
+The `i6` preset retains the original bootloader, leaves RF off and does not
+access EEPROM. It is not operational transmitter firmware; i6X/i6S images do not apply.
+
 Download board-specific binaries from the
 https://github.com/wimalopaan/CoreTx/releases[GitHub releases].
 If no image is available for your board, build it locally; never substitute an i6X
