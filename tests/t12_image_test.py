@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+COMPILER = sys.argv.pop(1)
+IMAGE = Path(sys.argv.pop(1))
+LINKER = Path(__file__).resolve().parents[1] / "platform/stm32f2/stm32f205xe.ld"
+
+
+class T12ImageTest(unittest.TestCase):
+    def link(self, payload):
+        source = (
+            'extern "C" void Reset_Handler() noexcept {}\n'
+            'const unsigned vectors[97] __attribute__((used,section(".isr_vector"))) = {};\n'
+            + payload + "\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [COMPILER, "-mcpu=cortex-m3", "-mthumb", "-ffreestanding",
+                 "-fno-exceptions", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
+                 "-nostdlib", f"-T{LINKER}", "-Wl,--gc-sections",
+                 "-Wl,--undefined=t12_extra", "-x", "c++", "-", "-o",
+                 str(Path(directory) / "probe.elf")],
+                input=source, text=True, capture_output=True,
+            )
+        return result
+
+    def test_application_vector_and_reset_address(self):
+        image = IMAGE.read_bytes()
+        stack, reset = struct.unpack_from("<II", image)
+        self.assertEqual(stack, 0x20020000)
+        self.assertEqual(reset & 1, 1)
+        self.assertGreaterEqual(reset & ~1, 0x08008000 + 97 * 4)
+        self.assertLess(reset & ~1, 0x08008000 + len(image))
+        self.assertLessEqual(len(image), 480 * 1024)
+        for offset in range(8, 97 * 4, 4):
+            handler, = struct.unpack_from("<I", image, offset)
+            self.assertEqual(handler & 1, 1)
+            self.assertGreaterEqual(handler & ~1, 0x08008000 + 97 * 4)
+            self.assertLess(handler & ~1, 0x08008000 + len(image))
+
+    def test_small_application_fits(self):
+        result = self.link('extern "C" { unsigned char t12_extra[16]; }')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_flash_reserves_bootloader_sectors(self):
+        result = self.link('extern "C" const unsigned char t12_extra[480 * 1024] = {};')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FLASH", result.stderr)
+
+    def test_ram_reserves_stack(self):
+        result = self.link('extern "C" { unsigned char t12_extra[120 * 1024 + 1]; }')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("T12 static RAM overlaps", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

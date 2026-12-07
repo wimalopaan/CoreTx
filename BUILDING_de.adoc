@@ -121,6 +121,31 @@ Beim frühen Start sowie im ROM-DFU- und Konverterbetrieb gilt weiterhin die fes
 Board-Vorgabe. Eine abweichende Beschaltung kann das Modul dabei einschalten;
 die Menüeinstellung ersetzt keine sichere Hardware-Abschaltung.
 
+== Jumper T12: experimenteller Portierungsstart
+
+Für die ursprüngliche *Jumper T12 mit STM32F205*, nicht T12 MAX oder RadioMaster
+TX12, gibt es zunächst ein eigenständiges *HF-AUS-Diagnoseabbild*:
+
+[source,shell]
+----
+cmake --preset t12
+cmake --build --preset t12
+----
+
+`build-t12/coretx-t12-diagnostic.{elf,bin,hex}` prüft LCD, Tasten, Trimmungen,
+Schalter und analoge Eingänge und zeigt sechs unkalibrierte CoreTX-Kanäle an.
+Es ist *keine Betriebsfirmware*; HF und Speicherzugriffe bleiben deaktiviert.
+Noch nicht an echter Hardware verifiziert.
+
+Die Anwendung beginnt bei *`0x08008000`*, nicht bei `0x08000000`; die ersten
+32 KiB bleiben für den vorhandenen Bootloader reserviert. Die BIN ist kein
+EdgeTX-Komplett-/Updaterabbild. Vor Hardwareversuchen Originalflash und
+Modellspeicher sichern, HF-Module entfernen und SWD-Wiederherstellung vorbereiten.
+Nur den Anwendungsbereich per adressbewusstem SWD-Werkzeug programmieren;
+kein Mass-Erase und keine i6X/i6S-Flashanleitung verwenden.
+Pinbelegung mit festgehaltener EdgeTX-Quelle, Bedienung und offene Portierungsarbeiten:
+link:boards/t12/README.adoc[T12-Portierungsstand].
+
 == Experimenteller Modelltransfer: USB oder Raw Serial
 
 Für den jeweiligen Sender mit `cmake --preset i6x` beziehungsweise

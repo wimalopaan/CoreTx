@@ -76,6 +76,12 @@ Eigene Abbilder und CMake-Optionen sind in der
 link:BUILDING_de.adoc[Build-Anleitung] beschrieben.
 Niemals eine i6X-Firmware auf einen i6S übertragen oder umgekehrt.
 
+=== Experimenteller Port für die Jumper T12
+
+Der Port für die *Jumper T12* beginnt mit dem Preset `t12`: eine HF-AUS-Hardwarediagnose
+mit Pinbelegung nach EdgeTX, noch keine betriebsbereite Senderfirmware.
+Siehe link:boards/t12/README.adoc[T12-Portierungsstand und besondere Flashgrenzen].
+
 == Sticks und Trimmungen
 
 Die Quellen `LV`, `LH`, `RV` und `RH` bezeichnen die physische linke beziehungsweise

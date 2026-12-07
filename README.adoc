@@ -68,9 +68,15 @@ link:BUILDING.adoc#coretx-flasher[the CoreTX flasher guide].
 === Download or build firmware separately
 
 If you need a `.bin` file, download the board-specific image from
-https://github.com/wimalopaan/CoreTx/releases[GitHub releases].
+https://github.com/wimalopaan/CoreTx/releases[GitHub Releases].
 For custom images and CMake options, see link:BUILDING.adoc[the build guide].
 Never flash an i6X image on an i6S or vice versa.
+
+=== Experimental Jumper T12 port
+
+The *Jumper T12* port starts with the `t12` preset, an RF-OFF hardware diagnostic
+using EdgeTX's pin assignments, not operational transmitter firmware.
+See link:boards/t12/README.adoc[T12 status and application-only flashing precautions].
 
 == Browser simulator with USB hardware
 

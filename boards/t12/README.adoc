@@ -1,0 +1,92 @@
+= Jumper T12: experimental bring-up
+
+This port targets the *original Jumper T12 / STM32F205xE*, not the T12 MAX,
+RadioMaster TX12, or another similarly named transmitter.
+It is an *RF-OFF hardware diagnostic*, not usable transmitter firmware.
+No hardware verification has been performed yet.
+
+== Source of the hardware assignments
+
+Pin facts and LCD configuration were checked against EdgeTX revision
+`bba5f762bf05b948d2f44b110eba100763b19b59`:
+
+* https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/boards/hw_defs/t12.json[T12 inputs, switches, keys, trims and CPU]
+* https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/targets/taranis/hal.h[Shared power, module, LCD, audio and backlight pins]
+* https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/targets/taranis/CMakeLists.txt[T12 selects PCBX7 and RADIO_FAMILY_JUMPER_T12]
+* https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/targets/taranis/lcd_driver_spi.cpp[LCD initialization and orientation]
+* https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/targets/common/arm/stm32/stm32_switch_driver.cpp[Switch contact polarity]
+* https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/boards/generic_stm32/linker/stm32f20x/layout.ld[512 KiB flash, 128 KiB SRAM, 32 KiB bootloader reservation]
+
+CoreTX uses its own startup, register-level drivers and polled LCD transport;
+no EdgeTX HAL or runtime is linked.
+
+[cols="1,3",options="header"]
+|===
+|Function |Assignment
+|Power hold / button |PD0 high = hold; PD1 active low
+|Internal module |PC6 high = power; USART3 PB10 TX / PB11 RX
+|External module |PD8 high = power; PA7 TIM8_CH1N signal
+|LCD 128x64 |PC10 clock, PC12 data, PC11 A0, PA15 chip select, PD12 reset
+|Backlight / haptic / audio mute |PD13 active low / PB8 active high / PE12 high = mute
+|LH / LV / RV / RH |PA3 ADC3 inverted / PA2 ADC2 / PA0 ADC0 inverted / PA1 ADC1
+|S1 / S2 / battery divider |PB0 ADC8 / PA6 ADC6 / PC0 ADC10
+|EXIT / ENTER / UP / DOWN / LEFT / RIGHT |PD2 / PE10 / PE9 / PE11 / PD7 / PD3, active low
+|T1 decrement / increment |PD15 / PC1, active low
+|T2 decrement / increment |PE6 / PE5, active low
+|T3 decrement / increment |PC3 / PC2, active low
+|T4 decrement / increment |PE3 / PE4, active low
+|SA / SB contacts high, low |PE13, PE7 / PA5, PE15
+|SC / SD contacts high, low |PE0, PD11 / PE2, PE1
+|SG / SH |PE14 / PD14, active low = down
+|===
+
+For three-position switches, both contacts high mean middle; high-contact low
+means down, low-contact low means up. Both contacts low are reported as an error.
+Optional SI/SJ inputs and the internal RTC battery channel are not enabled.
+The battery display is an unscaled raw ADC reading, not a voltage or battery alarm.
+
+== Build and operation
+
+[source,shell]
+----
+cmake --preset t12
+cmake --build --preset t12
+ctest --test-dir build-t12 --output-on-failure
+----
+
+The output is `build-t12/coretx-t12-diagnostic.{elf,bin,hex}`, plus a map and
+resource report. The application starts at *`0x08008000`*, reserves the first
+32 KiB for the existing bootloader and reserves 8 KiB SRAM for the stack.
+The BIN is *application-only*, not an EdgeTX full-flash/update file.
+Do not flash it at `0x08000000`, prepend a dummy bootloader, mass-erase the MCU,
+or use an i6X/i6S flashing procedure. Loading through the EdgeTX SD-card/USB
+updater has not been validated; no compatible updater package is provided.
+
+Before any hardware experiment, back up the complete original flash and all
+model/settings storage, identify the MCU and PCB, remove external RF modules,
+disconnect model power and arrange SWD recovery. Use an address-aware SWD
+programmer with the ELF/HEX application region only, preserving the bootloader
+sectors. Verify the actual erase/write range before programming.
+
+The diagnostic runs on the internal 16 MHz HSI, not the final 120 MHz system
+clock. Both module power enables stay low. Inherited DMA, timers and serial
+peripherals are reset; audio is muted and haptic disabled. No storage driver,
+RF protocol, USB, SD card or model conversion is enabled.
+
+Four pages display raw ADC values, key/trim/contact bitmasks, six uncalibrated
+CoreTX passthrough channels and an LCD grid. Arrow keys / ENTER change pages;
+EXIT returns to ADC. Key order and trim order in the table are the bit order.
+The initial power-on press is ignored; after releasing it, hold the power button
+for two seconds to shut down. ADC or invalid switch/evaluator errors stop the
+diagnostic with an LCD error; remove the battery if shutdown is unavailable.
+Faults also blink the backlight: one pulse for clock startup (before LCD
+initialization), two for an LCD-reported diagnostic error, three for a CPU fault.
+RF remains disabled.
+
+== Remaining port work
+
+Verify power, LCD orientation/contrast, input polarities, ADC ranges and battery
+divider on real T12 hardware first. Then integrate calibrated controls, the normal
+CoreTX menu/application and non-destructive T12 storage. Internal MULTI and
+external module protocols, telemetry, audio, trainer, USB and SD support are not
+implemented. The existing i6X/i6S EEPROM layout must not be assumed for this board.

@@ -1,0 +1,52 @@
+name: T12 experimental RF-OFF diagnostic
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    container: archlinux:base
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install C++26 host and Cortex-M3 toolchains
+        run: |
+          pacman -Syu --noconfirm --needed \
+            arm-none-eabi-gcc arm-none-eabi-newlib gcc cmake git ninja python
+      - uses: actions/checkout@v7
+      - name: Check T12 drivers and native CoreTX evaluation
+        run: |
+          cmake -S . -B build-t12-host -G Ninja
+          cmake --build build-t12-host \
+            --target coretx_t12_diagnostic_tests coretx_tests coretx_controls_tests --parallel 2
+          ctest --test-dir build-t12-host \
+            -R '^(coretx_t12_diagnostic|coretx|coretx_controls)$' --output-on-failure
+      - name: Build RF-OFF application and check bootloader reservation
+        run: |
+          cmake --preset t12
+          cmake --build --preset t12 --parallel 2
+          ctest --test-dir build-t12 --output-on-failure
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coretx-t12-experimental-RF-OFF-diagnostic-NOT-TX-FIRMWARE
+          path: |
+            build-t12/coretx-t12-diagnostic.elf
+            build-t12/coretx-t12-diagnostic.bin
+            build-t12/coretx-t12-diagnostic.hex
+            build-t12/coretx-t12-diagnostic.map
+            build-t12/coretx-t12-diagnostic-resource-report.txt
+            boards/t12/README.adoc
+          if-no-files-found: error

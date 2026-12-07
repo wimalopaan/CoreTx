@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Report linked STM32 memory use and compiler-reported stack frames."""
+"""Report linked memory use and compiler-reported stack frames."""
 
 import argparse
 from pathlib import Path
@@ -19,6 +19,7 @@ def main():
     parser.add_argument("--stack-dir", required=True, type=Path)
     parser.add_argument("--lto", action="store_true")
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--target", default="STM32F072xB / Cortex-M0 / integer-only RC core")
     args = parser.parse_args()
 
     sizes = command(args.size, "--format=berkeley", args.elf).splitlines()[1].split()
@@ -50,7 +51,7 @@ def main():
         raise ValueError("No compiler stack-usage records found")
 
     lines = [
-        "STM32F072xB / Cortex-M0 / integer-only RC core",
+        args.target,
         f"Flash (.text + .data): {flash} / {flash_limit} bytes",
         f"Static RAM (.data + .bss): {ram} / {ram_limit} bytes",
         f"Reserved stack: {stack} bytes",

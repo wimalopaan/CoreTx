@@ -116,6 +116,31 @@ Early startup, ROM DFU and converter firmware still use the fixed board default.
 An inverted hardware circuit can therefore power the module during those stages;
 this menu setting is not a substitute for safe hardware power isolation.
 
+== Jumper T12: experimental port bring-up
+
+The original *Jumper T12 with STM32F205*, not T12 MAX or RadioMaster TX12,
+has an initial standalone *RF-OFF diagnostic*:
+
+[source,shell]
+----
+cmake --preset t12
+cmake --build --preset t12
+----
+
+`build-t12/coretx-t12-diagnostic.{elf,bin,hex}` exercises the LCD, keys, trims,
+switches and analog inputs and displays six uncalibrated CoreTX channels.
+It is *not operational transmitter firmware*; RF and storage access stay disabled.
+It has not been verified on physical hardware.
+
+The application starts at *`0x08008000`*, not `0x08000000`; the first 32 KiB
+remain reserved for the existing bootloader. The BIN is not an EdgeTX full-flash
+or updater image. Back up original flash and model storage, remove RF modules
+and prepare SWD recovery before experimenting. Program only the application
+region using an address-aware SWD tool; do not mass-erase or use the i6X/i6S
+flashing instructions.
+See link:boards/t12/README.adoc[T12 port status] for the pinned EdgeTX pin sources,
+operation and remaining work.
+
 == Experimental model transfer: USB or Raw Serial
 
 Configure with `cmake --preset i6x` or `cmake --preset i6s`, then build as above.

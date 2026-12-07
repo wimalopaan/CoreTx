@@ -47,6 +47,24 @@
       "inherits": "i6x-raw-serial",
       "binaryDir": "${sourceDir}/build-i6s-raw-serial",
       "cacheVariables": { "CORETX_BOARD": "I6S" }
+    },
+    {
+      "name": "t12",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-t12",
+      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi-gcc-m3.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "MinSizeRel",
+        "CORETX_T12_DIAGNOSTIC": "ON",
+        "CORETX_MODUL_TANKMIX": "OFF",
+        "CORETX_A7105": "OFF",
+        "CORETX_CRSF": "OFF",
+        "CORETX_MULTISWITCH": "OFF",
+        "CORETX_BLUETOOTH": "OFF",
+        "CORETX_USB": "OFF",
+        "CORETX_EXTENDED_INPUTS": "OFF",
+        "CORETX_STORAGE_CONVERTER": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -55,7 +73,8 @@
     { "name": "i6x", "configurePreset": "i6x" },
     { "name": "i6s", "configurePreset": "i6s" },
     { "name": "i6x-raw-serial", "configurePreset": "i6x-raw-serial" },
-    { "name": "i6s-raw-serial", "configurePreset": "i6s-raw-serial" }
+    { "name": "i6s-raw-serial", "configurePreset": "i6s-raw-serial" },
+    { "name": "t12", "configurePreset": "t12" }
   ],
   "testPresets": [
     {

@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "platform/stm32f2/registers.hpp"
+
+namespace coretx::stm32f2 {
+
+struct NativeIo {
+    [[nodiscard]] static std::uint32_t read32(const std::uintptr_t address) noexcept {
+        return *reinterpret_cast<volatile std::uint32_t *>(address);
+    }
+    static void write32(const std::uintptr_t address, const std::uint32_t value) noexcept {
+        *reinterpret_cast<volatile std::uint32_t *>(address) = value;
+    }
+
+    static void initialize_timebase() noexcept {
+        write32(registers::systick, 0);
+        write32(registers::systick + 4U, 0xFFFFFF);
+        write32(registers::systick + 8U, 0);
+        write32(registers::systick, 5);
+        previous_ticks_ = read32(registers::systick + 8U);
+        micros_ = remainder_ = 0;
+    }
+
+    // HSI = 16 MHz; poll at least once per 1.048-second SysTick period.
+    [[nodiscard]] static std::uint32_t now_us() noexcept {
+        const auto current = read32(registers::systick + 8U);
+        const auto elapsed = ((previous_ticks_ - current) & 0xFFFFFFU) + remainder_;
+        previous_ticks_ = current;
+        micros_ += elapsed / 16U;
+        remainder_ = elapsed % 16U;
+        return micros_;
+    }
+    static void delay_us(const std::uint32_t delay) noexcept {
+        const auto started = now_us();
+        while ((now_us() - started) < delay) {
+        }
+    }
+
+  private:
+    inline static std::uint32_t previous_ticks_{};
+    inline static std::uint32_t micros_{};
+    inline static std::uint32_t remainder_{};
+};
+
+} // namespace coretx::stm32f2
