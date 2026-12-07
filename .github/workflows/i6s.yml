@@ -28,7 +28,7 @@ jobs:
       - name: Install C++26 ARM toolchain and build tools
         run: |
           pacman -Syu --noconfirm --needed \
-            arm-none-eabi-gcc arm-none-eabi-newlib cmake git ninja python
+            arm-none-eabi-gcc arm-none-eabi-newlib gcc cmake git ninja python
           arm-none-eabi-g++ --version
           cmake --version
 
