@@ -114,8 +114,9 @@ class CrsfState : CrsfRegisters<Assignment> {
     inline static constexpr DurationUs freshness_us{10'000};
     inline static constexpr std::size_t receive_buffer_size = 256;
     inline static constexpr std::size_t receive_budget = coretx::crsf::CRSF_MAX_PACKET_LEN;
+    constexpr void set_power_inverted(const bool inverted) noexcept { power_inverted_ = inverted; }
     constexpr void power_off() noexcept {
-        external_module_off<Io, Assignment>();
+        external_module_off<Io, Assignment>(power_inverted_);
         if (initialized_) {
             stop();
             // Disconnect digital drivers and pull-ups to avoid back-powering the module.
@@ -211,7 +212,7 @@ class CrsfState : CrsfRegisters<Assignment> {
             ready_ = true;
             if (!powered_) {
                 drive<Io>(Assignment::external_module_power,
-                          Assignment::external_module_active_high);
+                          Assignment::external_module_active_high != power_inverted_);
                 powered_ = true;
             }
         }
@@ -504,6 +505,7 @@ class CrsfState : CrsfRegisters<Assignment> {
     CrsfError error_{CrsfError::not_initialized};
     bool initialized_{};
     bool powered_{};
+    bool power_inverted_{};
     bool ready_{};
     bool busy_{};
     bool sent_{};
@@ -519,6 +521,9 @@ template <typename Io, typename Assignment, typename Client> class Crsf {
   public:
     Crsf() = delete;
 
+    static void set_power_inverted(const bool inverted) noexcept {
+        state().set_power_inverted(inverted);
+    }
     static void power_off() noexcept { state().power_off(); }
     static void initialize(const TimestampUs now) noexcept { state().initialize(now); }
     static void next_baud(const TimestampUs now) noexcept { state().next_baud(now); }

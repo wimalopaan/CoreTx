@@ -1384,6 +1384,27 @@ bool rf_ui_interlocks() {
             if (press(Key::ok) != (allowed ? command : fw::MenuCommand::none))
                 return false;
         }
+        if constexpr (fw::features::crsf) {
+            fw::Menu menu{};
+            menu.open();
+            const auto press = [&](const Key key) {
+                return menu.handle(key, store, diagnostics, output);
+            };
+            (void)press(Key::down);
+            (void)press(Key::down);
+            (void)press(Key::ok);
+            for (std::size_t row = 0; row < fw::menu_detail::external_module_polarity_row; ++row)
+                (void)press(Key::down);
+            (void)press(Key::ok);
+            if (menu.editing() != (output == RadioOutput::off))
+                return false;
+            if (menu.editing()) {
+                (void)press(Key::up);
+                if (press(Key::ok) != fw::MenuCommand::external_module_polarity ||
+                    menu.requested_module_positive() == fw::Hardware::external_module_active_high)
+                    return false;
+            }
+        }
         if constexpr (coretx::firmware::features::a7105 || coretx::firmware::features::crsf) {
             fw::Menu menu{};
             menu.open();
@@ -1818,6 +1839,13 @@ bool tank_menu_persistence() {
     press(Key::ok);
     if (store.data().model.tank.enabled || !menu.pending_model_edit())
         return false;
+    coretx::ui::Framebuffer conflict{}, expected{};
+    menu.render(store, diagnostics, RadioOutput::off, conflict, false, true);
+    expected.small_text(0, 58, coretx::ui::tr::tank_conflict);
+    for (int y = 58; y < 64; ++y)
+        for (int x = 0; x < 128; ++x)
+            if (conflict.pixel_at(x, y) != expected.pixel_at(x, y))
+                return false;
     press(Key::cancel);
     press(Key::down);
     press(Key::down);

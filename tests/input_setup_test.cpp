@@ -81,6 +81,7 @@ void journal() {
     CHECK(store.status() == fw::SettingsStatus::saved);
     const auto snapshot = memory;
     InputSetup second = first;
+    second.external_module_inverted = true;
     second.extra_analog = true;
     second.set_digital_mode(0, DigitalInputMode::two_position);
     second.set_digital_mode(1, DigitalInputMode::two_position);
@@ -115,7 +116,7 @@ void journal() {
         checksum.word(storage::crc32(std::span{bytes}.first(124)));
     };
     record[4] = 1;
-    record[89] = record[90] = record[91] = 0xFF;
+    record[89] = record[90] = record[91] = record[92] = 0xFF;
     reseal(record);
     CHECK(fw::input_storage::decode(record).setup == first);
     CHECK(fw::input_storage::decode(record).valid());
@@ -973,7 +974,7 @@ void digital_journal() {
         legacy[4] = static_cast<std::uint8_t>(version);
         legacy[6] = 1;
         legacy[7] = static_cast<std::uint8_t>(version == 2 ? 1 : 0);
-        legacy[89] = legacy[90] = legacy[91] = 0xFF;
+        legacy[89] = legacy[90] = legacy[91] = legacy[92] = 0xFF;
         storage::detail::Writer checksum{std::span{legacy}.last(4)};
         checksum.word(storage::crc32(std::span{legacy}.first(124)));
         const auto old = fw::input_storage::decode(legacy);
@@ -988,7 +989,7 @@ void digital_journal() {
     }
     auto legacy = encoded;
     legacy[4] = 3;
-    legacy[89] = legacy[90] = legacy[91] = 0xFF;
+    legacy[89] = legacy[90] = legacy[91] = legacy[92] = 0xFF;
     const auto reseal = [](auto &bytes) {
         storage::detail::Writer checksum{std::span{bytes}.last(4)};
         checksum.word(storage::crc32(std::span{bytes}.first(124)));
@@ -1001,10 +1002,24 @@ void digital_journal() {
     CHECK(fw::input_storage::decode(legacy).setup == without_bluetooth);
     legacy = encoded;
     legacy[4] = 4;
-    legacy[91] = 0xFF;
+    legacy[91] = legacy[92] = 0xFF;
     reseal(legacy);
     CHECK(fw::input_storage::decode(legacy).valid());
     CHECK(fw::input_storage::decode(legacy).setup == setup);
+    auto inverted = setup;
+    inverted.external_module_inverted = true;
+    auto polarity_record = fw::input_storage::encode(inverted, 20);
+    CHECK(fw::input_storage::decode(polarity_record).valid());
+    CHECK(fw::input_storage::decode(polarity_record).setup == inverted);
+    polarity_record[4] = 5;
+    polarity_record[92] = 0xFF;
+    reseal(polarity_record);
+    CHECK(fw::input_storage::decode(polarity_record).valid());
+    CHECK(fw::input_storage::decode(polarity_record).setup == setup);
+    polarity_record = fw::input_storage::encode(inverted, 20);
+    polarity_record[92] = 2;
+    reseal(polarity_record);
+    CHECK(!fw::input_storage::decode(polarity_record).valid());
     auto bluetooth_inputs = setup;
     bluetooth_inputs.bluetooth_virtual = 0x3F;
     bluetooth_inputs.modes[6] = InputMode::bluetooth;

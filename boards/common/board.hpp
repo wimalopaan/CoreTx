@@ -210,10 +210,11 @@ template <typename Io, typename Assignment = Hardware> struct SenderBoard {
     static void power_off() noexcept {
         if constexpr (!std::is_void_v<RadioTimer>)
             RadioTimer::stop();
-        external_module_off<Io, Hardware>();
         internal_front_end_off<Io, Hardware::radio>();
         if constexpr (!std::is_void_v<ExternalRFModule>)
             ExternalRFModule::power_off();
+        else
+            external_module_off<Io, Hardware>();
         if constexpr (!std::is_void_v<Radio>)
             Radio::power_off();
     }

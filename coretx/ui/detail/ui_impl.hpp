@@ -3,6 +3,7 @@
 
 #include "coretx/ui/detail/font_6x10.hpp"
 #include "coretx/ui/detail/micro_font.hpp"
+#include "coretx/ui/translation.hpp"
 #include "coretx/ui/ui.hpp"
 
 #include <algorithm>
@@ -63,6 +64,21 @@ struct ActionResult {
 };
 
 #if CORETX_MODUL_TANKMIX
+constexpr const char *tank_error_message(const ErrorCode error) noexcept {
+    switch (error) {
+    case ErrorCode::tank_conflict:
+        return tr::tank_conflict;
+    case ErrorCode::tank_settings:
+        return tr::tank_settings_invalid;
+    case ErrorCode::capacity:
+        return tr::tank_capacity;
+    case ErrorCode::curve_capacity:
+        return tr::tank_curve_capacity;
+    default:
+        return error_message(error);
+    }
+}
+
 constexpr std::string_view tank_label(const MixRole role) noexcept {
     return role == MixRole::tank_drive     ? "TANK DRIVE"
            : role == MixRole::tank_forward ? "TANK FWD"
@@ -1072,7 +1088,7 @@ constexpr void Interface::commit_edit(Model &model) noexcept {
     if (page_ == Page::tank) {
         const bool changed = tank_draft_ != model.tank;
         const auto status = configure_tank(model, tank_draft_);
-        notice_ = status ? nullptr : error_message(status.code);
+        notice_ = status ? nullptr : detail::tank_error_message(status.code);
         if (!status)
             return;
         model_changed_ = model_changed_ || changed;

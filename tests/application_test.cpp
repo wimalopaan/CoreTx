@@ -61,6 +61,7 @@ struct Context {
     unsigned radio_initializations{};
     unsigned radio_calls{};
     bool powered{};
+    bool module_power_inverted{};
     bool internal_active{};
     bool internal_binding{};
     bool power_button{};
@@ -388,6 +389,9 @@ template <typename Test> struct Memory {
 };
 
 template <typename Test> struct ExternalRFModule {
+    static void set_power_inverted(const bool inverted) {
+        Test::context.module_power_inverted = inverted;
+    }
     static void power_off() {
         auto &c = Test::context;
         c.powered = false;
@@ -3067,6 +3071,45 @@ bool trim_application() {
     return true;
 }
 
+bool external_module_polarity() {
+    if constexpr (!fw::features::crsf)
+        return true;
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
+    Test::reset();
+    auto &c = Test::context;
+    c.probe_state = fw::StorageProbeState::found;
+    c.eeprom.fill(0xFF);
+    c.adc_event = fw::ScanEvent::complete;
+    c.samples.fill(2048);
+    fw::Application<Test::Board> app{};
+    (void)app.initialize();
+    settle_menu(app, c);
+    open_sender_setup(app, c);
+    for (std::size_t row = 0; row < fw::menu_detail::external_module_polarity_row; ++row)
+        press_key(app, c, Key::down);
+    press_key(app, c, Key::ok);
+    press_key(app, c, Key::up);
+    if (c.module_power_inverted || app.diagnostics().input_setup().external_module_inverted)
+        return false;
+    press_key(app, c, Key::ok);
+    settle_menu(app, c);
+    if (!c.module_power_inverted || !app.diagnostics().input_setup().external_module_inverted ||
+        c.powered)
+        return false;
+    struct RebootScenario {};
+    using Reboot = coretx::test::FakeApplication<RebootScenario, Context, SenderBoard>;
+    Reboot::reset();
+    auto &reboot = Reboot::context;
+    reboot.probe_state = fw::StorageProbeState::found;
+    reboot.eeprom = c.eeprom;
+    fw::Application<Reboot::Board> restored{};
+    (void)restored.initialize();
+    settle_menu(restored, reboot);
+    return reboot.module_power_inverted &&
+           restored.diagnostics().input_setup().external_module_inverted && !reboot.powered;
+}
+
 bool external_module_inputs() {
     if constexpr (!fw::features::i6s || !fw::features::extended_inputs || !fw::features::crsf)
         return true;
@@ -3733,6 +3776,7 @@ int main() {
     RUN(shared_touch_menus());
     RUN(setup_controls());
     RUN(external_module_inputs());
+    RUN(external_module_polarity());
     RUN(safe_power_off());
     RUN(power_off_during_load());
     RUN(multiswitch_dashboard<SenderBoard>());

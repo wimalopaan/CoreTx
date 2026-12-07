@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "coretx/ui/translation.hpp"
 #include "coretx/ui/ui.hpp"
 
 #include <cstdio>
@@ -983,6 +984,7 @@ void tank_mixer() {
     press(ui, model, controls, Key::right);
     press(ui, model, controls, Key::enter);
     check(!model.tank.enabled && ui.editing() && ui.notice() != nullptr &&
+              std::string_view{ui.notice()} == coretx::ui::tr::tank_conflict &&
               (model.mixes.size() == 8),
           "tank activation reports occupied channels without changing model");
     press(ui, model, controls, Key::back);

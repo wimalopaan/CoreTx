@@ -102,7 +102,9 @@ input/mixer/output arithmetic rather than these board-specific decoders.
   match and evaluate to zero. States start off and are not persisted. Button
   conditions cannot use M switches, even indirectly through logical switches.
 * The tank mixer owns six normal mixer lines on two exclusively reserved
-  channels. Internal module roles activate the forward/reverse steering lines,
+  channels. Select unused output channels before enabling it, or explicitly remove
+  their existing manual mixer lines; enabling never overwrites those lines.
+  Internal module roles activate the forward/reverse steering lines,
   independently of user logical switches. Hysteresis uses the processed drive
   input with strict symmetric thresholds and retains direction within the band;
   startup defaults to forward. This module is a CoreTX extension, not part of

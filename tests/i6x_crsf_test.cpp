@@ -41,6 +41,7 @@ struct Registers {
     bool copy_uart_error{};
     bool acknowledge{true};
     bool gate_glitch{};
+    bool power_on_high{power_on_level};
 
     constexpr void barrier() noexcept {}
     constexpr std::uint32_t now_us() noexcept {
@@ -111,7 +112,7 @@ struct Registers {
             output = (output | (value & 0xFFFFU)) & ~(value >> 16);
         } else if (address == (power_pin.port + offsetof(GPIO_TypeDef, MODER))) {
             if (((cell(power_pin.port + offsetof(GPIO_TypeDef, ODR)) & (1U << power_pin.index)) !=
-                 0) == power_on_level) {
+                 0) == power_on_high) {
                 gate_glitch = true;
             }
         } else if (address == reg::cr1) {
@@ -1070,6 +1071,35 @@ bool consecutive_maximum_frames() {
     return true;
 }
 
+bool power_polarity() {
+    struct Scenario {};
+    using Test = coretx::test::RegisterFixture<Scenario, Registers>;
+    using Driver = hw::Crsf<Test::Io, hw::Hardware, hw::CrsfClient>;
+    for (const bool inverted : {false, true}) {
+        Test::reset_registers();
+        auto &io = Test::registers;
+        io.power_on_high = power_on_level != inverted;
+        const auto enabled = [&] {
+            return ((io.cell(power_pin.port + offsetof(GPIO_TypeDef, ODR)) &
+                     (1U << power_pin.index)) != 0) == io.power_on_high;
+        };
+        Driver::set_power_inverted(inverted);
+        for (const auto now : {1000U, 2000U}) {
+            Driver::initialize(coretx::TimestampUs{now});
+            if (Driver::powered() || enabled() || io.gate_glitch)
+                return false;
+            if (Driver::service(coretx::TimestampUs{now + 1}, {}, false,
+                                coretx::TimestampUs{now}) != hw::CrsfError::none ||
+                !Driver::powered() || !enabled())
+                return false;
+            Driver::power_off();
+            if (Driver::powered() || enabled() || io.gate_glitch)
+                return false;
+        }
+    }
+    return true;
+}
+
 bool lazy_state_lifecycle() {
     struct Scenario {};
     using Test = coretx::test::RegisterFixture<Scenario, Registers>;
@@ -1111,7 +1141,7 @@ int main() {
         !wiring_and_baudrates() || !cooperative_transmission() || !configuration_arbitration() ||
         !multiswitch_arbitration() || !transmission_faults() || !receive_error_rate() ||
         !pipeline_gating() || !crsf_rendering() || !consecutive_maximum_frames() ||
-        !lazy_state_lifecycle()) {
+        !lazy_state_lifecycle() || !power_polarity()) {
         std::fputs("FAIL: i6X CRSF checks\n", stderr);
         return EXIT_FAILURE;
     }

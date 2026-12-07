@@ -714,6 +714,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         telemetry_.clear(telemetry::Source::crsf);
         if constexpr (has_external_rf) {
             crsf_.close();
+            ExternalRFModule::set_power_inverted(
+                diagnostics_.input_setup().external_module_inverted);
             ExternalRFModule::power_off();
         }
         if constexpr (has_internal_rf) {
@@ -921,18 +923,29 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                                                                      : coretx::ui::tr::bad_request;
             break;
         }
-        case MenuCommand::external_module: {
+        case MenuCommand::external_module:
+        case MenuCommand::external_module_polarity: {
             auto setup = diagnostics_.input_setup();
-            setup.external_module = !setup.external_module;
-            if (diagnostics_.phase() != CalibrationPhase::idle)
+            const bool polarity = command == MenuCommand::external_module_polarity;
+            if (polarity)
+                setup.external_module_inverted =
+                    Hardware::external_module_active_high != menu_.requested_module_positive();
+            else
+                setup.external_module = !setup.external_module;
+            if (polarity && output_ != RadioOutput::off)
+                radio_message_ = coretx::ui::tr::menu_rf_off;
+            else if (diagnostics_.phase() != CalibrationPhase::idle)
                 radio_message_ = coretx::ui::tr::bad_request;
             else if (!storage_.input.save(setup))
                 radio_message_ = storage_.input.message() != nullptr ? storage_.input.message()
                                                                      : coretx::ui::tr::bad_request;
             else if (!diagnostics_.set_input_setup(setup))
                 radio_message_ = coretx::ui::tr::bad_request;
-            else
+            else {
                 apply_inputs();
+                if (polarity)
+                    select_output(RadioOutput::off, now);
+            }
             break;
         }
         case MenuCommand::bluetooth:

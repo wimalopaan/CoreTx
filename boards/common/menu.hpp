@@ -23,6 +23,7 @@ enum class MenuCommand : std::uint8_t {
     input_setup,
     trim_beep,
     external_module,
+    external_module_polarity,
     bluetooth,
     bluetooth_baud,
     initialize_models
@@ -52,7 +53,9 @@ enum class MenuScreen : std::uint8_t {
 namespace menu_detail {
 inline constexpr std::size_t trim_beep_row = features::crsf ? 3U : 2U;
 inline constexpr std::size_t external_module_row = trim_beep_row + 1;
-inline constexpr std::size_t bluetooth_row = external_module_row + 1;
+inline constexpr std::size_t external_module_polarity_row = external_module_row + 1;
+inline constexpr std::size_t bluetooth_row =
+    external_module_polarity_row + (features::crsf ? 1U : 0U);
 inline constexpr std::size_t bluetooth_baud_row = bluetooth_row + 1;
 inline constexpr std::size_t multiswitch_row = 6;
 inline constexpr std::size_t crsf_dashboard_row =
@@ -184,6 +187,9 @@ class Menu {
     }
     [[nodiscard]] constexpr std::uint8_t requested_baud() const noexcept {
         return static_cast<std::uint8_t>(draft_value_);
+    }
+    [[nodiscard]] constexpr bool requested_module_positive() const noexcept {
+        return draft_value_ != 0;
     }
     constexpr void open() noexcept {
         screen_ = MenuScreen::root;
@@ -401,6 +407,13 @@ class Menu {
                 if (output == RadioOutput::external)
                     return {};
                 toggle(tr::menu_external_module, diagnostics.input_setup().external_module);
+            } else if (features::crsf && selected_ == menu_detail::external_module_polarity_row) {
+                if (output != RadioOutput::off)
+                    return {};
+                field.label = tr::menu_external_module_polarity;
+                choices(std::array<std::string_view, 2>{"NEG", "POS"});
+                field.value = Hardware::external_module_active_high !=
+                              diagnostics.input_setup().external_module_inverted;
             } else if (features::bluetooth && selected_ == menu_detail::bluetooth_row)
                 toggle(tr::menu_bluetooth, diagnostics.input_setup().bluetooth);
             else if (features::bluetooth && selected_ == menu_detail::bluetooth_baud_row) {
@@ -893,9 +906,10 @@ class Menu {
                                             (selected_ == menu_detail::bluetooth_baud_row);
                 const auto maximum = bluetooth_baud
                                          ? static_cast<int>(bluetooth_baudrates.size() - 1)
-                                     : rf_field(selected_) == 0 ? 2
-                                     : rf_field(selected_) == 1 ? 1
-                                                                : 7;
+                                     : screen_ == MenuScreen::radio ? 1
+                                     : rf_field(selected_) == 0     ? 2
+                                     : rf_field(selected_) == 1     ? 1
+                                                                    : 7;
                 const int minimum = 0;
                 draft_value_ += key == Key::up ? 1 : -1;
                 if (draft_value_ < minimum)
@@ -916,6 +930,13 @@ class Menu {
                 if (screen_ == MenuScreen::radio) {
                     if (features::bluetooth && (selected_ == menu_detail::bluetooth_baud_row))
                         return MenuCommand::bluetooth_baud;
+                    if (features::crsf &&
+                        (selected_ == menu_detail::external_module_polarity_row)) {
+                        if (output != RadioOutput::off)
+                            notice_ = coretx::ui::tr::menu_rf_off;
+                        else
+                            return MenuCommand::external_module_polarity;
+                    }
                     return {};
                 }
                 return rf_field(selected_) == 0   ? MenuCommand::output
@@ -1008,6 +1029,16 @@ class Menu {
                         break;
                     }
                     return MenuCommand::external_module;
+                }
+                if (features::crsf && (selected_ == menu_detail::external_module_polarity_row)) {
+                    if (output != RadioOutput::off) {
+                        notice_ = coretx::ui::tr::menu_rf_off;
+                        break;
+                    }
+                    draft_value_ = Hardware::external_module_active_high !=
+                                   diagnostics.input_setup().external_module_inverted;
+                    editing_ = true;
+                    break;
                 }
                 if (features::bluetooth && (selected_ == menu_detail::bluetooth_row))
                     return MenuCommand::bluetooth;
@@ -1232,9 +1263,11 @@ class Menu {
                             : i == 1                                ? tr::menu_input_setup
                             : i == menu_detail::trim_beep_row       ? tr::menu_trim_beep
                             : i == menu_detail::external_module_row ? tr::menu_external_module
-                            : i == menu_detail::bluetooth_row       ? tr::menu_bluetooth
-                            : i == menu_detail::bluetooth_baud_row  ? tr::menu_bluetooth_baud
-                                                                    : tr::menu_crsf_config;
+                            : features::crsf && i == menu_detail::external_module_polarity_row
+                                ? tr::menu_external_module_polarity
+                            : i == menu_detail::bluetooth_row      ? tr::menu_bluetooth
+                            : i == menu_detail::bluetooth_baud_row ? tr::menu_bluetooth_baud
+                                                                   : tr::menu_crsf_config;
                 else if (screen_ == MenuScreen::model_actions) {
                     constexpr std::array labels{tr::menu_select, tr::menu_new,
                                                 tr::menu_copy,   tr::menu_rename,
@@ -1276,6 +1309,15 @@ class Menu {
                                            ? static_cast<std::size_t>(draft_value_)
                                            : diagnostics.input_setup().bluetooth_baud;
                     display.unsigned_number(127, y, bluetooth_baudrates[index], ink);
+                }
+                if (features::crsf && (screen_ == MenuScreen::radio) &&
+                    (i == menu_detail::external_module_polarity_row)) {
+                    const bool positive =
+                        editing_ && selected_ == i
+                            ? draft_value_ != 0
+                            : Hardware::external_module_active_high !=
+                                  diagnostics.input_setup().external_module_inverted;
+                    display.text(109, y, positive ? "POS" : "NEG", ink);
                 }
                 if ((screen_ == MenuScreen::setup) && features::crsf &&
                     (i == menu_detail::crsf_dashboard_row)) {
@@ -1325,7 +1367,10 @@ class Menu {
                                           ? store.entries()[model_slot_].name.data()
                                           : tr::menu_empty)
                                    : store.data().name.data());
-        if (touch && (notice_ == nullptr) && !store.busy() && store.editable()) {
+        const auto notice = notice_ != nullptr              ? notice_
+                            : screen_ == MenuScreen::editor ? editor_.notice()
+                                                            : nullptr;
+        if (touch && (notice == nullptr) && !store.busy() && store.editable()) {
             display.small_text_centered(0, menu_detail::footer_split, 58, tr::touch_select_ok);
             display.small_text_centered(menu_detail::footer_split,
                                         coretx::ui::Framebuffer::width - menu_detail::footer_split,
@@ -1333,12 +1378,12 @@ class Menu {
         } else
             display.small_text(
                 0, 58,
-                notice_ != nullptr                  ? notice_
+                notice != nullptr                   ? notice
                 : store.busy() || !store.editable() ? store.message()
 #if CORETX_MODUL_TANKMIX
                 : managed ? tr::tank_readonly
                 : (screen_ == MenuScreen::editor) && (editor_.page() == coretx::ui::Page::tank)
-                    ? (editor_.notice() ? editor_.notice() : tr::tank_disable_help)
+                    ? tr::tank_disable_help
 #endif
                 : screen_ == MenuScreen::rename ? tr::menu_name_help
                 : (screen_ == MenuScreen::multiswitch_button) && editing_ && (selected_ == 0)
@@ -1564,7 +1609,7 @@ class Menu {
     [[nodiscard]] constexpr std::size_t row_count() const noexcept {
         return screen_ == MenuScreen::root ? 3
                : screen_ == MenuScreen::radio
-                   ? menu_detail::external_module_row + 1 + (features::bluetooth ? 2U : 0U)
+                   ? menu_detail::bluetooth_row + (features::bluetooth ? 2U : 0U)
                : screen_ == MenuScreen::models ? models::count
                : screen_ == MenuScreen::setup  ? menu_detail::curves_row + 1 + CORETX_MODUL_TANKMIX
                : screen_ == MenuScreen::curves ? curve_count

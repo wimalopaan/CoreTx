@@ -228,6 +228,7 @@ class Internal {
 };
 
 struct External {
+    static void set_power_inverted(bool) {}
     static void power_off() {
         active_ = valid_ = false;
         pages_ = nullptr;

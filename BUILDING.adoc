@@ -70,6 +70,18 @@ the center positions, move all controls through their full ranges, then confirm
 again. The right rear button cancels; automatic entry is not repeated until
 the next boot. Normal startup is unchanged when valid calibration is stored.
 
+Under *Radio setup -> Module power*, `POS` enables the external module with HIGH,
+`NEG` with LOW. Changes require RF OFF. Defaults remain i6X PC13 = NEG and
+i6S PF6 = POS. This sender-wide setting uses input journal format 6; existing
+formats 1 through 5 retain the board default. The model format is unchanged.
+Restore backed-up transmitter settings before downgrading to older firmware,
+which cannot read the new input format.
+
+The saved polarity takes effect only after transmitter settings have loaded.
+Early startup, ROM DFU and converter firmware still use the fixed board default.
+An inverted hardware circuit can therefore power the module during those stages;
+this menu setting is not a substitute for safe hardware power isolation.
+
 == Experimental model transfer: USB or Raw Serial
 
 Configure with `cmake --preset i6x` or `cmake --preset i6s`, then build as above.

@@ -41,6 +41,7 @@ inline constexpr std::array<std::string_view, virtual_analog_count> virtual_anal
 struct InputSetup {
     bool extra_analog{};
     bool external_module{true};
+    bool external_module_inverted{};
     bool bluetooth{};
     std::uint8_t bluetooth_baud{};
     std::uint8_t bluetooth_virtual{};

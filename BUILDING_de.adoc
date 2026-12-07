@@ -72,6 +72,20 @@ bewegen und erneut bestätigen. Die rechte Rücktaste bricht ab; der Dialog öff
 sich dann erst beim nächsten Start wieder automatisch. Mit gültiger gespeicherter
 Kalibrierung bleibt der normale Start unverändert.
 
+Unter *Radio-Setup -> Modul-Power* wählt `POS` HIGH zum Einschalten des externen
+Moduls, `NEG` LOW. Änderungen sind nur bei HF AUS möglich. Die bisherigen
+Vorgaben bleiben erhalten: i6X PC13 = NEG, i6S PF6 = POS.
+Die Einstellung wird senderweit im Eingangs-Journal gespeichert (Format 6);
+bisherige Formate 1 bis 5 werden mit der bisherigen Board-Polarität geladen.
+Das Modelldatenformat bleibt unverändert. Vor einem Downgrade auf ältere Firmware
+die gesicherten Senderdaten wiederherstellen, da diese das neue Eingangsformat
+nicht lesen kann.
+
+Die gespeicherte Polarität wirkt erst nach dem Laden der Senderdaten.
+Beim frühen Start sowie im ROM-DFU- und Konverterbetrieb gilt weiterhin die feste
+Board-Vorgabe. Eine abweichende Beschaltung kann das Modul dabei einschalten;
+die Menüeinstellung ersetzt keine sichere Hardware-Abschaltung.
+
 == Experimenteller Modelltransfer: USB oder Raw Serial
 
 Für den jeweiligen Sender mit `cmake --preset i6x` beziehungsweise

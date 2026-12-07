@@ -12,7 +12,7 @@ namespace input_storage {
 
 inline constexpr std::uint16_t base_address = 14784;
 inline constexpr std::size_t record_size = 128;
-inline constexpr std::uint8_t format_version = 5;
+inline constexpr std::uint8_t format_version = 6;
 inline constexpr std::uint32_t magic = 0x31504E49; // Little-endian "INP1".
 using Record = std::array<std::uint8_t, record_size>;
 static_assert((base_address >= 14720) && ((base_address + (2 * record_size)) <= 16384));
@@ -46,6 +46,7 @@ struct Decoded {
     writer.field(static_cast<std::uint8_t>(setup.bluetooth));
     writer.field(setup.bluetooth_baud);
     writer.field(setup.bluetooth_virtual);
+    writer.field(static_cast<std::uint8_t>(setup.external_module_inverted));
     coretx::storage::detail::Writer checksum{std::span{bytes}.last(4)};
     checksum.word(coretx::storage::crc32(std::span{bytes}.first(record_size - 4)));
     return bytes;
@@ -98,6 +99,13 @@ struct Decoded {
     }
     if (version >= 5)
         reader.field(decoded.setup.bluetooth_virtual);
+    if (version >= 6) {
+        std::uint8_t inverted{};
+        reader.field(inverted);
+        if (inverted > 1)
+            return decoded;
+        decoded.setup.external_module_inverted = inverted != 0;
+    }
     if ((version < 5) &&
         std::any_of(decoded.setup.modes.begin(), decoded.setup.modes.end(),
                     [](const auto mode) { return mode > InputMode::six_position; }))
