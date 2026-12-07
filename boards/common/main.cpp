@@ -2,9 +2,13 @@
 #include "boards/common/application.hpp"
 #include "boards/common/board.hpp"
 #include "platform/stm32f072/mmio.hpp"
-#ifdef CORETX_USB
+#ifdef CORETX_MODEL_TRANSFER
 #include "boards/common/usb_session.hpp"
+#ifdef CORETX_RAW_SERIAL
+#include "platform/stm32f072/raw_serial.hpp"
+#else
 #include "platform/stm32f072/usb/device.hpp"
+#endif
 #endif
 
 #include <optional>
@@ -22,8 +26,13 @@ using Sender = hw::Application<Board, Board::Input>;
 
 // Construct in place in main, after startup hardware initialization.
 constinit std::optional<Sender> application_storage{};
-#ifdef CORETX_USB
-constinit hw::usb::Session<hw::usb::Link> usb_session{};
+#ifdef CORETX_MODEL_TRANSFER
+#ifdef CORETX_RAW_SERIAL
+namespace transport = hw::raw_serial;
+#else
+namespace transport = hw::usb;
+#endif
+constinit hw::usb::Session<transport::Link> model_session{};
 #endif
 
 [[noreturn]] void halt(const std::uint8_t failure = 0x80) noexcept {
@@ -51,14 +60,14 @@ extern "C" [[noreturn]] int main() noexcept {
     if (Board::Watchdog::start_runtime(Board::now_us()) != hw::WatchdogError::none) {
         halt();
     }
-#ifdef CORETX_USB
-    if (!hw::usb::initialize())
+#ifdef CORETX_MODEL_TRANSFER
+    if (!transport::initialize())
         halt();
 #endif
     for (;;) {
-#ifdef CORETX_USB
-        hw::usb::service();
-        usb_session.service(application, Board::now_us());
+#ifdef CORETX_MODEL_TRANSFER
+        transport::service();
+        model_session.service(application, Board::now_us());
 #endif
         if (application.service(Board::now_us()) == hw::ApplicationState::fatal) {
             halt(static_cast<std::uint8_t>(0x80U | static_cast<unsigned>(application.failure())));

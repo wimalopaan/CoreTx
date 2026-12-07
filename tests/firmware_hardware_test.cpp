@@ -3,6 +3,7 @@
 #include "boards/i6s/power.hpp"
 #include "platform/stm32f072/bluetooth.hpp"
 #include "platform/stm32f072/measurements.hpp"
+#include "platform/stm32f072/raw_serial.hpp"
 #include "static_fixture.hpp"
 
 #include <array>
@@ -943,9 +944,114 @@ template <typename Assignment> bool bluetooth_transport() {
     return !service() && driver.error() == Error::timeout;
 }
 
+using coretx::firmware::raw_serial::Uart;
+
+bool serial_receive() {
+    constexpr std::array<std::uint8_t, 6> bytes{0, 0xFF, 0x55, 0xAA, 0x80, 1};
+    for (const unsigned bit_length : {62U, 64U, 66U}) {
+        for (unsigned phase = 1; phase <= 8; ++phase) {
+            Uart uart{};
+            for (unsigned time = 0; time < phase + (bytes.size() * 10U + 2U) * bit_length;
+                 time += 8) {
+                bool level = true;
+                if (time >= phase) {
+                    const auto bit = (time - phase) / bit_length;
+                    if (bit < bytes.size() * 10U) {
+                        const auto word = 0x200U | (unsigned{bytes[bit / 10U]} << 1U);
+                        level = ((word >> (bit % 10U)) & 1U) != 0;
+                    }
+                }
+                (void)uart.tick(level);
+            }
+            std::array<std::uint8_t, bytes.size()> received{};
+            if (uart.take_error() || uart.read(received) != bytes.size() || received != bytes)
+                return false;
+        }
+    }
+    return true;
+}
+
+bool serial_transmit() {
+    Uart uart{};
+    constexpr std::array<std::uint8_t, 2> bytes{0xA6, 0};
+    if (uart.write(bytes) != bytes.size())
+        return false;
+    for (const auto byte : bytes) {
+        const auto word = 0x200U | (unsigned{byte} << 1U);
+        for (unsigned bit = 0; bit < 10; ++bit)
+            for (unsigned tick = 0; tick < Uart::samples_per_bit; ++tick)
+                if (uart.tick(true) != (((word >> bit) & 1U) != 0))
+                    return false;
+    }
+    return uart.tick(true) && !uart.take_error();
+}
+
+bool serial_errors() {
+    Uart uart{};
+    const auto level = [&](const bool high, const unsigned ticks) {
+        for (unsigned tick = 0; tick < ticks; ++tick)
+            (void)uart.tick(high);
+    };
+    const auto byte = [&](const std::uint8_t value) {
+        level(false, 8);
+        for (unsigned bit = 0; bit < 8; ++bit)
+            level(((unsigned{value} >> bit) & 1U) != 0, 8);
+        level(true, 8);
+    };
+    level(true, 8);
+    level(false, 1);
+    level(true, 80);
+    std::array<std::uint8_t, 64> received{};
+    if (uart.take_error() || uart.read(received) != 0)
+        return false;
+    level(false, 100);
+    if (!uart.take_error())
+        return false;
+    level(false, 200);
+    if (uart.take_error())
+        return false;
+    level(true, 8);
+    byte(0x5A);
+    if (uart.take_error() || uart.read(received) != 1 || received[0] != 0x5A)
+        return false;
+    for (unsigned i = 0; i < 64; ++i)
+        byte(static_cast<std::uint8_t>(i));
+    if (!uart.take_error() || uart.read(received) != 0 || uart.take_error())
+        return false;
+    level(true, 8);
+    byte(0xC3);
+    return !uart.take_error() && uart.read(received) == 1 && received[0] == 0xC3;
+}
+
+bool serial_full_duplex() {
+    Uart left{}, right{};
+    std::array<std::uint8_t, 256> bytes{}, left_rx{}, right_rx{};
+    for (std::size_t i = 0; i < bytes.size(); ++i)
+        bytes[i] = static_cast<std::uint8_t>(i);
+    bool left_tx = true, right_tx = true;
+    std::size_t left_sent{}, right_sent{}, left_count{}, right_count{};
+    for (unsigned tick = 0; tick < 22'000; ++tick) {
+        if ((tick % 100U) == 0) {
+            left_sent += left.write(std::span{bytes}.subspan(left_sent));
+            right_sent += right.write(std::span{bytes}.subspan(right_sent));
+            left_count += left.read(std::span{left_rx}.subspan(left_count));
+            right_count += right.read(std::span{right_rx}.subspan(right_count));
+        }
+        const auto previous_left = left_tx;
+        left_tx = left.tick(right_tx);
+        right_tx = right.tick(previous_left);
+    }
+    return !left.take_error() && !right.take_error() && left_count == bytes.size() &&
+           right_count == bytes.size() && left_rx == bytes && right_rx == bytes;
+}
+
 } // namespace
 
 int main() {
+    if (!serial_receive() || !serial_transmit() || !serial_errors() || !serial_full_duplex()) {
+        std::fputs("FAIL: raw serial timing/buffering/error checks\n", stderr);
+        return EXIT_FAILURE;
+    }
     if (!bluetooth_transport<coretx::firmware::i6x::Hardware>() ||
         !bluetooth_transport<coretx::firmware::i6s::Hardware>()) {
         std::fputs("FAIL: Bluetooth UART transport checks\n", stderr);

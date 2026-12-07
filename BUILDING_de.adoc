@@ -64,16 +64,64 @@ höherem Ressourcenbedarf. `touch-diagnostic` ist ein eigenständiger Touchtest 
 HF- oder EEPROM-Zugriffe. `measurement` ist Messfirmware, nicht die normale
 Senderanwendung. Diese Abbilder nicht mit der normalen Betriebsfirmware verwechseln.
 
-== Experimenteller USB-Modelltransfer
+== Experimenteller Modelltransfer: USB oder Raw Serial
 
-Für den jeweiligen Sender mit `cmake --preset i6x -DCORETX_USB=ON` beziehungsweise
-`cmake --preset i6s -DCORETX_USB=ON` konfigurieren und wie oben bauen. Die Option
-ist standardmäßig aus und gilt nur für die STM32-Betriebsfirmware, nicht für das
-separate Konverterabbild. Sie lädt TinyUSB 0.18.0; bei Weitergabe des USB-Builds
+Für den jeweiligen Sender mit `cmake --preset i6x` beziehungsweise
+`cmake --preset i6s` konfigurieren und wie oben bauen. `CORETX_USB` ist bei neuen
+STM32-Sender-Builds standardmäßig eingeschaltet; Host- und Web-Builds lassen USB
+aus. Bestehende CMake-Cachewerte bleiben erhalten; bei Bedarf ausdrücklich
+`-DCORETX_USB=ON` setzen. Die Option gilt nur für die Betriebsfirmware, nicht für
+das separate Konverterabbild. Sie lädt TinyUSB 0.18.0; bei Weitergabe des USB-Builds
 ist dessen MIT-Lizenz in link:COPYING.TinyUSB[COPYING.TinyUSB] beizulegen.
 Die verwendete USB-Kennung `CAFE:4001` ist eine experimentelle TinyUSB-Testkennung,
 keine Produktionskennung. Die USB-Anbindung wurde noch nicht an einem echten Sender
 verifiziert.
+
+Alternativ verwenden die Presets `i6x-raw-serial` und `i6s-raw-serial`
+`CORETX_RAW_SERIAL=ON` und `CORETX_USB=OFF`, zum Beispiel:
+
+[source,sh]
+----
+cmake --preset i6x-raw-serial
+cmake --build --preset i6x-raw-serial
+----
+
+Raw Serial ersetzt nur den Transport durch eine Software-UART mit *300 Baud,
+8 Datenbits, keiner Parität und einem Stoppbit* (nicht invertiert, keine
+Flusssteuerung). Ein SysTick-Interrupt tastet achtmal pro Bit ab; die Main-Loop
+bleibt während der Übertragung aktiv. Die USB- und Raw-Serial-Optionen schließen
+sich aus. Raw Serial ist standardmäßig aus; das Speicherformat bleibt unverändert.
+
+*Kein normales USB-Kabel zwischen PC und laufender Raw-Serial-Firmware verwenden.*
+Benötigt wird ein speziell verdrahtetes Kabel mit einem USB-UART-Adapter mit
+*3,3-V-Logikpegeln*, nicht RS-232 oder 5-V-TTL:
+
+[cols="1,2",options="header"]
+|===
+|Adapter |Senderbuchse
+|TX |D− / PA11 (Sender-RX)
+|RX |D+ / PA12 (Sender-TX)
+|GND |GND
+|Versorgung / 5 V / 3,3 V |Nicht anschließen; VBUS bleibt frei.
+|===
+
+Den Sender über seine Batterien versorgen. Die tatsächliche Leiterplatten-
+beschaltung und Leitungszuordnung vor Anschluss prüfen; nicht auf Kabelfarben
+verlassen. Nur spannungslos verdrahten und den Adapter nicht am ausgeschalteten
+Sender belassen: dessen TX-Leitung kann den MCU über Eingangsschutzdioden speisen.
+Raw Serial und seine elektrischen Signalpegel sind noch nicht auf echter
+i6X-/i6S-Hardware verifiziert.
+
+Im Browser als Verbindung *Raw Serial (300 Baud, Spezialkabel)* auswählen.
+Ein Modelltransfer dauert ungefähr 40–50 Sekunden zuzüglich Bestätigung und
+Speichern. Baudrate und Protokoll sind fest; für USB CDC bleibt *USB CDC* gewählt.
+Eine UART erkennt das Abziehen des Adapters nicht: ein abgebrochener Transfer
+wird spätestens über das Inaktivitätslimit verworfen. Vor einem erneuten Versuch
+den Abschluss beziehungsweise Abbruch am Sender abwarten.
+Framing- und Empfangspufferfehler brechen die Sitzung mit Transferfehler `11` ab.
+Der ROM-DFU-Bootloader bleibt unverändert und verbraucht keinen Anwendungsflash:
+Zum Flashen in ROM-DFU starten und erst dann das normale USB-Datenkabel verwenden.
+Das UART-Spezialkabel ist nicht zum DFU-Flashen geeignet.
 
 Vorher das externe EEPROM sichern. Im Browser-Simulator den Expertenmodus öffnen;
 ein Browser mit Web Serial und sicherem Kontext (HTTPS oder localhost) ist nötig.
@@ -88,7 +136,7 @@ erhalten; HF bleibt aus. Nur aktuelle native CoreTX-Modelldatensätze werden
 akzeptiert, keine anderen Speicherformate. Vor erneutem HF-Betrieb das Modell und
 seine Empfängerzuordnung prüfen.
 
-Das binäre CDC-Protokoll verwendet `CT`, Version `1`, Typ und eine 16-Bit-Länge
+Das gemeinsame binäre Protokoll verwendet `CT`, Version `1`, Typ und eine 16-Bit-Länge
 in Little Endian, danach höchstens 34 Nutzdatenbytes und CRC-32/ISO-HDLC über
 Kopf und Nutzdaten (Little Endian). Befehle: `01` HELLO, `02` GET (Slot 0–7),
 `03` PUT (Slot, 16-Bit-Länge 768, 32-Bit-Datensatz-CRC), `04` DATA (16-Bit-Offset,
@@ -376,8 +424,11 @@ Die folgenden Projektoptionen gelten ohne Überschreibung durch Preset/Cache:
 |Browser-Simulator mit Emscripten; separates Build-Verzeichnis pro `CORETX_BOARD`.
 |`CORETX_STM32F072` |`OFF`
 |Bare-Metal-ARM-Firmware; in den Board-Presets eingeschaltet, benötigt ARM-GCC-Toolchain.
-|`CORETX_USB` |`OFF`
+|`CORETX_USB` |`ON` für STM32, sonst `OFF`
 |Experimenteller USB-CDC-Modelltransfer; benötigt `CORETX_STM32F072=ON`.
+|`CORETX_RAW_SERIAL` |`OFF`
+|Experimenteller Modelltransfer mit 300-Baud-Software-UART auf PA11/PA12;
+benötigt `CORETX_STM32F072=ON`, Spezialkabel und `CORETX_USB=OFF`.
 |`CORETX_ADC_COHERENT_SNAPSHOTS` |`OFF`
 |Nur i6X-Firmware: zwei DMA-Hälften für kohärente ADC-Snapshots, benötigt zusätzliches RAM.
  Aktiviert diesen Modus nicht in der i6S-Firmware.

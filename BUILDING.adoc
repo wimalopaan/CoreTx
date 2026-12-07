@@ -63,15 +63,63 @@ resource use. `touch-diagnostic` is a standalone touch test without RF or EEPROM
 access. `measurement` is bench firmware, not the normal transmitter application.
 Do not substitute these images for normal operation.
 
-== Experimental USB model transfer
+== Experimental model transfer: USB or Raw Serial
 
-Configure with `cmake --preset i6x -DCORETX_USB=ON` or
-`cmake --preset i6s -DCORETX_USB=ON`, then build as above. The option defaults
-to off and applies only to the STM32 operating firmware, not the separate converter.
+Configure with `cmake --preset i6x` or `cmake --preset i6s`, then build as above.
+`CORETX_USB` defaults to on for new STM32 transmitter builds and off for host
+and web builds. Existing CMake cache values are retained; explicitly pass
+`-DCORETX_USB=ON` when needed. The option applies only to the operating firmware,
+not the separate converter.
 It fetches TinyUSB 0.18.0; include its MIT license,
 link:COPYING.TinyUSB[COPYING.TinyUSB], when distributing USB-enabled builds.
 USB ID `CAFE:4001` is an experimental TinyUSB test ID, not a production identity.
 The USB connection has not yet been verified on physical transmitters.
+
+Alternatively, presets `i6x-raw-serial` and `i6s-raw-serial` select
+`CORETX_RAW_SERIAL=ON` and `CORETX_USB=OFF`, for example:
+
+[source,sh]
+----
+cmake --preset i6x-raw-serial
+cmake --build --preset i6x-raw-serial
+----
+
+Raw Serial replaces only the transport with a non-inverted software UART at
+*300 baud, 8 data bits, no parity, one stop bit*, without flow control.
+SysTick samples eight times per bit while the main loop keeps running.
+USB and Raw Serial are mutually exclusive. Raw Serial defaults to off;
+the storage format is unchanged.
+
+*Do not connect a normal USB cable from the PC to running Raw Serial firmware.*
+Use a specially wired cable and a USB-UART adapter with *3.3 V logic levels*,
+not RS-232 or 5 V TTL:
+
+[cols="1,2",options="header"]
+|===
+|Adapter |Transmitter connector
+|TX |D− / PA11 (transmitter RX)
+|RX |D+ / PA12 (transmitter TX)
+|GND |GND
+|Power / 5 V / 3.3 V |Do not connect; leave VBUS disconnected.
+|===
+
+Power the transmitter from its batteries. Check the actual PCB circuitry and
+signal routing before connecting; do not rely on wire colors. Wire only with
+power disconnected, and do not leave the adapter connected to an unpowered
+transmitter: its TX line can back-power the MCU through input protection diodes.
+Raw Serial and its electrical signal levels have not yet been verified on
+physical i6X/i6S hardware.
+
+Select *Raw Serial (300 Baud, Spezialkabel)* in the browser's connection selector.
+A model transfer takes approximately 40–50 seconds plus confirmation and storage.
+The baud rate and protocol are fixed; leave *USB CDC* selected for USB builds.
+A UART cannot detect adapter removal: interrupted transfers expire through the
+inactivity timeout. Wait for completion or cancellation on the transmitter
+before retrying. Framing errors and receive-buffer overflow abort the session
+with transfer error `11`.
+The ROM DFU bootloader is unchanged and occupies no application flash.
+For flashing, enter ROM DFU before connecting a normal USB data cable.
+The special UART cable cannot be used for DFU flashing.
 
 Back up the external EEPROM first. Enable expert mode in the browser simulator;
 Web Serial and a secure context (HTTPS or localhost) are required. Turn RF off
@@ -85,7 +133,7 @@ channel mode and baud rate, and RF stays off. Only current native CoreTX model
 records are accepted, not other storage formats. Check the model and receiver
 assignment before enabling RF again.
 
-The binary CDC protocol uses `CT`, version `1`, type and a little-endian 16-bit
+The shared binary protocol uses `CT`, version `1`, type and a little-endian 16-bit
 payload length, followed by at most 34 payload bytes and CRC-32/ISO-HDLC of
 header and payload (little endian). Commands: `01` HELLO, `02` GET (slot 0–7),
 `03` PUT (slot, 16-bit length 768, 32-bit record CRC), `04` DATA (16-bit offset,
@@ -346,8 +394,11 @@ The following are project options and their defaults when not overridden by a pr
 |Emscripten browser simulator; a separate build directory per `CORETX_BOARD`.
 |`CORETX_STM32F072` |`OFF`
 |Bare-metal ARM firmware; enabled by the board presets, requires the ARM GCC toolchain.
-|`CORETX_USB` |`OFF`
+|`CORETX_USB` |`ON` for STM32, otherwise `OFF`
 |Experimental USB CDC model transfer; requires `CORETX_STM32F072=ON`.
+|`CORETX_RAW_SERIAL` |`OFF`
+|Experimental 300-baud software UART model transfer on PA11/PA12;
+requires `CORETX_STM32F072=ON`, a special cable and `CORETX_USB=OFF`.
 |`CORETX_ADC_COHERENT_SNAPSHOTS` |`OFF`
 |i6X firmware only: use two DMA halves for coherent ADC snapshots, at extra RAM cost.
  Does not enable this mode on i6S firmware.

@@ -227,7 +227,7 @@ export function modelCRC32(bytes) {
 }
 
 export function encodeUSBFrame(type, payload = new Uint8Array()) {
-  if (!(payload instanceof Uint8Array) || payload.length > 34) throw new Error("USB-Paket zu lang");
+  if (!(payload instanceof Uint8Array) || payload.length > 34) throw new Error("Transferpaket zu lang");
   const frame = new Uint8Array(10 + payload.length);
   frame.set([0x43, 0x54, 1, type, payload.length, 0]);
   frame.set(payload, 6);
@@ -252,13 +252,13 @@ export class ModelSerial {
         const [c, t, version, type, low, high] = this.input;
         const length = low | (high << 8);
         if (c !== 0x43 || t !== 0x54 || version !== 1 || length > 34)
-          throw new Error("Ungueltiger USB-Paketkopf");
+          throw new Error("Ungueltiger Transferpaketkopf");
         const size = 10 + length;
         if (this.input.length >= size) {
           const bytes = this.input.slice(0, size);
           this.input = this.input.slice(size);
           const crc = new DataView(bytes.buffer).getUint32(size - 4, true);
-          if (crc !== modelCRC32(bytes.subarray(0, -4))) throw new Error("USB-Paket-CRC falsch");
+          if (crc !== modelCRC32(bytes.subarray(0, -4))) throw new Error("Transferpaket-CRC falsch");
           const payload = bytes.slice(6, size - 4);
           if (type === 0xff) {
             const errors = ["", "Nicht bereit oder Senderplatz nicht aktiv", "PUT ungueltig",
@@ -266,23 +266,23 @@ export class ModelSerial {
               "Am Sender abgebrochen", "Zeitlimit abgelaufen", "Modellimport abgelehnt",
               "EEPROM-Speicherfehler", "Befehl ungueltig", "Transferfehler"];
             const code = payload.length === 1 ? payload[0] : 0;
-            throw new Error(`Sender meldet USB-Fehler ${code}: ${errors[code] || "unbekannt"}`);
+            throw new Error(`Sender meldet Transferfehler ${code}: ${errors[code] || "unbekannt"}`);
           }
           return { type, payload };
         }
       }
       const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error("USB-Antwortzeit ueberschritten");
+      if (remaining <= 0) throw new Error("Transfer-Antwortzeit ueberschritten");
       let timer;
       try {
         const { value, done } = await Promise.race([
           this.reader.read(),
           new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error("USB-Antwortzeit ueberschritten")), remaining);
+            timer = setTimeout(() => reject(new Error("Transfer-Antwortzeit ueberschritten")), remaining);
           }),
         ]);
-        if (done) throw new Error("USB-Verbindung beendet");
-        if (this.input.length + value.length > 4096) throw new Error("USB-Antwort zu lang");
+        if (done) throw new Error("Transferverbindung beendet");
+        if (this.input.length + value.length > 4096) throw new Error("Transferantwort zu lang");
         const combined = new Uint8Array(this.input.length + value.length);
         combined.set(this.input);
         combined.set(value, this.input.length);
@@ -295,7 +295,7 @@ export class ModelSerial {
   async expect(expected, timeout, length = 0) {
     const result = await this.frame(timeout);
     if (result.type !== expected || result.payload.length !== length)
-      throw new Error(`Unerwartetes USB-Paket ${result.type}`);
+      throw new Error(`Unerwartetes Transferpaket ${result.type}`);
     return result.payload;
   }
   async close() {
@@ -304,7 +304,7 @@ export class ModelSerial {
     this.writer.releaseLock();
     result.push(...await Promise.allSettled([this.port.close()]));
     const errors = result.filter(item => item.status === "rejected");
-    if (errors.length) throw new AggregateError(errors.map(item => item.reason), "USB-Port konnte nicht geschlossen werden");
+    if (errors.length) throw new AggregateError(errors.map(item => item.reason), "Transferport konnte nicht geschlossen werden");
   }
 }
 
@@ -324,12 +324,12 @@ export async function receiveUSBModel(link, slot) {
     if (frame.type !== 0x82 || frame.payload.length < 3 || frame.payload.length > 34 ||
       (frame.payload[0] | frame.payload[1] << 8) !== offset ||
       offset + frame.payload.length - 2 > bytes.length)
-      throw new Error("Ungueltiger USB-Datenblock");
+      throw new Error("Ungueltiger Transfer-Datenblock");
     bytes.set(frame.payload.subarray(2), offset);
     offset += frame.payload.length - 2;
   }
   if (offset !== bytes.length || modelCRC32(bytes) !== view.getUint32(2, true))
-    throw new Error("USB-Modell unvollstaendig oder CRC falsch");
+    throw new Error("Transfermodell unvollstaendig oder CRC falsch");
   return bytes;
 }
 
@@ -396,7 +396,7 @@ function startBrowser() {
     "navigation", "control-hint", "pots",
     "channels", "output-state", "run-status", "storage-status", "rf-status", "notice",
     "storage-warning", "fatal", "download", "import-file", "commit-import", "restore",
-    "reset", "save-detail", "usb-slot", "usb-read-model", "usb-write-model", "usb-model-status",
+    "reset", "save-detail", "usb-transport", "usb-slot", "usb-read-model", "usb-write-model", "usb-model-status",
     "serial-baud", "serial-rate", "serial-connect", "serial-disconnect", "serial-status",
     "gamepad-device", "gamepad-enable", "gamepad-disable", "gamepad-config",
     "gamepad-deadzone", "gamepad-defaults", "gamepad-axes", "gamepad-buttons",
@@ -869,6 +869,7 @@ function startBrowser() {
     elements["usb-read-model"].disabled = usbUnavailable;
     elements["usb-write-model"].disabled = usbUnavailable;
     elements["usb-slot"].disabled = usbUnavailable;
+    elements["usb-transport"].disabled = usbUnavailable;
     elements["commit-import"].hidden = !staged;
     elements["commit-import"].disabled = !active ||
       !(flags & STATUS.loaded) || Boolean(flags & (STATUS.recovery | STATUS.fatal | STATUS.off)) ||
@@ -1958,15 +1959,16 @@ function startBrowser() {
     if (usbBusy || !initialized || changing || failed || serialLink || serialOpening || serialClosing)
       return;
     if (staged || protectedStorage) {
-      notice("USB-Transfer gesperrt: Teststand erst uebernehmen oder Browser-Stand wiederherstellen.", true);
+      notice("Modelltransfer gesperrt: Teststand erst uebernehmen oder Browser-Stand wiederherstellen.", true);
       return;
     }
     if (module._sim_model_export() !== 0) {
-      notice("USB-Transfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten.", true);
+      notice("Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten.", true);
       return;
     }
     const target = module._sim_model_slot();
     const senderSlot = Number(elements["usb-slot"].value);
+    const rawSerial = elements["usb-transport"].value === "raw";
     const activeModule = module;
     const activeProfile = profile;
     const source = module.HEAPU8.slice(module._sim_model_buffer(),
@@ -1981,11 +1983,15 @@ function startBrowser() {
     let opened = false;
     let error = null;
     try {
-      elements["usb-model-status"].textContent = "USB-Port auswaehlen ...";
+      elements["usb-model-status"].textContent = rawSerial
+        ? "UART-Adapter auswaehlen (300 Baud) ..." : "USB-Port auswaehlen ...";
       port = await navigator.serial.requestPort();
-      await port.open({ baudRate: 115200 });
+      await port.open({ baudRate: rawSerial ? 300 : 115200,
+        dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
       opened = true;
-      await port.setSignals({ dataTerminalReady: true });
+      if (!rawSerial) await port.setSignals({ dataTerminalReady: true });
+      elements["usb-model-status"].textContent = rawSerial
+        ? "Modelltransfer mit 300 Baud; bitte etwa eine Minute warten ..." : "Modelltransfer ...";
       link = new ModelSerial(port);
       if (toSender) {
         await sendUSBModel(link, senderSlot, source, () => {
@@ -2027,7 +2033,7 @@ function startBrowser() {
       updateEnabled();
     }
     if (error) {
-      elements["usb-model-status"].textContent = `USB-Transfer fehlgeschlagen: ${error.message}`;
+      elements["usb-model-status"].textContent = `Modelltransfer fehlgeschlagen: ${error.message}`;
       notice(elements["usb-model-status"].textContent, true);
     }
   }

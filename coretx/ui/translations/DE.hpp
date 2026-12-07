@@ -21,6 +21,7 @@ inline constexpr auto touch_select_ok = text<16>("OK: Auswahl");
 inline constexpr auto touch_cancel = text<8>("Abbr.");
 inline constexpr auto usb_replace_model = text<21>("Modell ersetzen?");
 inline constexpr auto usb_receiving = text<21>("USB-Transfer...");
+inline constexpr auto uart_receiving = text<21>("UART-Transfer...");
 inline constexpr auto touch_edit_ok = text<16>("OK: Bearb.");
 inline constexpr auto touch_confirm_ok = text<16>("OK: Ja");
 inline constexpr auto multiswitch_type = text<13>("Typ");

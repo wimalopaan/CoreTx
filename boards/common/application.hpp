@@ -20,7 +20,7 @@ namespace coretx::firmware {
 
 enum class ApplicationState : std::uint8_t { starting, running, input_error, fatal, powered_off };
 enum class ApplicationFailure : std::uint8_t { none, not_initialized, hardware, lcd, stack };
-#ifdef CORETX_USB
+#ifdef CORETX_MODEL_TRANSFER
 enum class UsbTransferState : std::uint8_t {
     idle,
     receiving,
@@ -101,7 +101,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         storage_.initialize(Board::transmitter_id());
         model_applied_ = false;
         recovery_ = Recovery::none;
-#ifdef CORETX_USB
+#ifdef CORETX_MODEL_TRANSFER
         usb_state_ = UsbTransferState::idle;
         usb_confirm_drawn_ = false;
 #endif
@@ -285,7 +285,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                                        const models::Record &record) noexcept {
         return transfer_ready(slot) && storage_.models.import_active(record);
     }
-#ifdef CORETX_USB
+#ifdef CORETX_MODEL_TRANSFER
     [[nodiscard]] constexpr UsbTransferState usb_transfer_state() const noexcept {
         return usb_state_;
     }
@@ -339,7 +339,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     // A held power button closes all menus, switches RF off and starts the shutdown screen.
     constexpr void service_power_button(const TimestampUs now) noexcept {
         if (power_.update(now, Board::power_button_pressed())) {
-#ifdef CORETX_USB
+#ifdef CORETX_MODEL_TRANSFER
             if ((usb_state_ == UsbTransferState::receiving) ||
                 (usb_state_ == UsbTransferState::confirm) ||
                 (usb_state_ == UsbTransferState::approved))
@@ -451,7 +451,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         // Keep RC evaluation out of nested UI handlers on the 2 KiB stack.
         diagnostics_.defer_refresh();
         if (!shutting_down()) {
-#ifdef CORETX_USB
+#ifdef CORETX_MODEL_TRANSFER
             if (usb_state_ != UsbTransferState::idle) {
                 if ((key == Key::cancel) || (key == Key::cancel_long))
                     if ((usb_state_ == UsbTransferState::receiving) ||
@@ -477,7 +477,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if constexpr (!Input::touch) {
             const auto buttons = input_.trim_buttons();
             if (shutting_down() || (diagnostics_.phase() != CalibrationPhase::idle)
-#ifdef CORETX_USB
+#ifdef CORETX_MODEL_TRANSFER
                 || (usb_state_ != UsbTransferState::idle)
 #endif
             )
@@ -598,7 +598,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
 #endif
     [[nodiscard]] constexpr SenderInputContext input_context() const noexcept {
         SenderInputContext context{};
-#ifdef CORETX_USB
+#ifdef CORETX_MODEL_TRANSFER
         if (usb_state_ != UsbTransferState::idle) {
             context.taps = true;
             return context;
@@ -1047,16 +1047,22 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             Display::begin_frame();
             return;
         }
-#ifdef CORETX_USB
+#ifdef CORETX_MODEL_TRANSFER
         if (usb_state_ != UsbTransferState::idle) {
             framebuffer_.clear();
             framebuffer_.compact();
+#ifdef CORETX_RAW_SERIAL
+            framebuffer_.text(0, 0, "UART");
+            constexpr auto receiving = coretx::ui::tr::uart_receiving;
+#else
             framebuffer_.text(0, 0, "USB");
+            constexpr auto receiving = coretx::ui::tr::usb_receiving;
+#endif
             framebuffer_.text(
                 0, 20,
                 usb_state_ == UsbTransferState::confirm  ? coretx::ui::tr::usb_replace_model
                 : usb_state_ == UsbTransferState::saving ? coretx::ui::tr::models_saving
-                                                         : coretx::ui::tr::usb_receiving);
+                                                         : receiving);
             if (usb_state_ == UsbTransferState::confirm) {
                 framebuffer_.text(0, 50, "OK");
                 framebuffer_.text(72, 50, coretx::ui::tr::touch_cancel);
@@ -1337,7 +1343,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     bool model_applied_{};
     bool input_applied_{};
     bool adc_extended_{};
-#ifdef CORETX_USB
+#ifdef CORETX_MODEL_TRANSFER
     UsbTransferState usb_state_{UsbTransferState::idle};
     bool usb_confirm_drawn_{};
 #endif

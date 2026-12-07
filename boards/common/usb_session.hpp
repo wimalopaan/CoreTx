@@ -20,6 +20,13 @@ template <typename Link> class Session {
                 app.usb_end();
             return;
         }
+        if constexpr (requires { Link::take_error(); }) {
+            if (Link::take_error()) {
+                parser_.reset();
+                output_size_ = output_sent_ = 0;
+                cancel(app, Error::transfer);
+            }
+        }
         if (app.usb_transfer_state() == UsbTransferState::cancelled)
             cancel(app, Error::cancelled);
         if ((app.usb_transfer_state() == UsbTransferState::receiving ||

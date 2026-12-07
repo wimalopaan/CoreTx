@@ -33,13 +33,30 @@
       "inherits": "i6x",
       "binaryDir": "${sourceDir}/build-i6s",
       "cacheVariables": { "CORETX_BOARD": "I6S" }
+    },
+    {
+      "name": "i6x-raw-serial",
+      "inherits": "i6x",
+      "binaryDir": "${sourceDir}/build-i6x-raw-serial",
+      "cacheVariables": {
+        "CORETX_USB": "OFF",
+        "CORETX_RAW_SERIAL": "ON"
+      }
+    },
+    {
+      "name": "i6s-raw-serial",
+      "inherits": "i6x-raw-serial",
+      "binaryDir": "${sourceDir}/build-i6s-raw-serial",
+      "cacheVariables": { "CORETX_BOARD": "I6S" }
     }
   ],
   "buildPresets": [
     { "name": "build", "configurePreset": "build" },
     { "name": "sanitize", "configurePreset": "sanitize" },
     { "name": "i6x", "configurePreset": "i6x" },
-    { "name": "i6s", "configurePreset": "i6s" }
+    { "name": "i6s", "configurePreset": "i6s" },
+    { "name": "i6x-raw-serial", "configurePreset": "i6x-raw-serial" },
+    { "name": "i6s-raw-serial", "configurePreset": "i6s-raw-serial" }
   ],
   "testPresets": [
     {

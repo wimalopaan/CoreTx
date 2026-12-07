@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -3373,7 +3374,9 @@ struct UsbTestLink {
     inline static std::string input{}, output{};
     inline static std::size_t position{};
     inline static bool online{};
+    inline static bool fault{};
     static bool connected() noexcept { return online; }
+    static bool take_error() noexcept { return std::exchange(fault, false); }
     static std::size_t read(std::uint8_t *bytes, std::size_t size) noexcept {
         if ((size == 0) || (position == input.size()))
             return 0;
@@ -3407,6 +3410,7 @@ bool usb_model_session() {
     UsbTestLink::output.clear();
     UsbTestLink::position = 0;
     UsbTestLink::online = true;
+    UsbTestLink::fault = false;
     const auto pump = [&] {
         session.service(app, coretx::TimestampUs{c.now});
         (void)step(app, c, c.now + 1U);
@@ -3499,6 +3503,19 @@ bool usb_model_session() {
     expected += end;
     if (UsbTestLink::output.substr(sent) != expected ||
         app.usb_transfer_state() != fw::UsbTransferState::idle)
+        return false;
+    if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok))
+        return false;
+    UsbTestLink::input += "CT";
+    pump();
+    UsbTestLink::fault = true;
+    pump();
+    const std::array<std::uint8_t, 1> transport_error{
+        static_cast<std::uint8_t>(usb::Error::transfer)};
+    if (!send({}, frame(static_cast<std::uint8_t>(usb::Reply::error), transport_error)) ||
+        app.usb_transfer_state() != fw::UsbTransferState::idle ||
+        app.models().data().name != incoming.name ||
+        !send(frame(static_cast<std::uint8_t>(usb::Command::hello)), ok))
         return false;
     if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok))
         return false;

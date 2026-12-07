@@ -20,7 +20,7 @@ vector_table:
     .word 0
     .word 0
     .word Default_Handler
-    .word Default_Handler
+    .word SysTick_Handler
     .rept 6
     .word Default_Handler
     .endr
@@ -41,6 +41,8 @@ vector_table:
 .thumb_set EXTI2_3_IRQHandler, Default_Handler
 .weak USB_IRQHandler
 .thumb_set USB_IRQHandler, Default_Handler
+.weak SysTick_Handler
+.thumb_set SysTick_Handler, Default_Handler
 
 .section .text.Reset_Handler, "ax", %progbits
 .global Reset_Handler

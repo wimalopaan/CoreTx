@@ -831,7 +831,7 @@ try {
   await serialContext.close();
   const usbContext = await browser.newContext();
   await usbContext.addInitScript(({ model }) => {
-    const mock = window.usbMock = { model, commands: [], closes: 0, signals: [] };
+    const mock = window.usbMock = { model, commands: [], closes: 0, signals: [], opens: [] };
     const crc32 = bytes => {
       let crc = 0xffffffff;
       for (const byte of bytes) {
@@ -850,7 +850,8 @@ try {
       mock.input.enqueue(bytes.subarray(3));
     };
     const port = {
-      async open() {
+      async open(options) {
+        mock.opens.push(options);
         this.readable = new ReadableStream({ start(controller) { mock.input = controller; } });
         this.writable = new WritableStream({
           write(bytes) {
@@ -894,6 +895,16 @@ try {
   assert.equal(await usbPage.evaluate(() => usbMock.closes), 2);
   assert.equal(await usbPage.evaluate(() => usbMock.signals.every(signal => signal.dataTerminalReady)), true);
   assert.equal(await usbPage.evaluate(() => usbMock.commands.filter(command => command === 4).length), 24);
+  await usbPage.locator("#usb-transport").selectOption("raw");
+  await usbPage.locator("#usb-read-model").click();
+  await usbPage.waitForFunction(() => document.querySelector("#usb-model-status").textContent.includes("im Simulator gespeichert"));
+  await usbPage.locator("#usb-write-model").click();
+  await usbPage.waitForFunction(() => document.querySelector("#usb-model-status").textContent.includes("auf dem Sender gespeichert"));
+  assert.deepEqual(await usbPage.evaluate(() => usbMock.opens.map(options => options.baudRate)),
+    [115200, 115200, 300, 300]);
+  assert.equal(await usbPage.evaluate(() => usbMock.signals.length), 2,
+    "Raw serial does not require adapter DTR support");
+  assert.equal(await usbPage.evaluate(() => usbMock.closes), 4);
   assert.deepEqual(errors, []);
   await usbContext.close();
   console.log("Browser controls, LCD/touch, profiles, persistence, full-duplex Web Serial and gamepad inputs passed");

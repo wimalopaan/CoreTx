@@ -128,6 +128,31 @@ beschädigen; zusätzliche Nachladevorgänge können die Bedienung verlangsamen.
   Weitere Compiler-/Inlining- oder globale LTO-Änderungen sind Experimente,
   keine garantierten Einsparungen, und erfordern Größen- und Verhaltenstests.
 
+== Experiment: Raw Serial statt USB CDC
+
+Separate Messung vom 7. Dezember 2026 mit ARM GCC 16.2.0, `MinSizeRel`,
+DE und den Standard-Funktionsoptionen der Sender-Presets. Verglichen werden
+`CORETX_USB=ON, CORETX_RAW_SERIAL=OFF` und
+`CORETX_USB=OFF, CORETX_RAW_SERIAL=ON`; Bluetooth, Secure UI und integrierter
+Speicherkonverter sind jeweils aus. Anders als bei der älteren Referenz oben
+bleibt der Modelltransfer in beiden Varianten erhalten.
+
+[cols="1,2,2,2,2",options="header"]
+|===
+|Sender |Flash USB |Flash Raw Serial |Flash-Ersparnis |Statische RAM-Ersparnis
+|i6X |112.248 Byte |105.444 Byte |6.804 Byte |840 Byte
+|i6S |117.732 Byte |110.932 Byte |6.800 Byte |840 Byte
+|===
+
+Die Software-UART verwendet PA11 als RX und PA12 als TX bei 300 Baud, 8N1.
+Sie benötigt ein Spezialkabel mit 3,3-V-USB-UART-Adapter, kein normales
+USB-Datenkabel. Der ROM-DFU-Bootloader bleibt unverändert.
+Hosttests prüfen Bitzeiten, Abtastphasen, Baudabweichung, Duplexbetrieb,
+Puffergrenzen und Fehlerabbruch; eine Prüfung auf echter Hardware steht aus.
+Anschluss und Build-Presets sind in link:BUILDING_de.adoc[der Bauanleitung]
+beschrieben. Die Werte sind keine Aussage zur elektrischen oder zeitlichen
+Zuverlässigkeit auf einem realen Sender.
+
 == Nachmessen und Absicherung
 
 Ein separates Build-Verzeichnis verhindert Änderungen an bestehenden
