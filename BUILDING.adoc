@@ -63,6 +63,13 @@ resource use. `touch-diagnostic` is a standalone touch test without RF or EEPROM
 access. `measurement` is bench firmware, not the normal transmitter application.
 Do not substitute these images for normal operation.
 
+On i6S, the calibration dialog opens automatically after loading from a writable
+EEPROM if no valid calibration exists, for example after erasing transmitter
+settings. RF is switched off. Briefly press the left rear button to confirm
+the center positions, move all controls through their full ranges, then confirm
+again. The right rear button cancels; automatic entry is not repeated until
+the next boot. Normal startup is unchanged when valid calibration is stored.
+
 == Experimental model transfer: USB or Raw Serial
 
 Configure with `cmake --preset i6x` or `cmake --preset i6s`, then build as above.

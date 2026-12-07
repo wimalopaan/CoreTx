@@ -64,6 +64,14 @@ höherem Ressourcenbedarf. `touch-diagnostic` ist ein eigenständiger Touchtest 
 HF- oder EEPROM-Zugriffe. `measurement` ist Messfirmware, nicht die normale
 Senderanwendung. Diese Abbilder nicht mit der normalen Betriebsfirmware verwechseln.
 
+Beim i6S öffnet sich nach dem Laden aus einem beschreibbaren EEPROM automatisch
+der Kalibrierdialog, wenn keine gültige Kalibrierung vorliegt, etwa nach dem
+Löschen der Senderdaten. HF wird dabei ausgeschaltet. Links hinten kurz drücken
+bestätigt die Mittelstellung; anschließend alle Geber bis zu den Endanschlägen
+bewegen und erneut bestätigen. Die rechte Rücktaste bricht ab; der Dialog öffnet
+sich dann erst beim nächsten Start wieder automatisch. Mit gültiger gespeicherter
+Kalibrierung bleibt der normale Start unverändert.
+
 == Experimenteller Modelltransfer: USB oder Raw Serial
 
 Für den jeweiligen Sender mit `cmake --preset i6x` beziehungsweise

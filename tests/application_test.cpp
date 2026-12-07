@@ -533,6 +533,15 @@ template <typename App> void settle_menu(App &app, Context &c) {
         (void)step(app, c, c.now + 1U);
 }
 
+template <typename App> void press_rear_button(App &app, Context &c, const std::uint8_t buttons) {
+    c.rear_pressed = buttons;
+    (void)step(app, c, c.now + 1000U);
+    (void)step(app, c, c.now + 20'000U);
+    c.rear_pressed = 0;
+    (void)step(app, c, c.now + 1000U);
+    (void)step(app, c, c.now + 20'000U);
+}
+
 template <typename App> void open_sender_setup(App &app, Context &c) {
     press_key(app, c, Key::cancel_long);
     press_key(app, c, Key::ok_long);
@@ -1722,6 +1731,104 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
            (restored.models().data().radio.receiver.value == 0x87654321);
 }
 
+bool i6s_startup_calibration() {
+    for (unsigned scenario = 0; scenario < 3; ++scenario) {
+        struct Scenario {};
+        using Test = coretx::test::FakeApplication<Scenario, Context, SetupSenderBoard>;
+        Test::reset();
+        auto &c = Test::context;
+        c.probe_state = fw::StorageProbeState::found;
+        c.eeprom.fill(0xFF);
+        c.adc_event = fw::ScanEvent::complete;
+        c.samples.fill(2048);
+        if (scenario == 1) {
+            std::fill_n(c.eeprom.begin() + fw::calibration_storage::base_address,
+                        2 * fw::calibration_storage::record_size, 0);
+            fw::models::Data model{};
+            model.radio.transmitter = Test::Board::transmitter_id();
+            model.radio.output = fw::features::a7105  ? fw::RadioOutput::internal
+                                 : fw::features::crsf ? fw::RadioOutput::external
+                                                      : fw::RadioOutput::off;
+            fw::models::Record record{};
+            if (!fw::models::encode(model, 0, true, 0, record))
+                return false;
+            std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::models::base);
+        } else if (scenario == 2) {
+            coretx::ControlSetup setup{};
+            setup.calibration.fill({0, 2048, 4095});
+            setup.mapping[0].reversed = setup.mapping[1].reversed = true;
+            const auto record = fw::calibration_storage::encode(setup, 0);
+            std::copy(record.begin(), record.end(),
+                      c.eeprom.begin() + fw::calibration_storage::base_address);
+        }
+        fw::Application<Test::Board, Test::Board::Input> app{};
+        (void)app.initialize();
+        if (app.diagnostics().phase() != fw::CalibrationPhase::idle)
+            return false;
+        settle_menu(app, c);
+        if (scenario == 2) {
+            if (!app.diagnostics().calibrated() ||
+                app.diagnostics().phase() != fw::CalibrationPhase::idle || c.setup_active)
+                return false;
+        } else {
+            if (app.diagnostics().calibrated() ||
+                app.diagnostics().phase() != fw::CalibrationPhase::center ||
+                app.output() != fw::RadioOutput::off || c.powered || c.internal_active ||
+                !c.setup_active || app.menu().visible())
+                return false;
+            press_rear_button(app, c, 2);
+            settle_menu(app, c);
+            if (app.diagnostics().phase() != fw::CalibrationPhase::idle ||
+                app.diagnostics().calibrated() || c.setup_active)
+                return false;
+        }
+    }
+    return true;
+}
+
+bool i6s_first_calibration_reboot() {
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, SetupSenderBoard>;
+    Test::reset();
+    auto &c = Test::context;
+    c.probe_state = fw::StorageProbeState::found;
+    c.eeprom.fill(0xFF);
+    c.adc_event = fw::ScanEvent::complete;
+    c.samples.fill(2048);
+    fw::Application<Test::Board, Test::Board::Input> app{};
+    (void)app.initialize();
+    settle_menu(app, c);
+    if (app.diagnostics().phase() != fw::CalibrationPhase::center)
+        return false;
+    press_rear_button(app, c, 1);
+    if (app.diagnostics().phase() != fw::CalibrationPhase::range)
+        return false;
+    for (const auto index : fw::analog_indices)
+        c.samples[index] = 400;
+    (void)step(app, c, c.now + 1000U);
+    for (const auto index : fw::analog_indices)
+        c.samples[index] = 3600;
+    (void)step(app, c, c.now + 1000U);
+    press_rear_button(app, c, 1);
+    settle_menu(app, c);
+    if (!app.diagnostics().calibrated() || app.diagnostics().phase() != fw::CalibrationPhase::idle)
+        return false;
+    struct RebootScenario {};
+    using Reboot = coretx::test::FakeApplication<RebootScenario, Context, SetupSenderBoard>;
+    Reboot::reset();
+    auto &reboot = Reboot::context;
+    reboot.probe_state = fw::StorageProbeState::found;
+    reboot.eeprom = c.eeprom;
+    reboot.adc_event = fw::ScanEvent::complete;
+    reboot.samples.fill(2048);
+    fw::Application<Reboot::Board, Reboot::Board::Input> restored{};
+    (void)restored.initialize();
+    settle_menu(restored, reboot);
+    return restored.diagnostics().calibrated() &&
+           restored.diagnostics().phase() == fw::CalibrationPhase::idle &&
+           restored.diagnostics().setup().calibration == app.diagnostics().setup().calibration;
+}
+
 template <template <typename> typename BoardPolicy> bool calibration_reboot() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
@@ -1995,6 +2102,12 @@ bool dashboard_touch_configuration() {
     c.eeprom.fill(0xFF);
     c.touch_ready = true;
     c.touch_event = s::TouchEvent::sample;
+    coretx::ControlSetup calibration{};
+    calibration.calibration.fill({0, 2048, 4095});
+    calibration.mapping[0].reversed = calibration.mapping[1].reversed = true;
+    const auto calibration_record = fw::calibration_storage::encode(calibration, 0);
+    std::copy(calibration_record.begin(), calibration_record.end(),
+              c.eeprom.begin() + fw::calibration_storage::base_address);
     fw::Application<Test::Board, Test::Board::Input> app{};
     (void)app.initialize();
     const auto packet = [&] { (void)step(app, c, c.now + 20'000); };
@@ -3547,6 +3660,8 @@ int main() {
         passed = false;                                                                            \
     }
     RUN(touch_lifecycle());
+    RUN(i6s_startup_calibration());
+    RUN(i6s_first_calibration_reboot());
     RUN(usb_model_session());
     RUN(disabled_module_types());
     RUN(startup_framebuffer_reuse());

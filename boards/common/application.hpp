@@ -100,6 +100,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         Inputs::initialize();
         storage_.initialize(Board::transmitter_id());
         model_applied_ = false;
+        startup_calibration_checked_ = false;
         recovery_ = Recovery::none;
 #ifdef CORETX_MODEL_TRANSFER
         usb_state_ = UsbTransferState::idle;
@@ -408,6 +409,21 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 model_applied_ || shutting_down() ? RadioOutput::off : settings_.output;
             model_applied_ = true;
             select_output(selected_output, Board::now_us());
+        }
+        if constexpr (Input::touch) {
+            if (!startup_calibration_checked_ && input_applied_ &&
+                storage_.calibration.loaded() && storage_.models.editable() &&
+                !storage_.memory_busy() && (recovery_ == Recovery::none) && !shutting_down()) {
+                startup_calibration_checked_ = true;
+                if (!diagnostics_.calibrated() && storage_.calibration.writable() &&
+                    storage_.input.writable() && !menu_.visible() && !input_menu_.visible() &&
+                    (diagnostics_.phase() == CalibrationPhase::idle)) {
+                    select_output(RadioOutput::off, Board::now_us());
+                    diagnostics_.begin_calibration();
+                    overview_phase_ = 0;
+                    drawn_at_ = now - redraw_interval;
+                }
+            }
         }
     }
     constexpr void sample_inputs(const TimestampUs now) noexcept {
@@ -1343,6 +1359,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     bool model_applied_{};
     bool input_applied_{};
     bool adc_extended_{};
+    bool startup_calibration_checked_{};
 #ifdef CORETX_MODEL_TRANSFER
     UsbTransferState usb_state_{UsbTransferState::idle};
     bool usb_confirm_drawn_{};
