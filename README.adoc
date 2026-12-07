@@ -79,6 +79,13 @@ calibration, EEPROM model storage (optionally SD card) and external CRSF.
 The firmware starts with RF off.
 See link:boards/t12/README.adoc[T12 status and application-only flashing precautions].
 
+=== Experimental original FlySky FS-i6 diagnostic
+
+The `i6` preset builds an RF-OFF diagnostic for the original KL16-based
+FS-i6. It retains the serial bootloader and does not access EEPROM.
+See link:boards/i6/README.adoc[hardware notes and original updater precautions].
+This is not operational transmitter firmware; FS-i6X and FS-i6S images do not apply.
+
 == Browser simulator with USB hardware
 
 https://wimalopaan.github.io/CoreTx/[Open the browser simulator]

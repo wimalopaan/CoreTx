@@ -1,0 +1,448 @@
+= Original FlySky FS-i6: hardware diagnostic and core probe
+:toc:
+
+WARNING: This is not FS-i6X or FS-i6S firmware. The `i6` target is an
+*experimental RF-OFF diagnostic*, not operational transmitter firmware.
+The separate `i6-core` target remains a *non-bootable link-only resource probe*.
+Only the diagnostic's `.updater.bin` is intended for the original serial
+bootloader; never use STM32 DFU instructions or a full-flash/bootloader image.
+No device has been read, programmed or electrically verified by this port.
+
+== Evidence and remaining hardware work
+
+The following describes the original FS-i6 revision documented by the sources,
+not every transmitter carrying an i6 label. Compare both sides of the actual
+PCB and its chip markings before hardware execution or connecting a debug adapter.
+The original-I6 target in erfly6 provides enough pin and peripheral information
+to start implementing the board support without tracing the entire PCB again.
+Source-supported wiring is not electrical validation of an individual transmitter.
+
+[cols="1,2,2",options="header"]
+|===
+|Component |Evidence |Status for this port
+|MCU |MKL16Z64VLH4, Kinetis KL16, Cortex-M0+; FlyPlus linker describes
+64 KiB flash and 8 KiB SRAM at `0x1FFFF800`; the NXP part table agrees.
+|Source-supported; actual PCB unverified.
+|Clock |erfly6 supplies a KL16 clock configuration for an 8 MHz crystal and
+48 MHz core; crystal pins are PTA18/PTA19. |Source-supported configuration,
+not a measurement of stock firmware. Diagnostic initializes the 48 MHz PLL
+through external bypass, including a handoff from an already running PLL.
+|EEPROM |Teardown identifies a 24C128, 16 KiB; erfly6 maps I2C0 to
+PTE24/PTE25. |Device address and
+original data layout are unverified. No writes or CoreTX formatting.
+|LCD |FlyPlus sends 8 pages of 128 bytes, columns 4 through 131, over an
+8-bit parallel bus; erfly6 agrees on the pins. |Source-supported wiring below; controller
+part number and actual board wiring remain unverified. Diagnostic implements
+the split parallel bus and a conservative polling-only refresh.
+|RF |erfly6 implements A7105 AFHDS/AFHDS2A with SPI0, bidirectional SDIO,
+front-end control and GIO1 interrupt. |Pins and source-defined switching states
+available below. No CoreTX RF driver or hardware timing validation.
+|Analog controls, keys, trims, buzzer, battery |erfly6 has board code and a
+64-pin MCU pinout workbook. |Source-supported mapping below; axis naming,
+polarity, calibration and actual switch positions need hardware checks.
+Diagnostic scans the source-mapped inputs without loading stored settings.
+|===
+
+=== Source-supported original-I6 pin map
+
+The tables use MCU port names, *not connector pin numbers*. They are based on
+`Sources/I6/BoardI6.h`, `Sources/I6/BoardI6.cpp` and `fsi6_pinout-2.xlsx` in
+the pinned aerror2/erfly6 revision linked below. The 36 shared ADC/GPIO
+constants in the older diego0815/erFly6 board header agree; these related forks
+are corroborating source history, not independent electrical measurements.
+Do not substitute `Sources/I6X/BoardI6X.*`.
+
+==== LCD
+
+[cols="1,2",options="header"]
+|===
+|Signal |MCU pins
+|D0..D3 |PTE18, PTE19, PTE20, PTE21
+|D4..D7 |PTC8, PTC9, PTC10, PTC11
+|A0/RS |PTA13
+|CS |PTA4
+|Reset |PTD7
+|Control line labelled RW |PTE31
+|Strobe labelled RD in the source |PTE30
+|Backlight |PTB0, active high in erfly6
+|===
+
+FlyPlus independently agrees on the parallel LCD pins. The LCD command set
+resembles ST7565/ST7567-class controllers; that resemblance does not establish
+a controller model.
+
+==== Keys, trims and switches
+
+The matrix drives PTB1/PTB2/PTB3 (R1/R2/R3) low one at a time and reads
+PTB16..PTB19 (L1..L4). The board initialization does not enable internal
+pull-ups; verify the external input biasing on the actual board. The trim
+names below follow erfly6's physical left/right, vertical/horizontal naming.
+
+[cols="1,1,1,1,1",options="header"]
+|===
+|Selected drive |PTB16 / L1 |PTB17 / L2 |PTB18 / L3 |PTB19 / L4
+|PTB1 / R1 |Right horizontal + |Right horizontal - |Right vertical + |Right vertical -
+|PTB2 / R2 |Left vertical + |Left vertical - |Left horizontal + |Left horizontal -
+|PTB3 / R3 |Down |Up |OK |Cancel
+|===
+
+[cols="1,2",options="header"]
+|===
+|Signal |MCU pin / interpretation
+|Bind |PTA5, active low
+|Switch A |PTD0, digital input
+|Switch B |PTC1, digital input
+|Switch C |PTC0, three-position analog input; see ADC table
+|Switch D |PTD4, digital input
+|Buzzer |PTA12, output through transistor
+|===
+
+The workbook's function column incorrectly calls the PTD4 switch-D row
+`PTD0`; its pin-name column and both board headers agree on PTD4.
+Switch orientation and trim direction still require a physical input check.
+Bind plus Up/Down generates additional navigation actions in erfly6;
+that is firmware behavior, not additional keys.
+
+==== ADC
+
+[cols="2,1,1",options="header"]
+|===
+|Signal named in the pinout workbook |MCU pin |ADC0 input
+|Channel 1 / Roll |PTD6 |SE7b
+|Channel 2 / Pitch |PTD5 |SE6b
+|Channel 3 / Throttle |PTD1 |SE5b
+|Channel 4 / Yaw |PTC2 |SE11
+|VrA |PTE22 |SE3
+|VrB |PTE23 |SE7a
+|Battery voltage |PTE29 |SE4b
+|Switch C |PTC0 |SE14
+|===
+
+Channel 7 is used twice: `ADC0_CFG2[MUXSEL]=1` selects bank B for PTD6,
+while clearing it selects bank A for PTE23. `getADC_osmp()` switches the
+bank for VrB and then restores bank B. A driver that only stores the
+channel number would confuse the stick input with VrB.
+
+There is a naming conflict: the board header calls channel 5 `ADC_ELE`
+and channel 6 `ADC_THR`, whereas the workbook labels their physical pins
+Throttle and Pitch respectively. Retain the pin/channel identities above;
+do not map those legacy semantic names directly to CoreTX's physical
+LV/LH/RV/RH axes without checking the actual stick movements. ADC direction,
+endpoints, centers and battery scaling are not established by this table.
+
+==== A7105 radio
+
+[cols="1,2",options="header"]
+|===
+|Signal |MCU pin / peripheral
+|SCS / chip select |PTC4, GPIO, active low
+|SCK |PTC5, SPI0 alternate function 2
+|SDIO |PTC6, SPI0 alternate function 2, bidirectional single data line
+|GIO1 |PTD3, PORTC_PORTD interrupt, falling edge in erfly6
+|RF0 |PTC7, antenna-switch control
+|RF1 |PTC3, antenna-switch control
+|TX-SW |PTE0, front-end control bit 0
+|RX-SW |PTE1, front-end control bit 1
+|===
+
+SPI0 uses mode 0, MSB first, with bidirectional mode and explicit data-line
+direction changes. It is not a conventional separate-MOSI/MISO connection.
+`TX_RX_PutVal()` writes PTE1:PTE0; `iface_a7105.h` defines TX as `0b10`,
+RX as `0b01`, and *both off as `0b11`, not zero*. These source-defined
+states must be checked against the actual front end before RF operation.
+Do not copy the existing GPIO initialization order as a safe RF-off sequence:
+the source initially clears both control bits.
+
+==== EEPROM, debug and trainer
+
+[cols="1,2",options="header"]
+|===
+|Signal |MCU pin / peripheral
+|EEPROM SCL |PTE24, I2C0 alternate function 5
+|EEPROM SDA |PTE25, I2C0 alternate function 5
+|SWD clock |PTA0
+|SWD data |PTA3
+|Reset |PTA20 / RESET_b
+|Crystal |PTA18 / EXTAL0, PTA19 / XTAL0
+|Trainer PPM output |PTA1, TPM2 channel 0, alternate function 3
+|Trainer PPM input |PTA2, TPM2 channel 1, alternate function 3 in the older fork
+|===
+
+The workbook records EEPROM pull-ups of 2.2 kOhm to 3.3 V. This is a source
+observation, not a verified measurement on the target board. MCU debug pins
+do not establish the order or voltage of any physical debug connector.
+
+The newer aerror2 fork repurposes PTA2 as UART0 TX for Crossfire and adds
+UART2 voice support on PTE16/PTE17. Its LoRa chip select on PTD2 is also an
+extension; the workbook calls PTD2 a spare/test pad. None of these additions
+proves that an original transmitter has that external hardware installed.
+
+For scheduling, erfly6 uses PIT for its 16 kHz/10 ms timebase, TPM0 for the
+radio protocol, TPM1 for audio and TPM2 for trainer PPM. These are useful
+driver references, not a requirement to retain er9x's scheduling architecture.
+
+=== Sources
+
+* https://github.com/aerror2/erfly6/blob/84cca06b0d4e7add0639ac515f9384dc4359f50c/Sources/I6/BoardI6.h#L13-L75[erfly6 original-I6 board header]:
+ADC channel IDs and GPIO masks.
+* https://github.com/aerror2/erfly6/blob/84cca06b0d4e7add0639ac515f9384dc4359f50c/Sources/I6/BoardI6.cpp#L21-L259[erfly6 original-I6 initialization]:
+GPIO routing, ADC, bidirectional SPI0, I2C0, timers and fork-specific UART additions.
+* https://github.com/aerror2/erfly6/blob/84cca06b0d4e7add0639ac515f9384dc4359f50c/Sources/I6/BoardI6.cpp#L285-L434[erfly6 input scanning]:
+ADC-bank switching, key/trim matrix, digital switches and buzzer.
+* https://github.com/aerror2/erfly6/blob/84cca06b0d4e7add0639ac515f9384dc4359f50c/fsi6_pinout-2.xlsx[erfly6 MCU pinout and key-matrix workbook]:
+physical pin identities, SPI/I2C signal names, analog wiring and debug pins.
+* https://github.com/aerror2/erfly6/blob/84cca06b0d4e7add0639ac515f9384dc4359f50c/Sources/I6/BoardI6.cpp#L485-L505[erfly6 RF GPIO helpers]
+and https://github.com/aerror2/erfly6/blob/84cca06b0d4e7add0639ac515f9384dc4359f50c/Sources/iface_a7105.h#L129-L131[A7105 front-end states].
+* https://github.com/aerror2/erfly6/blob/84cca06b0d4e7add0639ac515f9384dc4359f50c/Kinetis_KL/CMSIS/Device/Source/system_MKL16Z4.c#L59-L169[erfly6 KL16 clock configuration]:
+8 MHz crystal and 48 MHz core setting.
+* https://github.com/diego0815/erFly6/blob/03c18e966c147021cadf6a6367e15303b9f3f190/Sources/I6/BoardI6.h#L13-L68[Older erFly6 board header]
+and https://github.com/diego0815/erFly6/blob/03c18e966c147021cadf6a6367e15303b9f3f190/Sources/I6/BoardI6.cpp#L205-L220[trainer routing]:
+matching pin/channel macros and original PPM routing before the UART repurposing.
+* https://basejunction.wordpress.com/2015/09/13/en-flysky-i6-part-2-inside-the-tx/[Original FS-i6 teardown]:
+MCU and EEPROM markings, SWD access, observed RF bus.
+* https://www.nxp.com/docs/en/data-sheet/KL16P64M48SF5.pdf[NXP KL16 data sheet]:
+MKL16Z64VLH4 with 64 KiB flash, 8 KiB SRAM, Cortex-M0+, up to 48 MHz and SWD.
+It has no USB peripheral or USB DFU recovery mode.
+* https://www.flysky-cn.com/fsi6[FlySky FS-i6 specifications]: AFHDS 2A.
+* https://github.com/qba667/FlySkyI6/blob/863819f2f03ad0ef20566b279436af4f77e31406/source/MKL16Z64xxx4_flash.ld[FlyPlus linker]:
+64 KiB address space, 8 KiB SRAM and Kinetis flash-configuration field.
+* https://github.com/qba667/FlySkyI6/blob/863819f2f03ad0ef20566b279436af4f77e31406/source/source/lcd.c[FlyPlus LCD source]:
+parallel interface, matching pin assignments and column offset.
+* https://github.com/qba667/FlySkyI6/blob/863819f2f03ad0ef20566b279436af4f77e31406/assembly.txt[FlyPlus bootloader notes]:
+original bootloader, application layout and transmitter-specific data.
+* https://github.com/qba667/FlySkyI6/wiki/Development[FlyPlus development]:
+binary patches calling original firmware, not a complete replacement BSP.
+* https://github.com/qba667/FlySkyI6/blob/863819f2f03ad0ef20566b279436af4f77e31406/source/build/flysky3.py[FlyPlus image packaging]:
+application range, metadata length and CRC calculation.
+* https://github.com/mhils/flysky-updater/blob/aba2b4dae6e38e94053a5a3b2fc5e2edd26eb9c2/README.md[Open serial updater protocol]
+and https://github.com/mhils/flysky-updater/blob/aba2b4dae6e38e94053a5a3b2fc5e2edd26eb9c2/flysky_updater.go[implementation]:
+115200-baud UART, original-bootloader application writes starting at `0x1800`.
+* https://github.com/qba667/FlySkyI6/wiki/Install[FlyPlus serial wiring and update entry]:
+mini-DIN update pins, separate PPM pins and recovery trim combination.
+
+== Backup and recovery gate
+
+Before any hardware execution, compare the actual PCB revision and readable
+MCU/EEPROM/RF markings with the source-supported board. Photographs of both
+PCB sides help record differences; they are not a prerequisite for implementing
+drivers from the existing sources. Check continuity for debug wiring and any
+uncertain or revision-dependent signals before connecting or driving them.
+The order of pins on the debug header is not established here.
+
+Use an adapter and target definition known to support the actual KL16, with
+verified SWDIO/SWCLK/GND/VTref wiring and compatible 3.3 V logic. Avoid
+back-powering the board. Disconnect motors/remove propellers for all tests;
+neutral channels are not a guaranteed motor-off failsafe.
+
+. Read the complete internal flash (`0x00000000`, 65,536 bytes) twice and
+compare both files byte-for-byte; retain checksums and two independent copies.
+The read method must not erase, unlock, unprotect or program the device.
+If protection prevents reading, stop rather than accepting an erase/unlock.
+. Preserve the complete original bootloader `0x0000..0x17FF`, including the
+flash-configuration/security field `0x0400..0x040F` and the potentially
+transmitter-specific area around `0x1400`. Do not substitute another
+transmitter's bootloader or identity.
+. Read the external EEPROM separately, twice, and compare the complete
+16,384-byte dumps. Verify the chip and bus access method first; do not
+confuse an internal-flash backup with an EEPROM backup.
+. Record original firmware version, model names, calibration, binding and
+channel behavior. Keep the original application/update file as well.
+. Establish how the existing serial updater and its original bootloader can
+be entered on the actual transmitter. The source-supported image contract is
+implemented below, but has not been tested on hardware by this port.
+A confirmed device-specific SWD recovery path is strongly recommended before
+the first diagnostic flash; there is no ROM USB DFU fallback.
+
+This repository provides no automatic backup/flashing target. Debug-connector
+wiring and the read-protection state have not been verified. Store backups
+privately outside Git; they may contain transmitter-specific data.
+
+== Original-bootloader diagnostic
+
+[source,shell]
+----
+cmake --preset i6
+cmake --build --preset i6
+ctest --test-dir build-i6 --output-on-failure
+python3 -B tools/i6_image.py check build-i6/coretx-i6-diagnostic.updater.bin
+----
+
+This is a new, standalone CoreTX application. Building it requires the C++26
+ARM GCC toolchain, CMake/Ninja and Python, but no original firmware, vendor
+SDK download or proprietary binary. It does not call original application
+functions or copy any original startup/driver implementation.
+
+The diagnostic:
+
+* Sets both source-defined RF-disable lines high, deasserts the A7105 chip
+select and disables RF SPI/timer activity before C++ data initialization.
+* Installs its own application vectors, initializes `.data`/`.bss`, disables
+the watchdog and establishes a 48 MHz clock from the documented 8 MHz crystal.
+* Uses a polled SysTick timebase, with interrupts disabled throughout.
+* Reads all eight 12-bit ADC inputs, including the two different channel-7
+banks, and scans the key/trim matrix, Bind and digital switches.
+* Displays raw inputs, key/trim/switch levels, six calculated channels and an
+LCD grid. Up/Down/OK changes pages; Cancel returns to the ADC page. Navigation
+requires two consecutive samples and does not repeat while held.
+* Does not access EEPROM, change calibration/models or generate RF, PPM,
+CRSF or USB output. The buzzer remains off.
+
+The arithmetic page uses a temporary six-channel passthrough model and
+nominal ADC endpoints 0/2048/4095. The first four channels follow pins
+PTD6/PTD5/PTD1/PTC2, followed by VrA/VrB. These are *uncalibrated diagnostic
+channels*, not a promise about stick orientation, channel order, servo
+neutral or usable transmitter output. Trims are displayed as row bitmasks;
+they do not edit the temporary model. Battery voltage is shown as raw ADC,
+not an unverified voltage conversion.
+
+=== Boot image contract
+
+[cols="1,2",options="header"]
+|===
+|Address / field |Diagnostic layout
+|`0x0000..0x17FF` |Original bootloader, flash-security field and sender-specific
+data: excluded from ELF load regions and updater image.
+|`0x1800` |48-entry application vector table: initial MSP `0x20001800`,
+followed by the Thumb reset-handler address.
+|`0x2780` |Protocol magic words `0xC87251CC`, `0x92017EA0`.
+These are boot-format identifiers, not a cryptographic signature.
+|`0x2788` |Little-endian payload length `0xE7FD`.
+|`0x278C` |CoreTX firmware version.
+|`0x2800` onwards |Application code and flash initializers for RAM data.
+|`0xFFFD..0xFFFE` |Little-endian CRC-16/CCITT-FALSE of
+`0x1800..0xFFFC`: polynomial `0x1021`, initial value `0xFFFF`, no reflection
+or final XOR. Gaps and unused application bytes are padded with `0xFF`.
+|===
+
+The reference bootloader sets MSP from `0x1800`, reads the reset entry from
+`0x1804` and sets VTOR to `0x1800` before application execution. The diagnostic
+sets its own VTOR/MSP again and does not rely on inherited peripheral state.
+The layout was checked against the pinned FlyPlus reference and both
+published 1.7.6 updater images; hardware/bootloader variants remain untested.
+
+Files in `build-i6/`:
+
+* `coretx-i6-diagnostic.updater.bin`: *59391-byte application-only update file*
+with padding and CRC, intended for the original serial updater.
+* `coretx-i6-diagnostic.application.bin`: intermediate application bytes,
+*not an upload file*: missing final padding/CRC.
+* `coretx-i6-diagnostic.elf` and `.map`: application debug/link artifacts;
+not a full-flash image and not a substitute for an original backup.
+* `coretx-i6-diagnostic-resource-report.txt`: section sizes and compiler stack
+frames. Flash section totals exclude address gaps and updater padding.
+
+The linker preserves the lower 6 KiB and a 2 KiB stack reservation, rejects
+flash-security/bootloader sections and runtime constructors, and checks RAM
+overlap. The packer rejects full-flash input, invalid vectors/metadata and
+oversized applications. The checker verifies the final application CRC.
+These checks do not prove electrical behavior or worst-case stack use.
+
+=== First hardware execution
+
+Complete the backup/board checks above first. Use a USB-UART adapter with
+verified 3.3 V TTL levels, crossed TX/RX and common GND, connected to the
+documented mini-DIN update pins, *not the PPM pins*. Do not use RS-232 voltage
+levels or connect an unverified adapter supply to the transmitter.
+
+Enter the original update mode from the stock firmware's System/Firmware
+Update menu. Alternatively, power on while holding the left stick's
+horizontal trim to the right and its vertical trim down. Check connector
+orientation and the trim combination against the linked installation guide.
+
+After confirming the actual serial port and image, an existing
+`flysky-updater` can send the application, for example:
+
+[source,shell]
+----
+flysky-updater --port /dev/ttyUSB0 --image build-i6/coretx-i6-diagnostic.updater.bin
+----
+
+This command writes firmware; the build never runs it automatically.
+Use only a known original-bootloader updater starting at `0x1800`, without
+force options, mass erase or full-chip programming. No bootloader or security
+bytes are present in the generated file. Do not upload the `.application.bin`,
+the core probe or another board's image.
+
+Expect the CoreTX diagnostic title, RF-OFF/EEPROM-untouched banner and changing
+raw inputs. The channels are never sent. Do not connect this prototype to an
+operating model. If the application fails to start, power-cycle into the
+original trim-triggered update mode and restore a matching original/FlyPlus
+*application-only* image. SWD is the fallback if the original bootloader or
+its entry path is unavailable.
+
+Clock initialization failure blinks the backlight once per group. ADC
+calibration/conversion errors show a latched LCD error and blink twice/three
+times. Unexpected exceptions blink four times; control/evaluator failure
+shows an error and blinks five times. Power off and investigate rather than
+treating a frozen screen or an error as a valid transmitter.
+
+== Cortex-M0+ core build
+
+[source,shell]
+----
+cmake --preset i6-core
+cmake --build --preset i6-core
+ctest --test-dir build-i6-core --output-on-failure
+----
+
+Requires the same C++26 ARM GCC toolchain as the existing sender builds.
+No STM32 CMSIS headers, KL16 SDK, new peripheral driver or original FlySky
+binary is needed for this stage.
+
+The target compiles the existing `coretx/core/core.hpp` evaluator unchanged:
+input selection, trims, expo, curves, logical switches, mixer multiplexing,
+output limits and live activity flags. Existing capacities remain 8 logical
+inputs, 16 output channels, 16 input lines, 24 mixer lines, 8 logical switches
+and 4 curves. No model-storage format is changed.
+
+`boards/i6/core_probe.cpp` retains mutable model/control/state/result objects
+so the linker cannot substitute a constant evaluation. The model's existing
+optional fields still count towards RAM even when their features are disabled.
+The `i6-core` preset disables RF, CRSF, MultiSwitch, Bluetooth, USB, tank
+mixing, extended inputs and the startup converter.
+
+Outputs in `build-i6-core/`:
+
+* `coretx-i6-core-probe.elf`: link-only core resource probe.
+* `coretx-i6-core-probe.map`: linked functions and storage.
+* `coretx-i6-core-probe-resource-report.txt`: flash, static RAM and stack frames.
+
+The budget model reserves the original 6 KiB bootloader and links against
+at most 58 KiB application flash, 8 KiB SRAM and a separate 2 KiB stack.
+Bootloader signature/CRC/container overhead is not implemented and can
+reduce usable application space further.
+
+There is deliberately no vector table, reset handler, flash-security field,
+clock/ADC initialization, LCD, EEPROM, RF or startup data initialization.
+The ELF entry is only a linker root; *the ELF cannot boot on a transmitter*.
+BIN/HEX files and flashing/release targets are not generated.
+The accompanying host-run linker checks reject flash overflow into the
+bootloader reservation, static RAM overlapping the reserved stack, vector
+tables and flash-security sections. They do not execute ARM instructions.
+
+The resource report covers one model, controls, logical state and evaluation,
+not a complete transmitter application, a framebuffer or model journal.
+Compiler stack frames and the reserved stack are not a measured worst-case
+interrupt/call-chain bound. Successful linking is not hardware validation.
+
+=== Native calculation checks
+
+[source,shell]
+----
+cmake -S . -B build-i6-core-host -G Ninja -DCORETX_MODUL_TANKMIX=OFF
+cmake --build build-i6-core-host --target coretx_tests coretx_controls_tests coretx_pipeline_tests
+ctest --test-dir build-i6-core-host -R '^(coretx|coretx_controls|coretx_pipeline)$' --output-on-failure
+----
+
+These existing suites check the unchanged calculations and EdgeTX reference
+behavior on the host. They do not execute KL16 peripheral code.
+
+== Next hardware milestone
+
+Run the diagnostic on a source-matching board after backups and verify LCD
+orientation/contrast, the eight ADC sources, matrix rows and switch levels.
+Record physical stick directions and measured calibration/battery scaling.
+Only then integrate persistent settings, the sender menu and RF, with separate
+validation of memory budgets, timing and failsafe behavior. A changed storage
+format will need matching conversion support; neither current i6 target
+reads or writes stored models.

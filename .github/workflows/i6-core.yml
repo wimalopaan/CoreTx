@@ -1,0 +1,60 @@
+name: i6 core and diagnostic
+
+on:
+  push:
+    branches: ['i6', 'i6-main']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    container: archlinux:base
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install C++26 host and ARM toolchains
+        run: |
+          pacman -Syu --noconfirm --needed \
+            arm-none-eabi-gcc arm-none-eabi-newlib gcc cmake git ninja python
+      - uses: actions/checkout@v7
+      - name: Link Cortex-M0+ core against FS-i6 memory budgets
+        run: |
+          cmake --preset i6-core
+          cmake --build --preset i6-core --parallel 2
+          ctest --test-dir build-i6-core --output-on-failure
+      - name: Check native calculation and EdgeTX reference behavior
+        run: |
+          cmake -S . -B build-i6-core-host -G Ninja -DCORETX_MODUL_TANKMIX=OFF
+          cmake --build build-i6-core-host \
+            --target coretx_tests coretx_controls_tests coretx_pipeline_tests \
+              coretx_i6_diagnostic_tests --parallel 2
+          ctest --test-dir build-i6-core-host \
+            -R '^(coretx|coretx_controls|coretx_pipeline|coretx_i6_diagnostic)$' --output-on-failure
+      - name: Build original-bootloader RF-OFF diagnostic
+        run: |
+          cmake --preset i6
+          cmake --build --preset i6 --parallel 2
+          ctest --test-dir build-i6 --output-on-failure
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coretx-i6-core-link-probe-NOT-FIRMWARE
+          path: |
+            build-i6-core/coretx-i6-core-probe.elf
+            build-i6-core/coretx-i6-core-probe.map
+            build-i6-core/coretx-i6-core-probe-resource-report.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coretx-i6-experimental-RF-OFF-diagnostic
+          path: |
+            build-i6/coretx-i6-diagnostic.elf
+            build-i6/coretx-i6-diagnostic.map
+            build-i6/coretx-i6-diagnostic.updater.bin
+            build-i6/coretx-i6-diagnostic-resource-report.txt
+          if-no-files-found: error

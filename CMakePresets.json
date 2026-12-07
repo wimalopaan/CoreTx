@@ -71,6 +71,33 @@
         "CORETX_EXTENDED_INPUTS": "OFF",
         "CORETX_STORAGE_CONVERTER": "OFF"
       }
+    },
+    {
+      "name": "i6-core",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-i6-core",
+      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi-gcc-m0plus.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "MinSizeRel",
+        "CORETX_I6_CORE": "ON",
+        "CORETX_MODUL_TANKMIX": "OFF",
+        "CORETX_A7105": "OFF",
+        "CORETX_CRSF": "OFF",
+        "CORETX_MULTISWITCH": "OFF",
+        "CORETX_BLUETOOTH": "OFF",
+        "CORETX_USB": "OFF",
+        "CORETX_EXTENDED_INPUTS": "OFF",
+        "CORETX_STORAGE_CONVERTER": "OFF"
+      }
+    },
+    {
+      "name": "i6",
+      "inherits": "i6-core",
+      "binaryDir": "${sourceDir}/build-i6",
+      "cacheVariables": {
+        "CORETX_I6_CORE": "OFF",
+        "CORETX_I6_DIAGNOSTIC": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -81,7 +108,9 @@
     { "name": "i6x-raw-serial", "configurePreset": "i6x-raw-serial" },
     { "name": "i6s-raw-serial", "configurePreset": "i6s-raw-serial" },
     { "name": "t12", "configurePreset": "t12" },
-    { "name": "web-sim", "configurePreset": "web-sim" }
+    { "name": "web-sim", "configurePreset": "web-sim" },
+    { "name": "i6-core", "configurePreset": "i6-core" },
+    { "name": "i6", "configurePreset": "i6" }
   ],
   "testPresets": [
     {
