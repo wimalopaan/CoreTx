@@ -54,11 +54,18 @@ cmake --build --preset i6x --target memory-report
 
 Die separaten `MinSizeRel`-Builds liegen unter
 `build-i6x/memory-report-builds/`; normale Firmware-Builds bleiben unveraendert.
-Der Vergleich verwendet eine eigene Standardkonfiguration, nicht die optionalen
-Feature-Einstellungen des aufrufenden Builds. USB und Raw Serial schliessen
+Der Vergleich verwendet eine eigene Konfiguration, nicht die optionalen
+Feature-Einstellungen des aufrufenden Builds. Bluetooth wird nur in diesen
+Report-Builds ausdruecklich eingeschaltet und in der Optionsliste als Abweichung
+vom Standard gekennzeichnet; regulaer bleibt `CORETX_BLUETOOTH=OFF`.
+USB und Raw Serial schliessen
 sich dabei gegenseitig aus. Die abschliessende Uebersicht zeigt Flash,
 statisches RAM, reservierten Stack und verbleibendes RAM in Bytes.
 Sie erscheint bei jedem Aufruf, auch ohne erneutes Kompilieren.
+Unter der Tabelle stehen die tatsaechlichen `CORETX_*`-Bool- und String-Optionen
+aus den Report-Build-Caches. Gemeinsame Einstellungen erscheinen einmal,
+abweichende Einstellungen je Board-/Transport-Konfiguration. Board, Transport
+und Sprache sind bereits in der Tabelle angegeben.
 Die ausfuehrlichen `*-resource-report.txt` enthalten zusaetzlich die vom Compiler
 gemeldeten Stackframes. Freies RAM ist keine Messung des maximalen Stackbedarfs.
 Das Target ist auch aus anderen konfigurierten Build-Verzeichnissen erreichbar;
