@@ -176,26 +176,19 @@ template <typename Archive> class PackedFields {
     }
     template <typename Value> constexpr void field(const unsigned width, Value &value) noexcept {
         using Type = std::remove_cv_t<Value>;
-        const auto mask = (std::uint64_t{1} << width) - 1;
         if constexpr (std::is_same_v<Archive, Reader>) {
-            const auto raw = static_cast<std::uint32_t>((word_ >> used_) & mask);
+            const auto raw = get(width);
             if constexpr (requires { Type::minimum; }) {
                 if (!value.try_set(Type::minimum + static_cast<std::int32_t>(raw)))
                     archive_.reject(start_);
             } else
                 value = static_cast<Type>(raw);
         } else {
-            const auto raw = [&] constexpr {
-                if constexpr (requires { Type::minimum; })
-                    return static_cast<std::uint64_t>(value.value() - Type::minimum);
-                else
-                    return static_cast<std::uint64_t>(value);
-            }();
-            if (raw > mask)
-                archive_.good = false;
-            word_ |= (raw & mask) << used_;
+            if constexpr (requires { Type::minimum; })
+                put(width, static_cast<std::uint64_t>(value.value() - Type::minimum));
+            else
+                put(width, static_cast<std::uint64_t>(value));
         }
-        used_ += width;
     }
     template <typename Value>
         requires requires { std::remove_cv_t<Value>::minimum; }
@@ -215,6 +208,20 @@ template <typename Archive> class PackedFields {
     }
 
   private:
+    // Keep the 64-bit shifts shared across field types on Cortex-M0.
+    [[gnu::noinline]] constexpr std::uint32_t get(const unsigned width) noexcept {
+        const auto mask = (std::uint64_t{1} << width) - 1;
+        const auto raw = static_cast<std::uint32_t>((word_ >> used_) & mask);
+        used_ += width;
+        return raw;
+    }
+    [[gnu::noinline]] constexpr void put(const unsigned width, const std::uint64_t raw) noexcept {
+        const auto mask = (std::uint64_t{1} << width) - 1;
+        if (raw > mask)
+            archive_.good = false;
+        word_ |= (raw & mask) << used_;
+        used_ += width;
+    }
     Archive &archive_;
     const std::size_t start_;
     const std::size_t bytes_;
@@ -230,21 +237,23 @@ constexpr std::uint8_t source_maximum_code(const std::uint16_t version) noexcept
     return version >= 13 ? packed_model::maximum_code : 32;
 }
 
+template <bool CurrentOnly = false>
 constexpr std::uint8_t source_code(const Source &source,
                                    const std::uint16_t version = format_version) noexcept {
     namespace bits = packed_model;
+    const auto format = CurrentOnly ? format_version : version;
     unsigned base{};
     unsigned limit{};
     switch (source.kind) {
     case SourceKind::analog:
-        limit = source_input_code(version);
+        limit = source_input_code(format);
         break;
     case SourceKind::input:
-        base = source_input_code(version);
-        limit = source_maximum_code(version) - base;
+        base = source_input_code(format);
+        limit = source_maximum_code(format) - base;
         break;
     case SourceKind::maximum:
-        base = source_maximum_code(version);
+        base = source_maximum_code(format);
         limit = bits::switch_code - base;
         break;
     case SourceKind::switch_position:
@@ -257,18 +266,20 @@ constexpr std::uint8_t source_code(const Source &source,
                                                           : 1U << bits::source_code_bits);
 }
 
+template <bool CurrentOnly = false>
 constexpr void decode_source(const std::uint8_t code, Source &source,
                              const std::uint16_t version = format_version) noexcept {
     namespace bits = packed_model;
+    const auto format = CurrentOnly ? format_version : version;
     std::uint8_t base{};
-    if (code < source_input_code(version))
+    if (code < source_input_code(format))
         source.kind = SourceKind::analog;
-    else if (code < source_maximum_code(version)) {
+    else if (code < source_maximum_code(format)) {
         source.kind = SourceKind::input;
-        base = source_input_code(version);
+        base = source_input_code(format);
     } else if (code < bits::switch_code) {
         source.kind = SourceKind::maximum;
-        base = source_maximum_code(version);
+        base = source_maximum_code(format);
     } else {
         source.kind = SourceKind::switch_position;
         base = bits::switch_code;
@@ -309,7 +320,7 @@ constexpr void decode_condition(const std::uint16_t code, Condition &condition) 
     }
 }
 
-template <typename Archive, typename ModelType>
+template <bool CurrentOnly = false, typename Archive, typename ModelType>
 constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
                                     const bool packed_curves = false,
                                     const bool multiswitch_switches = true,
@@ -317,11 +328,11 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
     namespace bits = packed_model;
     const auto common = [&](auto &fields, auto &line, const unsigned destination_bits) constexpr {
         fields.field(destination_bits, line.destination);
-        if (multiswitch_switches) {
-            auto code = source_code(line.source, source_format);
+        if (CurrentOnly || multiswitch_switches) {
+            auto code = source_code<CurrentOnly>(line.source, source_format);
             fields.field(bits::source_code_bits, code);
             if constexpr (!std::is_const_v<ModelType>)
-                decode_source(code, line.source, source_format);
+                decode_source<CurrentOnly>(code, line.source, source_format);
         } else {
             fields.field(bits::source_kind_bits, line.source.kind);
             fields.field(bits::source_index_bits, line.source.index);
@@ -330,14 +341,15 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
         // The separate kind/index fields in formats 6..10 can encode analog
         // indices 16..31, but those were never valid sources in those formats.
         if ((line.source.kind == SourceKind::analog) &&
-            (line.source.index >= source_input_code(source_format))) {
+            (line.source.index >=
+             source_input_code(CurrentOnly ? format_version : source_format))) {
             if constexpr (std::is_same_v<Archive, Reader>)
                 archive.reject(archive.position);
             else
                 archive.good = false;
         }
         fields.field(bits::flag_bits, line.condition.enabled);
-        if (multiswitch_switches) {
+        if (CurrentOnly || multiswitch_switches) {
             auto code = condition_code(line.condition);
             fields.field(bits::condition_code_bits, code);
             if constexpr (!std::is_const_v<ModelType>)
@@ -354,7 +366,7 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
         fields.field(bits::flag_bits, line.condition.inverted);
         if constexpr (!std::is_const_v<ModelType>) {
             // Older formats had no M switches; their indices stay invalid.
-            if (!multiswitch_switches) {
+            if (!CurrentOnly && !multiswitch_switches) {
                 if (line.condition.index >= multiswitch_switch_base)
                     line.condition.index = std::numeric_limits<std::uint8_t>::max();
                 if ((line.source.kind == SourceKind::switch_position) &&
@@ -371,7 +383,7 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
         fields.field(line.weight_percent);
         fields.field(line.offset_percent);
         fields.field(line.expo_percent);
-        if (packed_curves)
+        if (CurrentOnly || packed_curves)
             fields.field(3, line.curve);
         if (!fields.finish())
             return false;
@@ -383,7 +395,7 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
         fields.field(bits::flag_bits, line.carry_trim);
         fields.field(line.weight_percent);
         fields.field(line.offset_percent);
-        if (packed_curves) {
+        if (CurrentOnly || packed_curves) {
             auto curve = static_cast<std::uint8_t>(line.curve & 3U);
             fields.field(2, curve);
             if constexpr (!std::is_const_v<ModelType>)
@@ -465,7 +477,7 @@ constexpr bool transfer_model_counts(Archive &archive, ModelType &model) noexcep
     return archive.good;
 }
 
-template <typename Archive, typename Snapshot>
+template <bool CurrentOnly = false, typename Archive, typename Snapshot>
 constexpr bool
 transfer_model_extension(Archive &archive, Snapshot &model,
                          const std::uint16_t source_format = format_version) noexcept {
@@ -483,7 +495,8 @@ transfer_model_extension(Archive &archive, Snapshot &model,
         const auto operand = [&](auto &index) constexpr {
             auto stored = index;
             if constexpr (!std::is_same_v<Archive, Reader>) {
-                if ((source_format < 13) && !coretx::detail::boolean_function(line.function)) {
+                if (!CurrentOnly && (source_format < 13) &&
+                    !coretx::detail::boolean_function(line.function)) {
                     if ((index >= 16) && (index < analog_count))
                         archive.good = false;
                     else if (index >= analog_count)
@@ -492,8 +505,9 @@ transfer_model_extension(Archive &archive, Snapshot &model,
             }
             archive.field(stored);
             if constexpr (std::is_same_v<Archive, Reader>) {
-                if ((source_format < 13) && !coretx::detail::boolean_function(
-                                                static_cast<LogicalFunction>(function & 0x7FU))) {
+                if (!CurrentOnly && (source_format < 13) &&
+                    !coretx::detail::boolean_function(
+                        static_cast<LogicalFunction>(function & 0x7FU))) {
                     if (stored >= 16 + switch_count)
                         archive.reject(archive.position - 1);
                     else if (stored >= 16)

@@ -1,6 +1,47 @@
 = Potenziale zur Speicheroptimierung
 
-== Messgrundlage
+== Umgesetzte Optimierungen und erneute LTO-Messung
+
+Nachmessung gegenüber `e2b7fd3`: ARM GCC 16.2.0, `MinSizeRel`, USB eingeschaltet,
+Bluetooth und integrierte Startkonvertierung ausgeschaltet, sonst Standardoptionen.
+Gemeinsame Bitpacking-Helfer ersetzen typabhängig vervielfachte 64-Bit-Operationen.
+Der Menüeditor benötigt keinen `Controls`-Platzhalter mehr. Der normale
+Modelldecoder und seine ausgelagerten Transferhelfer verwenden ausschließlich
+das aktuelle Format; historische Formate bleiben im separaten Konverter lesbar.
+Speicherformat und Datensatzbytes ändern sich nicht.
+
+Alle Angaben in Byte; Flash ist `.text + .data`, RAM ist `.data + .bss`.
+
+[cols="1,1,2,2,2,2",options="header"]
+|===
+|Board |Sprache |Flash vorher |Flash jetzt |Flash mit globalem LTO |RAM jetzt
+|i6X |DE |113.880 |111.680 |111.604 |12.148
+|i6X |EN |113.712 |111.504 |111.440 |12.148
+|i6S |DE |119.688 |117.484 |117.236 |12.240
+|i6S |EN |119.500 |117.288 |117.036 |12.240
+|===
+
+Ohne globales LTO spart dies 2.200 bis 2.212 Byte Flash und jeweils 80 Byte
+statisches RAM. Nach unveränderter 2.048-Byte-Stackreservierung bleiben
+rechnerisch 2.188 Byte auf i6X beziehungsweise 2.096 Byte auf i6S frei.
+
+Nach diesen Codeänderungen bringt globales LTO zusätzlich nur noch 64 bis
+252 Byte Flash, ohne weitere statische RAM-Ersparnis. Es ist über
+`CORETX_LTO=ON` verfügbar, bleibt aber standardmäßig ausgeschaltet.
+TinyUSB verwendet bereits unabhängig davon LTO.
+Die Berichte lesen bei globalem LTO die Stackframes aus der Linkphase und
+ignorieren alte Compile-Berichte; veraltete LTO-Frames werden vor dem Linken
+entfernt. Unbenannte Debug-Symbole stören die Größenabfrage nicht mehr.
+
+Mit LTO steigt der größte gemeldete einzelne Stackframe von 344 auf 512 Byte
+(`Diagnostics::refresh`, durch Inlining). Daraus folgt keine entsprechende
+Erhöhung der gesamten Aufrufkette. Vor einem Einsatz bleiben Messungen des
+maximalen Stackbedarfs sowie USB-/HF-/Interrupt-Prüfungen auf Hardware nötig.
+
+Die folgenden Abschnitte dokumentieren die ältere Bestandsaufnahme; ihre
+Konfigurationen, Größen und offenen Vorschläge sind keine aktuellen Messwerte.
+
+== Historische Messgrundlage
 
 Die folgende Bestandsaufnahme bezieht sich auf den experimentellen USB-Stand
 Commit `47891d7` auf `usb_test`, nicht auf den jeweiligen Stand von `main`.

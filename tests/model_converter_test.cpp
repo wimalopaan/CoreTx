@@ -140,7 +140,8 @@ void source_formats() {
             // Before v11, the seven bits are kind (2) followed by index (5).
             const auto code = static_cast<std::uint8_t>(version >= 11 ? index : index << 2);
             const auto record = source_fixture(version, code);
-            const auto status = md::decode(record, 0, tx, data, info);
+            CHECK(md::decode(record, 0, tx, data, info) == 3);
+            const auto status = md::decode<true>(record, 0, tx, data, info);
             if (index >= (version >= 13 ? coretx::analog_count : 16U)) {
                 CHECK(status == 2);
             } else {
@@ -155,7 +156,7 @@ void source_formats() {
             }
         }
         const auto maximum = source_fixture(version, version >= 13 ? 48 : version >= 11 ? 32 : 3);
-        CHECK(md::decode(maximum, 0, tx, data, info) == 1);
+        CHECK(md::decode<true>(maximum, 0, tx, data, info) == 1);
         CHECK(data.model.inputs[0].source.kind == SourceKind::maximum &&
               data.model.inputs[0].source.index == 0);
         md::Record upgraded{};
@@ -191,10 +192,10 @@ void logical_operand_formats() {
             md::Data data{md::empty_model};
             md::Info info{};
             if (operand >= (version >= 13 ? coretx::analog_count + coretx::switch_count : 36U)) {
-                CHECK(md::decode(record, 0, tx, data, info) == 2);
+                CHECK(md::decode<true>(record, 0, tx, data, info) == 2);
                 continue;
             }
-            CHECK(md::decode(record, 0, tx, data, info) == 1);
+            CHECK(md::decode<true>(record, 0, tx, data, info) == 1);
             const auto &line = data.model.logical_switches[0];
             const auto expected =
                 version >= 13 || operand < 16 ? operand : operand - 16 + coretx::analog_count;
@@ -215,7 +216,7 @@ void logical_operand_formats() {
         seal(record);
         md::Data data{md::empty_model};
         md::Info info{};
-        CHECK(md::decode(record, 0, tx, data, info) == 1);
+        CHECK(md::decode<true>(record, 0, tx, data, info) == 1);
         CHECK(data.model.logical_switches[0].a == 16 && data.model.logical_switches[0].b == 19);
     }
 }
@@ -430,7 +431,7 @@ void mixed_target_and_tank() {
     seed();
     md::Data data{md::empty_model};
     md::Info info{};
-    CHECK(md::decode(fixture(8, 3), 3, tx, data, info) == 1);
+    CHECK(md::decode<true>(fixture(8, 3), 3, tx, data, info) == 1);
     data.model.curves[0] = {};
     auto tank = data.model.tank;
     tank.enabled = true;
@@ -561,7 +562,7 @@ void fixture_contract() {
         const auto record = fixture(version);
         md::Data data{md::empty_model};
         md::Info info{};
-        CHECK(md::decode(record, 0, tx, data, info) == 1);
+        CHECK(md::decode<true>(record, 0, tx, data, info) == 1);
         CHECK(record[4] == version && info.generation == 10);
         fixture_lines(data, version);
         for (const auto &page : data.model.multiswitch)

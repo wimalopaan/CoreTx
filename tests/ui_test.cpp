@@ -108,6 +108,27 @@ constexpr bool constant_editor() {
 
 static_assert(constant_editor());
 
+constexpr bool model_only_editor() {
+    auto model = coretx::ui::simulator_model();
+    Interface ui{};
+    ui.open(Page::inputs);
+    ui.handle(Key::right, model);
+    const auto weight = model.inputs[0].weight_percent.value();
+    ui.handle(Key::enter, model);
+    ui.handle(Key::left, model);
+    ui.handle(Key::back, model);
+    if (model.inputs[0].weight_percent.value() != weight)
+        return false;
+    ui.handle(Key::enter, model);
+    ui.handle(Key::left, model);
+    ui.handle(Key::enter, model);
+    return !ui.editing() && ui.take_changed() &&
+           (model.inputs[0].weight_percent.value() == weight - 1) &&
+           static_cast<bool>(coretx::validate(model));
+}
+
+static_assert(model_only_editor());
+
 void framebuffer() {
     Framebuffer display{};
     display.pixel(0, 7);

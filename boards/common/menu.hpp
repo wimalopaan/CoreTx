@@ -515,7 +515,7 @@ class Menu {
         auto &model = store.data().model;
         if (key == Key::cancel_long) {
             if (editor_.editing())
-                editor_.handle(coretx::ui::Key::back, model, dummy_);
+                editor_.handle(coretx::ui::Key::back, model);
             diagnostics.refresh_model();
             screen_ = MenuScreen::dashboard;
             editing_ = false;
@@ -524,7 +524,7 @@ class Menu {
         if (key == Key::cancel) {
             if (screen_ == MenuScreen::editor) {
                 if (editor_.editing() || (editor_.dialog() != coretx::ui::Dialog::none)) {
-                    editor_.handle(coretx::ui::Key::back, model, dummy_);
+                    editor_.handle(coretx::ui::Key::back, model);
                     diagnostics.refresh_model();
                 } else if (details_)
                     details_ = false;
@@ -832,15 +832,15 @@ class Menu {
                     : key == Key::ok                              ? coretx::ui::Key::enter
                     : (key == Key::ok_long) && !editor_.editing() ? coretx::ui::Key::right
                                                                   : coretx::ui::Key::none,
-                    model, dummy_);
+                    model);
             } else if ((key == Key::ok_long) && !details_)
-                editor_.handle(coretx::ui::Key::menu, model, dummy_);
+                editor_.handle(coretx::ui::Key::menu, model);
             else if (editor_.dialog() != coretx::ui::Dialog::none)
                 editor_.handle(key == Key::up     ? coretx::ui::Key::up
                                : key == Key::down ? coretx::ui::Key::down
                                : key == Key::ok   ? coretx::ui::Key::enter
                                                   : coretx::ui::Key::none,
-                               model, dummy_);
+                               model);
             else if (details_)
                 editor_.handle(key == Key::up     ? (editor_.editing() ? coretx::ui::Key::right
                                                                        : coretx::ui::Key::left)
@@ -848,7 +848,7 @@ class Menu {
                                                                        : coretx::ui::Key::right)
                                : key == Key::ok   ? coretx::ui::Key::enter
                                                   : coretx::ui::Key::none,
-                               model, dummy_);
+                               model);
             else if (key == Key::ok) {
                 if ((editor_.page() == coretx::ui::Page::outputs) ||
                     (!model.inputs.empty() && (editor_.page() == coretx::ui::Page::inputs)) ||
@@ -858,7 +858,7 @@ class Menu {
                 editor_.handle(key == Key::up     ? coretx::ui::Key::up
                                : key == Key::down ? coretx::ui::Key::down
                                                   : coretx::ui::Key::none,
-                               model, dummy_);
+                               model);
             diagnostics.refresh_model();
             if (editor_.take_changed() && !store.save())
                 notice_ = store.message();
@@ -1848,7 +1848,6 @@ class Menu {
         }
     }
     coretx::ui::Interface editor_{};
-    Controls dummy_{};
     models::Name name_{};
     LogicalSwitch logical_draft_{};
     LogicalSwitch logical_saved_field_{};

@@ -25,11 +25,13 @@ vector_table:
     .word Default_Handler
     .endr
     .word EXTI2_3_IRQHandler
-    .rept 8
+    .word EXTI4_15_IRQHandler
+    .rept 7
     .word Default_Handler
     .endr
     .word TIM2_IRQHandler
-    .rept 15
+    .word TIM3_IRQHandler
+    .rept 14
     .word Default_Handler
     .endr
     .word USB_IRQHandler
@@ -39,6 +41,10 @@ vector_table:
 .thumb_set TIM2_IRQHandler, Default_Handler
 .weak EXTI2_3_IRQHandler
 .thumb_set EXTI2_3_IRQHandler, Default_Handler
+.weak EXTI4_15_IRQHandler
+.thumb_set EXTI4_15_IRQHandler, Default_Handler
+.weak TIM3_IRQHandler
+.thumb_set TIM3_IRQHandler, Default_Handler
 .weak USB_IRQHandler
 .thumb_set USB_IRQHandler, Default_Handler
 .weak SysTick_Handler

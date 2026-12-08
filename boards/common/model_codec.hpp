@@ -131,8 +131,8 @@ constexpr bool encode(const Data &data, const std::size_t index, const bool pres
     for (const auto ch : data.name)
         out.field(static_cast<std::uint8_t>(ch));
     if (!coretx::storage::detail::transfer_model_counts(out, data.model) ||
-        !coretx::storage::detail::transfer_model_lines(out, data.model, true) ||
-        !coretx::storage::detail::transfer_model_extension(out, data.model) ||
+        !coretx::storage::detail::transfer_model_lines<true>(out, data.model, true) ||
+        !coretx::storage::detail::transfer_model_extension<true>(out, data.model) ||
         !coretx::storage::detail::transfer_multiswitch(out, data.model, true, true) ||
         !coretx::storage::detail::transfer_dashboard_options(out, data.model) ||
         !coretx::storage::detail::transfer_multiswitch_controls(out, data.model) ||
@@ -145,6 +145,7 @@ constexpr bool encode(const Data &data, const std::size_t index, const bool pres
 }
 
 // 0: erased, 1: valid, 2: damaged, 3: incompatible version, 4: unavailable module.
+template <bool Historical = false>
 constexpr int decode(const Record &record, const std::size_t index, const afhds2a::TxId transmitter,
                      Data &data, Info &info) noexcept {
     if (std::all_of(record.begin(), record.end(), [](auto b) { return b == 0xFF; }))
@@ -165,10 +166,12 @@ constexpr int decode(const Record &record, const std::size_t index, const afhds2
     in.field(slot);
     if (identifier != magic)
         return 2;
-    if (version > format_version)
+    if constexpr (Historical) {
+        if ((version > format_version) || (version < coretx::storage::oldest_format_version))
+            return 3;
+    } else if (version != format_version)
         return 3;
-    if (version < coretx::storage::oldest_format_version)
-        return 3;
+    const auto source_format = Historical ? version : format_version;
     if (slot != index)
         return 2;
     in.field(info.present);
@@ -181,15 +184,17 @@ constexpr int decode(const Record &record, const std::size_t index, const afhds2
     for (auto &ch : data.name)
         ch = static_cast<char>(in.byte());
     if (!coretx::storage::detail::transfer_model_counts(in, data.model) ||
-        !coretx::storage::detail::transfer_model_lines(in, data.model, version >= 8, version >= 11,
-                                                       version) ||
-        !coretx::storage::detail::transfer_model_extension(in, data.model, version) ||
-        !coretx::storage::detail::transfer_multiswitch(in, data.model, version >= 8,
-                                                       version >= 12) ||
-        !coretx::storage::detail::transfer_dashboard_options(in, data.model, version >= 7) ||
+        !coretx::storage::detail::transfer_model_lines<!Historical>(
+            in, data.model, source_format >= 8, source_format >= 11, source_format) ||
+        !coretx::storage::detail::transfer_model_extension<!Historical>(in, data.model,
+                                                                        source_format) ||
+        !coretx::storage::detail::transfer_multiswitch(in, data.model, source_format >= 8,
+                                                       source_format >= 12) ||
+        !coretx::storage::detail::transfer_dashboard_options(in, data.model, source_format >= 7) ||
         !coretx::storage::detail::transfer_multiswitch_controls(in, data.model) ||
-        !models::transfer_curves(in, data.model, version >= 8) ||
-        !coretx::storage::detail::transfer_tank(in, data.model, version >= 9, version >= 10) ||
+        !models::transfer_curves(in, data.model, source_format >= 8) ||
+        !coretx::storage::detail::transfer_tank(in, data.model, source_format >= 9,
+                                                source_format >= 10) ||
         !std::all_of(record.begin() + static_cast<std::ptrdiff_t>(in.position), record.end() - 4,
                      [](auto b) { return b == 0xFF; }))
         return 2;

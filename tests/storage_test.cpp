@@ -59,6 +59,35 @@ constexpr void reseal(store::Record &record) {
     checksum.word(store::detail::record_crc(record));
 }
 
+constexpr bool packed_field_boundaries() {
+    std::array<std::uint8_t, 5> bytes{};
+    store::detail::Writer out{bytes};
+    store::detail::PackedFields packed{out, bytes.size()};
+    const std::uint32_t value = 0xFFFFFFFFU;
+    const std::uint8_t tail = 0x55;
+    packed.field(32, value);
+    packed.field(7, tail);
+    if (!packed.finish() || bytes != std::array<std::uint8_t, 5>{255, 255, 255, 255, tail})
+        return false;
+    store::detail::Reader in{bytes};
+    store::detail::PackedFields unpacked{in, bytes.size()};
+    std::uint32_t restored{};
+    std::uint8_t restored_tail{};
+    unpacked.field(32, restored);
+    unpacked.field(7, restored_tail);
+    if (!unpacked.finish() || restored != value || restored_tail != tail)
+        return false;
+    for (const std::int64_t invalid : {std::int64_t{-1}, std::int64_t{1} << 32}) {
+        store::detail::Writer rejected_out{bytes};
+        store::detail::PackedFields rejected{rejected_out, 4};
+        rejected.field(32, invalid);
+        if (rejected.finish())
+            return false;
+    }
+    return true;
+}
+static_assert(packed_field_boundaries());
+
 constexpr bool roundtrip() {
     auto original = fixture();
     for (std::size_t i = 0; i < original.model.multiswitch.size(); ++i)
@@ -696,6 +725,7 @@ void source_formats() {
 } // namespace
 
 int main() {
+    CHECK(packed_field_boundaries());
     source_formats();
 #if CORETX_MODUL_TANKMIX
     CHECK(tank_storage());

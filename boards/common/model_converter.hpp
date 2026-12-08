@@ -212,7 +212,7 @@ template <typename Memory> class ModelConversion {
         case Stage::load: {
             models::Info info{};
             const auto &source = banks_[slot_ * 2 + selected_[slot_]];
-            if ((models::decode(record_, slot_, transmitter_, data_, info) != 1) ||
+            if ((models::decode<true>(record_, slot_, transmitter_, data_, info) != 1) ||
                 (info.checksum != source.info.checksum)) {
                 fail("Model changed / invalid");
                 return;
@@ -314,7 +314,7 @@ template <typename Memory> class ModelConversion {
         bank.version = record_[4];
         storage::detail::Reader generation{std::span{record_}.subspan(8, 4)};
         generation.word(bank.raw_generation);
-        bank.status = models::decode(record_, slot_, transmitter_, data_, bank.info);
+        bank.status = models::decode<true>(record_, slot_, transmitter_, data_, bank.info);
         if (repair_marker_ && (bank.status == 2)) {
             fail("Marker repair: damaged model");
             return false;

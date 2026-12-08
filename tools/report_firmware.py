@@ -17,13 +17,17 @@ def main():
     parser.add_argument("--size", required=True)
     parser.add_argument("--nm", required=True)
     parser.add_argument("--stack-dir", required=True, type=Path)
+    parser.add_argument("--lto", action="store_true")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
 
     sizes = command(args.size, "--format=berkeley", args.elf).splitlines()[1].split()
     text, data, bss = map(int, sizes[:3])
     symbols = {}
-    for line in command(args.nm, "--defined-only", "--format=posix", args.elf).splitlines():
+    symbol_output = command(
+        args.nm, "--defined-only", "--extern-only", "--format=posix", args.elf
+    )
+    for line in symbol_output.splitlines():
         name, _, value, *_ = line.split()
         symbols[name] = int(value, 16)
     flash = text + data
@@ -35,7 +39,10 @@ def main():
         raise ValueError("Firmware exceeds the flash/RAM budget")
 
     frames = []
-    for path in sorted(args.stack_dir.rglob("*.su")):
+    stack_files = args.stack_dir.rglob("*.ltrans*.su" if args.lto else "*.su")
+    for path in sorted(stack_files):
+        if not args.lto and ".ltrans" in path.name:
+            continue
         for line in path.read_text().splitlines():
             name, size, kind = line.rsplit("\t", 2)
             frames.append((int(size), kind, name))

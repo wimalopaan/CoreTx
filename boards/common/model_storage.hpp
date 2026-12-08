@@ -631,20 +631,17 @@ template <typename Memory> class ModelStorage {
         const auto status = models::decode(record_, target_, transmitter_, scratch_, info);
         if (status == 3) {
             detected_version_ = record_[4];
-            resettable_ = true;
-            finish(coretx::ui::tr::models_version, false);
-            return false;
-        }
-        if ((status == 1) && (record_[4] != models::format_version)) {
-            detected_version_ = record_[4];
 #if CORETX_STORAGE_CONVERTER
-            stage_ = Stage::conversion_check;
-            message_ = coretx::ui::tr::models_loading;
-            conversion_.initialize(transmitter_);
-#else
+            if ((record_[4] >= coretx::storage::oldest_format_version) &&
+                (record_[4] < models::format_version)) {
+                stage_ = Stage::conversion_check;
+                message_ = coretx::ui::tr::models_loading;
+                conversion_.initialize(transmitter_);
+                return false;
+            }
+#endif
             resettable_ = true;
             finish(coretx::ui::tr::models_version, false);
-#endif
             return false;
         }
         if (status == 4) {

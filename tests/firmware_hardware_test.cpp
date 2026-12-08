@@ -944,111 +944,286 @@ template <typename Assignment> bool bluetooth_transport() {
     return !service() && driver.error() == Error::timeout;
 }
 
-using coretx::firmware::raw_serial::Uart;
+struct SerialRegisters {
+    static constexpr auto counter = TIM3_BASE + offsetof(TIM_TypeDef, CNT);
+    static constexpr auto status = TIM3_BASE + offsetof(TIM_TypeDef, SR);
+    static constexpr auto interrupts = TIM3_BASE + offsetof(TIM_TypeDef, DIER);
+    static constexpr auto rx_compare = TIM3_BASE + offsetof(TIM_TypeDef, CCR1);
+    static constexpr auto tx_compare = TIM3_BASE + offsetof(TIM_TypeDef, CCR2);
+    static constexpr auto input = GPIOA_BASE + offsetof(GPIO_TypeDef, IDR);
+    static constexpr auto mask = EXTI_BASE + offsetof(EXTI_TypeDef, IMR);
+    static constexpr auto pending = EXTI_BASE + offsetof(EXTI_TypeDef, PR);
+    static constexpr auto route = SYSCFG_BASE + offsetof(SYSCFG_TypeDef, EXTICR) + 8;
+    static constexpr std::array addresses{
+        reg::rcc_ahbenr,
+        reg::rcc_apb1enr,
+        reg::rcc_apb2enr,
+        reg::rcc_apb1rstr,
+        GPIOA_BASE + offsetof(GPIO_TypeDef, MODER),
+        GPIOA_BASE + offsetof(GPIO_TypeDef, OTYPER),
+        GPIOA_BASE + offsetof(GPIO_TypeDef, OSPEEDR),
+        GPIOA_BASE + offsetof(GPIO_TypeDef, PUPDR),
+        GPIOA_BASE + offsetof(GPIO_TypeDef, BSRR),
+        input,
+        TIM3_BASE + offsetof(TIM_TypeDef, CR1),
+        TIM3_BASE + offsetof(TIM_TypeDef, PSC),
+        TIM3_BASE + offsetof(TIM_TypeDef, ARR),
+        TIM3_BASE + offsetof(TIM_TypeDef, EGR),
+        counter,
+        status,
+        interrupts,
+        rx_compare,
+        tx_compare,
+        route,
+        mask,
+        pending,
+        EXTI_BASE + offsetof(EXTI_TypeDef, EMR),
+        EXTI_BASE + offsetof(EXTI_TypeDef, RTSR),
+        EXTI_BASE + offsetof(EXTI_TypeDef, FTSR),
+        NVIC_BASE + offsetof(NVIC_Type, ISER),
+        NVIC_BASE + offsetof(NVIC_Type, ICPR),
+        NVIC_BASE + offsetof(NVIC_Type, IP) + (unsigned{EXTI4_15_IRQn} / 4) * 4,
+        NVIC_BASE + offsetof(NVIC_Type, IP) + (unsigned{TIM3_IRQn} / 4) * 4};
+    std::array<std::uint32_t, addresses.size()> values{};
+    bool tx{true};
+
+    constexpr SerialRegisters() {
+        cell(input) = 1U << 11;
+        cell(pending) = 1U << 12;
+        cell(route) = 0x12345678;
+        cell(reg::rcc_apb1enr) = RCC_APB1ENR_TIM2EN;
+        cell(NVIC_BASE + offsetof(NVIC_Type, ISER)) = 1U << TIM2_IRQn;
+    }
+    constexpr std::uint32_t &cell(const std::uintptr_t address) {
+        for (std::size_t i = 0; i < addresses.size(); ++i)
+            if (addresses[i] == address)
+                return values[i];
+        std::abort();
+    }
+    std::uint32_t read(const std::uintptr_t address) { return cell(address); }
+    void write(const std::uintptr_t address, const std::uint32_t value) {
+        if (address == pending)
+            cell(address) &= ~value;
+        else if (address == status)
+            cell(address) &= value;
+        else if (address == NVIC_BASE + offsetof(NVIC_Type, ISER))
+            cell(address) |= value;
+        else
+            cell(address) = value;
+        if (address == GPIOA_BASE + offsetof(GPIO_TypeDef, BSRR)) {
+            if ((value & (1U << 12)) != 0)
+                tx = true;
+            if ((value & (1U << 28)) != 0)
+                tx = false;
+        }
+        if (address == reg::rcc_apb1rstr && (value & RCC_APB1RSTR_TIM3RST) != 0)
+            for (const auto reg_address : addresses)
+                if (reg_address >= TIM3_BASE && reg_address < TIM3_BASE + sizeof(TIM_TypeDef))
+                    cell(reg_address) = 0;
+    }
+    unsigned distance(const std::uintptr_t compare) {
+        const auto distance = static_cast<std::uint16_t>(cell(compare) - cell(counter));
+        return distance == 0 ? 65'536U : distance;
+    }
+    void advance_counter(const unsigned ticks) {
+        if ((cell(TIM3_BASE + offsetof(TIM_TypeDef, CR1)) & TIM_CR1_CEN) == 0)
+            return;
+        if (ticks >= distance(rx_compare))
+            cell(status) |= TIM_SR_CC1IF;
+        if (ticks >= distance(tx_compare))
+            cell(status) |= TIM_SR_CC2IF;
+        cell(counter) = static_cast<std::uint16_t>(cell(counter) + ticks);
+    }
+};
+
+struct SerialSingle {};
+template <typename Scenario = SerialSingle> struct SerialPort {
+    using Test = coretx::test::RegisterFixture<Scenario, SerialRegisters>;
+    using Uart = coretx::firmware::raw_serial::Uart<typename Test::Io>;
+    Uart uart{};
+    unsigned timer_irqs{}, edge_irqs{};
+
+    SerialPort() {
+        Test::reset_registers();
+        uart.initialize();
+    }
+    SerialRegisters &io() { return Test::registers; }
+    void level(const bool high) {
+        const bool previous = (io().cell(SerialRegisters::input) & (1U << 11)) != 0;
+        io().cell(SerialRegisters::input) = high ? 1U << 11 : 0;
+        const auto trigger = previous && !high ? EXTI_BASE + offsetof(EXTI_TypeDef, FTSR)
+                                               : EXTI_BASE + offsetof(EXTI_TypeDef, RTSR);
+        if (previous != high && (io().cell(trigger) & (1U << 11)) != 0)
+            io().cell(SerialRegisters::pending) |= 1U << 11;
+        if ((io().cell(SerialRegisters::pending) & io().cell(SerialRegisters::mask) & (1U << 11)) !=
+            0) {
+            ++edge_irqs;
+            uart.edge_interrupt();
+        }
+    }
+    void advance(unsigned ticks) {
+        for (;;) {
+            if ((io().cell(SerialRegisters::status) & io().cell(SerialRegisters::interrupts)) !=
+                0) {
+                ++timer_irqs;
+                uart.timer_interrupt();
+                continue;
+            }
+            if (ticks == 0)
+                return;
+            auto step = ticks;
+            if ((io().cell(SerialRegisters::interrupts) & TIM_DIER_CC1IE) != 0)
+                step = std::min(step, io().distance(SerialRegisters::rx_compare));
+            if ((io().cell(SerialRegisters::interrupts) & TIM_DIER_CC2IE) != 0)
+                step = std::min(step, io().distance(SerialRegisters::tx_compare));
+            io().advance_counter(step);
+            ticks -= step;
+        }
+    }
+    void receive(const std::uint8_t byte, const bool stop = true,
+                 const unsigned bit_length = Uart::bit_ticks) {
+        level(false);
+        advance(bit_length);
+        for (unsigned bit = 0; bit < 8; ++bit) {
+            level(((unsigned{byte} >> bit) & 1U) != 0);
+            advance(bit_length);
+        }
+        level(stop);
+        advance(bit_length);
+    }
+};
+
+bool serial_configuration() {
+    SerialPort port{};
+    auto &io = port.io();
+    port.advance(200'000);
+    return port.timer_irqs == 0 && port.edge_irqs == 0 && io.tx &&
+           io.cell(SerialRegisters::interrupts) == 0 &&
+           io.cell(SerialRegisters::pending) == (1U << 12) &&
+           io.cell(SerialRegisters::route) == (0x12345678U & ~(15U << 12)) &&
+           io.cell(reg::rcc_apb1enr) == (RCC_APB1ENR_TIM2EN | RCC_APB1ENR_TIM3EN) &&
+           (io.cell(NVIC_BASE + offsetof(NVIC_Type, ISER)) &
+            ((1U << TIM2_IRQn) | (1U << TIM3_IRQn) | (1U << EXTI4_15_IRQn))) ==
+               ((1U << TIM2_IRQn) | (1U << TIM3_IRQn) | (1U << EXTI4_15_IRQn));
+}
 
 bool serial_receive() {
     constexpr std::array<std::uint8_t, 6> bytes{0, 0xFF, 0x55, 0xAA, 0x80, 1};
-    for (const unsigned bit_length : {62U, 64U, 66U}) {
-        for (unsigned phase = 1; phase <= 8; ++phase) {
-            Uart uart{};
-            for (unsigned time = 0; time < phase + (bytes.size() * 10U + 2U) * bit_length;
-                 time += 8) {
-                bool level = true;
-                if (time >= phase) {
-                    const auto bit = (time - phase) / bit_length;
-                    if (bit < bytes.size() * 10U) {
-                        const auto word = 0x200U | (unsigned{bytes[bit / 10U]} << 1U);
-                        level = ((word >> (bit % 10U)) & 1U) != 0;
-                    }
-                }
-                (void)uart.tick(level);
-            }
-            std::array<std::uint8_t, bytes.size()> received{};
-            if (uart.take_error() || uart.read(received) != bytes.size() || received != bytes)
-                return false;
-        }
+    for (const unsigned bit_length : {9'700U, 10'000U, 10'300U}) {
+        SerialPort port{};
+        port.advance(60'000);
+        for (const auto byte : bytes)
+            port.receive(byte, true, bit_length);
+        std::array<std::uint8_t, bytes.size()> received{};
+        if (port.uart.take_error() || port.uart.read(received) != bytes.size() ||
+            received != bytes || port.timer_irqs != bytes.size() * 10 ||
+            port.edge_irqs != bytes.size() ||
+            port.io().cell(SerialRegisters::pending) != (1U << 12))
+            return false;
     }
     return true;
 }
 
 bool serial_transmit() {
-    Uart uart{};
+    SerialPort port{};
     constexpr std::array<std::uint8_t, 2> bytes{0xA6, 0};
-    if (uart.write(bytes) != bytes.size())
+    port.advance(60'000);
+    if (port.uart.write(bytes) != bytes.size())
         return false;
     for (const auto byte : bytes) {
         const auto word = 0x200U | (unsigned{byte} << 1U);
-        for (unsigned bit = 0; bit < 10; ++bit)
-            for (unsigned tick = 0; tick < Uart::samples_per_bit; ++tick)
-                if (uart.tick(true) != (((word >> bit) & 1U) != 0))
-                    return false;
+        for (unsigned bit = 0; bit < 10; ++bit) {
+            if (port.io().tx != (((word >> bit) & 1U) != 0))
+                return false;
+            port.advance(SerialPort<>::Uart::bit_ticks);
+        }
     }
-    return uart.tick(true) && !uart.take_error();
+    const auto interrupts = port.timer_irqs;
+    port.advance(200'000);
+    return port.io().tx && !port.uart.take_error() && port.timer_irqs == interrupts &&
+           interrupts == bytes.size() * 10 && port.io().cell(SerialRegisters::interrupts) == 0;
 }
 
 bool serial_errors() {
-    Uart uart{};
-    const auto level = [&](const bool high, const unsigned ticks) {
-        for (unsigned tick = 0; tick < ticks; ++tick)
-            (void)uart.tick(high);
-    };
-    const auto byte = [&](const std::uint8_t value) {
-        level(false, 8);
-        for (unsigned bit = 0; bit < 8; ++bit)
-            level(((unsigned{value} >> bit) & 1U) != 0, 8);
-        level(true, 8);
-    };
-    level(true, 8);
-    level(false, 1);
-    level(true, 80);
+    SerialPort port{};
+    constexpr auto bit_ticks = SerialPort<>::Uart::bit_ticks;
+    port.level(false);
+    port.advance(bit_ticks / 4);
+    port.level(true);
+    port.advance(bit_ticks);
     std::array<std::uint8_t, 64> received{};
-    if (uart.take_error() || uart.read(received) != 0)
+    if (port.uart.take_error() || port.uart.read(received) != 0)
         return false;
-    level(false, 100);
-    if (!uart.take_error())
+    port.receive(0, false);
+    if (!port.uart.take_error())
         return false;
-    level(false, 200);
-    if (uart.take_error())
+    const auto interrupts = port.timer_irqs;
+    port.advance(200'000);
+    if (port.uart.take_error() || port.timer_irqs != interrupts)
         return false;
-    level(true, 8);
-    byte(0x5A);
-    if (uart.take_error() || uart.read(received) != 1 || received[0] != 0x5A)
+    port.level(true);
+    port.receive(0x5A);
+    if (port.uart.take_error() || port.uart.read(received) != 1 || received[0] != 0x5A)
         return false;
     for (unsigned i = 0; i < 64; ++i)
-        byte(static_cast<std::uint8_t>(i));
-    if (!uart.take_error() || uart.read(received) != 0 || uart.take_error())
+        port.receive(static_cast<std::uint8_t>(i));
+    if (!port.uart.take_error() || port.uart.read(received) != 0 || port.uart.take_error())
         return false;
-    level(true, 8);
-    byte(0xC3);
-    return !uart.take_error() && uart.read(received) == 1 && received[0] == 0xC3;
+    port.receive(0xC3);
+    if (port.uart.take_error() || port.uart.read(received) != 1 || received[0] != 0xC3)
+        return false;
+    port.level(false);
+    port.io().advance_counter(bit_ticks);
+    port.uart.timer_interrupt();
+    if (!port.uart.take_error())
+        return false;
+    port.level(true);
+    const std::array<std::uint8_t, 1> tx{0xFF};
+    if (port.uart.write(tx) != tx.size())
+        return false;
+    port.io().advance_counter(bit_ticks + bit_ticks / 2);
+    port.uart.timer_interrupt();
+    if (!port.uart.take_error() || !port.io().tx ||
+        port.io().cell(SerialRegisters::interrupts) != 0)
+        return false;
+    if (port.uart.write(tx) != tx.size())
+        return false;
+    port.advance(10 * bit_ticks);
+    return !port.uart.take_error() && port.io().tx;
 }
 
 bool serial_full_duplex() {
-    Uart left{}, right{};
+    struct Left {};
+    struct Right {};
+    SerialPort<Left> left{};
+    SerialPort<Right> right{};
     std::array<std::uint8_t, 256> bytes{}, left_rx{}, right_rx{};
     for (std::size_t i = 0; i < bytes.size(); ++i)
         bytes[i] = static_cast<std::uint8_t>(i);
-    bool left_tx = true, right_tx = true;
     std::size_t left_sent{}, right_sent{}, left_count{}, right_count{};
-    for (unsigned tick = 0; tick < 22'000; ++tick) {
-        if ((tick % 100U) == 0) {
-            left_sent += left.write(std::span{bytes}.subspan(left_sent));
-            right_sent += right.write(std::span{bytes}.subspan(right_sent));
-            left_count += left.read(std::span{left_rx}.subspan(left_count));
-            right_count += right.read(std::span{right_rx}.subspan(right_count));
+    for (unsigned step = 0; step < 45'000; ++step) {
+        if ((step % 100U) == 0) {
+            left_sent += left.uart.write(std::span{bytes}.subspan(left_sent));
+            left_count += left.uart.read(std::span{left_rx}.subspan(left_count));
         }
-        const auto previous_left = left_tx;
-        left_tx = left.tick(right_tx);
-        right_tx = right.tick(previous_left);
+        if ((step % 100U) == 3) {
+            right_sent += right.uart.write(std::span{bytes}.subspan(right_sent));
+            right_count += right.uart.read(std::span{right_rx}.subspan(right_count));
+        }
+        left.level(right.io().tx);
+        right.level(left.io().tx);
+        left.advance(SerialPort<Left>::Uart::bit_ticks / 16);
+        right.advance(SerialPort<Right>::Uart::bit_ticks / 16);
     }
-    return !left.take_error() && !right.take_error() && left_count == bytes.size() &&
+    return !left.uart.take_error() && !right.uart.take_error() && left_count == bytes.size() &&
            right_count == bytes.size() && left_rx == bytes && right_rx == bytes;
 }
 
 } // namespace
 
 int main() {
-    if (!serial_receive() || !serial_transmit() || !serial_errors() || !serial_full_duplex()) {
+    if (!serial_configuration() || !serial_receive() || !serial_transmit() || !serial_errors() ||
+        !serial_full_duplex()) {
         std::fputs("FAIL: raw serial timing/buffering/error checks\n", stderr);
         return EXIT_FAILURE;
     }

@@ -289,6 +289,7 @@ class Interface {
     }
     constexpr void handle(const Key &key, Model &model, Controls &controls,
                           bool coarse = false) noexcept;
+    constexpr void handle(const Key &key, Model &model, bool coarse = false) noexcept;
     constexpr void handle(const PointerEvent &event, Model &model, Controls &controls,
                           bool coarse = false) noexcept;
     constexpr void render(const Model &model, const Controls &controls,
@@ -313,6 +314,8 @@ class Interface {
     }
 
   private:
+    constexpr void handle_key(const Key &key, Model &model, Controls *controls,
+                              bool coarse) noexcept;
     [[nodiscard]] constexpr std::size_t row_count(const Model &model) const noexcept;
     [[nodiscard]] constexpr std::size_t row(const Model &model) const noexcept;
     [[nodiscard]] constexpr std::size_t first_row(const Model &model) const noexcept;

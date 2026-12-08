@@ -2779,7 +2779,7 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
         if (old_format) {
             fw::models::Data decoded{};
             fw::models::Info info{};
-            if (fw::models::decode(record, 0, model.radio.transmitter, decoded, info) != 1)
+            if (fw::models::decode<true>(record, 0, model.radio.transmitter, decoded, info) != 1)
                 return false;
         }
         std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::models::base);

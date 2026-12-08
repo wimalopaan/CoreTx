@@ -48,11 +48,22 @@ if(CORETX_BOARD STREQUAL "I6S")
 endif()
 
 foreach(firmware IN LISTS firmware_targets)
+    set(stack_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${firmware}.dir")
+    set(report_options)
+    if(CORETX_LTO)
+        set_property(TARGET ${firmware} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+        target_link_options(${firmware} PRIVATE -fstack-usage -dumpdir "${stack_dir}/")
+        add_custom_command(TARGET ${firmware} PRE_LINK
+            COMMAND "${CMAKE_COMMAND}" "-DCORETX_STACK_DIR=${stack_dir}"
+                -P "${PROJECT_SOURCE_DIR}/cmake/prepare_lto_stack.cmake"
+            VERBATIM)
+        list(APPEND report_options --lto)
+    endif()
     set_target_properties(${firmware} PROPERTIES
         SUFFIX ".elf"
         RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
         CXX_SCAN_FOR_MODULES OFF
-        LINK_DEPENDS "${PROJECT_SOURCE_DIR}/platform/stm32f072/stm32f072xb.ld;${PROJECT_SOURCE_DIR}/tools/report_firmware.py"
+        LINK_DEPENDS "${PROJECT_SOURCE_DIR}/platform/stm32f072/stm32f072xb.ld;${PROJECT_SOURCE_DIR}/tools/report_firmware.py;${PROJECT_SOURCE_DIR}/cmake/prepare_lto_stack.cmake"
     )
     target_compile_options(${firmware} PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:-ffreestanding>
@@ -89,7 +100,7 @@ foreach(firmware IN LISTS firmware_targets)
         COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/report_firmware.py"
             --elf "$<TARGET_FILE:${firmware}>"
             --size "${CMAKE_SIZE}" --nm "${CMAKE_NM}"
-            --stack-dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${firmware}.dir"
+            --stack-dir "${stack_dir}" ${report_options}
             --output "${PROJECT_BINARY_DIR}/${firmware}-resource-report.txt"
         VERBATIM
     )

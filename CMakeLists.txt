@@ -8,6 +8,7 @@ option(CORETX_SANITIZERS "Enable address and undefined-behavior sanitizers" OFF)
 option(CORETX_SIMULATOR "Build the SDL3 desktop simulator" OFF)
 option(CORETX_WEB "Build the browser simulator with Emscripten" OFF)
 option(CORETX_STM32F072 "Build the STM32F072xB bare-metal firmware targets" OFF)
+option(CORETX_LTO "Enable whole-firmware link-time optimization (experimental)" OFF)
 option(CORETX_ADC_COHERENT_SNAPSHOTS "Use two DMA halves for coherent I6X ADC scans" OFF)
 option(CORETX_A7105 "Enable internal A7105 / AFHDS 2A" ON)
 option(CORETX_CRSF "Enable external CRSF module" ON)
@@ -22,7 +23,11 @@ if(CORETX_BLUETOOTH AND (NOT CORETX_MULTISWITCH OR NOT CORETX_CRSF))
     message(FATAL_ERROR "CORETX_BLUETOOTH requires CORETX_MULTISWITCH and CORETX_CRSF")
 endif()
 option(CORETX_MODUL_TANKMIX "Enable the managed tank mixer module" ON)
-option(CORETX_STORAGE_CONVERTER "Enable lossless model conversion in the startup dialog" ${CORETX_WEB})
+option(CORETX_STORAGE_CONVERTER "Enable lossless model conversion in the simulator startup dialog" ${CORETX_WEB})
+if(CORETX_STM32F072 AND CORETX_STORAGE_CONVERTER)
+    message(FATAL_ERROR
+        "Transmitter firmware only supports the current model format; use the separate converter image")
+endif()
 option(CORETX_EXTENDED_INPUTS "Enable optional i6X/i6S analog and digital hardware inputs" ON)
 option(CORETX_SECURE_UI "Require RF OFF for protected UI operations" OFF)
 option(CORETX_I2C_FAST_MODE "Use 400 kHz Fast mode instead of 100 kHz for storage I2C" ON)
@@ -289,6 +294,8 @@ if(BUILD_TESTING)
     add_test(NAME coretx_clean
         COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/clean_test.py"
             "${CMAKE_COMMAND}")
+    add_test(NAME coretx_firmware_report
+        COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/firmware_report_test.py")
     if(CORETX_EDGETX_SOURCE)
         add_test(NAME edgetx_source
             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/sync_edgetx_reference.py"

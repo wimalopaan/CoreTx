@@ -43,6 +43,15 @@ Der Linker prüft 128 KiB Flash, 16 KiB SRAM und einen reservierten 2-KiB-Stack;
 auch optionale Funktionen müssen innerhalb dieser Grenzen bleiben.
 Die Firmwareversion steht in `coretx/version.hpp`.
 
+Globales LTO lässt sich experimentell mit `cmake --preset i6x -DCORETX_LTO=ON`
+beziehungsweise dem Preset `i6s` einschalten; anschließend wie oben bauen.
+Standard bleibt `OFF`, mit `-DCORETX_LTO=OFF` wird es wieder abgeschaltet.
+Dies optimiert die Firmware über Übersetzungseinheiten hinweg; TinyUSB verwendet
+bereits unabhängig davon LTO. Die Ressourcenberichte nutzen bei globalem LTO
+die tatsächlich beim Linken erzeugten Stackframes, nicht alte Compile-Berichte.
+Inlining kann einzelne Stackframes vergrößern. Vor dem Einsatz sind insbesondere
+USB, HF-/Interrupt-Timing und maximaler Stackbedarf auf Hardware zu prüfen.
+
 Das Target `memory-report` vergleicht i6X und i6S jeweils mit USB CDC und
 Raw Serial, fuer die englische und deutsche Firmware:
 
@@ -129,8 +138,8 @@ verifiziert.
 
 *Raw Serial ist als zukünftiger Ersatz für USB CDC vorgesehen, falls der
 Flash-Speicher für weitere Funktionen knapp wird.* USB bleibt vorerst der
-Standard. Die experimentelle Alternative spart in der dokumentierten
-Vergleichsmessung rund 6,6 KiB Flash und 840 Byte statisches RAM, benötigt aber
+Standard. Die experimentelle Alternative spart in aktuellen `MinSizeRel`-Standardbuilds
+ohne globales LTO rund 6,3 KiB Flash und 852 Byte statisches RAM, benötigt aber
 ein Spezialkabel und überträgt deutlich langsamer. Vor einem regulären Ersatz
 ist die Prüfung auf echter Hardware erforderlich; eine automatische Umschaltung
 bei Flash-Mangel gibt es nicht.
@@ -146,8 +155,11 @@ cmake --build --preset i6x-raw-serial
 
 Raw Serial ersetzt nur den Transport durch eine Software-UART mit *300 Baud,
 8 Datenbits, keiner Parität und einem Stoppbit* (nicht invertiert, keine
-Flusssteuerung). Ein SysTick-Interrupt tastet achtmal pro Bit ab; die Main-Loop
-bleibt während der Übertragung aktiv. Die USB- und Raw-Serial-Optionen schließen
+Flusssteuerung). EXTI11 erkennt die fallende Startbitflanke auf PA11.
+TIM3 tastet die Bitmitten ab und steuert TX auf PA12 über einen unabhängigen
+Compare-Kanal. Im Leerlauf entstehen keine UART-Interrupts; SysTick wird nicht
+benötigt. Die Main-Loop bleibt während der Übertragung aktiv.
+Die USB- und Raw-Serial-Optionen schließen
 sich aus. Raw Serial ist standardmäßig aus; das Speicherformat bleibt unverändert.
 
 *Kein normales USB-Kabel zwischen PC und laufender Raw-Serial-Firmware verwenden.*
@@ -224,7 +236,7 @@ erkennbar, die gespeicherte und die erforderliche Version:
    Alle Modellplätze und das Verzeichnis werden gelöscht, danach entsteht ein
    Vierkanal-Grundmodell ohne Empfängerbindung und mit HF AUS. Kalibrierung sowie
    Sender- und Eingangseinstellungen bleiben erhalten.
-3. Nur mit `CORETX_STORAGE_CONVERTER=ON` wird *Jetzt konvertieren* zusätzlich angeboten,
+3. Nur im Simulator mit `CORETX_STORAGE_CONVERTER=ON` wird *Jetzt konvertieren* zusätzlich angeboten,
    wenn alle benötigten Datensätze
    gelesen und verlustfrei ins aktuelle Format geschrieben werden können.
    Erst nach Auswahl werden Modelle samt Journalbänken mit demselben Konverter wie
@@ -232,10 +244,11 @@ erkennbar, die gespeicherte und die erforderliche Version:
    Konvertierung und erneuten Startprüfung AUS; danach startet der Normalbetrieb.
    Modellnamen, Einstellungen und aktive Modellauswahl bleiben erhalten.
 
-`CORETX_STORAGE_CONVERTER` ist für Sender standardmäßig `OFF`: Die normale Firmware enthält
-keinen integrierten Konverter und bietet nur die ersten beiden Optionen.
-Das separate Wartungsabbild wird unabhängig davon weiterhin gebaut. Im Browser-Simulator
-ist der integrierte Konverter standardmäßig eingeschaltet.
+Die normale Senderfirmware enthält ausschließlich den Decoder für das aktuelle
+Modellformat und bietet nur die ersten beiden Optionen. `CORETX_STORAGE_CONVERTER=ON`
+ist für STM32-Builds nicht zulässig; ältere Formate werden ausschließlich mit dem
+separaten Wartungsabbild umgestellt. Dieses wird bei jedem Board-Build mitgebaut.
+Im Browser-Simulator ist der integrierte Konverter standardmäßig eingeschaltet.
 
 Ein unterbrochener Reset bleibt bis zur ausdrücklich erneut gestarteten Initialisierung
 gesperrt. Eine unterbrochene Konvertierung kann mit dem externen oder dem aktivierten
@@ -541,6 +554,9 @@ Die folgenden Projektoptionen gelten ohne Überschreibung durch Preset/Cache:
 |Browser-Simulator mit Emscripten; separates Build-Verzeichnis pro `CORETX_BOARD`.
 |`CORETX_STM32F072` |`OFF`
 |Bare-Metal-ARM-Firmware; in den Board-Presets eingeschaltet, benötigt ARM-GCC-Toolchain.
+|`CORETX_LTO` |`OFF`
+|Experimentelles globales LTO für Firmware einschließlich Wartungsabbild.
+ Stackberichte stammen aus der Linkphase; Hardwarevalidierung erforderlich.
 |`CORETX_USB` |`ON` für STM32, sonst `OFF`
 |Experimenteller USB-CDC-Modelltransfer; benötigt `CORETX_STM32F072=ON`.
 |`CORETX_RAW_SERIAL` |`OFF`
@@ -566,7 +582,8 @@ benötigt `CORETX_STM32F072=ON`, Spezialkabel und `CORETX_USB=OFF`.
  gesperrt, statt andere Kanalausgaben zu erzeugen. Inaktive Moduleinstellungen
  bleiben für verlustfreie Übernahme im Speicherformat erhalten.
 |`CORETX_STORAGE_CONVERTER` |Sender: `OFF`, Browser: `ON`
-|Verlustfreie Modellkonvertierung als zusätzliche Startoption einkompilieren.
+|Nur Simulator/Host: verlustfreie Modellkonvertierung als zusätzliche Startoption einkompilieren.
+ `ON` ist bei `CORETX_STM32F072=ON` nicht zulässig.
  Bei `OFF` entfallen deren Code und Arbeitsspeicher; Formatwarnung,
  Ausschalten/extern konvertieren und Neuinitialisieren bleiben erhalten.
  Das separate HF-AUS-Konverterabbild ist von dieser Option unabhängig.

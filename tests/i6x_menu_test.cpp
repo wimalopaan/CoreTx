@@ -190,13 +190,14 @@ bool codec() {
             return false;
     if (!legacy_curve_record(data, 6, record))
         return false;
-    if (md::decode(record, 7, tx, restored, info) != 2)
+    if (md::decode<true>(record, 7, tx, restored, info) != 2)
         return false;
     data.model.multiswitch_beep = true;
     if (!legacy_curve_record(data, 6, record))
         return false;
     restored.model.multiswitch_beep = false;
-    if ((md::decode(record, 7, tx, restored, info) != 1) || !restored.model.multiswitch_beep ||
+    if ((md::decode<true>(record, 7, tx, restored, info) != 1) ||
+        !restored.model.multiswitch_beep ||
         !md::encode(restored, 7, true, info.generation, record) ||
         (restored.model.multiswitch != data.model.multiswitch))
         return false;
@@ -208,7 +209,7 @@ bool codec() {
         return false;
     restored.model.curves[3] = data.model.curves[3];
     restored.model.inputs[0].curve = restored.model.mixes[0].curve = 4;
-    if ((md::decode(record, 7, tx, restored, info) != 1) || restored.model.multiswitch_beep ||
+    if ((md::decode<true>(record, 7, tx, restored, info) != 1) || restored.model.multiswitch_beep ||
         (restored.model.curves[3].x != coretx::Curve{}.x) ||
         (restored.model.curves[3].y != coretx::Curve{}.y))
         return false;
@@ -218,7 +219,8 @@ bool codec() {
     for (const auto &line : restored.model.mixes)
         if (line.curve != 0)
             return false;
-    if (!legacy_curve_record(data, 8, record) || (md::decode(record, 7, tx, restored, info) != 1) ||
+    if (!legacy_curve_record(data, 8, record) ||
+        (md::decode<true>(record, 7, tx, restored, info) != 1) ||
         (restored.model.curves[3].x != data.model.curves[3].x) ||
         (restored.model.curves[3].y != data.model.curves[3].y) || restored.model.tank.enabled)
         return false;
@@ -502,7 +504,7 @@ bool readable_old_formats_require_conversion() {
                 return false;
             md::Data decoded{};
             md::Info info{};
-            if (md::decode(record, slot, tx, decoded, info) != 1)
+            if (md::decode<true>(record, slot, tx, decoded, info) != 1)
                 return false;
             std::copy(record.begin(), record.end(),
                       c.bytes.begin() + md::base + (slot * 2 + bank) * md::record_size);
@@ -2083,7 +2085,8 @@ bool tank_module_disabled() {
     md::Record record{};
     md::Data restored{};
     md::Info info{};
-    if (!legacy_curve_record(data, 9, record) || (md::decode(record, 7, tx, restored, info) != 1) ||
+    if (!legacy_curve_record(data, 9, record) ||
+        (md::decode<true>(record, 7, tx, restored, info) != 1) ||
         (restored.model.tank != data.model.tank))
         return false;
     codec::Reader cursor{std::span{record}.first(md::record_size - 4), 34};
@@ -2098,7 +2101,7 @@ bool tank_module_disabled() {
     record[cursor.position] |= 1;
     codec::Writer crc{std::span{record}.last(4)};
     crc.word(coretx::storage::crc32(std::span{record}.first(md::record_size - 4)));
-    if (md::decode(record, 7, tx, restored, info) != 4)
+    if (md::decode<true>(record, 7, tx, restored, info) != 4)
         return false;
     std::copy(record.begin(), record.end(),
               Test::context.bytes.begin() + md::base + 7 * 2 * md::record_size);

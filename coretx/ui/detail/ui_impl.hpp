@@ -1194,6 +1194,15 @@ constexpr void Interface::adjust_control(Controls &controls, const int direction
 
 constexpr void Interface::handle(const Key &key, Model &model, Controls &controls,
                                  const bool coarse) noexcept {
+    handle_key(key, model, &controls, coarse);
+}
+
+constexpr void Interface::handle(const Key &key, Model &model, const bool coarse) noexcept {
+    handle_key(key, model, nullptr, coarse);
+}
+
+constexpr void Interface::handle_key(const Key &key, Model &model, Controls *const controls,
+                                     const bool coarse) noexcept {
     if (key == Key::none) {
         return;
     }
@@ -1275,7 +1284,8 @@ constexpr void Interface::handle(const Key &key, Model &model, Controls &control
     } else if ((key == Key::left) || (key == Key::right)) {
         const int direction = key == Key::right ? 1 : -1;
         if (page_ == Page::controls) {
-            adjust_control(controls, direction, coarse);
+            if (controls != nullptr)
+                adjust_control(*controls, direction, coarse);
         } else {
             const int fields = detail::field_count(page_);
             fields_[index] =
@@ -1286,12 +1296,14 @@ constexpr void Interface::handle(const Key &key, Model &model, Controls &control
         if (page_ == Page::controls) {
             const auto selected = row(model);
             const auto analogs = control_analog_count();
-            if (selected < analogs) {
-                controls.analogs[selected] = selected == 2 ? -resolution : 0;
-            } else if (selected < (analogs + switch_count)) {
-                controls.switches[selected - analogs] = SwitchPosition::middle;
-            } else {
-                controls.trims[selected - analogs - switch_count] = {};
+            if (controls != nullptr) {
+                if (selected < analogs) {
+                    controls->analogs[selected] = selected == 2 ? -resolution : 0;
+                } else if (selected < (analogs + switch_count)) {
+                    controls->switches[selected - analogs] = SwitchPosition::middle;
+                } else {
+                    controls->trims[selected - analogs - switch_count] = {};
+                }
             }
         } else if (page_ != Page::monitor) {
             begin_edit(model);
