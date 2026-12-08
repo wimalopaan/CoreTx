@@ -16,6 +16,16 @@ using SwitchNames = std::array<std::string_view, switch_count>;
 
 namespace detail {
 
+[[nodiscard]] constexpr int to_percent(const int value,
+                                       const int full_scale = resolution) noexcept {
+    return coretx::detail::round_divide(value * 100, full_scale);
+}
+
+[[nodiscard]] constexpr int from_percent(const int value,
+                                         const int full_scale = resolution) noexcept {
+    return coretx::detail::round_divide(value * full_scale, 100);
+}
+
 // A switch condition is one signed choice of switch, position and negation, e.g. "SA^" or
 // "!SA^": 0 is off, inverted conditions are negative. L and M only offer "L1"/"!L1".
 inline constexpr int condition_positions =

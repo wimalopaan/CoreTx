@@ -855,7 +855,9 @@ constexpr Interface::FieldRange Interface::field_range(const Model &model,
         maximum = field == 0   ? output.maximum_permille.value()
                   : field == 1 ? TravelPermille::maximum
                                : SubtrimPermille::maximum;
-        step = coarse ? 100 : 10;
+        minimum = minimum / 10 + (minimum % 10 > 0);
+        maximum = maximum / 10 - (maximum % 10 < 0);
+        step = coarse ? 10 : 1;
     } else if (page_ == Page::curves) {
         minimum = -100;
         maximum = 100;
@@ -941,7 +943,12 @@ inline ValueInput Interface::value_input(const Model &model) const {
                (page_ == Page::outputs && field < 3)) {
         result.kind = InputKind::number;
         result.unit = "%";
-        result.decimals = page_ == Page::outputs ? 1 : 0;
+        if (page_ == Page::outputs) {
+            result.value = detail::to_percent(value(model), 1000);
+            // A legacy fractional limit may lie just outside the whole-percent range.
+            result.minimum = std::min(result.minimum, result.value);
+            result.maximum = std::max(result.maximum, result.value);
+        }
     } else if ((page_ == Page::inputs && field == 6) ||
                (page_ == Page::mixes && (field == 4 || field == 5)) ||
                (page_ == Page::outputs && field == 3)) {
@@ -984,7 +991,11 @@ inline const char *Interface::submit_value(Model &model, const std::int64_t cand
         begin_edit(model);
     if (!editing_)
         return notice_ ? notice_ : "READ ONLY";
-    set_value(model, static_cast<int>(candidate));
+    if ((page_ == Page::outputs) && (selected_field() < 3)) {
+        if (candidate != detail::to_percent(value(model), 1000))
+            set_value(model, detail::from_percent(static_cast<int>(candidate), 1000));
+    } else
+        set_value(model, static_cast<int>(candidate));
     if (notice_)
         return notice_;
     commit_edit(model);
@@ -1003,6 +1014,17 @@ constexpr void Interface::change(Model &model, const int direction, const bool c
         return;
     }
     const auto [minimum, maximum, step] = field_range(model, coarse);
+    if ((page_ == Page::outputs) && (field < 3)) {
+        if (minimum > maximum)
+            return;
+        const auto current = value(model);
+        const auto percent = detail::to_percent(current, 1000);
+        const auto next = std::clamp(percent + direction * step, minimum, maximum);
+        const auto raw = detail::from_percent(next, 1000);
+        if ((next != percent) && ((raw - current) * direction > 0))
+            set_value(model, raw);
+        return;
+    }
     int next = std::clamp(value(model) + direction * step, minimum, maximum);
     if (line_page() && (field == 0)) {
         for (;;) {
@@ -1594,7 +1616,7 @@ constexpr void Interface::render(const Model &model, const Controls &controls,
                 range = TrimSteps::maximum;
             }
             detail::bar(display, y, current, range, ink);
-            display.number(126, y, current, ink);
+            display.number(126, y, line < analogs ? detail::to_percent(current) : current, ink);
         } else if (page_ == Page::monitor) {
             const auto &frame = evaluation.frame;
             const auto current = field == 0   ? frame.inputs[line]
@@ -1602,7 +1624,7 @@ constexpr void Interface::render(const Model &model, const Controls &controls,
                                               : frame.channels[line];
             detail::indexed_label(display, 1, y, field == 0 ? "I" : "CH", line, ink);
             detail::bar(display, y, current, 1536, ink);
-            display.number(126, y, current, ink);
+            display.number(126, y, detail::to_percent(current), ink);
         } else if ((page_ == Page::inputs) || (page_ == Page::mixes)) {
             const bool input = page_ == Page::inputs;
             const bool active = input ? evaluation.frame.active_input_lines[line]
@@ -1709,9 +1731,10 @@ constexpr void Interface::render(const Model &model, const Controls &controls,
                 display.text(104, y, output.reversed ? "YES" : "NO", ink);
             } else {
                 display.number(126, y,
-                               field == 0   ? output.minimum_permille.value()
-                               : field == 1 ? output.maximum_permille.value()
-                                            : output.subtrim_permille.value(),
+                               detail::to_percent(field == 0   ? output.minimum_permille.value()
+                                                  : field == 1 ? output.maximum_permille.value()
+                                                               : output.subtrim_permille.value(),
+                                                  1000),
                                ink);
             }
         }

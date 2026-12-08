@@ -183,11 +183,12 @@ for (const directory of process.argv.slice(2)) {
   press(5);
   press(5);
   assert.equal(module._sim_input_kind(), 2);
-  assert.equal(module._sim_value_decimals(), 1, "Output travel is displayed in percent, not raw permille");
-  assert.equal(submitValue(-900), 0);
+  assert.equal(module._sim_value_decimals(), 0, "Output travel uses whole percentages");
+  assert.equal(module._sim_value_minimum(), -150);
+  assert.equal(submitValue(-90), 0);
   step(50);
-  assert.equal(scalar(), -900);
-  assert.equal(submitValue(1600), -1);
+  assert.equal(scalar(), -90);
+  assert.equal(submitValue(160), -1);
   reset();
   press(5, true);
   press(2);
@@ -206,6 +207,21 @@ for (const directory of process.argv.slice(2)) {
   assert.ok(booleanOptions.length > 1);
   assert.equal(submitValue(booleanOptions.find(([, label]) => label === "SA^")[0]), 0);
   step(50);
+  press(5); // Reopen logical switch.
+  press(1); // Function.
+  assert.equal(submitValue(1), 0); // A > X.
+  step(50);
+  press(5);
+  for (let i = 0; i < 3; ++i) press(2); // Threshold.
+  assert.equal(module._sim_value_decimals(), 0);
+  assert.equal(module._sim_value_minimum(), -100);
+  assert.equal(module._sim_value_maximum(), 100);
+  assert.equal(submitValue(-25), 0);
+  step(50);
+  press(5);
+  for (let i = 0; i < 3; ++i) press(2);
+  assert.equal(scalar(), -25, "Logical thresholds round-trip as percentages");
+  assert.equal(submitValue(101), -1);
   reset();
   press(5, true);
   press(2);

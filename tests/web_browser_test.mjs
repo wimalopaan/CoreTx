@@ -155,9 +155,9 @@ try {
   await page.mouse.move(right.x + right.width / 2, right.y + right.height / 2);
   await page.mouse.down();
   await page.mouse.move(right.x + right.width + 20, right.y + right.height / 2);
-  await page.waitForFunction(() => document.querySelector(".channel-value").textContent === "+100.0%");
+  await page.waitForFunction(() => document.querySelector(".channel-value").textContent === "+100%");
   await page.mouse.up();
-  await page.waitForFunction(() => document.querySelector(".channel-value").textContent === "0.0%");
+  await page.waitForFunction(() => document.querySelector(".channel-value").textContent === "0%");
   const vra = page.getByRole("slider", { name: "VRA Drehpoti", exact: true });
   await vra.focus();
   await page.keyboard.press("Shift+ArrowUp");
@@ -181,12 +181,13 @@ try {
   const trim = page.getByRole("button", { name: "Trimmung RH erhoehen", exact: true });
   await trim.hover();
   await page.mouse.down();
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(800);
   await page.mouse.up();
-  await page.waitForFunction(() => document.querySelector(".channel-value").textContent !== "0.0%");
+  await page.waitForFunction(() => document.querySelector(".channel-value").textContent !== "0%");
   await page.waitForFunction(() => document.querySelector("#storage-status").textContent === "Browser-Stand gesichert");
   await page.waitForFunction(storageKey => localStorage.getItem(storageKey) !== null, key + "i6x");
   const edited = await page.locator(".channel-value").first().textContent();
+  assert.match(edited, /^[+-]?\d+%$/, "Channel percentages have no decimal places");
   const saved = await page.evaluate(storageKey => localStorage.getItem(storageKey), key + "i6x");
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
@@ -705,15 +706,15 @@ try {
   assert.equal(await serialPage.locator("#gamepad-disable").isDisabled(), true);
   await serialPage.evaluate(() => { gamepadMock.axes[2] = 1; });
   await serialPage.waitForTimeout(80);
-  assert.equal(await serialPage.locator(".channel-value").first().textContent(), "0.0%",
+  assert.equal(await serialPage.locator(".channel-value").first().textContent(), "0%",
     "Detecting a controller does not activate it");
   await serialPage.locator("#gamepad-enable").click();
   await serialPage.evaluate(() => { gamepadMock.axes = [1, -1, 1, -1]; });
   await serialPage.waitForFunction(() => [...document.querySelectorAll(".channel-value")].slice(0, 4)
-    .every(value => value.textContent === "+100.0%"));
+    .every(value => value.textContent === "+100%"));
   await serialPage.evaluate(() => { gamepadMock.axes = [0.02, -0.02, 0.02, -0.02]; });
   await serialPage.waitForFunction(() => [...document.querySelectorAll(".channel-value")].slice(0, 4)
-    .every(value => value.textContent === "0.0%"));
+    .every(value => value.textContent === "0%"));
   await serialPage.locator("#gamepad-disable").click();
   await serialPage.locator(".gamepad-panel summary").click();
   await serialPage.getByRole("combobox", { name: "Gamepad RH Quelle", exact: true }).selectOption("axis:0");
@@ -752,7 +753,7 @@ try {
     gamepadMock.buttons[2] = { pressed: false, value: 0 };
     gamepadMock.axes = [0, 0, 0, 0];
   });
-  await serialPage.waitForFunction(() => document.querySelector(".channel-value").textContent === "0.0%");
+  await serialPage.waitForFunction(() => document.querySelector(".channel-value").textContent === "0%");
   await serialPage.waitForTimeout(200);
   const gamepadLCD = await serialPage.locator("#lcd").evaluate(canvas => canvas.toDataURL());
   await serialPage.evaluate(() => { gamepadMock.buttons[9] = { pressed: true, value: 1 }; });

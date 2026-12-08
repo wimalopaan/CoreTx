@@ -77,6 +77,19 @@ inline constexpr std::string_view characters =
         buffer[--start] = '-';
     return {buffer.data() + start, buffer.size() - start};
 }
+
+[[nodiscard]] inline std::int64_t percent_scale(const cfg::Parameter &parameter) noexcept {
+    std::int64_t scale{1};
+    if (parameter.numeric() && parameter.unit == "%")
+        for (unsigned i = 0; i < parameter.decimals; ++i)
+            scale *= 10;
+    return scale;
+}
+
+[[nodiscard]] inline std::int64_t whole_percent(const std::int64_t value,
+                                                const std::int64_t scale) noexcept {
+    return (value < 0 ? value - scale / 2 : value + scale / 2) / scale;
+}
 } // namespace crsf_menu_detail
 
 class CrsfMenu {
@@ -107,6 +120,16 @@ class CrsfMenu {
         field.step = parameter->step;
         field.decimals = parameter->decimals;
         field.kind = parameter->numeric() ? ui::InputKind::number : ui::InputKind::choice;
+        const auto scale = crsf_menu_detail::percent_scale(*parameter);
+        if (scale != 1) {
+            field.value = crsf_menu_detail::whole_percent(field.value, scale);
+            field.minimum =
+                std::min(field.minimum / scale + (field.minimum % scale > 0), field.value);
+            field.maximum =
+                std::max(field.maximum / scale - (field.maximum % scale < 0), field.value);
+            field.step = 1;
+            field.decimals = 0;
+        }
         if (field.kind == ui::InputKind::choice)
             for (auto i = parameter->minimum; i <= parameter->maximum; ++i)
                 field.options.push_back(
@@ -114,13 +137,17 @@ class CrsfMenu {
         return field;
     }
     const char *submit_value(const std::int64_t value, CrsfClient &client, const TimestampUs now) {
-        if (!value_input(client).accepts(value))
+        const auto field = value_input(client);
+        if (!field.accepts(value))
             return crsf_menu_detail::tr::crsf_invalid;
         if (!editing_)
             handle(Key::ok, client, now);
         if (!editing_)
             return crsf_menu_detail::tr::crsf_invalid;
-        value_ = value;
+        if (value != field.value) {
+            const auto parameter = client.parameter(editing_id_);
+            value_ = value * crsf_menu_detail::percent_scale(*parameter);
+        }
         handle(Key::ok, client, now);
         if (!editing_)
             return nullptr;
@@ -377,17 +404,21 @@ class CrsfMenu {
             const std::size_t start =
                 string_edit ? (position_ / md::value_columns) * md::value_columns : 0;
             const auto value = editing_ && (editing_id_ == id) ? value_ : parameter->value;
-            auto text = parameter->numeric() ? md::number(buffer, value, parameter->decimals)
-                        : parameter->type == coretx::crsf::CRSF_TEXT_SELECTION
-                            ? md::option(parameter->text, value)
-                        : parameter->type == coretx::crsf::CRSF_FOLDER ? ">"
-                        : parameter->type == coretx::crsf::CRSF_COMMAND
-                            ? parameter->text.empty() ? "*" : parameter->text
-                        : parameter->type == coretx::crsf::CRSF_STRING
-                            ? string_edit ? std::string_view{text_.data() + start, length_ - start}
-                                          : parameter->text
-                        : parameter->type == coretx::crsf::CRSF_INFO ? parameter->text
-                                                                     : "?";
+            const auto scale = md::percent_scale(*parameter);
+            auto text =
+                parameter->numeric()
+                    ? md::number(buffer, scale == 1 ? value : md::whole_percent(value, scale),
+                                 scale == 1 ? parameter->decimals : 0)
+                : parameter->type == coretx::crsf::CRSF_TEXT_SELECTION
+                    ? md::option(parameter->text, value)
+                : parameter->type == coretx::crsf::CRSF_FOLDER ? ">"
+                : parameter->type == coretx::crsf::CRSF_COMMAND
+                    ? parameter->text.empty() ? "*" : parameter->text
+                : parameter->type == coretx::crsf::CRSF_STRING
+                    ? string_edit ? std::string_view{text_.data() + start, length_ - start}
+                                  : parameter->text
+                : parameter->type == coretx::crsf::CRSF_INFO ? parameter->text
+                                                             : "?";
             if (parameter->numeric() && !parameter->unit.empty() &&
                 ((text.size() + 1) < md::value_columns)) {
                 std::copy(text.begin(), text.end(), numeric_text.begin());
@@ -500,6 +531,16 @@ class CrsfMenu {
             value_ = key == Key::up ? value_ >= parameter->maximum ? parameter->minimum : value_ + 1
                      : value_ <= parameter->minimum ? parameter->maximum
                                                     : value_ - 1;
+        } else if (const auto scale = crsf_menu_detail::percent_scale(*parameter); scale != 1) {
+            const auto minimum = parameter->minimum / scale + (parameter->minimum % scale > 0);
+            const auto maximum = parameter->maximum / scale - (parameter->maximum % scale < 0);
+            if (minimum > maximum)
+                return;
+            const auto current = crsf_menu_detail::whole_percent(value_, scale);
+            const auto next = std::clamp(current + (key == Key::up ? 1 : -1), minimum, maximum);
+            if ((next != current) && ((key == Key::up && next * scale > value_) ||
+                                      (key == Key::down && next * scale < value_)))
+                value_ = next * scale;
         } else
             value_ = std::clamp(value_ + (key == Key::up ? parameter->step : -parameter->step),
                                 parameter->minimum, parameter->maximum);

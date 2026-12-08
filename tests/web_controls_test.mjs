@@ -14,7 +14,7 @@ test("input assistance preserves scaled integers and rejects empty or imprecise 
   assert.equal(inputRawValue("-12.5", 1), -125);
   assert.equal(inputRawValue("0.15", 2), 15);
   assert.equal(inputRawValue("4294967295", 0), 4294967295);
-  for (const [value, decimals] of [["", 0], [" ", 0], ["abc", 0], ["Infinity", 0], ["1.234", 2], ["2", 10]]) {
+  for (const [value, decimals] of [["", 0], [" ", 0], ["abc", 0], ["Infinity", 0], ["5.5", 0], ["1.234", 2], ["2", 10]]) {
     assert.throws(() => inputRawValue(value, decimals));
   }
 });

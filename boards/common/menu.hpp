@@ -115,20 +115,7 @@ constexpr void row(coretx::ui::Framebuffer &display, const std::size_t index,
 
 constexpr void percent(coretx::ui::Framebuffer &display, const int right, const int y,
                        const int value, const bool ink) noexcept {
-    char buffer[10]{};
-    std::size_t start = sizeof(buffer);
-    auto magnitude = static_cast<unsigned>(value < 0 ? -value : value);
-    buffer[--start] = static_cast<char>('0' + magnitude % 10);
-    buffer[--start] = '.';
-    magnitude /= 10;
-    do {
-        buffer[--start] = static_cast<char>('0' + magnitude % 10);
-        magnitude /= 10;
-    } while (magnitude != 0);
-    if (value < 0)
-        buffer[--start] = '-';
-    const std::string_view text{buffer + start, sizeof(buffer) - start};
-    display.text(right - static_cast<int>(text.size()) * display.character_width(), y, text, ink);
+    display.number(right, y, coretx::ui::detail::to_percent(value, 1000), ink);
 }
 
 constexpr void condition(coretx::ui::Framebuffer &display, const int x, const int y,
@@ -347,9 +334,10 @@ class Menu {
                 } else
                     return {};
             } else if (selected_ == 3) {
-                field.value = line.threshold;
-                field.minimum = -resolution;
-                field.maximum = resolution;
+                field.value = ui::detail::to_percent(line.threshold);
+                field.minimum = -100;
+                field.maximum = 100;
+                field.unit = "%";
             } else
                 toggle(tr::menu_invert, line.inverted);
         } else if (screen_ == MenuScreen::multiswitch && selected_ == multiswitch_page_count) {
@@ -1566,10 +1554,12 @@ class Menu {
                 inverted = choice < 0;
                 index = static_cast<std::uint8_t>((choice < 0 ? -choice : choice) - 1);
             }
-        } else if (selected_ == 3)
-            line.threshold =
-                static_cast<std::int16_t>(change(line.threshold, -resolution, resolution));
-        else
+        } else if (selected_ == 3) {
+            const auto current = coretx::ui::detail::to_percent(line.threshold);
+            const auto next = change(current, -100, 100);
+            if (next != current)
+                line.threshold = static_cast<std::int16_t>(coretx::ui::detail::from_percent(next));
+        } else
             line.inverted = !line.inverted;
     }
     constexpr void render_logical_field(coretx::ui::Framebuffer &display, const std::size_t field,
@@ -1599,7 +1589,8 @@ class Menu {
             } else
                 display.text(111, y, "--", ink);
         } else {
-            const int value = field == 3 ? line.threshold : line.inverted;
+            const int value =
+                field == 3 ? coretx::ui::detail::to_percent(line.threshold) : line.inverted;
             display.number(127, y, value, ink);
         }
     }

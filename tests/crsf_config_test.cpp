@@ -666,6 +666,57 @@ void web_value_input() {
     }
 }
 
+void whole_percent_parameters() {
+    using coretx::firmware::Key;
+    for (const bool native : {false, true}) {
+        for (const bool changed : {false, true}) {
+            Link link{};
+            coretx::firmware::CrsfMenu menu{};
+            menu.open(link.client, {});
+            link.start(1);
+            link.entry(0, folder(0, {1}));
+            link.request(1);
+            Bytes floating{0, c::CRSF_FLOAT};
+            string(floating, "Gain");
+            const auto integer = [&](const std::int32_t value) {
+                const auto raw = static_cast<std::uint32_t>(value);
+                for (unsigned i = 0; i < 4; ++i)
+                    floating.push_back(static_cast<std::uint8_t>(raw >> ((3U - i) * 8U)));
+            };
+            integer(-125);
+            integer(-200);
+            integer(200);
+            integer(0);
+            floating.push_back(2);
+            integer(5);
+            string(floating, "%");
+            link.entry(1, floating);
+            const auto field = menu.value_input(link.client);
+            require(field.unit == "%" && field.decimals == 0 && field.step == 1 &&
+                        field.value == -1 && field.minimum == -2 && field.maximum == 2,
+                    "CRSF percent parameters expose whole percentages, not scaled decimals");
+            require(menu.submit_value(3, link.client, {}) != nullptr &&
+                        !link.client.pending_write(),
+                    "Whole-percent CRSF bounds are enforced before sending");
+            if (native) {
+                menu.handle(Key::ok, link.client, {});
+                if (changed)
+                    menu.handle(Key::down, link.client, {});
+                menu.handle(Key::ok, link.client, {});
+            } else
+                require(menu.submit_value(changed ? -2 : -1, link.client, {}) == nullptr,
+                        "Whole-percent web CRSF edits use native confirmation");
+            require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 11,
+                    "Percent parameters retain the CRSF float wire format");
+            std::uint32_t transmitted{};
+            for (std::size_t i = 6; i < 10; ++i)
+                transmitted = (transmitted << 8) | link.outbound[i];
+            require(transmitted == static_cast<std::uint32_t>(changed ? -200 : -125),
+                    "Unchanged CRSF fractions survive confirmation; edits use whole percents");
+        }
+    }
+}
+
 void root_uses_selected_device_name() {
     Link link{};
     coretx::firmware::CrsfMenu menu{};
@@ -977,6 +1028,7 @@ int main() {
     string_write_and_disconnected_edit();
     web_text_input();
     web_value_input();
+    whole_percent_parameters();
     root_uses_selected_device_name();
     menu_titles_and_value_details();
     progressive_menu_and_editing();

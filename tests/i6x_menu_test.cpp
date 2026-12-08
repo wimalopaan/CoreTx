@@ -1119,6 +1119,78 @@ bool dashboard_and_logical_menu_persistence() {
     return reboot.select(0) && settle(reboot) && (reboot.data().model.dashboard_channels[0] == 16);
 }
 
+bool logical_threshold_percentages() {
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
+    using Store = fw::ModelStorage<Test::Board>;
+    struct Case {
+        std::int16_t stored;
+        int displayed;
+        Key direction;
+        std::int16_t edited;
+    };
+    for (const auto scenario :
+         {Case{53, 5, Key::up, 61}, Case{-53, -5, Key::down, -61}, Case{1023, 100, Key::down, 1014},
+          Case{-1023, -100, Key::up, -1014}}) {
+        Test::reset();
+        Store store{};
+        if (!boot(store))
+            return false;
+        store.data().model.logical_switches[0].function = coretx::LogicalFunction::greater;
+        store.data().model.logical_switches[0].threshold = scenario.stored;
+        if (!store.save() || !settle(store))
+            return false;
+        fw::Diagnostics diagnostics{};
+        diagnostics.use_model(store.data().model);
+        fw::Menu menu{};
+        menu.open();
+        const auto press = [&](const Key key) {
+            (void)menu.handle(key, store, diagnostics, RadioOutput::off);
+        };
+        press(Key::down);
+        press(Key::ok);
+        for (int i = 0; i < 5; ++i)
+            press(Key::down);
+        press(Key::ok);
+        const auto threshold = [&] {
+            press(Key::ok);
+            for (int i = 0; i < 3; ++i)
+                press(Key::down);
+        };
+        threshold();
+        coretx::ui::Framebuffer display{}, expected{};
+        menu.render(store, diagnostics, RadioOutput::off, display);
+        expected.rectangle(0, 41, 128, 10);
+        expected.number(127, 42, scenario.displayed, false);
+        for (int y = 42; y < 51; ++y)
+            for (int x = 104; x < 128; ++x)
+                if (display.pixel_at(x, y) != expected.pixel_at(x, y))
+                    return false;
+        press(Key::ok);
+        press(Key::ok);
+        press(Key::ok_long);
+        if (!settle(store) || store.data().model.logical_switches[0].threshold != scenario.stored)
+            return false;
+        threshold();
+        press(Key::ok);
+        press(scenario.direction);
+        press(Key::cancel);
+        press(Key::ok_long);
+        if (!settle(store) || store.data().model.logical_switches[0].threshold != scenario.stored)
+            return false;
+        threshold();
+        press(Key::ok);
+        press(scenario.direction);
+        press(Key::ok_long);
+        if (!settle(store) || store.data().model.logical_switches[0].threshold != scenario.edited)
+            return false;
+        Store reboot{};
+        if (!boot(reboot) || reboot.data().model.logical_switches[0].threshold != scenario.edited)
+            return false;
+    }
+    return true;
+}
+
 bool model_management() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
@@ -2066,6 +2138,8 @@ int main() {
     check(multiswitch_condition_choices(), "combined switch choices use available switch levels");
     check(dashboard_and_logical_menu_persistence(),
           "dashboard/LS edits, cancel, cycle, reboot, copy/new");
+    check(logical_threshold_percentages(),
+          "logical thresholds display and edit whole percentages, preserving legacy values");
     check(model_management(), "eight models, copy, names, per-model RF and reboot");
     check(interrupted_journals(), "power loss during model and directory writes");
     check(failures_and_wrap(), "verify failure, generation wrap and newer version protection");

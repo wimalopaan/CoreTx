@@ -420,6 +420,47 @@ void outputs() {
           "scrolling and row bound reach last output");
 }
 
+void whole_percent_outputs() {
+    auto model = coretx::ui::simulator_model();
+    auto state = coretx::ui::simulator_controls();
+    for (const auto field : {0, 1, 2}) {
+        model.outputs[0].minimum_permille = coretx::TravelPermille::constant<-995>();
+        model.outputs[0].maximum_permille = coretx::TravelPermille::constant<995>();
+        model.outputs[0].subtrim_permille = coretx::SubtrimPermille::constant<-15>();
+        Interface ui{};
+        ui.open(Page::outputs);
+        press(ui, model, state, Key::right, field);
+        const auto original = ui.field_value(model);
+        press(ui, model, state, Key::enter, 2);
+        check(ui.field_value(model) == original && !ui.take_changed(),
+              "confirming a fractional output without editing preserves the stored value");
+        press(ui, model, state, Key::enter);
+        press(ui, model, state, Key::right);
+        const auto expected = field == 0 ? -990 : field == 1 ? 1010 : -10;
+        check(ui.field_value(model) == expected, "output edits snap to whole percent steps");
+        press(ui, model, state, Key::back);
+        check(ui.field_value(model) == original && !ui.take_changed(),
+              "cancelling restores the exact fractional output");
+        edit(ui, model, state, Key::left);
+        check(ui.field_value(model) == (field == 0   ? -1010
+                                        : field == 1 ? 990
+                                                     : -30) &&
+                  ui.take_changed(),
+              "negative output edits use symmetric percentage rounding");
+    }
+    Interface ui{};
+    ui.open(Page::outputs);
+    model.outputs[0].minimum_permille = coretx::TravelPermille::constant<-995>();
+    model.outputs[0].maximum_permille = coretx::TravelPermille::constant<-991>();
+    edit(ui, model, state, Key::right);
+    check(model.outputs[0].minimum_permille.value() == -995 && !ui.take_changed(),
+          "fractional limits without a whole-percent position are preserved");
+    model.outputs[0].maximum_permille = coretx::TravelPermille::constant<995>();
+    edit(ui, model, state, Key::right, 40, true);
+    check(model.outputs[0].minimum_permille.value() == 990 && coretx::validate(model),
+          "whole-percent output limits never cross a fractional opposite limit");
+}
+
 void touch_editing() {
     auto model = coretx::ui::simulator_model();
     auto state = coretx::ui::simulator_controls();
@@ -1136,6 +1177,7 @@ int main() {
     inputs();
     mixers();
     outputs();
+    whole_percent_outputs();
     touch_editing();
     touch_scrolling();
     touch_cancellation();

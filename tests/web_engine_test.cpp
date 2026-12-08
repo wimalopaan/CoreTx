@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/input_storage.hpp"
 #include "boards/common/model_storage.hpp"
+#include "coretx/ui/ui.hpp"
 #include "platform/web/simulator.hpp"
 
 #include <algorithm>
@@ -19,9 +20,47 @@ void settle() {
     for (int i = 0; i < 50; ++i)
         sim_step(100);
 }
+
+void whole_percent_input_help() {
+    using namespace coretx;
+    for (const auto field : {0, 1, 2}) {
+        auto model = ui::simulator_model();
+        model.outputs[0].minimum_permille = TravelPermille::constant<-995>();
+        model.outputs[0].maximum_permille = TravelPermille::constant<995>();
+        model.outputs[0].subtrim_permille = SubtrimPermille::constant<-15>();
+        Controls controls{};
+        ui::Interface editor{};
+        editor.open(ui::Page::outputs);
+        for (int i = 0; i < field; ++i)
+            editor.handle(ui::Key::right, model, controls);
+        const auto original = editor.field_value(model);
+        const auto input = editor.value_input(model);
+        require(input.decimals == 0 && input.unit == "%" && input.step == 1 &&
+                    input.value == (field == 0   ? -100
+                                    : field == 1 ? 100
+                                                 : -2),
+                "Output assistance exposes whole percentages with symmetric rounding");
+        require(editor.submit_value(model, input.value) == nullptr &&
+                    editor.field_value(model) == original && !editor.take_changed(),
+                "Submitting a rounded legacy output preserves its exact stored value");
+        require(editor.submit_value(model, input.value + 1) == nullptr &&
+                    editor.field_value(model) == (input.value + 1) * 10 && editor.take_changed(),
+                "Output assistance converts edited percentages back to native permille");
+    }
+    auto model = ui::simulator_model();
+    model.outputs[0].minimum_permille = TravelPermille::constant<-995>();
+    model.outputs[0].maximum_permille = TravelPermille::constant<-991>();
+    ui::Interface editor{};
+    editor.open(ui::Page::outputs);
+    require(editor.submit_value(model, -99) != nullptr &&
+                model.outputs[0].minimum_permille.value() == -995 &&
+                editor.submit_value(model, -100) == nullptr && !editor.take_changed(),
+            "Whole-percent assistance preserves narrow fractional limits and rejects crossing");
+}
 } // namespace
 
 int main() {
+    whole_percent_input_help();
     namespace fw = coretx::firmware;
     auto memory = std::span{sim_eeprom(), fw::models::memory_size};
     std::fill(memory.begin(), memory.end(), std::uint8_t{0xFF});

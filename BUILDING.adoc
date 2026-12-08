@@ -283,13 +283,23 @@ input/mixer/output details, the tank mixer, logical switches, trims, dashboard
 channels, MultiSwitch settings, transmitter/input setup and CRSF numeric/selection
 parameters. Curve points remain LCD-only. Allowed characters, length, bounds,
 steps and available options come from the native menu; CRSF fixed-point values
-retain their decimals and units.
+in units other than percent retain their decimals.
 *Uebernehmen* confirms through the existing menu/storage logic; CRSF writes
 still require module confirmation. *Abbrechen* or Escape discards only the
 browser draft, leaving the LCD menu open. Changing fields, restarting, switching
 profiles or disabling assistance discards unconfirmed browser drafts.
 Using the HTML controls does not trigger transmitter keys.
 This feature is compiled only into the web simulator.
+
+Percentages are displayed and entered without decimal places on the transmitter
+and in the simulator. Logical comparison thresholds use -100 to +100 %; output
+travel and subtrim also use whole-percent steps. Numeric CRSF parameters with
+the unit `%` follow the same convention; other units retain their precision.
+Internal signal resolution and storage formats are unchanged. Existing
+fractional values are rounded only for display: opening and confirming an
+unchanged field preserves its exact stored value; only an actual value change
+adopts the whole-percent grid. Trims remain trim steps and ADC diagnostics
+continue to show raw readings.
 *Externe Geraete* independently shows the CRSF/Web Serial and USB gamepad panels,
 separately from expert mode. It is off when loading the page; hiding the panels
 does not disconnect already activated devices.

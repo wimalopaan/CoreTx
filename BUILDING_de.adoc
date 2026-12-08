@@ -302,14 +302,24 @@ Kettenmischer, logische Schalter, Trimmungen, Dashboard-Kanaele,
 MultiSwitch-Einstellungen, Sender-/Eingangssetup und CRSF-Zahlen-/Auswahlparameter;
 Kurvenpunkte bleiben bei der LCD-Bedienung. Das LCD selbst bleibt unveraendert.
 Zeichenvorrat, Laenge, Wertebereiche, Schrittweiten und verfuegbare Optionen
-stammen aus der jeweiligen Menuefunktion; CRSF-Festkommawerte erscheinen mit
-ihren Nachkommastellen und ihrer Einheit.
+stammen aus der jeweiligen Menuefunktion; CRSF-Festkommawerte anderer Einheiten
+erscheinen weiterhin mit ihren Nachkommastellen.
 *Uebernehmen* bestaetigt ueber die native Menue- und Speicherlogik; CRSF-Werte
 werden weiterhin vom Modul bestaetigt. *Abbrechen* oder Escape verwirft nur die
 Browser-Eingabe, nicht das offene LCD-Menue. Feldwechsel, Neustart, Profilwechsel
 und Ausschalten der Hilfe verwerfen unbestaetigte Browser-Eingaben.
 Beim Bedienen der HTML-Felder werden keine Sendertasten ausgeloest.
 Die Eingabehilfe ist ausschliesslich im Web-Simulator enthalten.
+
+Prozentwerte werden am Sender und im Simulator ohne Nachkommastellen angezeigt
+und eingegeben. Vergleichsschwellen logischer Schalter verwenden -100 bis +100 %;
+Ausgangswege und Subtrim werden ebenfalls in ganzen Prozentschritten eingestellt.
+Das gilt auch fuer numerische CRSF-Parameter mit der Einheit `%`; andere Einheiten
+behalten ihre Genauigkeit. Intern bleiben Signalaufloesung und Speicherformat
+unveraendert. Bestehende Zwischenwerte werden nur fuer die Anzeige gerundet:
+Oeffnen und unveraendertes Bestaetigen erhalten den exakten gespeicherten Wert;
+erst eine Wertaenderung uebernimmt das ganze Prozentraster. Trimmungen bleiben
+Trimmschritte und die ADC-Diagnose zeigt weiterhin Rohwerte.
 *Externe Geraete* blendet unabhaengig vom Expertenmodus die CRSF-/Web-Serial-
 und USB-Gamepad-Panels ein. Der Schalter ist beim Laden der Seite ausgeschaltet;
 Ausblenden trennt keine bereits aktivierten Geraete.

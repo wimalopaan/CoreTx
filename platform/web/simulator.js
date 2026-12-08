@@ -1643,7 +1643,8 @@ function startBrowser() {
         return;
       }
       const { percent, left, width } = channelPresentation(module.HEAP16[base + index]);
-      const text = `${percent > 0 ? "+" : ""}${percent.toFixed(1)}%`;
+      const rounded = Math.sign(percent) * Math.round(Math.abs(percent));
+      const text = `${rounded > 0 ? "+" : ""}${rounded}%`;
       if (view.value.textContent !== text) view.value.textContent = text;
       view.fill.style.left = `${left}%`;
       view.fill.style.width = `${width}%`;
