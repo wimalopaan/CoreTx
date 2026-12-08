@@ -8,78 +8,89 @@
   <link rel="icon" type="image/png" sizes="64x64" href="./logo.png">
   <link rel="stylesheet" href="./simulator.css">
   <script type="module">
+    let english = false;
+    try { english = localStorage.getItem("coretx.simulator.language") === "en"; } catch (error) {
+      const notice = document.getElementById("notice");
+      notice.textContent = `Spracheinstellung konnte nicht gelesen werden: ${error.message}`;
+      notice.hidden = false;
+    }
     try {
       const response = await fetch("./coretx-i6x.json", { cache: "no-store" });
-      if (!response.ok) throw new Error(`Build-Manifest: HTTP ${response.status}`);
+      if (!response.ok) throw new Error(`${english ? "Build manifest" : "Build-Manifest"}: HTTP ${response.status}`);
       const { ui } = await response.json();
-      if (typeof ui !== "string" || !/^[a-f0-9]{64}$/.test(ui)) throw new Error("Ungueltiges Build-Manifest.");
+      if (typeof ui !== "string" || !/^[a-f0-9]{64}$/.test(ui)) throw new Error(english ? "Invalid build manifest." : "Ungueltiges Build-Manifest.");
       await import(`./simulator.js?build=${ui}`);
     } catch (error) {
-      document.getElementById("run-status").textContent = "Simulator nicht verfuegbar";
+      document.getElementById("run-status").textContent = english ? "Simulator unavailable" : "Simulator nicht verfuegbar";
       const fatal = document.getElementById("fatal");
-      fatal.textContent = `Simulator konnte nicht geladen werden: ${error.message}. ` +
-        "Die vollstaendigen Build-Dateien einschliesslich coretx-i6x.json bereitstellen.";
+      fatal.textContent = english
+        ? `Could not load simulator: ${error.message}. Provide the complete build files including coretx-i6x.json.`
+        : `Simulator konnte nicht geladen werden: ${error.message}. ` +
+          "Die vollstaendigen Build-Dateien einschliesslich coretx-i6x.json bereitstellen.";
       fatal.hidden = false;
     }
   </script>
 </head>
 <body>
   <header class="page-header">
-    <div class="brand"><img src="./logo.png" width="48" height="48" alt=""><h1>CoreTx</h1><span id="firmware-version" class="firmware-version" title="Firmware-Version des geladenen Senderprofils" hidden></span></div>
+    <div class="brand"><img src="./logo.png" width="48" height="48" alt=""><h1>CoreTx</h1><span id="firmware-version" class="firmware-version" title="Firmware-Version des geladenen Senderprofils" data-en-title="Firmware version of the loaded transmitter profile" hidden></span></div>
     <div class="profile-settings">
-      <label class="profile-label" for="profile"><span>Senderprofil</span>
+      <label class="profile-label" for="language"><span data-en="Language">Sprache</span>
+        <select id="language"><option value="de">Deutsch</option><option value="en">English</option></select>
+      </label>
+      <label class="profile-label" for="profile"><span data-en="Transmitter profile">Senderprofil</span>
         <select id="profile"><option value="i6x">FlySky FS-i6X</option><option value="i6s">FlySky FS-i6S</option></select>
       </label>
-      <label class="profile-label" for="model-view"><span>Ansicht</span>
+      <label class="profile-label" for="model-view"><span data-en="View">Ansicht</span>
         <select id="model-view">
-          <option value="sender">Sender</option>
-          <option value="editor">Modell-Editor</option>
-          <option value="both">Beides</option>
+          <option value="sender" data-en="Transmitter">Sender</option>
+          <option value="editor" data-en="Model editor">Modell-Editor</option>
+          <option value="both" data-en="Both">Beides</option>
         </select>
       </label>
-      <label class="expert-toggle"><input id="expert-mode" type="checkbox" aria-controls="analog-panel storage-panel">Expertenmodus</label>
-      <label class="expert-toggle"><input id="external-devices" type="checkbox" aria-controls="serial-panel gamepad-panel">Externe Geraete</label>
-      <label class="expert-toggle"><input id="input-help" type="checkbox" aria-controls="text-help">Eingabehilfe</label>
+      <label class="expert-toggle"><input id="expert-mode" type="checkbox" aria-controls="analog-panel storage-panel"><span data-en="Expert mode">Expertenmodus</span></label>
+      <label class="expert-toggle"><input id="external-devices" type="checkbox" aria-controls="serial-panel gamepad-panel"><span data-en="External devices">Externe Geraete</span></label>
+      <label class="expert-toggle"><input id="input-help" type="checkbox" aria-controls="text-help"><span data-en="Input assistance">Eingabehilfe</span></label>
     </div>
   </header>
 
   <div class="status-strip" role="status" aria-live="polite">
-    <span id="run-status">Firmware wird geladen ...</span>
-    <span id="storage-status">Browser-Speicher wird gelesen</span>
-    <span id="rf-status">RF: nur Simulation</span>
+    <span id="run-status" data-en="Loading firmware ...">Firmware wird geladen ...</span>
+    <span id="storage-status" data-en="Reading browser storage">Browser-Speicher wird gelesen</span>
+    <span id="rf-status" data-en="RF: simulation only">RF: nur Simulation</span>
   </div>
   <div id="notice" class="notice" role="status" hidden></div>
   <div id="storage-warning" class="notice warning" role="alert" hidden></div>
   <div id="fatal" class="notice error" role="alert" hidden></div>
 
   <main>
-    <section class="panel transmitter" aria-label="Senderbedienung">
+    <section class="panel transmitter" aria-label="Senderbedienung" data-en-aria-label="Transmitter controls">
       <fieldset id="native-controls" disabled>
-        <legend class="sr-only">Physische Senderbedienung</legend>
+        <legend class="sr-only" data-en="Physical transmitter controls">Physische Senderbedienung</legend>
         <div id="switches" class="switches"></div>
         <div id="sticks" class="sticks">
           <div class="stick-center">
-            <div id="pots" class="pots" role="group" aria-label="Drehpotis VRA und VRB"></div>
-            <div id="stick-centering" class="spring-options" role="group" aria-label="Automatische Knueppelzentrierung"><span>Zentrieren</span></div>
+            <div id="pots" class="pots" role="group" aria-label="Drehpotis VRA und VRB" data-en-aria-label="VRA and VRB rotary knobs"></div>
+            <div id="stick-centering" class="spring-options" role="group" aria-label="Automatische Knueppelzentrierung" data-en-aria-label="Automatic stick centering"><span data-en="Center">Zentrieren</span></div>
           </div>
         </div>
         <div class="lcd-section">
           <div id="lcd-controls" class="lcd-controls">
-            <div id="trims-left" class="trims" role="group" aria-label="Trimmung linker Knueppel" hidden></div>
+            <div id="trims-left" class="trims" role="group" aria-label="Trimmung linker Knueppel" data-en-aria-label="Left stick trim" hidden></div>
             <div class="lcd-display">
               <div id="lcd-frame" class="lcd-frame">
-                <canvas id="lcd" width="128" height="64" tabindex="0" aria-label="Sender-LCD, 128 mal 64 Pixel.">Das LCD benoetigt Canvas-Unterstuetzung.</canvas>
+                <canvas id="lcd" width="128" height="64" tabindex="0" aria-label="Sender-LCD, 128 mal 64 Pixel." data-en-aria-label="Transmitter LCD, 128 by 64 pixels." data-en="The LCD requires Canvas support.">Das LCD benoetigt Canvas-Unterstuetzung.</canvas>
               </div>
             </div>
-            <div id="trims-right" class="trims" role="group" aria-label="Trimmung rechter Knueppel" hidden></div>
+            <div id="trims-right" class="trims" role="group" aria-label="Trimmung rechter Knueppel" data-en-aria-label="Right stick trim" hidden></div>
           </div>
-          <p id="lcd-hint" class="hint">LCD der nativen Firmware &middot; Bedienung mit den Tasten unten</p>
+          <p id="lcd-hint" class="hint" data-en="Native firmware LCD &middot; Use the buttons below">LCD der nativen Firmware &middot; Bedienung mit den Tasten unten</p>
         </div>
-        <div id="navigation" class="navigation" aria-label="Sendertasten"></div>
+        <div id="navigation" class="navigation" aria-label="Sendertasten" data-en-aria-label="Transmitter buttons"></div>
       </fieldset>
-      <form id="text-help" class="text-help" hidden aria-label="Eingabehilfe fuer LCD-Felder">
+      <form id="text-help" class="text-help" hidden aria-label="Eingabehilfe fuer LCD-Felder" data-en-aria-label="Input assistance for LCD fields">
         <div class="text-help-row">
-          <h2>Eingabehilfe</h2>
+          <h2 data-en="Input assistance">Eingabehilfe</h2>
           <div class="text-help-field">
             <label for="text-value" id="text-label">Text</label>
             <input id="text-value" type="text" autocomplete="off" spellcheck="false" aria-describedby="text-hint text-error">
@@ -88,13 +99,13 @@
             <input id="value-toggle" type="checkbox" hidden disabled aria-describedby="text-hint text-error">
           </div>
           <div class="storage-actions">
-            <button id="text-apply" type="submit" class="primary">Uebernehmen</button>
-            <button id="text-cancel" type="button">Abbrechen</button>
+            <button id="text-apply" type="submit" class="primary" data-en="Apply">Uebernehmen</button>
+            <button id="text-cancel" type="button" data-en="Cancel">Abbrechen</button>
           </div>
         </div>
         <div class="text-help-footer">
           <details>
-            <summary>Hinweise</summary>
+            <summary data-en="Hints">Hinweise</summary>
             <p id="text-hint" class="hint"></p>
           </details>
         </div>
@@ -104,80 +115,80 @@
     </section>
 
     <section class="panel channels-panel" aria-labelledby="channels-heading">
-      <div class="section-heading"><h2 id="channels-heading">Kanalausgaenge</h2><span class="badge">16 Kanaele</span></div>
-      <p id="output-state" class="hint">Noch keine gueltigen Ausgaenge.</p>
+      <div class="section-heading"><h2 id="channels-heading" data-en="Channel outputs">Kanalausgaenge</h2><span class="badge" data-en="16 channels">16 Kanaele</span></div>
+      <p id="output-state" class="hint" data-en="No valid outputs yet.">Noch keine gueltigen Ausgaenge.</p>
       <div class="channel-scale" aria-hidden="true"><span>-100%</span><span>0</span><span>+100%</span></div>
-      <div id="channels" class="channels" aria-label="Simulierte Kanalausgaenge"></div>
-      <p class="hint">Skala bis +/-150%, Markierungen bei +/-100%. Zahlen zeigen auch Ueberweg.
+      <div id="channels" class="channels" aria-label="Simulierte Kanalausgaenge" data-en-aria-label="Simulated channel outputs"></div>
+      <p class="hint" data-en="Scale up to +/-150%, markers at +/-100%. Numbers also show overtravel. Invalid outputs are not displayed as the last valid value.">Skala bis +/-150%, Markierungen bei +/-100%. Zahlen zeigen auch Ueberweg.
         Ungueltige Ausgaenge werden nicht als letzter gueltiger Wert angezeigt.</p>
     </section>
 
     <section id="model-editor" class="panel model-editor" aria-labelledby="model-editor-heading" hidden>
       <div class="section-heading">
-        <h2 id="model-editor-heading">Modell-Editor</h2>
+        <h2 id="model-editor-heading" data-en="Model editor">Modell-Editor</h2>
         <span id="model-editor-name" class="badge"></span>
       </div>
-      <p class="hint">Bearbeiten nur bei HF AUS. Aenderungen bleiben ein Entwurf, bis sie bewusst uebernommen werden.
+      <p class="hint" data-en="Editing requires RF OFF. Changes remain a draft until explicitly applied. Live values in the tables show the native draft preview; the channel bars alongside still show the saved model. No model data is uploaded.">Bearbeiten nur bei HF AUS. Aenderungen bleiben ein Entwurf, bis sie bewusst uebernommen werden.
         Live-Anzeigen in den Tabellen zeigen die native Entwurfsvorschau; die Kanalbalken daneben
         zeigen weiterhin das gespeicherte Modell. Es werden keine Modelldaten hochgeladen.</p>
       <div class="storage-actions">
-        <button id="model-edit" type="button">Modell bearbeiten</button>
-        <button id="model-apply" type="button" class="primary" disabled>Entwurf uebernehmen</button>
-        <button id="model-discard" type="button" disabled>Entwurf verwerfen</button>
+        <button id="model-edit" type="button" data-en="Edit model">Modell bearbeiten</button>
+        <button id="model-apply" type="button" class="primary" data-en="Apply draft" disabled>Entwurf uebernehmen</button>
+        <button id="model-discard" type="button" data-en="Discard draft" disabled>Entwurf verwerfen</button>
       </div>
-      <p id="model-editor-status" class="hint" role="status">Modell wird geladen.</p>
+      <p id="model-editor-status" class="hint" role="status" data-en="Loading model.">Modell wird geladen.</p>
       <p id="model-editor-error" class="hint" role="alert" hidden></p>
       <details class="model-templates">
-        <summary>Komplette Modell-Templates</summary>
-        <p class="hint">Lesbares ASCII-JSON fuer die gesamte Modellkonfiguration, ohne Funkdaten
+        <summary data-en="Complete model templates">Komplette Modell-Templates</summary>
+        <p class="hint" data-en="Readable ASCII JSON for the complete model configuration, without radio data or transmitter calibration. After confirmation, loading replaces only the draft; saving requires &quot;Apply draft&quot; with RF OFF.">Lesbares ASCII-JSON fuer die gesamte Modellkonfiguration, ohne Funkdaten
           oder Senderkalibrierung. Laden ersetzt nach Bestaetigung nur den Entwurf;
           gespeichert wird erst mit &bdquo;Entwurf uebernehmen&ldquo; bei HF AUS.</p>
         <div class="storage-actions">
-          <button id="template-local" type="button" disabled>Template aus Datei laden</button>
+          <button id="template-local" type="button" data-en="Load template from file" disabled>Template aus Datei laden</button>
           <input id="template-file" type="file" accept=".json,application/json" hidden>
-          <button id="template-export" type="button" disabled>Template exportieren</button>
-          <button id="template-catalog" type="button" disabled>GitHub-Katalog laden</button>
+          <button id="template-export" type="button" data-en="Export template" disabled>Template exportieren</button>
+          <button id="template-catalog" type="button" data-en="Load GitHub catalog" disabled>GitHub-Katalog laden</button>
         </div>
         <div id="template-repository" class="storage-actions" hidden>
-          <label for="template-choice">GitHub-Template</label>
+          <label for="template-choice" data-en="GitHub template">GitHub-Template</label>
           <select id="template-choice"></select>
-          <button id="template-load" type="button" disabled>Ausgewaehltes Template laden</button>
+          <button id="template-load" type="button" data-en="Load selected template" disabled>Ausgewaehltes Template laden</button>
         </div>
         <p id="template-description" class="hint"></p>
         <p id="template-status" class="hint" role="status" aria-live="polite"></p>
       </details>
-      <div id="model-editor-tabs" class="model-editor-tabs" role="tablist" aria-label="Modelleinstellungen"></div>
+      <div id="model-editor-tabs" class="model-editor-tabs" role="tablist" aria-label="Modelleinstellungen" data-en-aria-label="Model settings"></div>
       <fieldset id="model-editor-fields" disabled>
-        <legend class="sr-only">Modell-Entwurf</legend>
+        <legend class="sr-only" data-en="Model draft">Modell-Entwurf</legend>
         <div id="model-editor-tables"></div>
       </fieldset>
-      <p class="hint">Prozentwerte sind ganzzahlig; gespeicherte Zwischenwerte bleiben bis zur
+      <p class="hint" data-en="Percentages are integers; stored fractional values are preserved until the value is actually changed. Lines can be moved within the same destination. Tank mixer lines are read-only. Applying closes open LCD model menus. Apply or discard the draft before leaving or switching profiles.">Prozentwerte sind ganzzahlig; gespeicherte Zwischenwerte bleiben bis zur
         tatsaechlichen Wertaenderung erhalten. Verschieben ist innerhalb desselben Ziels moeglich.
         Kettenmischer-Zeilen sind schreibgeschuetzt. Uebernehmen schliesst offene LCD-Modellmenues.
         Vor dem Verlassen oder Profilwechsel den Entwurf uebernehmen oder verwerfen.</p>
     </section>
 
     <section id="serial-panel" class="panel" aria-labelledby="serial-heading" hidden>
-      <div class="section-heading"><h2 id="serial-heading">CRSF / serielle Schnittstelle</h2></div>
+      <div class="section-heading"><h2 id="serial-heading" data-en="CRSF / serial interface">CRSF / serielle Schnittstelle</h2></div>
       <div class="storage-actions">
-        <label for="serial-baud">UART-Baudrate
+        <label for="serial-baud"><span data-en="UART baud rate">UART-Baudrate</span>
           <select id="serial-baud">
             <option>115200</option><option selected>400000</option><option>416666</option>
             <option>420000</option><option>921600</option><option>1870000</option>
             <option>3750000</option><option>5250000</option>
           </select>
         </label>
-        <label for="serial-rate">Kanalpaketrate
+        <label for="serial-rate"><span data-en="Channel packet rate">Kanalpaketrate</span>
           <select id="serial-rate">
             <option value="50">50 Hz</option><option value="100">100 Hz</option>
             <option value="250" selected>250 Hz</option><option value="333">333 Hz</option>
           </select>
         </label>
-        <button id="serial-connect" type="button" disabled>Port waehlen / verbinden</button>
-        <button id="serial-disconnect" type="button" disabled>Trennen</button>
+        <button id="serial-connect" type="button" data-en="Select port / connect" disabled>Port waehlen / verbinden</button>
+        <button id="serial-disconnect" type="button" data-en="Disconnect" disabled>Trennen</button>
       </div>
-      <p id="serial-status" class="hint" role="status">Nicht verbunden.</p>
-      <p class="hint">Full Duplex ueber Web Serial (Chromium, HTTPS oder localhost).
+      <p id="serial-status" class="hint" role="status" data-en="Not connected.">Nicht verbunden.</p>
+      <p class="hint" data-en="Full duplex via Web Serial (Chromium, HTTPS or localhost). Select the port in the browser dialog. Enable the external module on the transmitter to send. The UART baud rate above applies to the real port, independently of the simulated UART setting. The channel packet rate does not change the module's radio packet rate. Background operation has no real-time guarantee; no output while the browser is paused. Switching profiles and restarting the simulator disconnect the port.">Full Duplex ueber Web Serial (Chromium, HTTPS oder localhost).
         Der Port wird im Browserdialog gewaehlt. Zum Senden im Sender das externe Modul aktivieren.
         Die UART-Baudrate oben gilt fuer den echten Port, unabhaengig von der simulierten UART-Einstellung.
         Die Kanalpaketrate aendert nicht die Funk-Paketrate des Moduls.
@@ -186,31 +197,31 @@
     </section>
 
     <section id="gamepad-panel" class="panel gamepad-panel" aria-labelledby="gamepad-heading" hidden>
-      <div class="section-heading"><h2 id="gamepad-heading">USB-Gamepad / Xbox-Controller</h2></div>
+      <div class="section-heading"><h2 id="gamepad-heading" data-en="USB gamepad / Xbox controller">USB-Gamepad / Xbox-Controller</h2></div>
       <div class="storage-actions">
         <label for="gamepad-device">Controller <select id="gamepad-device" disabled></select></label>
-        <button id="gamepad-enable" type="button" disabled>Gamepad aktivieren</button>
-        <button id="gamepad-disable" type="button" disabled>Gamepad deaktivieren</button>
+        <button id="gamepad-enable" type="button" data-en="Enable gamepad" disabled>Gamepad aktivieren</button>
+        <button id="gamepad-disable" type="button" data-en="Disable gamepad" disabled>Gamepad deaktivieren</button>
       </div>
-      <p id="gamepad-status" class="hint" role="status">Controller anschliessen und eine Taste druecken.</p>
+      <p id="gamepad-status" class="hint" role="status" data-en="Connect a controller and press a button.">Controller anschliessen und eine Taste druecken.</p>
       <p id="gamepad-preview" class="hint"></p>
       <details>
-        <summary>Achsen und Tasten zuordnen</summary>
+        <summary data-en="Map axes and buttons">Achsen und Tasten zuordnen</summary>
         <fieldset id="gamepad-config">
-          <legend class="sr-only">Gamepad-Zuordnung</legend>
+          <legend class="sr-only" data-en="Gamepad mapping">Gamepad-Zuordnung</legend>
           <div class="storage-actions">
-            <label for="gamepad-deadzone">Achsen-Totzone (%)
+            <label for="gamepad-deadzone"><span data-en="Axis dead zone (%)">Achsen-Totzone (%)</span>
               <input id="gamepad-deadzone" type="number" min="0" max="40" step="1" value="5">
             </label>
-            <button id="gamepad-defaults" type="button">Xbox-Standardbelegung</button>
+            <button id="gamepad-defaults" type="button" data-en="Default Xbox mapping">Xbox-Standardbelegung</button>
           </div>
-          <h3>Analoge Geber</h3>
+          <h3 data-en="Analog controls">Analoge Geber</h3>
           <div id="gamepad-axes"></div>
-          <h3>Schalter und Menue</h3>
+          <h3 data-en="Switches and menu">Schalter und Menue</h3>
           <div id="gamepad-buttons"></div>
         </fieldset>
       </details>
-      <p class="hint">Nur fuer diesen Browser-Simulator; Trimmung und Mischer bleiben wirksam.
+      <p class="hint" data-en="For this browser simulator only; trims and mixers remain active. Default: both sticks, LT/RT on VRA/VRB, A/B/LB/RB on SA/SB/SC/SD, D-pad up/down and Start/View for the menu. The i6S menu uses real LCD touch targets, without a Down button. Mapping is saved locally per transmitter profile; activation is never automatic. Mapped controls belong to the gamepad while active. Focus loss, a hidden tab, controller loss or disabling disconnects CRSF. Selecting a port disables the gamepad; explicitly enable it again afterwards. Controller sticks self-center, including throttle. Neutral is not a motor-off failsafe.">Nur fuer diesen Browser-Simulator; Trimmung und Mischer bleiben wirksam.
         Standard: beide Sticks, LT/RT auf VRA/VRB, A/B/LB/RB auf SA/SB/SC/SD,
         D-Pad hoch/runter und Start/View fuer das Menue. i6S-Menue ueber echte LCD-Touchflaechen, ohne Runter-Taste.
         Zuordnung wird pro Senderprofil lokal gespeichert; Aktivierung nie automatisch.
@@ -221,50 +232,50 @@
     </section>
 
     <section id="analog-panel" class="panel analog-panel" aria-labelledby="analog-heading" hidden>
-      <div class="section-heading"><h2 id="analog-heading">Analoge Eingaenge</h2><span class="badge">ADC 0&ndash;4095</span></div>
-      <fieldset id="analog-controls" disabled><legend class="sr-only">Analoge Rohwerte</legend><div id="axes" class="axes"></div></fieldset>
-      <p class="hint">VRC&ndash;VRF (i6S bis VRG) sind zusaetzliche Eingaenge und wirken erst, wenn sie im Sendermenue unter Eingangssetup aktiviert sind. Knueppel sowie VRA/VRB werden direkt am Sender bedient.</p>
+      <div class="section-heading"><h2 id="analog-heading" data-en="Analog inputs">Analoge Eingaenge</h2><span class="badge">ADC 0&ndash;4095</span></div>
+      <fieldset id="analog-controls" disabled><legend class="sr-only" data-en="Raw analog values">Analoge Rohwerte</legend><div id="axes" class="axes"></div></fieldset>
+      <p class="hint" data-en="VRC&ndash;VRF (up to VRG on i6S) are additional inputs and only take effect when enabled in the transmitter's Input setup menu. Sticks and VRA/VRB are operated directly on the transmitter.">VRC&ndash;VRF (i6S bis VRG) sind zusaetzliche Eingaenge und wirken erst, wenn sie im Sendermenue unter Eingangssetup aktiviert sind. Knueppel sowie VRA/VRB werden direkt am Sender bedient.</p>
     </section>
 
     <section id="storage-panel" class="panel storage-panel" aria-labelledby="storage-heading" hidden>
-      <div class="section-heading"><h2 id="storage-heading">Modelle &amp; EEPROM</h2><span class="badge">16 KiB / Profil</span></div>
-      <p>Automatisch lokal in diesem Browser gespeichert, sobald die Firmware sicher schreiben kann.
+      <div class="section-heading"><h2 id="storage-heading" data-en="Models &amp; EEPROM">Modelle &amp; EEPROM</h2><span class="badge" data-en="16 KiB / profile">16 KiB / Profil</span></div>
+      <p data-en="Automatically saved locally in this browser as soon as the firmware can safely write. i6X and i6S remain separate. No model data is uploaded.">Automatisch lokal in diesem Browser gespeichert, sobald die Firmware sicher schreiben kann.
         i6X und i6S bleiben getrennt. Es werden keine Modelldaten hochgeladen.</p>
       <div class="storage-actions">
-        <button id="download" type="button" disabled>EEPROM herunterladen</button>
-        <label class="file-button" for="import-file">EEPROM importieren (.bin)</label>
+        <button id="download" type="button" data-en="Download EEPROM" disabled>EEPROM herunterladen</button>
+        <label class="file-button" for="import-file" data-en="Import EEPROM (.bin)">EEPROM importieren (.bin)</label>
         <input id="import-file" class="sr-only" type="file" accept=".bin,application/octet-stream" disabled>
-        <button id="commit-import" type="button" class="primary" hidden>Teststand im Browser uebernehmen</button>
-        <button id="restore" type="button" disabled>Browser-Stand neu laden</button>
-        <button id="reset" type="button" class="danger" disabled>Simulator-Werkseinstellungen</button>
+        <button id="commit-import" type="button" class="primary" data-en="Save trial state in browser" hidden>Teststand im Browser uebernehmen</button>
+        <button id="restore" type="button" data-en="Reload browser state" disabled>Browser-Stand neu laden</button>
+        <button id="reset" type="button" class="danger" data-en="Simulator factory defaults" disabled>Simulator-Werkseinstellungen</button>
       </div>
-      <p>Modelltransfer (experimentell): HF an beiden Sendern ausschalten und auf beiden
+      <p data-en="Model transfer (experimental): turn RF off on both transmitters and activate the desired model on both. Save an EEPROM backup before overwriting.">Modelltransfer (experimentell): HF an beiden Sendern ausschalten und auf beiden
         das gewuenschte Modell aktivieren. Vor dem Ueberschreiben ein EEPROM-Backup speichern.</p>
       <div class="storage-actions">
-        <label for="usb-transport">Verbindung</label>
+        <label for="usb-transport" data-en="Connection">Verbindung</label>
         <select id="usb-transport">
           <option value="usb">USB CDC</option>
-          <option value="raw">Raw Serial (300 Baud, Spezialkabel)</option>
+          <option value="raw" data-en="Raw Serial (300 baud, special cable)">Raw Serial (300 Baud, Spezialkabel)</option>
         </select>
-        <label for="usb-slot">Aktives Sender-Modell</label>
+        <label for="usb-slot" data-en="Active transmitter model">Aktives Sender-Modell</label>
         <select id="usb-slot">
           <option value="0">1</option><option value="1">2</option><option value="2">3</option>
           <option value="3">4</option><option value="4">5</option><option value="5">6</option>
           <option value="6">7</option><option value="7">8</option>
         </select>
-        <button id="usb-read-model" type="button" disabled>Sender &rarr; Simulator</button>
-        <button id="usb-write-model" type="button" disabled>Simulator &rarr; Sender</button>
+        <button id="usb-read-model" type="button" data-en="Transmitter &rarr; Simulator" disabled>Sender &rarr; Simulator</button>
+        <button id="usb-write-model" type="button" data-en="Simulator &rarr; Transmitter" disabled>Simulator &rarr; Sender</button>
       </div>
-      <p class="hint">Raw Serial braucht passende Firmware und einen 3,3-V-UART-Adapter:
+      <p class="hint" data-en="Raw Serial requires compatible firmware and a 3.3 V UART adapter: TX to D-/PA11, RX to D+/PA12, common ground; leave VBUS disconnected. Not a normal USB cable to the PC! A transfer takes about one minute.">Raw Serial braucht passende Firmware und einen 3,3-V-UART-Adapter:
         TX an D-/PA11, RX an D+/PA12, gemeinsame Masse; VBUS bleibt frei.
         Kein normales USB-Kabel zum PC! Ein Transfer dauert etwa eine Minute.</p>
-      <p id="usb-model-status" class="hint" aria-live="polite">Modelltransfer nicht verbunden.</p>
-      <p id="save-detail" class="hint" aria-live="polite">Noch nicht gestartet.</p>
-      <p class="hint">Browser-Speicher ist kein Backup. Private Fenster, geloeschte Websitedaten oder
+      <p id="usb-model-status" class="hint" aria-live="polite" data-en="Model transfer not connected.">Modelltransfer nicht verbunden.</p>
+      <p id="save-detail" class="hint" aria-live="polite" data-en="Not started yet.">Noch nicht gestartet.</p>
+      <p class="hint" data-en="Browser storage is not a backup. Private windows, cleared website data or insufficient storage can cause data loss. Save important models to a file.">Browser-Speicher ist kein Backup. Private Fenster, geloeschte Websitedaten oder
         Speichermangel koennen ihn verlieren lassen. Sichere wichtige Modelle als Datei.</p>
     </section>
   </main>
-  <footer>CoreTX &middot; Native Sender-Firmware im Browser &middot; Optionale CRSF-Hardwareverbindung ueber Web Serial<br>
-    <a href="https://github.com/wimalopaan/CoreTx">Quellcode und Lizenz (GPL-2.0-or-later)</a></footer>
+  <footer><span data-en="CoreTX &middot; Native transmitter firmware in the browser &middot; Optional CRSF hardware connection via Web Serial">CoreTX &middot; Native Sender-Firmware im Browser &middot; Optionale CRSF-Hardwareverbindung ueber Web Serial</span><br>
+    <a href="https://github.com/wimalopaan/CoreTx" data-en="Source code and license (GPL-2.0-or-later)">Quellcode und Lizenz (GPL-2.0-or-later)</a></footer>
 </body>
 </html>

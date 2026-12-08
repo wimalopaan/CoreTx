@@ -2,6 +2,7 @@
 #pragma once
 
 #include "coretx/core/core.hpp"
+#include "platform/web/translation.hpp"
 
 #include <span>
 #include <type_traits>
@@ -161,7 +162,8 @@ inline const char *decode(const std::span<std::int32_t> values, Model &model) {
     TankMixer tank{};
     Archive<true> archive{values};
     if (!transfer(archive, model, tank) || archive.position != values.size())
-        return "Ungueltige oder unvollstaendige Template-Felder.";
+        return translate("Ungueltige oder unvollstaendige Template-Felder.",
+                         "Invalid or incomplete template fields.");
     model.tank = tank;
     return nullptr;
 }

@@ -14,7 +14,8 @@ for (const directory of process.argv.slice(2)) {
   const profile = directory.includes("i6s") ? "i6s" : "i6x";
   const cache = await readFile(resolve(directory, "CMakeCache.txt"), "utf8");
   const converterEnabled = /^CORETX_STORAGE_CONVERTER:BOOL=ON$/m.test(cache);
-  const { default: create } = await import(pathToFileURL(resolve(directory, `coretx-${profile}.js`)));
+  const english = /^TRANSLATION:STRING=EN$/m.test(cache);
+  const { default: create } = await import(pathToFileURL(resolve(directory, `coretx-${profile}${english ? "-en" : ""}.js`)));
   const module = await create();
   const address = module._sim_eeprom();
   module.HEAPU8.fill(255, address, address + 16384);
@@ -23,6 +24,23 @@ for (const directory of process.argv.slice(2)) {
   for (let i = 0; i < 50; i++) module._sim_step(100);
   assert.equal(module._sim_status() & 7, 7, module.UTF8ToString(module._sim_error()));
   assert.equal(module._sim_busy(), 0);
+  if (english) {
+    const state = () => JSON.parse(module.UTF8ToString(module._sim_editor_state()));
+    assert.equal(module._sim_template_load(state().token, state().stamp, 0), -1);
+    assert.match(module.UTF8ToString(module._sim_editor_error()), /Invalid.*template/i);
+    assert.equal(module._sim_editor_begin(), 0);
+    assert.equal(module._sim_editor_set(state().token, 0, 0, 1, 50.5), -1);
+    assert.match(module.UTF8ToString(module._sim_editor_error()), /valid integer/i);
+    const words = encodeModelTemplate(jetTemplate, profile);
+    new Int32Array(module.HEAPU8.buffer, module._sim_template_buffer(), words.length).set(words);
+    assert.equal(module._sim_template_load(state().token, state().stamp, words.length), 0);
+    assert.equal(module._sim_editor_apply(state().token), 0);
+    for (let i = 0; i < 50; i++) module._sim_step(100);
+    const count = module._sim_template_export();
+    assert.deepEqual(new Int32Array(module.HEAPU8.buffer, module._sim_template_buffer(), count), words);
+    console.log(`${profile}: English native application, errors and complete model templates passed`);
+    continue;
+  }
   module._sim_set_analog(0, 0);
   module._sim_step(100);
   assert.equal(module.HEAP16[module._sim_channels() / 2], 1024);

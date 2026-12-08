@@ -111,6 +111,8 @@ if(CORETX_RAW_SERIAL AND NOT CORETX_STM32F072)
     message(FATAL_ERROR "CORETX_RAW_SERIAL requires an STM32F072 firmware build")
 endif()
 
+include(cmake/memory_report.cmake)
+
 if(CORETX_STM32F072)
     set(CORETX_BOARD "I6X" CACHE STRING "Transmitter board for the STM32F072 firmware")
     set_property(CACHE CORETX_BOARD PROPERTY STRINGS I6X I6S)

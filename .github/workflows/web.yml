@@ -27,20 +27,25 @@ jobs:
       - name: Build both virtual senders
         run: |
           for profile in i6x i6s; do
-            emcmake cmake -S . -B "build-web-$profile" -G Ninja \
-              -DCORETX_WEB=ON -DCORETX_BOARD="${profile^^}" \
-              -DTRANSLATION=DE -DCMAKE_BUILD_TYPE=Release
-            cmake --build "build-web-$profile" --parallel 2
+            for language in DE EN; do
+              directory="build-web-$profile"
+              if [ "$language" = EN ]; then directory="$directory-en"; fi
+              emcmake cmake -S . -B "$directory" -G Ninja \
+                -DCORETX_WEB=ON -DCORETX_BOARD="${profile^^}" \
+                -DTRANSLATION="$language" -DCMAKE_BUILD_TYPE=Release
+              cmake --build "$directory" --parallel 2
+            done
           done
       - name: Test WebAssembly and controls
         run: |
           node --test tests/web_controls_test.mjs
-          node tests/web_wasm_test.mjs build-web-i6x build-web-i6s
+          node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en
       - name: Assemble website
         run: |
           mkdir _site
           cp platform/web/index.html platform/web/simulator.js platform/web/simulator.css platform/web/logo.png _site/
           cp build-web-i6x/coretx-i6x.{js,wasm,json} build-web-i6s/coretx-i6s.{js,wasm,json} _site/
+          cp build-web-i6x-en/coretx-i6x-en.{js,wasm,json} build-web-i6s-en/coretx-i6s-en.{js,wasm,json} _site/
           touch _site/.nojekyll
       - name: Test real browser
         run: |
@@ -76,7 +81,9 @@ jobs:
           python3 -m zipfile -c ../coretx-browser-simulator.zip \
             index.html simulator.js simulator.css logo.png \
             coretx-i6x.js coretx-i6x.wasm coretx-i6x.json \
-            coretx-i6s.js coretx-i6s.wasm coretx-i6s.json
+            coretx-i6s.js coretx-i6s.wasm coretx-i6s.json \
+            coretx-i6x-en.js coretx-i6x-en.wasm coretx-i6x-en.json \
+            coretx-i6s-en.js coretx-i6s-en.wasm coretx-i6s-en.json
       - name: Publish with firmware release
         env:
           GH_TOKEN: ${{ github.token }}

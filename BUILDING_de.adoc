@@ -43,6 +43,27 @@ Der Linker prüft 128 KiB Flash, 16 KiB SRAM und einen reservierten 2-KiB-Stack;
 auch optionale Funktionen müssen innerhalb dieser Grenzen bleiben.
 Die Firmwareversion steht in `coretx/version.hpp`.
 
+Das Target `memory-report` vergleicht i6X und i6S jeweils mit USB CDC und
+Raw Serial, fuer die englische und deutsche Firmware:
+
+[source,shell]
+----
+cmake --preset i6x
+cmake --build --preset i6x --target memory-report
+----
+
+Die separaten `MinSizeRel`-Builds liegen unter
+`build-i6x/memory-report-builds/`; normale Firmware-Builds bleiben unveraendert.
+Der Vergleich verwendet eine eigene Standardkonfiguration, nicht die optionalen
+Feature-Einstellungen des aufrufenden Builds. USB und Raw Serial schliessen
+sich dabei gegenseitig aus. Die abschliessende Uebersicht zeigt Flash,
+statisches RAM, reservierten Stack und verbleibendes RAM in Bytes.
+Sie erscheint bei jedem Aufruf, auch ohne erneutes Kompilieren.
+Die ausfuehrlichen `*-resource-report.txt` enthalten zusaetzlich die vom Compiler
+gemeldeten Stackframes. Freies RAM ist keine Messung des maximalen Stackbedarfs.
+Das Target ist auch aus anderen konfigurierten Build-Verzeichnissen erreichbar;
+es benoetigt Ninja, Python und dieselbe C++26-ARM-GCC-Toolchain wie der Firmware-Build.
+
 Bei Bedarf nur eine Sprache bauen:
 
 [source,shell]
@@ -418,20 +439,25 @@ Sender-Firmware und Speicherformat werden durch diese Browser-Funktion nicht gea
 
 === Bauen und starten
 
-Mit Emscripten 7.x, CMake >= 3.30 und Ninja beide Profile bauen und gemeinsam
+Mit Emscripten 7.x, CMake >= 3.30 und Ninja beide Profile in beiden Sprachen bauen und gemeinsam
 ueber HTTP ausliefern; direktes Oeffnen per `file://` funktioniert nicht:
 
 [source,shell]
 ----
 for profile in i6x i6s; do
-  emcmake cmake -S . -B "build-web-$profile" -G Ninja \
-    -DCORETX_WEB=ON -DCORETX_BOARD="${profile^^}" \
-    -DTRANSLATION=DE -DCMAKE_BUILD_TYPE=Release
-  cmake --build "build-web-$profile" --parallel 2
+  for language in DE EN; do
+    directory="build-web-$profile"
+    if [ "$language" = EN ]; then directory="$directory-en"; fi
+    emcmake cmake -S . -B "$directory" -G Ninja \
+      -DCORETX_WEB=ON -DCORETX_BOARD="${profile^^}" \
+      -DTRANSLATION="$language" -DCMAKE_BUILD_TYPE=Release
+    cmake --build "$directory" --parallel 2
+  done
 done
 mkdir -p build-web-site
 cp platform/web/{index.html,simulator.js,simulator.css,logo.png} build-web-site/
 cp build-web-i6x/coretx-i6x.{js,wasm,json} build-web-i6s/coretx-i6s.{js,wasm,json} build-web-site/
+cp build-web-i6x-en/coretx-i6x-en.{js,wasm,json} build-web-i6s-en/coretx-i6s-en.{js,wasm,json} build-web-site/
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build-web-site
 ----
 
@@ -439,6 +465,14 @@ Dann `http://127.0.0.1:8080` oeffnen. Die Kommandos verwenden Bash.
 Falls das Emscripten-Paket seine Werkzeuge nicht in `PATH` eintraegt, zuerst dessen
 Umgebung aktivieren beziehungsweise beispielsweise `/usr/lib/emscripten` zu `PATH`
 hinzufuegen. SDL3 wird fuer diesen Build nicht benoetigt.
+
+Die Auswahl *Sprache* schaltet die gesamte Website und das native Sender-LCD
+zwischen Deutsch und Englisch um. Der Browser merkt sich die Auswahl fuer beide
+Profile. Dabei wird die passende Firmware mit unveraendertem EEPROM neu gestartet.
+Zuerst HF ausschalten, offene LCD-Eingaben abschliessen und Modell-Entwuerfe uebernehmen oder
+verwerfen; auch Testimporte und Speicherwarnungen muessen geklaert sein.
+Gamepad und CRSF werden getrennt und muessen bewusst erneut aktiviert werden.
+Eigene Modellnamen und Template-Inhalte werden nicht uebersetzt.
 
 Modelle, Kalibrierung und Sendereinstellungen werden pro Senderprofil als natives
 16-KiB-EEPROM-Abbild im lokalen Browser-Speicher gesichert, erst nach Abschluss
@@ -455,7 +489,7 @@ SDL-Simulators. Ein EEPROM-Download ist *keine flashbare Firmware*. Physische
 Sender immer separat kalibrieren; virtuelle Standardwerte nicht ungeprueft
 auf Hardware uebertragen.
 
-Die Action `Browser simulator` baut und prueft beide Profile auf Push/PR und
+Die Action `Browser simulator` baut und prueft beide Profile in beiden Sprachen auf Push/PR und
 stellt die Website als Artefakt bereit. Bei `v...`-Tags sowie manuellem Start
 wird sie auch nach GitHub Pages veroeffentlicht. Derselbe Versions-Tag startet
 die Firmware-Builds; der Simulator wird als `coretx-browser-simulator.zip`
@@ -467,7 +501,7 @@ freigeben. Danach ist der
 https://wimalopaan.github.io/CoreTx/[Browser-Simulator auf GitHub Pages] erreichbar.
 
 Native Engine-Tests laufen mit CTest. Die WebAssembly-/Gebertests lassen sich mit
-`node tests/web_wasm_test.mjs build-web-i6x build-web-i6s` und
+`node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en` und
 `node --test tests/web_controls_test.mjs` starten. Die Action prueft zusaetzlich
 die reale Browserbedienung mit Playwright/Chromium.
 

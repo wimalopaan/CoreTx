@@ -18,6 +18,7 @@
 namespace {
 namespace fw = coretx::firmware;
 using coretx::TimestampUs;
+using coretx::web::translate;
 
 struct Peripherals {
     std::array<std::uint8_t, fw::models::memory_size> eeprom{};
@@ -52,7 +53,8 @@ void queue(const fw::Key key) {
         io.events[io.event_write] = key;
         io.event_write = next;
     } else
-        bridge_error = "Sender key event queue overflow.";
+        bridge_error = translate("Sendertasten-Ereignispuffer uebergelaufen.",
+                                 "Sender key event queue overflow.");
 }
 
 struct Keys {
@@ -452,7 +454,8 @@ void sim_init() {
     bridge_error = nullptr;
     if (std::all_of(io.eeprom.begin(), io.eeprom.end(), [](auto byte) { return byte == 0xFF; }) &&
         !defaults())
-        bridge_error = "Simulator defaults could not be encoded.";
+        bridge_error = translate("Simulator-Werkseinstellungen konnten nicht kodiert werden.",
+                                 "Simulator defaults could not be encoded.");
     std::destroy_at(&app);
     std::construct_at(&app);
     (void)app.initialize();
@@ -491,7 +494,7 @@ const char *sim_text_value() { return text.value.c_str(); }
 const char *sim_text_characters() { return text.characters.c_str(); }
 int sim_text_limit() { return static_cast<int>(text.limit); }
 char *sim_text_buffer() { return text.buffer.data(); }
-const char *sim_text_error() { return text.error ? text.error : ""; }
+const char *sim_text_error() { return text.error ? coretx::web::localize_error(text.error) : ""; }
 std::uint32_t sim_input_token() {
     refresh_text();
     return text.id == 0 && text.scalar.id == 0 ? 0 : text.token;
@@ -511,14 +514,14 @@ int sim_value_decimals() { return text.scalar.decimals; }
 int sim_value_option_count() { return static_cast<int>(text.scalar.options.size()); }
 const char *sim_value_option_label(const int index) {
     if (index < 0 || static_cast<std::size_t>(index) >= text.scalar.options.size()) {
-        text.error = "Ungueltige Auswahloption.";
+        text.error = translate("Ungueltige Auswahloption.", "Invalid selection option.");
         return "";
     }
     return text.scalar.options[static_cast<std::size_t>(index)].label.c_str();
 }
 double sim_value_option_value(const int index) {
     if (index < 0 || static_cast<std::size_t>(index) >= text.scalar.options.size()) {
-        text.error = "Ungueltige Auswahloption.";
+        text.error = translate("Ungueltige Auswahloption.", "Invalid selection option.");
         return std::numeric_limits<double>::quiet_NaN();
     }
     return static_cast<double>(text.scalar.options[static_cast<std::size_t>(index)].value);
@@ -527,13 +530,14 @@ int sim_value_submit(const std::uint32_t token, const double value) {
     refresh_text();
     text.error = nullptr;
     if (text.scalar.id == 0 || token != text.token) {
-        text.error = "Feld wurde gewechselt. Eingabe verworfen.";
+        text.error = translate("Feld wurde gewechselt. Eingabe verworfen.",
+                               "Field changed. Input discarded.");
         return -1;
     }
     if (!std::isfinite(value) || std::trunc(value) != value ||
         value < static_cast<double>(std::numeric_limits<std::int32_t>::min()) ||
         value > static_cast<double>(std::numeric_limits<std::uint32_t>::max())) {
-        text.error = "Ungueltiger Zahlenwert.";
+        text.error = translate("Ungueltiger Zahlenwert.", "Invalid number.");
         return -1;
     }
     text.error = app.submit_value(static_cast<std::int64_t>(value));
@@ -544,11 +548,12 @@ int sim_text_submit(const std::uint32_t token, const int size) {
     refresh_text();
     text.error = nullptr;
     if ((text.id == 0) || (token != text.token)) {
-        text.error = "Textfeld wurde gewechselt. Eingabe verworfen.";
+        text.error = translate("Textfeld wurde gewechselt. Eingabe verworfen.",
+                               "Text field changed. Input discarded.");
         return -1;
     }
     if ((size < 0) || (static_cast<std::size_t>(size) >= text.buffer.size())) {
-        text.error = "Text ist zu lang.";
+        text.error = translate("Text ist zu lang.", "Text is too long.");
         return -1;
     }
     text.error = app.submit_text({text.buffer.data(), static_cast<std::size_t>(size)});
@@ -651,7 +656,8 @@ void sim_trim(int button, int down) {
 void sim_touch(int x, int y, int down) {
     const auto next = (io.touch_write + 1) % io.touch_events.size();
     if (next == io.touch_read) {
-        bridge_error = "Sender touch event queue overflow.";
+        bridge_error = translate("Sender-Touch-Ereignispuffer uebergelaufen.",
+                                 "Sender touch event queue overflow.");
         return;
     }
     auto &sample = io.touch_events[io.touch_write];
@@ -691,15 +697,17 @@ const char *sim_error() {
     if (bridge_error)
         return bridge_error;
     if (app.state() == fw::ApplicationState::fatal)
-        return "Virtual sender application failed.";
+        return translate("Virtuelle Senderanwendung fehlgeschlagen.",
+                         "Virtual sender application failed.");
     if (app.models().recovery_required())
         return app.models().message();
     if (!app.models().loaded())
-        return "Loading EEPROM";
+        return translate("EEPROM wird geladen", "Loading EEPROM");
     if (!app.diagnostics().calibrated())
-        return "Calibration required in sender settings";
+        return translate("Kalibrierung in den Sendereinstellungen erforderlich",
+                         "Calibration required in sender settings");
     if (!app.diagnostics().output_valid())
-        return "Invalid control or model data";
+        return translate("Ungueltige Geber- oder Modelldaten", "Invalid control or model data");
     return "";
 }
 int sim_output() { return static_cast<int>(app.output()); }

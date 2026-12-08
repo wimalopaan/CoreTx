@@ -57,7 +57,7 @@ try {
                "The page header shows the loaded firmware version");
   assert.ok(await page.locator("#firmware-version").isVisible());
   const profileLabelBesideSelector = () => page.evaluate(() => {
-    const label = document.querySelector(".profile-label span").getBoundingClientRect();
+    const label = document.querySelector("label[for='profile'] span").getBoundingClientRect();
     const select = document.querySelector("#profile").getBoundingClientRect();
     return label.right <= select.left && label.top < select.bottom && label.bottom > select.top;
   });
@@ -517,6 +517,146 @@ try {
       const url = new URL(value);
       return url.pathname.endsWith("/simulator.js") && url.searchParams.get("build") === manifest.ui;
     }), "The UI bootstrap also bypasses stale JavaScript");
+  }
+  for (const profile of ["i6x", "i6s"]) {
+    const languageContext = await browser.newContext({ acceptDownloads: true });
+    const translated = await languageContext.newPage();
+    translated.on("pageerror", error => errors.push(error.message));
+    const dialogs = [];
+    translated.on("dialog", async dialog => {
+      dialogs.push(dialog.message());
+      await dialog.accept();
+    });
+    await translated.goto(url);
+    await translated.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+    if (profile === "i6s") {
+      await translated.locator("#profile").selectOption(profile);
+      await translated.waitForFunction(() => document.querySelector("#profile").value === "i6s" &&
+        !document.querySelector("#profile").disabled &&
+        document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+    }
+    await translated.locator("#model-view").selectOption("both");
+    await translated.locator("#model-edit").click();
+    const weight = translated.locator("#model-field-0-0-1");
+    await weight.fill("37");
+    await weight.press("Tab");
+    await translated.locator("#language").selectOption("en");
+    await translated.waitForFunction(() => document.querySelector("#notice").textContent.includes("Vor dem Sprachwechsel"));
+    assert.equal(await translated.locator("#language").inputValue(), "de");
+    assert.equal(await weight.inputValue(), "37", "A blocked language switch preserves the open draft");
+    await translated.locator("#model-apply").click();
+    await translated.waitForFunction(() => document.querySelector("#storage-status").textContent === "Browser-Stand gesichert");
+    const saved = await translated.evaluate(key => localStorage.getItem(key), `coretx.simulator.eeprom.v1.${profile}`);
+    const nativeOK = translated.locator(profile === "i6x" ? '[data-key="5"]' : '[data-touch="32,55"]');
+    const nativeBack = translated.locator(profile === "i6x" ? '[data-key="6"]' : '[data-touch="96,55"]');
+    const openNativeMenu = async () => {
+      await nativeOK.hover();
+      await translated.mouse.down();
+      await translated.waitForTimeout(900);
+      await translated.mouse.up();
+      await translated.waitForTimeout(150);
+    };
+    await openNativeMenu();
+    const germanLCD = await translated.locator("#lcd").evaluate(canvas => canvas.toDataURL());
+    await nativeBack.click();
+    await translated.waitForTimeout(150);
+    await translated.route(`**/coretx-${profile}-en.json`, route => route.fulfill({ status: 404, body: "not found" }));
+    await translated.locator("#language").selectOption("en");
+    await translated.waitForFunction(() => document.querySelector("#notice").textContent.includes("HTTP 404"));
+    assert.equal(await translated.locator("#language").inputValue(), "de");
+    assert.equal(await weight.inputValue(), "37", "Failed firmware loading preserves the running model");
+    await translated.unroute(`**/coretx-${profile}-en.json`);
+    await translated.locator("#language").selectOption("en");
+    await translated.waitForFunction(() => document.documentElement.lang === "en" &&
+      !document.querySelector("#language").disabled &&
+      document.querySelector("#output-state").textContent.startsWith("Valid"));
+    assert.equal(await translated.locator("#model-tab-1").textContent(), "Mixers");
+    assert.equal(await weight.inputValue(), "37");
+    assert.equal(await translated.getByRole("checkbox", { name: "Expert mode", exact: true }).count(), 1);
+    assert.equal(await translated.getByRole("button", { name: "Switch SA", exact: true }).count(), 1);
+    assert.equal(await translated.evaluate(key => localStorage.getItem(key), `coretx.simulator.eeprom.v1.${profile}`), saved);
+    assert.equal(await translated.locator("#storage-status").textContent(), "Browser data saved");
+    await openNativeMenu();
+    assert.notEqual(await translated.locator("#lcd").evaluate(canvas => canvas.toDataURL()), germanLCD,
+      "The native LCD menu changes language, not just the HTML controls");
+    if (profile === "i6x") {
+      await translated.getByRole("checkbox", { name: "Expert mode", exact: true }).check();
+      await translated.locator("#input-help").check();
+      const nativeClick = async key => {
+        await translated.locator(`[data-key="${key}"]`).click();
+        await translated.waitForTimeout(150);
+      };
+      await nativeClick(5);
+      await nativeClick(5);
+      for (let i = 0; i < 3; i++) await nativeClick(2);
+      await nativeClick(5);
+      await translated.locator("#text-help").waitFor({ state: "visible" });
+      assert.equal(await translated.locator("#text-help").getByRole("heading", { name: "Input assistance" }).count(), 1);
+      await translated.locator("#language").selectOption("de");
+      await translated.waitForFunction(() => document.querySelector("#notice").textContent.startsWith("Before changing language"));
+      assert.equal(await translated.locator("#language").inputValue(), "en");
+      assert.ok(await translated.locator("#text-help").isVisible(), "A blocked switch preserves native LCD editing");
+      await nativeBack.click();
+      await translated.locator("#text-help").waitFor({ state: "hidden" });
+    }
+    await nativeBack.click();
+    await translated.waitForTimeout(150);
+    await translated.locator(".model-templates summary").click();
+    await translated.locator("#template-file").setInputFiles({
+      name: "invalid.coretx.json", mimeType: "application/json", buffer: Buffer.from("{"),
+    });
+    await translated.waitForFunction(() => document.querySelector("#template-status").textContent.includes("not valid JSON"));
+    await translated.locator("#template-file").setInputFiles({
+      name: "boat.coretx.json", mimeType: "application/json",
+      buffer: await readFile(new URL("../templates/drei-jet-boot.coretx.json", import.meta.url)),
+    });
+    await translated.waitForFunction(() => document.querySelector("#template-status").textContent.includes("loaded as a draft"));
+    assert.ok(dialogs.some(message => message.startsWith("Load complete template")));
+    await translated.locator("#model-discard").click();
+    assert.ok(dialogs.some(message => message.startsWith("Discard model draft")));
+    await translated.waitForFunction(() => document.querySelector("#model-edit").disabled === false);
+    await translated.reload();
+    await translated.waitForFunction(() => document.documentElement.lang === "en" &&
+      document.querySelector("#output-state").textContent.startsWith("Valid"));
+    assert.equal(await translated.locator("#language").inputValue(), "en", "Language preference survives reload");
+    // EEPROM stays profile-specific, but language applies to both virtual transmitters.
+    await translated.locator("#profile").selectOption(profile);
+    await translated.waitForFunction(profile => document.querySelector("#profile").value === profile &&
+      !document.querySelector("#profile").disabled &&
+      document.querySelector("#output-state").textContent.startsWith("Valid"), profile);
+    await translated.locator("#model-view").selectOption("both");
+    assert.equal(await weight.inputValue(), "37");
+    const desktopViewport = translated.viewportSize();
+    await translated.setViewportSize({ width: 360, height: 800 });
+    assert.ok(await translated.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      "English controls fit on a narrow mobile viewport");
+    await translated.setViewportSize(desktopViewport);
+    if (profile === "i6x") {
+      await translated.evaluate(() => {
+        const read = File.prototype.arrayBuffer;
+        File.prototype.arrayBuffer = function () {
+          File.prototype.arrayBuffer = read;
+          return new Promise((resolve, reject) => {
+            window.finishEEPROMImport = () => read.call(this).then(resolve, reject);
+          });
+        };
+      });
+      await translated.locator("#import-file").setInputFiles({
+        name: "delayed.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(16384, 255),
+      });
+      await translated.waitForFunction(() => Boolean(window.finishEEPROMImport));
+    }
+    await translated.locator("#language").selectOption("de");
+    await translated.waitForFunction(() => document.documentElement.lang === "de" &&
+      document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+    assert.equal(await translated.locator("#model-tab-1").textContent(), "Mischer");
+    if (profile === "i6x") {
+      await translated.evaluate(() => window.finishEEPROMImport());
+      await translated.waitForFunction(() => document.querySelector("#notice").textContent.startsWith("Import abgebrochen"));
+      assert.ok(await translated.locator("#commit-import").isHidden());
+    }
+    assert.equal(await weight.inputValue(), "37", "Switching back preserves model settings");
+    await languageContext.close();
   }
   assert.deepEqual(errors, []);
   await page.close();

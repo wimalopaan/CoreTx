@@ -1,16 +1,32 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+let interfaceLanguage = "de";
+
+export function translate(text, language = interfaceLanguage, ...values) {
+  const translated = language === "en" ? ENGLISH[text] ?? (ENGLISH_VALUES.has(text) ? text : undefined) : text;
+  if (translated === undefined) throw new Error(`Missing English translation: ${text}`);
+  return translated.replace(/\{(\d+)\}/g, (_, index) => String(values[Number(index)]));
+}
+
+function t(text, ...values) {
+  if (Array.isArray(text)) {
+    const key = text.map((part, index) => part + (index < values.length ? `{${index}}` : "")).join("");
+    return translate(key, interfaceLanguage, ...values);
+  }
+  return translate(text);
+}
+
 export const EEPROM_SIZE = 16384;
 export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 export function inputRawValue(value, decimals) {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 9 ||
       typeof value !== "string" || value.trim() === "") {
-    throw new Error("Ungueltiger Zahlenwert.");
+    throw new Error(t("Ungueltiger Zahlenwert."));
   }
   const scaled = Number(value) * 10 ** decimals;
   const raw = Math.round(scaled);
   if (!Number.isFinite(scaled) || !Number.isSafeInteger(raw) || Math.abs(scaled - raw) > 0.000001) {
-    throw new Error("Ungueltiger Zahlenwert oder zu viele Nachkommastellen.");
+    throw new Error(t("Ungueltiger Zahlenwert oder zu viele Nachkommastellen."));
   }
   return raw;
 }
@@ -19,17 +35,17 @@ export function decodeEEPROM(encoded) {
   // Reject partial decodes, whitespace and noncanonical padding, not just wrong lengths.
   if (typeof encoded !== "string" || encoded.length !== 21848 ||
       !/^[A-Za-z0-9+/]{21846}==$/.test(encoded)) {
-    throw new Error("Ungueltige EEPROM-Daten im Browser-Speicher.");
+    throw new Error(t("Ungueltige EEPROM-Daten im Browser-Speicher."));
   }
   const binary = atob(encoded);
   if (binary.length !== EEPROM_SIZE || btoa(binary) !== encoded) {
-    throw new Error("Ungueltige EEPROM-Groesse oder Base64-Kodierung.");
+    throw new Error(t("Ungueltige EEPROM-Groesse oder Base64-Kodierung."));
   }
   return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
 
 export function encodeEEPROM(bytes) {
-  if (bytes.length !== EEPROM_SIZE) throw new Error("EEPROM muss genau 16384 Bytes enthalten.");
+  if (bytes.length !== EEPROM_SIZE) throw new Error(t("EEPROM muss genau 16384 Bytes enthalten."));
   return btoa(String.fromCharCode(...bytes));
 }
 
@@ -57,7 +73,7 @@ export function stickCoordinates(clientX, clientY, rect, rightStick) {
 
 export class CrsfPacketClock {
   constructor(rate) {
-    if (![50, 100, 250, 333].includes(rate)) throw new Error("Ungueltige CRSF-Paketrate.");
+    if (![50, 100, 250, 333].includes(rate)) throw new Error(t("Ungueltige CRSF-Paketrate."));
     this.period = 1000 / rate;
     this.next = null;
   }
@@ -71,13 +87,15 @@ export class CrsfPacketClock {
   }
 }
 
-export function firmwareURLs(profile, manifest, baseURL) {
+export function firmwareURLs(profile, manifest, baseURL, language = "de") {
   if (!["i6x", "i6s"].includes(profile) || !manifest ||
+      !["de", "en"].includes(language) ||
       ![manifest.javascript, manifest.wasm].every(hash => typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash))) {
-    throw new Error("Ungueltiges Firmware-Build-Manifest.");
+    throw new Error(t("Ungueltiges Firmware-Build-Manifest."));
   }
-  const javascript = new URL(`./coretx-${profile}.js`, baseURL);
-  const wasm = new URL(`./coretx-${profile}.wasm`, baseURL);
+  const name = `coretx-${profile}${language === "en" ? "-en" : ""}`;
+  const javascript = new URL(`./${name}.js`, baseURL);
+  const wasm = new URL(`./${name}.wasm`, baseURL);
   javascript.searchParams.set("build", manifest.javascript);
   wasm.searchParams.set("build", manifest.wasm);
   return { javascript: javascript.href, wasm: wasm.href };
@@ -85,7 +103,7 @@ export function firmwareURLs(profile, manifest, baseURL) {
 
 export function gamepadAnalog(value, inverted, deadzone, trigger = false) {
   if (!Number.isFinite(value) || !Number.isFinite(deadzone) || deadzone < 0 || deadzone > 0.4) {
-    throw new Error("Ungueltiger Gamepad-Achsenwert oder Totzone.");
+    throw new Error(t("Ungueltiger Gamepad-Achsenwert oder Totzone."));
   }
   let axis = trigger ? clamp(value, 0, 1) * 2 - 1 : clamp(value, -1, 1);
   if (!trigger) axis = Math.abs(axis) <= deadzone ? 0 :
@@ -118,7 +136,7 @@ export function validateGamepadSettings(value) {
       value.buttons.some((button, index) => !button || !Number.isInteger(button.source) ||
         button.source < -1 || button.source > 999 ||
         !["hold", "toggle"].includes(button.mode) || (index >= 4 && button.mode !== "hold"))) {
-    throw new Error("Ungueltige Gamepad-Zuordnung.");
+    throw new Error(t("Ungueltige Gamepad-Zuordnung."));
   }
   return {
     device: value.device, deadzone: value.deadzone,
@@ -135,18 +153,18 @@ export class GamepadInput {
   }
 
   sample(pad) {
-    if (!pad || pad.connected === false) throw new Error("Controller wurde getrennt.");
+    if (!pad || pad.connected === false) throw new Error(t("Controller wurde getrennt."));
     const analogs = this.settings.axes.map(({ source, inverted }) => {
       if (source === "none") return null;
       const [kind, index] = source.split(":");
       const value = kind === "axis" ? pad.axes[Number(index)] : pad.buttons[Number(index)]?.value;
-      if (!Number.isFinite(value)) throw new Error(`Gamepad-Eingang ${source} fehlt oder ist ungueltig.`);
+      if (!Number.isFinite(value)) throw new Error(t`Gamepad-Eingang ${source} fehlt oder ist ungueltig.`);
       return gamepadAnalog(value, inverted, this.settings.deadzone, kind === "button");
     });
     const pressed = pad.buttons.map(button => button.pressed || button.value > 0.5);
     const buttons = this.settings.buttons.map(({ source, mode }, index) => {
       if (source === -1) return null;
-      if (typeof pressed[source] !== "boolean") throw new Error(`Gamepad-Taste ${source} fehlt.`);
+      if (typeof pressed[source] !== "boolean") throw new Error(t`Gamepad-Taste ${source} fehlt.`);
       const down = pressed[source];
       if (index >= 4) return down;
       if (mode === "hold") this.positions[index] = down ? 2 : 0;
@@ -179,7 +197,7 @@ export class SerialLink {
       while (!this.closing) {
         const { value, done } = await this.reader.read();
         if (done) {
-          if (!this.closing) throw new Error("Serieller Empfang wurde beendet.");
+          if (!this.closing) throw new Error(t("Serieller Empfang wurde beendet."));
           break;
         }
         this.received += value.length;
@@ -210,7 +228,7 @@ export class SerialLink {
     const closed = await Promise.allSettled([this.port.close()]);
     const errors = [...results, ...closed].filter(result => result.status === "rejected");
     if (errors.length) throw new AggregateError(errors.map(result => result.reason),
-      `Serieller Port konnte nicht sauber geschlossen werden: ${errors.map(result => result.reason.message).join("; ")}`);
+      t`Serieller Port konnte nicht sauber geschlossen werden: ${errors.map(result => result.reason.message).join("; ")}`);
   }
 }
 
@@ -227,7 +245,7 @@ export function modelCRC32(bytes) {
 }
 
 export function encodeUSBFrame(type, payload = new Uint8Array()) {
-  if (!(payload instanceof Uint8Array) || payload.length > 34) throw new Error("Transferpaket zu lang");
+  if (!(payload instanceof Uint8Array) || payload.length > 34) throw new Error(t("Transferpaket zu lang"));
   const frame = new Uint8Array(10 + payload.length);
   frame.set([0x43, 0x54, 1, type, payload.length, 0]);
   frame.set(payload, 6);
@@ -249,40 +267,40 @@ export class ModelSerial {
     const deadline = Date.now() + timeout;
     for (;;) {
       if (this.input.length >= 6) {
-        const [c, t, version, type, low, high] = this.input;
+        const [c, magicT, version, type, low, high] = this.input;
         const length = low | (high << 8);
-        if (c !== 0x43 || t !== 0x54 || version !== 1 || length > 34)
-          throw new Error("Ungueltiger Transferpaketkopf");
+        if (c !== 0x43 || magicT !== 0x54 || version !== 1 || length > 34)
+          throw new Error(t("Ungueltiger Transferpaketkopf"));
         const size = 10 + length;
         if (this.input.length >= size) {
           const bytes = this.input.slice(0, size);
           this.input = this.input.slice(size);
           const crc = new DataView(bytes.buffer).getUint32(size - 4, true);
-          if (crc !== modelCRC32(bytes.subarray(0, -4))) throw new Error("Transferpaket-CRC falsch");
+          if (crc !== modelCRC32(bytes.subarray(0, -4))) throw new Error(t("Transferpaket-CRC falsch"));
           const payload = bytes.slice(6, size - 4);
           if (type === 0xff) {
-            const errors = ["", "Nicht bereit oder Senderplatz nicht aktiv", "PUT ungueltig",
-              "Datenblock ungueltig", "COMMIT ungueltig", "Sender beschaeftigt",
-              "Am Sender abgebrochen", "Zeitlimit abgelaufen", "Modellimport abgelehnt",
-              "EEPROM-Speicherfehler", "Befehl ungueltig", "Transferfehler"];
+            const errors = ["", t("Nicht bereit oder Senderplatz nicht aktiv"), t("PUT ungueltig"),
+              t("Datenblock ungueltig"), t("COMMIT ungueltig"), t("Sender beschaeftigt"),
+              t("Am Sender abgebrochen"), t("Zeitlimit abgelaufen"), t("Modellimport abgelehnt"),
+              t("EEPROM-Speicherfehler"), t("Befehl ungueltig"), t("Transferfehler")];
             const code = payload.length === 1 ? payload[0] : 0;
-            throw new Error(`Sender meldet Transferfehler ${code}: ${errors[code] || "unbekannt"}`);
+            throw new Error(t`Sender meldet Transferfehler ${code}: ${errors[code] || t("unbekannt")}`);
           }
           return { type, payload };
         }
       }
       const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error("Transfer-Antwortzeit ueberschritten");
+      if (remaining <= 0) throw new Error(t("Transfer-Antwortzeit ueberschritten"));
       let timer;
       try {
         const { value, done } = await Promise.race([
           this.reader.read(),
           new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error("Transfer-Antwortzeit ueberschritten")), remaining);
+            timer = setTimeout(() => reject(new Error(t("Transfer-Antwortzeit ueberschritten"))), remaining);
           }),
         ]);
-        if (done) throw new Error("Transferverbindung beendet");
-        if (this.input.length + value.length > 4096) throw new Error("Transferantwort zu lang");
+        if (done) throw new Error(t("Transferverbindung beendet"));
+        if (this.input.length + value.length > 4096) throw new Error(t("Transferantwort zu lang"));
         const combined = new Uint8Array(this.input.length + value.length);
         combined.set(this.input);
         combined.set(value, this.input.length);
@@ -295,7 +313,7 @@ export class ModelSerial {
   async expect(expected, timeout, length = 0) {
     const result = await this.frame(timeout);
     if (result.type !== expected || result.payload.length !== length)
-      throw new Error(`Unerwartetes Transferpaket ${result.type}`);
+      throw new Error(t`Unerwartetes Transferpaket ${result.type}`);
     return result.payload;
   }
   async close() {
@@ -304,18 +322,18 @@ export class ModelSerial {
     this.writer.releaseLock();
     result.push(...await Promise.allSettled([this.port.close()]));
     const errors = result.filter(item => item.status === "rejected");
-    if (errors.length) throw new AggregateError(errors.map(item => item.reason), "Transferport konnte nicht geschlossen werden");
+    if (errors.length) throw new AggregateError(errors.map(item => item.reason), t("Transferport konnte nicht geschlossen werden"));
   }
 }
 
 export async function receiveUSBModel(link, slot) {
-  if (!Number.isInteger(slot) || slot < 0 || slot > 7) throw new Error("Ungueltiger Sender-Slot");
+  if (!Number.isInteger(slot) || slot < 0 || slot > 7) throw new Error(t("Ungueltiger Sender-Slot"));
   await link.write(1);
   await link.expect(0x80);
   await link.write(2, Uint8Array.of(slot));
   const header = await link.expect(0x81, undefined, 6);
   const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
-  if (view.getUint16(0, true) !== MODEL_RECORD_SIZE) throw new Error("Ungueltige Modellgroesse");
+  if (view.getUint16(0, true) !== MODEL_RECORD_SIZE) throw new Error(t("Ungueltige Modellgroesse"));
   const bytes = new Uint8Array(MODEL_RECORD_SIZE);
   let offset = 0;
   for (;;) {
@@ -324,19 +342,19 @@ export async function receiveUSBModel(link, slot) {
     if (frame.type !== 0x82 || frame.payload.length < 3 || frame.payload.length > 34 ||
       (frame.payload[0] | frame.payload[1] << 8) !== offset ||
       offset + frame.payload.length - 2 > bytes.length)
-      throw new Error("Ungueltiger Transfer-Datenblock");
+      throw new Error(t("Ungueltiger Transfer-Datenblock"));
     bytes.set(frame.payload.subarray(2), offset);
     offset += frame.payload.length - 2;
   }
   if (offset !== bytes.length || modelCRC32(bytes) !== view.getUint32(2, true))
-    throw new Error("Transfermodell unvollstaendig oder CRC falsch");
+    throw new Error(t("Transfermodell unvollstaendig oder CRC falsch"));
   return bytes;
 }
 
 export async function sendUSBModel(link, slot, bytes, onConfirm = () => {}) {
   if (!(bytes instanceof Uint8Array) || bytes.length !== MODEL_RECORD_SIZE)
-    throw new Error("Ungueltige Modellgroesse");
-  if (!Number.isInteger(slot) || slot < 0 || slot > 7) throw new Error("Ungueltiger Sender-Slot");
+    throw new Error(t("Ungueltige Modellgroesse"));
+  if (!Number.isInteger(slot) || slot < 0 || slot > 7) throw new Error(t("Ungueltiger Sender-Slot"));
   await link.write(1);
   await link.expect(0x80);
   const metadata = new Uint8Array(7);
@@ -379,6 +397,7 @@ const STORAGE_PREFIX = "coretx.simulator.eeprom.v1.";
 const SETTINGS_PREFIX = "coretx.simulator.controls.v1.";
 const GAMEPAD_PREFIX = "coretx.simulator.gamepad.v1.";
 const INPUT_HELP_KEY = "coretx.simulator.input-help.v1";
+const LANGUAGE_KEY = "coretx.simulator.language";
 const GAMEPAD_NAV_KEYS = ["ArrowUp", "ArrowDown", "Enter", "Escape"];
 const GAMEPAD_BUTTON_NAMES = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Start",
   "L-Stick", "R-Stick", "D-Pad hoch", "D-Pad runter", "D-Pad links", "D-Pad rechts", "Xbox"];
@@ -401,39 +420,39 @@ const templateRound = value => Math.sign(value) * Math.floor(Math.abs(value) + .
 
 function templateObject(value, required, optional = [], path = "Template") {
   if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error(`${path}: Objekt erwartet.`);
+    throw new Error(t`${path}: Objekt erwartet.`);
   for (const key of required)
-    if (!Object.hasOwn(value, key)) throw new Error(`${path}.${key}: Pflichtfeld fehlt.`);
+    if (!Object.hasOwn(value, key)) throw new Error(t`${path}.${key}: Pflichtfeld fehlt.`);
   for (const key of Object.keys(value))
     if (!required.includes(key) && !optional.includes(key))
-      throw new Error(`${path}.${key}: Unbekanntes Feld.`);
+      throw new Error(t`${path}.${key}: Unbekanntes Feld.`);
   return value;
 }
 
 function templateArray(value, count, path) {
   if (!Array.isArray(value) || value.length !== count)
-    throw new Error(`${path}: Genau ${count} Eintraege erwartet.`);
+    throw new Error(t`${path}: Genau ${count} Eintraege erwartet.`);
   return value;
 }
 
 function templateInteger(value, minimum, maximum, path) {
   if (!Number.isSafeInteger(value) || value < minimum || value > maximum)
-    throw new Error(`${path}: Ganze Zahl von ${minimum} bis ${maximum} erwartet.`);
+    throw new Error(t`${path}: Ganze Zahl von ${minimum} bis ${maximum} erwartet.`);
   return value;
 }
 
 export function parseModelTemplate(text) {
   if (typeof text !== "string" || text.length > TEMPLATE_LIMIT || /[^\x00-\x7f]/.test(text))
-    throw new Error("Template muss ASCII-JSON mit hoechstens 256 KiB sein; Unicode als JSON-Escape schreiben.");
+    throw new Error(t("Template muss ASCII-JSON mit hoechstens 256 KiB sein; Unicode als JSON-Escape schreiben."));
   try { return JSON.parse(text); }
-  catch (error) { throw new Error(`Template ist kein gueltiges JSON: ${error.message}`); }
+  catch (error) { throw new Error(t`Template ist kein gueltiges JSON: ${error.message}`); }
 }
 
 // Both directions share one field traversal. Native code owns model validation and module creation.
 function templateCodec(native, document, profile) {
   const reading = native !== null;
   const switches = TEMPLATE_SWITCHES[profile];
-  if (!switches) throw new Error("Unbekanntes Senderprofil.");
+  if (!switches) throw new Error(t("Unbekanntes Senderprofil."));
   const conditions = [...switches, ...templateNames("L", 8),
     ...Array.from({ length: 32 }, (_, i) => `M${Math.floor(i / 8) + 1}${i % 8 + 1}`)];
   const analogSources = [...TEMPLATE_ANALOGS, ...switches.map(name => `switch:${name}`)];
@@ -456,14 +475,14 @@ function templateCodec(native, document, profile) {
     decode: index => names[index],
     encode: (value, path) => {
       const index = names.indexOf(value);
-      if (index < 0) throw new Error(`${path}: Unbekannte Auswahl '${String(value)}'.`);
+      if (index < 0) throw new Error(t`${path}: Unbekannte Auswahl '${String(value)}'.`);
       return index;
     },
   });
   const boolean = {
     decode: value => Boolean(value),
     encode: (value, path) => {
-      if (typeof value !== "boolean") throw new Error(`${path}: true oder false erwartet.`);
+      if (typeof value !== "boolean") throw new Error(t`${path}: true oder false erwartet.`);
       return Number(value);
     },
   };
@@ -486,7 +505,7 @@ function templateCodec(native, document, profile) {
       value = Object.hasOwn(parent, rawKey) ? parent[rawKey] : templateRound(parent[key] * scale);
       templateInteger(value, -templateRound(maximum * scale), templateRound(maximum * scale), rawKey);
       if (templateRound(value / scale) !== parent[key])
-        throw new Error(`${rawKey}: Praezisionswert passt nicht zu ${key}.`);
+        throw new Error(t`${rawKey}: Praezisionswert passt nicht zu ${key}.`);
     }
     value = word(value, -templateRound(maximum * scale), templateRound(maximum * scale), rawKey);
     if (reading) {
@@ -515,15 +534,15 @@ function templateCodec(native, document, profile) {
     "logical_switches", "curves", "dashboard", "multiswitch", "trims", "tank"];
   if (!reading) templateObject(document, rootKeys);
   if (document.format !== "coretx-template" || document.version !== 1)
-    throw new Error("Unbekanntes Template-Format oder nicht unterstuetzte Formatversion.");
+    throw new Error(t("Unbekanntes Template-Format oder nicht unterstuetzte Formatversion."));
   for (const [key, maximum] of [["name", 80], ["description", 2048]]) {
     if (typeof document[key] !== "string" || document[key].length > maximum || (key === "name" && !document[key].trim()))
-      throw new Error(`${key}: Gueltigen Text mit hoechstens ${maximum} Zeichen angeben.`);
+      throw new Error(t`${key}: Gueltigen Text mit hoechstens ${maximum} Zeichen angeben.`);
   }
   word(1, 1, 1, "transport.version");
   for (const [section, maximum] of [["inputs", 16], ["mixers", 24]]) {
     if (!reading && (!Array.isArray(document[section]) || document[section].length > maximum))
-      throw new Error(`${section}: Hoechstens ${maximum} Zeilen erlaubt.`);
+      throw new Error(t`${section}: Hoechstens ${maximum} Zeilen erlaubt.`);
     const count = word(reading ? 0 : document[section].length, 0, maximum, section);
     list(document, section, count).forEach((line, index) => {
       const input = section === "inputs";
@@ -600,7 +619,7 @@ function templateCodec(native, document, profile) {
         encode: (value, path) => templateInteger(value, 1, 8, path) - 1 });
       field(button, "address", -1, 255);
       if (!reading && (typeof button.label !== "string" || button.label.length > 6 || /[^\x00-\x7e]/.test(button.label)))
-        throw new Error(`multiswitch.pages[${index + 1}].buttons[${buttonIndex + 1}].label: Hoechstens sechs ASCII-Zeichen erlaubt.`);
+        throw new Error(t`multiswitch.pages[${index + 1}].buttons[${buttonIndex + 1}].label: Hoechstens sechs ASCII-Zeichen erlaubt.`);
       let label = "";
       for (let i = 0; i < 6; ++i)
         label += String.fromCharCode(word(reading ? 0 : button.label.charCodeAt(i) || 0, 0, 126, "label"));
@@ -625,13 +644,13 @@ function templateCodec(native, document, profile) {
   flag(tank, "third_motor");
   choice(tank, "third_channel", templateNames("CH", 16));
   choice(tank, "third_curve", ["none", ...templateNames("C", 4)]);
-  if (reading && position !== native.length) throw new Error("Unerwartete native Template-Felder.");
+  if (reading && position !== native.length) throw new Error(t("Unerwartete native Template-Felder."));
   return reading ? document : Int32Array.from(result);
 }
 
-export function decodeModelTemplate(values, profile, name = "CoreTX Modell") {
+export function decodeModelTemplate(values, profile, name = t("CoreTX Modell")) {
   return templateCodec(values, { format: "coretx-template", version: 1, name,
-    description: "Vollstaendige Modellkonfiguration; keine Funk- oder Sendereinstellungen." }, profile);
+    description: t("Vollstaendige Modellkonfiguration; keine Funk- oder Sendereinstellungen.") }, profile);
 }
 
 export function encodeModelTemplate(document, profile) {
@@ -646,28 +665,391 @@ export function stringifyModelTemplate(document) {
 export function validateTemplateCatalog(value) {
   templateObject(value, ["format", "version", "templates"]);
   if (value.format !== "coretx-template-index" || value.version !== 1)
-    throw new Error("Unbekanntes Format des Template-Katalogs.");
+    throw new Error(t("Unbekanntes Format des Template-Katalogs."));
   if (!Array.isArray(value.templates) || value.templates.length > 64)
-    throw new Error("Template-Katalog darf hoechstens 64 Eintraege enthalten.");
+    throw new Error(t("Template-Katalog darf hoechstens 64 Eintraege enthalten."));
   const files = new Set();
   for (const entry of value.templates) {
     templateObject(entry, ["file", "name", "description"]);
     if (typeof entry.file !== "string" || !/^[a-z0-9][a-z0-9-]*\.coretx\.json$/.test(entry.file) ||
-      files.has(entry.file)) throw new Error("Ungueltiger oder doppelter Dateiname im Template-Katalog.");
+      files.has(entry.file)) throw new Error(t("Ungueltiger oder doppelter Dateiname im Template-Katalog."));
     files.add(entry.file);
     if (typeof entry.name !== "string" || !entry.name.trim() || entry.name.length > 80 ||
       typeof entry.description !== "string" || entry.description.length > 2048)
-      throw new Error("Template-Katalog enthaelt ungueltige Beschreibungstexte.");
+      throw new Error(t("Template-Katalog enthaelt ungueltige Beschreibungstexte."));
   }
   return value.templates;
 }
 
+const ENGLISH = {
+  "Ungueltiger Zahlenwert.": "Invalid numeric value.",
+  "Ungueltiger Zahlenwert oder zu viele Nachkommastellen.": "Invalid numeric value or too many decimal places.",
+  "Ungueltige EEPROM-Daten im Browser-Speicher.": "Invalid EEPROM data in browser storage.",
+  "Ungueltige EEPROM-Groesse oder Base64-Kodierung.": "Invalid EEPROM size or Base64 encoding.",
+  "EEPROM muss genau 16384 Bytes enthalten.": "EEPROM must contain exactly 16384 bytes.",
+  "Ungueltige CRSF-Paketrate.": "Invalid CRSF packet rate.",
+  "Ungueltiges Firmware-Build-Manifest.": "Invalid firmware build manifest.",
+  "Ungueltiger Gamepad-Achsenwert oder Totzone.": "Invalid gamepad axis value or deadzone.",
+  "Ungueltige Gamepad-Zuordnung.": "Invalid gamepad mapping.",
+  "Controller wurde getrennt.": "Controller disconnected.",
+  "Gamepad-Eingang {0} fehlt oder ist ungueltig.": "Gamepad input {0} is missing or invalid.",
+  "Gamepad-Taste {0} fehlt.": "Gamepad button {0} is missing.",
+  "Serieller Empfang wurde beendet.": "Serial reception ended.",
+  "Serieller Port konnte nicht sauber geschlossen werden: {0}": "Serial port could not be closed cleanly: {0}",
+  "Transferpaket zu lang": "Transfer packet too long",
+  "Ungueltiger Transferpaketkopf": "Invalid transfer packet header",
+  "Transferpaket-CRC falsch": "Transfer packet CRC mismatch",
+  "Nicht bereit oder Senderplatz nicht aktiv": "Not ready or transmitter slot not active",
+  "PUT ungueltig": "Invalid PUT",
+  "Datenblock ungueltig": "Invalid data block",
+  "COMMIT ungueltig": "Invalid COMMIT",
+  "Sender beschaeftigt": "Transmitter busy",
+  "Am Sender abgebrochen": "Cancelled on transmitter",
+  "Zeitlimit abgelaufen": "Timed out",
+  "Modellimport abgelehnt": "Model import rejected",
+  "Befehl ungueltig": "Invalid command",
+  "Transferfehler": "Transfer error",
+  "Sender meldet Transferfehler {0}: {1}": "Transmitter reports transfer error {0}: {1}",
+  "Transfer-Antwortzeit ueberschritten": "Transfer response timed out",
+  "Transferverbindung beendet": "Transfer connection ended",
+  "Transferantwort zu lang": "Transfer response too long",
+  "Unerwartetes Transferpaket {0}": "Unexpected transfer packet {0}",
+  "Transferport konnte nicht geschlossen werden": "Transfer port could not be closed",
+  "Ungueltiger Sender-Slot": "Invalid transmitter slot",
+  "Ungueltige Modellgroesse": "Invalid model size",
+  "Ungueltiger Transfer-Datenblock": "Invalid transfer data block",
+  "Transfermodell unvollstaendig oder CRC falsch": "Transfer model incomplete or CRC mismatch",
+  "Rechter Knueppel horizontal": "Right stick horizontal",
+  "Rechter Knueppel vertikal": "Right stick vertical",
+  "Linker Knueppel vertikal": "Left stick vertical",
+  "Linker Knueppel horizontal": "Left stick horizontal",
+  "i6X: Drehpoti, i6S: Seitenslider A": "i6X: rotary pot, i6S: side slider A",
+  "i6X: Drehpoti, i6S: Seitenslider B": "i6X: rotary pot, i6S: side slider B",
+  "Zusaetzlicher Eingang, im Sendermenue aktivierbar": "Additional input, enabled in transmitter setup",
+  "D-Pad hoch": "D-pad up",
+  "D-Pad runter": "D-pad down",
+  "D-Pad links": "D-pad left",
+  "D-Pad rechts": "D-pad right",
+  "{0}: Objekt erwartet.": "{0}: expected an object.",
+  "{0}.{1}: Pflichtfeld fehlt.": "{0}.{1}: required field missing.",
+  "{0}.{1}: Unbekanntes Feld.": "{0}.{1}: unknown field.",
+  "{0}: Genau {1} Eintraege erwartet.": "{0}: expected exactly {1} entries.",
+  "{0}: Ganze Zahl von {1} bis {2} erwartet.": "{0}: expected an integer from {1} to {2}.",
+  "Template muss ASCII-JSON mit hoechstens 256 KiB sein; Unicode als JSON-Escape schreiben.": "Template must be ASCII JSON, at most 256 KiB; use JSON escapes for Unicode.",
+  "Template ist kein gueltiges JSON: {0}": "Template is not valid JSON: {0}",
+  "Unbekanntes Senderprofil.": "Unknown transmitter profile.",
+  "{0}: Unbekannte Auswahl '{1}'.": "{0}: unknown choice '{1}'.",
+  "{0}: true oder false erwartet.": "{0}: expected true or false.",
+  "{0}: Praezisionswert passt nicht zu {1}.": "{0}: precision value does not match {1}.",
+  "Unbekanntes Template-Format oder nicht unterstuetzte Formatversion.": "Unknown template format or unsupported format version.",
+  "{0}: Gueltigen Text mit hoechstens {1} Zeichen angeben.": "{0}: enter valid text with at most {1} characters.",
+  "{0}: Hoechstens {1} Zeilen erlaubt.": "{0}: at most {1} rows allowed.",
+  "multiswitch.pages[{0}].buttons[{1}].label: Hoechstens sechs ASCII-Zeichen erlaubt.": "multiswitch.pages[{0}].buttons[{1}].label: at most six ASCII characters allowed.",
+  "Unerwartete native Template-Felder.": "Unexpected native template fields.",
+  "CoreTX Modell": "CoreTX model",
+  "Vollstaendige Modellkonfiguration; keine Funk- oder Sendereinstellungen.": "Complete model configuration; no RF or transmitter settings.",
+  "Unbekanntes Format des Template-Katalogs.": "Unknown template catalogue format.",
+  "Template-Katalog darf hoechstens 64 Eintraege enthalten.": "Template catalogue may contain at most 64 entries.",
+  "Ungueltiger oder doppelter Dateiname im Template-Katalog.": "Invalid or duplicate filename in template catalogue.",
+  "Template-Katalog enthaelt ungueltige Beschreibungstexte.": "Template catalogue contains invalid descriptions.",
+  "Inputs": "Inputs",
+  "Ziel": "Target",
+  "Quelle": "Source",
+  "Gewicht %": "Weight %",
+  "Expo %": "Expo %",
+  "Offset %": "Offset %",
+  "Trimmung": "Trim",
+  "Seite": "Side",
+  "Invertiert": "Inverted",
+  "Bedingung": "Condition",
+  "Kurve": "Curve",
+  "Mischer": "Mixers",
+  "Verknuepfung": "Multiplex",
+  "Outputs": "Outputs",
+  "Minimum %": "Minimum %",
+  "Maximum %": "Maximum %",
+  "Subtrim %": "Subtrim %",
+  "Umkehrung": "Reversed",
+  "Logische Schalter": "Logical switches",
+  "Funktion": "Function",
+  "Operand A": "Operand A",
+  "Operand B": "Operand B",
+  "Schwelle %": "Threshold %",
+  "Gamepad-Zugriff fehlgeschlagen: {0}": "Gamepad access failed: {0}",
+  "Gamepad API nicht verfuegbar.": "Gamepad API unavailable.",
+  "Gamepad aktiv / nur bei sichtbarem, fokussiertem Simulator.": "Gamepad active / only while the simulator is visible and focused.",
+  "Controller bereit. Zuordnung pruefen und bewusst aktivieren.": "Controller ready. Check mappings and explicitly activate.",
+  "Kein Controller erkannt. Per USB anschliessen und eine Taste druecken.": "No controller detected. Connect via USB and press a button.",
+  "Gamepad-Zuordnung nur fuer diese Sitzung: Speichern fehlgeschlagen: {0}": "Gamepad mappings apply to this session only: saving failed: {0}",
+  "Gamepad-Zuordnung nicht lesbar: {0}. Standardbelegung ist aktiv.": "Cannot read gamepad mappings: {0}. Default mappings are active.",
+  "Taste": "Button",
+  "Aus": "Off",
+  "Achse {0}": "Axis {0}",
+  "Taste {0}": "Button {0}",
+  "{0} (nicht vorhanden)": "{0} (unavailable)",
+  "Gamepad {0} Quelle": "Gamepad {0} source",
+  "Gamepad {0} invertieren": "Invert gamepad {0}",
+  " Invertieren": " Invert",
+  "Hoch": "Up",
+  "Runter": "Down",
+  "Zurueck": "Back",
+  "Gamepad {0} Taste": "Gamepad {0} button",
+  "Gamepad {0} Verhalten": "Gamepad {0} behaviour",
+  "Halten": "Hold",
+  "Umschalten": "Toggle",
+  "Achsen: {0}. ": "Axes: {0}. ",
+  "Tasten: {0}.": "Buttons: {0}.",
+  "keine": "none",
+  "Gamepad deaktiviert; CRSF getrennt.": "Gamepad disabled; CRSF disconnected.",
+  "Zum Aktivieren alle Controller-Tasten und Trigger loslassen.": "Release all controller buttons and triggers before activation.",
+  "Gamepad nicht aktiviert: {0}": "Gamepad not activated: {0}",
+  "Fokus verloren. Gamepad bewusst erneut aktivieren.": "Focus lost. Explicitly activate the gamepad again.",
+  "Gamepad deaktiviert: {0}": "Gamepad disabled: {0}",
+  "Web Serial nicht verfuegbar. Chromium ueber HTTPS oder localhost verwenden.": "Web Serial unavailable. Use Chromium over HTTPS or localhost.",
+  "Port wird geoeffnet ...": "Opening port ...",
+  "Port wird geschlossen ...": "Closing port ...",
+  "Verbunden / TX {0} Bytes / RX {1} Bytes ": "Connected / TX {0} bytes / RX {1} bytes ",
+  "({0} Frames, {1} Fehler). ": "({0} frames, {1} errors). ",
+  "Externes Modul aktiv.": "External module active.",
+  "Kanalausgabe aus: externes Modul im Sender waehlen.": "Channel output off: select the external module in the transmitter.",
+  "Nicht verbunden.": "Not connected.",
+  "CRSF-Verbindung unterbrochen: {0}": "CRSF connection interrupted: {0}",
+  "Verbindungsfehler: {0}": "Connection error: {0}",
+  "CRSF-Empfang fehlgeschlagen.": "CRSF reception failed.",
+  "CRSF-Hintergrundtakt ausgefallen.": "CRSF background clock failed.",
+  "Ungueltiger CRSF-Senderahmen.": "Invalid CRSF transmit frame.",
+  "Fuer die Portwahl deaktiviert. Danach Gamepad wieder aktivieren.": "Disabled for port selection. Activate the gamepad again afterwards.",
+  "Port bietet keinen Full-Duplex-Datenstrom.": "Port does not provide a full-duplex stream.",
+  "Ungueltige CRSF-Baudrate.": "Invalid CRSF baudrate.",
+  "Portfehler: {0}; Schliessen fehlgeschlagen: {1}": "Port error: {0}; closing failed: {1}",
+  "Verbindung fehlgeschlagen: {0}": "Connection failed: {0}",
+  "Simulator angehalten; Gamepad deaktiviert.": "Simulator stopped; gamepad disabled.",
+  "Simulator angehalten; CRSF getrennt.": "Simulator stopped; CRSF disconnected.",
+  "Simulator angehalten: {0}. ": "Simulator stopped: {0}. ",
+  "Der gespeicherte Browser-Stand bleibt erhalten. Profil neu laden oder EEPROM sichern.": "Saved browser data is preserved. Reload the profile or back up EEPROM.",
+  "Firmware-Fehler": "Firmware error",
+  "Browser-Speicher nicht lesbar: {0}. ": "Cannot read browser storage: {0}. ",
+  "Diese Sitzung startet mit leerem EEPROM. Unbedingt eine Datei als Backup herunterladen.": "This session starts with empty EEPROM. Download a file backup.",
+  "{0} Der gespeicherte Inhalt wird nicht veraendert. ": "{0} Saved data is not changed. ",
+  "Eine gueltige EEPROM-Datei importieren oder bewusst mit leerem EEPROM starten.": "Import a valid EEPROM file or explicitly start with empty EEPROM.",
+  "EEPROM ist noch nicht gestartet.": "EEPROM has not started yet.",
+  "Firmware ist beschaeftigt oder ein Menue-Edit ist offen. Erst abschliessen.": "Firmware is busy or a menu edit is open. Finish it first.",
+  "Ungueltige Rueckstelloptionen": "Invalid centring options",
+  "Geberoptionen nicht lesbar: {0}. Standard-Rueckstellung ist aktiv.": "Cannot read control options: {0}. Default centring is active.",
+  "Der Browser-Stand wurde in einem anderen Fenster geaendert. ": "Browser data was changed in another window. ",
+  "Autosicherung angehalten. Laufendes EEPROM herunterladen oder Browser-Stand neu laden.": "Autosave stopped. Download the running EEPROM or reload browser data.",
+  "Lokal gespeichert ({0}). Kein Datei-Backup.": "Saved locally ({0}). Not a file backup.",
+  "Automatisches Speichern fehlgeschlagen: {0}. ": "Autosave failed: {0}. ",
+  "Aenderungen sind nur in dieser Sitzung. Bitte EEPROM herunterladen; Browser-Stand wurde nicht ersetzt.": "Changes exist only in this session. Download EEPROM; browser data was not replaced.",
+  "Simulator neu gestartet; Gamepad erneut aktivieren.": "Simulator restarted; activate the gamepad again.",
+  "Simulator neu gestartet; CRSF getrennt.": "Simulator restarted; CRSF disconnected.",
+  "Teststand: Bisheriger Browser-Stand bleibt unveraendert. Erst nach Pruefung bewusst uebernehmen.": "Staged data: saved browser data is unchanged. Check before explicitly applying.",
+  "Browser-Speicher aktiv. Aenderungen werden nach Abschluss aller Schreibvorgaenge gesichert.": "Browser storage active. Changes are saved after all writes finish.",
+  "Senderprofil wechseln": "Change transmitter profile",
+  "Senderprofil gewechselt; Gamepad erneut aktivieren.": "Transmitter profile changed; activate the gamepad again.",
+  "Senderprofil gewechselt; CRSF getrennt.": "Transmitter profile changed; CRSF disconnected.",
+  "Lade FS-{0}{1} WebAssembly ...": "Loading FS-{0}{1} WebAssembly ...",
+  "Firmware-Build-Manifest: HTTP {0}": "Firmware build manifest: HTTP {0}",
+  "WASM-Export fehlt: {0}": "Missing WASM export: {0}",
+  "Touch-LCD: Antippen, Wischen und Halten wie am Sender; Zusatzknoepfe beruehren die LCD-Touchleisten.": "Touch LCD: tap, swipe and hold as on the transmitter; auxiliary buttons touch the LCD strips.",
+  "LCD der nativen Firmware; Bedienung mit den Sendertasten.": "Native firmware LCD; operated with the transmitter buttons.",
+  "LCD-Touchleisten: Oben, OK und Zurueck. OK halten oeffnet das Sendermenue. ": "LCD touch strips: Up, OK and Back. Hold OK to open the transmitter menu. ",
+  "Tastatur: Pfeil hoch / Enter / Escape beruehren dieselben LCD-Flaechen.": "Keyboard: Up arrow / Enter / Escape touch the same LCD areas.",
+  "Sendertasten: Hoch, Runter, OK und Zurueck. OK oder Zurueck halten fuer Langdruck. ": "Transmitter buttons: Up, Down, OK and Back. Hold OK or Back for a long press. ",
+  "Tastatur: Pfeil hoch / runter, Enter / Escape; ebenfalls halten statt zusaetzlicher Langdruck-Tasten.": "Keyboard: Up / Down arrows, Enter / Escape; hold for long presses.",
+  "Touch-LCD, 128 mal 64 Pixel. Pfeil hoch, Enter und Escape bedienen die LCD-Touchleisten.": "Touch LCD, 128 by 64 pixels. Up arrow, Enter and Escape operate the LCD touch strips.",
+  "Sender-LCD, 128 mal 64 Pixel. Pfeil hoch und runter, Enter fuer OK, Escape fuer Zurueck.": "Transmitter LCD, 128 by 64 pixels. Up and Down arrows, Enter for OK, Escape for Back.",
+  "Browser-EEPROM beschaedigt: Start gesperrt": "Browser EEPROM damaged: startup blocked",
+  "Keine Daten wurden verworfen. Importieren oder leeren Teststand starten.": "No data was discarded. Import data or start an empty staged session.",
+  "Profil konnte nicht geladen werden: {0}. ": "Profile could not be loaded: {0}. ",
+  "Die passenden .js- und .wasm-Dateien muessen neben dieser Seite liegen. Ueber HTTP(S) oeffnen.": "Matching .js and .wasm files must be beside this page. Open over HTTP(S).",
+  "Firmware nicht verfuegbar": "Firmware unavailable",
+  "Die Firmware hat offene Menue-Aenderungen oder schreibt gerade. ": "Firmware has pending menu edits or is writing data. ",
+  "Nicht gespeicherte Aenderungen und ein nicht uebernommener Teststand gehen verloren. ": "Unsaved changes and staged data will be lost. ",
+  "Bei Abbrechen erst Menue-Edit abschliessen und EEPROM herunterladen.": "Cancel to finish menu edits and download EEPROM first.",
+  "{0} ADC-Rohwert": "{0} raw ADC value",
+  "Rechts / RH + RV": "Right / RH + RV",
+  "Links / LH + LV": "Left / LH + LV",
+  "Ziehen mit Maus oder Touch.": "Drag with mouse or touch.",
+  "{0} automatisch zentrieren": "Automatically centre {0}",
+  "Geberoptionen nicht gespeichert: {0}.": "Control options not saved: {0}.",
+  "{0} / {1}-fach": "{0} / {1}-position",
+  "Schalter {0}": "Switch {0}",
+  "Oben": "Up",
+  "Mitte": "Middle",
+  "Unten": "Down",
+  "oben": "upper",
+  "unten": "lower",
+  "{0} Stellungen; mit Klick, Enter oder Leertaste umschalten.": "{0} positions; toggle with click, Enter or Space.",
+  "{0} Slider, selbstneutralisierend": "{0} self-centring slider",
+  "{0} Drehpoti": "{0} rotary pot",
+  "{0}: ziehen, federt auf Mitte zurueck": "{0}: drag; springs back to centre",
+  "{0}: senkrecht ziehen, Mausrad oder Pfeiltasten; Doppelklick stellt Mitte ein": "{0}: drag vertically, use wheel or arrow keys; double-click to centre",
+  "Taster {0}{1}, halten zum Druecken": "Button {0}{1}; hold to press",
+  "{0}{1}: Taster, gedrueckt halten": "{0}{1}: push button; hold down",
+  "Sendertasten": "Transmitter buttons",
+  "LCD-Touchleisten": "LCD touch strips",
+  "LCD: Oben": "LCD: Up",
+  "LCD: Zurueck": "LCD: Back",
+  "Trimmung {0} {1}": "Trim {0} {1}",
+  "erhoehen": "increase",
+  "verringern": "decrease",
+  "Gueltige Firmware-Ausgaenge / kein RF-Signal": "Valid firmware outputs / no RF signal",
+  "UNGUELTIG / keine verlaesslichen Kanalausgaenge": "INVALID / no reliable channel outputs",
+  "Senderprofil oder Simulator wurde waehrend des Ladens gewechselt.": "Transmitter profile or simulator changed while loading.",
+  "Zeitlimit beim Laden erreicht.": "Loading timed out.",
+  "GitHub-Datei {0} konnte nicht geladen werden (HTTP {1}).": "Could not load GitHub file {0} (HTTP {1}).",
+  "GitHub-Datei ist groesser als 256 KiB.": "GitHub file exceeds 256 KiB.",
+  "HF ausschalten, Konflikte verwerfen und offene LCD-Eingaben abschliessen.": "Turn RF off, discard conflicts and finish LCD edits.",
+  "Template wird gelesen und geprueft ...": "Reading and validating template ...",
+  "Template ist zu gross.": "Template is too large.",
+  "Modell, Eingangssetup oder Entwurf wurde inzwischen geaendert. Erneut laden.": "Model, input setup or draft changed in the meantime. Load again.",
+  "Kettenmischer": "Tank mixer",
+  "Komplettes Template \"{0}\" als Entwurf laden?\n\n": "Load complete template \"{0}\" as a draft?\n\n",
+  "{0} Inputs, {1} manuelle Mischer, 16 Outputs, ": "{0} inputs, {1} manual mixers, 16 outputs, ",
+  "8 logische Schalter, 4 Kurven sowie Dashboard, Trimmungen und Module.\n": "8 logical switches, 4 curves, dashboard, trims and modules.\n",
+  "Aktive Module: {0}.\n\n": "Active modules: {0}.\n\n",
+  "Der gesamte {0} wird ersetzt. ": "The entire {0} will be replaced. ",
+  "offene Entwurf": "open draft",
+  "Modellinhalt im neuen Entwurf": "model configuration in the new draft",
+  "Funkdaten und Senderkalibrierung bleiben erhalten. Gespeichert wird erst mit 'Entwurf uebernehmen'.": "RF data and transmitter calibration are preserved. Save explicitly with 'Apply draft'.",
+  "Laden abgebrochen. Modell und Entwurf bleiben unveraendert.": "Loading cancelled. Model and draft are unchanged.",
+  "Template \"{0}\" als Entwurf geladen; noch nicht uebernommen.": "Template \"{0}\" loaded as a draft; not yet applied.",
+  "Lokale Datei ist groesser als 256 KiB.": "Local file exceeds 256 KiB.",
+  "GitHub-Katalog wird geladen ...": "Loading GitHub catalogue ...",
+  "{0} Templates aus wimalopaan/CoreTx (main).": "{0} templates from wimalopaan/CoreTx (main).",
+  "Der GitHub-Katalog enthaelt keine Templates.": "GitHub catalogue contains no templates.",
+  "Vollstaendiger Entwurf lokal exportiert; nicht im Modell gespeichert.": "Complete draft exported locally; not saved to the model.",
+  "Vollstaendige Modellkonfiguration lokal exportiert.": "Complete model configuration exported locally.",
+  "{0}: Zeile {1} im Entwurf loeschen?": "{0}: delete draft row {1}?",
+  "{0} / {1} Zeilen": "{0} / {1} rows",
+  "Zeile hinzufuegen": "Add row",
+  "Zeile": "Row",
+  "Live": "Live",
+  "Aktionen": "Actions",
+  "{0} · Kettenmischer": "{0} · Tank mixer",
+  "{0} {1}: Bitte einen gueltigen ganzzahligen Wert eingeben.": "{0} {1}: enter a valid integer.",
+  "Duplizieren": "Duplicate",
+  "Loeschen": "Delete",
+  "{0} Zeile {1} {2}": "{0} row {1} {2}",
+  "{0} · Modell {1}: {2}": "{0} · Model {1}: {2}",
+  "Konflikt: Modell oder Eingangssetup wurde ausserhalb des Editors geaendert. Entwurf verwerfen und neu laden.": "Conflict: model or input setup changed outside the editor. Discard the draft and reload.",
+  "Modell noch nicht bereit.": "Model not ready.",
+  "HF ist aktiv. Zum Bearbeiten und Uebernehmen HF ausschalten.": "RF is active. Turn RF off before editing or applying.",
+  "Modell wird gespeichert. Bitte warten.": "Saving model. Please wait.",
+  "Offene LCD-Eingaben, Kalibrierung oder Speichervorgaenge zuerst abschliessen.": "Finish LCD edits, calibration or storage operations first.",
+  "Entwurf geaendert / noch nicht uebernommen.": "Draft changed / not yet applied.",
+  "Entwurf offen / unveraendert.": "Draft open / unchanged.",
+  "Gespeichertes Modell. Zum Aendern 'Modell bearbeiten' waehlen.": "Saved model. Select 'Edit model' to make changes.",
+  "AN": "ON",
+  "AUS": "OFF",
+  "Modell-Entwurf verwerfen? Das gespeicherte Modell bleibt unveraendert.": "Discard model draft? The saved model is unchanged.",
+  "Fataler Firmware-Fehler": "Fatal firmware error",
+  "Sender ausgeschaltet": "Transmitter powered off",
+  "Wiederherstellung erforderlich": "Recovery required",
+  "Einrichtung / Kalibrierung": "Setup / calibration",
+  "Modelle geladen / schreibgeschuetzt": "Models loaded / read-only",
+  "Modelle geladen / bereit": "Models loaded / ready",
+  "Firmware beschaeftigt / Menue-Edit offen": "Firmware busy / menu edit open",
+  "Teststand / nicht im Browser uebernommen": "Staged data / not saved in browser",
+  "Browser-Stand geschuetzt / keine Autosicherung": "Browser data protected / no autosave",
+  "Speicherfehler / bitte Datei sichern": "Storage error / please save a file backup",
+  "Modell-Entwurf / noch nicht uebernommen": "Model draft / not yet applied",
+  "Aenderungen / Sicherung ausstehend": "Changes / save pending",
+  "Browser-Stand gesichert": "Browser data saved",
+  "Wiederherstellung / Autosicherung gesperrt": "Recovery / autosave blocked",
+  "CRSF-Hardware verbunden / {0}": "CRSF hardware connected / {0}",
+  "extern aktiv": "external active",
+  "externe Ausgabe AUS": "external output OFF",
+  "RF simuliert: {0} / kein Funk": "Simulated RF: {0} / no radio transmission",
+  "intern": "internal",
+  "extern": "external",
+  "Freigabe der Tasten fehlgeschlagen: {0}. Profil bitte neu laden.": "Releasing buttons failed: {0}. Please reload the profile.",
+  "Maximal {0} Zeichen. Erlaubt: {1}. ": "At most {0} characters. Allowed: {1}. ",
+  "{0} bis {1}{2}; Schrittweite {3}. ": "{0} to {1}{2}; step {3}. ",
+  "Auswahl aus den fuer dieses Feld verfuegbaren Werten. ": "Choose from the values available for this field. ",
+  "Ein/Aus. ": "On/Off. ",
+  "Nur Uebernehmen aendert den Senderwert; Feldwechsel verwirft die Eingabe.": "Only Apply changes the transmitter value; changing fields discards the input.",
+  "Text zu lang oder nicht erlaubte Zeichen. Bitte die angegebenen Zeichen verwenden.": "Text too long or contains invalid characters. Use the specified characters.",
+  "Eingabehilfe-Einstellung konnte nicht gespeichert werden: {0}": "Could not save input assistance setting: {0}",
+  "Eingabehilfe-Einstellung konnte nicht gelesen werden: {0}": "Could not read input assistance setting: {0}",
+  "Modelltransfer gesperrt: Teststand erst uebernehmen oder Browser-Stand wiederherstellen.": "Model transfer blocked: apply staged data or restore browser data first.",
+  "Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten.": "Model transfer: turn simulator RF off, close menus and wait for saving.",
+  "Das aktive Sender-Modell ersetzen": "Replace the active transmitter model",
+  "Das aktive Simulator-Modell ersetzen": "Replace the active simulator model",
+  "{0}?\n\nVorher das EEPROM sichern. HF muss ausgeschaltet sein. ": "{0}?\n\nBack up EEPROM first. RF must be off. ",
+  "Sender und Simulator muessen jeweils das gewuenschte Modell aktiv haben.": "The intended model must be active on both transmitter and simulator.",
+  "UART-Adapter auswaehlen (300 Baud) ...": "Select UART adapter (300 baud) ...",
+  "USB-Port auswaehlen ...": "Select USB port ...",
+  "Modelltransfer mit 300 Baud; bitte etwa eine Minute warten ...": "Transferring model at 300 baud; please wait about one minute ...",
+  "Modelltransfer ...": "Transferring model ...",
+  "Am Sender das Ersetzen des Modells bestaetigen.": "Confirm model replacement on the transmitter.",
+  "Modell auf dem Sender gespeichert; HF bleibt aus.": "Model saved on transmitter; RF remains off.",
+  "Simulatorzustand hat sich geaendert; Modell wurde nicht ersetzt": "Simulator state changed; model was not replaced",
+  "Simulator-Modell hat sich geaendert; Modell wurde nicht ersetzt": "Simulator model changed; model was not replaced",
+  "Sender-Modell ungueltig oder Simulator nicht bereit": "Transmitter model invalid or simulator not ready",
+  "Simulator speichert noch; Ergebnis bitte am LCD pruefen": "Simulator is still saving; check the result on the LCD",
+  "Simulator-Modell konnte nicht gespeichert werden": "Simulator model could not be saved",
+  "Sender-Modell im Simulator gespeichert; HF bleibt aus.": "Transmitter model saved in simulator; RF remains off.",
+  "Modelltransfer fehlgeschlagen: {0}": "Model transfer failed: {0}",
+  "EEPROM-Download angefordert. Datei im Download-Ordner pruefen; Browser-Speicher bleibt unveraendert.": "EEPROM download requested. Check your downloads folder; browser storage is unchanged.",
+  "Kein Download: {0}": "Download unavailable: {0}",
+  "Import abgelehnt: {0} Bytes statt genau 16384 Bytes. Aktueller Stand bleibt unveraendert.": "Import rejected: {0} bytes instead of exactly 16384. Current data is unchanged.",
+  "Datei konnte nicht gelesen werden: {0}": "Could not read file: {0}",
+  "Import abgebrochen, weil das Senderprofil oder die Sprache inzwischen gewechselt wurde.": "Import cancelled because the transmitter profile or language changed.",
+  "EEPROM-Datei \"{0}\" als Teststand fuer {1} laden?\n\n": "Load EEPROM file \"{0}\" as staged data for {1}?\n\n",
+  "Dies ersetzt den laufenden Senderzustand, einschliesslich ungesicherter Aenderungen und offener Menue-Edits. ": "This replaces the running transmitter state, including unsaved changes and open menu edits. ",
+  "Der bisher gespeicherte Browser-Stand bleibt erhalten. Die Firmware prueft das Format. ": "Saved browser data is preserved. Firmware validates the format. ",
+  "Erst 'Teststand im Browser uebernehmen' ersetzt die lokale Sicherung.": "Only 'Save staged data in browser' replaces the local backup.",
+  "Datei als Teststand geladen. LCD und nativen Status pruefen. Bei Wiederherstellung NICHT uebernehmen; ": "File loaded as staged data. Check LCD and native status. Do NOT apply during recovery; ",
+  "'Browser-Stand neu laden' stellt die vorherige lokale Sicherung wieder her.": "'Reload browser data' restores the previous local backup.",
+  "Teststand kann noch nicht uebernommen werden: Einrichtung abschliessen und nativen Fehlerstatus pruefen.": "Cannot apply staged data yet: finish setup and check native error status.",
+  "Teststand dauerhaft im Browser uebernehmen?\n\n": "Save staged data permanently in the browser?\n\n",
+  "Dies ERSETZT die bisherige lokale EEPROM-Sicherung fuer {0}. ": "This REPLACES the previous local EEPROM backup for {0}. ",
+  "Vorherige Modelle sind dann nur mit einem Datei-Backup wiederherstellbar.": "Previous models can then only be restored from a file backup.",
+  "Teststand ist jetzt die lokale Browser-Sicherung.": "Staged data is now the local browser backup.",
+  "Simulator-Werkseinstellungen starten?\n\n": "Start simulator factory defaults?\n\n",
+  "ALLE Modelle, Kalibrierungen und offenen Aenderungen der laufenden Sitzung gehen verloren. ": "ALL models, calibrations and pending changes in this session will be lost. ",
+  "Der Simulator erstellt ein Vierkanalmodell und passende Kalibrierwerte fuer seine virtuellen Geber. ": "The simulator creates a four-channel model and calibration for its virtual controls. ",
+  "Der bisherige Browser-Stand bleibt bis zum bewussten Uebernehmen des neuen Teststands erhalten.": "Saved browser data is preserved until you explicitly apply the new staged data.",
+  "Neuer Vierkanal-Teststand mit kalibrierten virtuellen Gebern gestartet. ": "New four-channel staged model started with calibrated virtual controls. ",
+  "Anschliessend bewusst im Browser uebernehmen.": "Then explicitly save it in the browser.",
+  "Gespeicherten Browser-Stand neu laden": "Reload saved browser data",
+  "Neu laden abgebrochen: Browser-Speicher nicht lesbar. Laufende Sitzung bleibt erhalten.": "Reload cancelled: cannot read browser storage. The current session is preserved.",
+  "Gespeicherten Browser-Stand neu geladen.": "Saved browser data reloaded.",
+  "Verbindung getrennt.": "Disconnected.",
+  "USB-UART-Adapter entfernt.": "USB-UART adapter removed.",
+  "Gamepad deaktiviert; manuelle Eingaben aktiv.": "Gamepad disabled; manual controls active.",
+  "Gamepad-Totzone muss zwischen 0 und 40 Prozent liegen.": "Gamepad deadzone must be between 0 and 40 percent.",
+  "Controller wurde getrennt. Erneut verbinden und aktivieren.": "Controller disconnected. Reconnect and activate again.",
+  "Tab verborgen. Gamepad bewusst erneut aktivieren.": "Tab hidden. Explicitly activate the gamepad again.",
+  "Seite verlassen; Gamepad deaktiviert.": "Page left; gamepad disabled.",
+  "Seite verlassen; CRSF getrennt.": "Page left; CRSF disconnected.",
+  "Canvas 2D nicht verfuegbar. Bitte einen Browser mit Canvas-Unterstuetzung verwenden.": "Canvas 2D unavailable. Use a browser with canvas support.",
+  "Unbekannte gespeicherte Sprache.": "Unknown saved language.",
+  "EEPROM-Speicherfehler": "EEPROM storage error",
+  "unbekannt": "unknown",
+  "Spracheinstellung konnte nicht gelesen werden: {0}": "Could not read language setting: {0}",
+  "Vor dem Sprachwechsel HF ausschalten, LCD-Eingaben abschliessen, Modell-Entwurf uebernehmen oder verwerfen und Teststand oder Speicherwarnungen klaeren.": "Before changing language, turn RF off, finish LCD edits, apply or discard model drafts, and resolve staged data or storage warnings.",
+  "Sprachwechsel abgebrochen: Aktuellen Stand zuerst sichern.": "Language change cancelled: save current data first.",
+  "Spracheinstellung nur fuer diese Sitzung: {0}": "Language setting applies only to this session: {0}",
+};
+const ENGLISH_VALUES = new Set(Object.values(ENGLISH));
+
 if (typeof document !== "undefined") startBrowser();
 
 function startBrowser() {
+  let languageWarning = "";
+  try {
+    const saved = localStorage.getItem(LANGUAGE_KEY);
+    if (saved !== null && !["de", "en"].includes(saved)) throw new Error(t("Unbekannte gespeicherte Sprache."));
+    interfaceLanguage = saved || "de";
+  } catch (error) {
+    languageWarning = t`Spracheinstellung konnte nicht gelesen werden: ${error.message}`;
+  }
   const $ = id => document.getElementById(id);
   const elements = Object.fromEntries([
-    "profile", "firmware-version", "expert-mode", "analog-panel", "storage-panel", "external-devices", "serial-panel", "gamepad-panel",
+    "profile", "language", "firmware-version", "expert-mode", "analog-panel", "storage-panel", "external-devices", "serial-panel", "gamepad-panel",
     "input-help", "text-help", "text-label", "text-value", "text-hint", "text-error", "text-apply", "text-cancel",
     "value-number", "value-choice", "value-toggle",
     "model-view", "model-editor", "model-editor-heading", "model-editor-name", "model-editor-status",
@@ -686,6 +1068,36 @@ function startBrowser() {
     "gamepad-deadzone", "gamepad-defaults", "gamepad-axes", "gamepad-buttons",
     "gamepad-status", "gamepad-preview",
   ].map(id => [id, $(id)]));
+  const staticTranslations = [...document.querySelectorAll("[data-en], [data-en-aria-label], [data-en-title], [data-en-placeholder]")]
+    .map(element => ({
+      element,
+      text: element.hasAttribute("data-en") ? element.textContent : null,
+      attributes: ["aria-label", "title", "placeholder"].filter(name => element.hasAttribute(`data-en-${name}`))
+        .map(name => [name, element.getAttribute(name)]),
+    }));
+  function applyInterfaceLanguage() {
+    document.documentElement.lang = interfaceLanguage;
+    elements.language.value = interfaceLanguage;
+    for (const { element, text, attributes } of staticTranslations) {
+      if (text !== null) element.textContent = interfaceLanguage === "en" ? element.dataset.en : text;
+      for (const [name, german] of attributes)
+        element.setAttribute(name, interfaceLanguage === "en" ? element.getAttribute(`data-en-${name}`) : german);
+    }
+    for (const [index, section] of editorSections.entries()) {
+      const tab = elements["model-editor-tabs"].children[index];
+      if (tab) tab.textContent = t(section.name);
+    }
+    for (const [index, view] of axisViews.entries()) {
+      if (view) view.row.querySelector("small").textContent = t(AXES[index][1]);
+    }
+    for (const [index, input] of springInputs.entries())
+      input.setAttribute("aria-label", t`${AXES[index][0]} automatisch zentrieren`);
+    const right = $("right-stick-label"), left = $("left-stick-label");
+    if (right) right.textContent = t("Rechts / RH + RV");
+    if (left) left.textContent = t("Links / LH + LV");
+    for (const pad of document.querySelectorAll(".stick-pad"))
+      pad.setAttribute("aria-description", t("Ziehen mit Maus oder Touch."));
+  }
   const context = elements.lcd.getContext("2d", { alpha: false });
   const image = context?.createImageData(128, 64);
   const analogs = new Uint16Array(AXES.length).fill(2048);
@@ -771,7 +1183,7 @@ function startBrowser() {
       return Array.from(navigator.getGamepads()).filter(pad => pad?.connected);
     } catch (error) {
       gamepadReadFailed = true;
-      gamepadMessage = `Gamepad-Zugriff fehlgeschlagen: ${error.message}`;
+      gamepadMessage = t`Gamepad-Zugriff fehlgeschlagen: ${error.message}`;
       stopGamepad(gamepadMessage);
       notice(gamepadMessage, true);
       return [];
@@ -783,10 +1195,10 @@ function startBrowser() {
   }
 
   function gamepadStatus() {
-    elements["gamepad-status"].textContent = !gamepadSupported ? "Gamepad API nicht verfuegbar."
-      : gamepadActive ? "Gamepad aktiv / nur bei sichtbarem, fokussiertem Simulator."
-      : gamepadMessage || (gamepadDevices.length ? "Controller bereit. Zuordnung pruefen und bewusst aktivieren."
-        : "Kein Controller erkannt. Per USB anschliessen und eine Taste druecken.");
+    elements["gamepad-status"].textContent = !gamepadSupported ? t("Gamepad API nicht verfuegbar.")
+      : gamepadActive ? t("Gamepad aktiv / nur bei sichtbarem, fokussiertem Simulator.")
+      : gamepadMessage || (gamepadDevices.length ? t("Controller bereit. Zuordnung pruefen und bewusst aktivieren.")
+        : t("Kein Controller erkannt. Per USB anschliessen und eine Taste druecken."));
     elements["gamepad-enable"].disabled = !initialized || changing || failed || !selectedGamepad() ||
       Boolean(gamepadActive) || gamepadReadFailed;
     elements["gamepad-disable"].disabled = !gamepadActive;
@@ -802,7 +1214,7 @@ function startBrowser() {
     try {
       localStorage.setItem(GAMEPAD_PREFIX + profile, JSON.stringify(gamepadSettings));
     } catch (error) {
-      notice(`Gamepad-Zuordnung nur fuer diese Sitzung: Speichern fehlgeschlagen: ${error.message}`, true);
+      notice(t`Gamepad-Zuordnung nur fuer diese Sitzung: Speichern fehlgeschlagen: ${error.message}`, true);
     }
   }
 
@@ -812,7 +1224,7 @@ function startBrowser() {
       const encoded = localStorage.getItem(GAMEPAD_PREFIX + profile);
       if (encoded !== null) gamepadSettings = validateGamepadSettings(JSON.parse(encoded));
     } catch (error) {
-      notice(`Gamepad-Zuordnung nicht lesbar: ${error.message}. Standardbelegung ist aktiv.`, true);
+      notice(t`Gamepad-Zuordnung nicht lesbar: ${error.message}. Standardbelegung ist aktiv.`, true);
     }
     gamepadMessage = "";
     refreshGamepads(true);
@@ -820,16 +1232,19 @@ function startBrowser() {
 
   function buildGamepadMapping() {
     const pad = selectedGamepad();
-    const buttonName = index => `${index}: ${pad?.mapping === "standard" ? GAMEPAD_BUTTON_NAMES[index] || "Taste" : "Taste"}`;
-    const buttonOptions = [["-1", "Aus"],
+    const buttonName = index => {
+      const name = pad?.mapping === "standard" ? GAMEPAD_BUTTON_NAMES[index] : null;
+      return `${index}: ${name ? index >= 12 && index <= 15 ? t(name) : name : t("Taste")}`;
+    };
+    const buttonOptions = [["-1", t("Aus")],
       ...Array.from({ length: pad?.buttons.length || 17 }, (_, index) => [String(index), buttonName(index)])];
-    const axisOptions = [["none", "Aus"],
-      ...Array.from({ length: pad?.axes.length || 4 }, (_, index) => [`axis:${index}`, `Achse ${index}`]),
-      ...buttonOptions.slice(1).map(([index, label]) => [`button:${index}`, `Taste ${label}`])];
+    const axisOptions = [["none", t("Aus")],
+      ...Array.from({ length: pad?.axes.length || 4 }, (_, index) => [`axis:${index}`, t`Achse ${index}`]),
+      ...buttonOptions.slice(1).map(([index, label]) => [`button:${index}`, t`Taste ${label}`])];
     function select(label, options, value, change) {
       const input = document.createElement("select");
       input.setAttribute("aria-label", label);
-      if (!options.some(([key]) => key === value)) options = [...options, [value, `${value} (nicht vorhanden)`]];
+      if (!options.some(([key]) => key === value)) options = [...options, [value, t`${value} (nicht vorhanden)`]];
       for (const [key, text] of options) input.add(new Option(text, key));
       input.value = value;
       input.addEventListener("change", () => { change(input.value); saveGamepadSettings(); });
@@ -842,33 +1257,33 @@ function startBrowser() {
       row.className = "gamepad-row";
       const name = document.createElement("span");
       name.textContent = AXES[index][0];
-      const source = select(`Gamepad ${name.textContent} Quelle`, axisOptions, mapping.source,
+      const source = select(t`Gamepad ${name.textContent} Quelle`, axisOptions, mapping.source,
         value => { mapping.source = value; });
       const label = document.createElement("label");
       const inverted = document.createElement("input");
       inverted.type = "checkbox";
       inverted.checked = mapping.inverted;
-      inverted.setAttribute("aria-label", `Gamepad ${name.textContent} invertieren`);
+      inverted.setAttribute("aria-label", t`Gamepad ${name.textContent} invertieren`);
       inverted.addEventListener("change", () => {
         mapping.inverted = inverted.checked;
         saveGamepadSettings();
       });
-      label.append(inverted, " Invertieren");
+      label.append(inverted, t(" Invertieren"));
       row.append(name, source, label);
       elements["gamepad-axes"].append(row);
     });
     elements["gamepad-buttons"].replaceChildren();
-    ["SA", "SB", "SC", "SD", "Hoch", "Runter", "OK", "Zurueck"].forEach((name, index) => {
+    ["SA", "SB", "SC", "SD", t("Hoch"), t("Runter"), "OK", t("Zurueck")].forEach((name, index) => {
       if (profile === "i6s" && index === 5) return;
       const mapping = gamepadSettings.buttons[index];
       const row = document.createElement("div");
       row.className = "gamepad-row";
       const caption = document.createElement("span");
       caption.textContent = name;
-      const source = select(`Gamepad ${name} Taste`, buttonOptions, String(mapping.source),
+      const source = select(t`Gamepad ${name} Taste`, buttonOptions, String(mapping.source),
         value => { mapping.source = Number(value); });
       row.append(caption, source);
-      if (index < 4) row.append(select(`Gamepad ${name} Verhalten`, [["hold", "Halten"], ["toggle", "Umschalten"]],
+      if (index < 4) row.append(select(t`Gamepad ${name} Verhalten`, [["hold", t("Halten")], ["toggle", t("Umschalten")]],
         mapping.mode, value => { mapping.mode = value; }));
       elements["gamepad-buttons"].append(row);
     });
@@ -889,9 +1304,9 @@ function startBrowser() {
     }
     const pad = selectedGamepad();
     elements["gamepad-preview"].textContent = pad
-      ? `Achsen: ${pad.axes.map((value, index) => `${index}: ${Math.round(value * 100)}%`).join(" / ")}. ` +
-        `Tasten: ${pad.buttons.flatMap((button, index) => button.pressed || button.value > 0.01
-          ? [`${index}: ${Math.round(button.value * 100)}%`] : []).join(", ") || "keine"}.`
+      ? t`Achsen: ${pad.axes.map((value, index) => `${index}: ${Math.round(value * 100)}%`).join(" / ")}. ` +
+        t`Tasten: ${pad.buttons.flatMap((button, index) => button.pressed || button.value > 0.01
+          ? [`${index}: ${Math.round(button.value * 100)}%`] : []).join(", ") || t("keine")}.`
       : "";
     gamepadStatus();
   }
@@ -901,7 +1316,7 @@ function startBrowser() {
     gamepadActive = null;
     if (message && active) gamepadMessage = message;
     if (active) {
-      if (serialLink || serialOpening) void stopSerial("Gamepad deaktiviert; CRSF getrennt.");
+      if (serialLink || serialOpening) void stopSerial(t("Gamepad deaktiviert; CRSF getrennt."));
       if (profile === "i6s" && touch && holds.get(touch.id)?.sources.has("gamepad")) endTouch(true);
       for (const key of GAMEPAD_NAV_KEYS) {
         const control = navigationKeys.get(key);
@@ -925,7 +1340,7 @@ function startBrowser() {
     if (!pad) return;
     try {
       if (pad.buttons.some(button => button.pressed || button.value > 0.5)) {
-        throw new Error("Zum Aktivieren alle Controller-Tasten und Trigger loslassen.");
+        throw new Error(t("Zum Aktivieren alle Controller-Tasten und Trigger loslassen."));
       }
       const settings = validateGamepadSettings(gamepadSettings);
       if (profile === "i6s") settings.buttons[5].source = -1;
@@ -939,7 +1354,7 @@ function startBrowser() {
       saveGamepadSettings();
       gamepadStatus();
     } catch (error) {
-      gamepadMessage = `Gamepad nicht aktiviert: ${error.message}`;
+      gamepadMessage = t`Gamepad nicht aktiviert: ${error.message}`;
       notice(gamepadMessage, true);
       gamepadStatus();
     }
@@ -948,7 +1363,7 @@ function startBrowser() {
   function sampleGamepad() {
     if (!gamepadActive) return;
     if (document.hidden || !document.hasFocus()) {
-      stopGamepad("Fokus verloren. Gamepad bewusst erneut aktivieren.");
+      stopGamepad(t("Fokus verloren. Gamepad bewusst erneut aktivieren."));
       return;
     }
     try {
@@ -967,19 +1382,19 @@ function startBrowser() {
       });
     } catch (error) {
       stopGamepad(error.message);
-      notice(`Gamepad deaktiviert: ${error.message}`, true);
+      notice(t`Gamepad deaktiviert: ${error.message}`, true);
     }
   }
 
   function serialStatus() {
     elements["serial-status"].textContent = !serialSupported
-      ? "Web Serial nicht verfuegbar. Chromium ueber HTTPS oder localhost verwenden."
-      : serialOpening ? "Port wird geoeffnet ..."
-      : serialClosing ? "Port wird geschlossen ..."
-      : serialLink ? `Verbunden / TX ${serialLink.sent} Bytes / RX ${serialLink.received} Bytes ` +
-        `(${module._sim_crsf_received_frames()} Frames, ${module._sim_crsf_receive_errors()} Fehler). ` +
-        (module._sim_output() === 2 ? "Externes Modul aktiv." : "Kanalausgabe aus: externes Modul im Sender waehlen.")
-      : serialMessage || "Nicht verbunden.";
+      ? t("Web Serial nicht verfuegbar. Chromium ueber HTTPS oder localhost verwenden.")
+      : serialOpening ? t("Port wird geoeffnet ...")
+      : serialClosing ? t("Port wird geschlossen ...")
+      : serialLink ? t`Verbunden / TX ${serialLink.sent} Bytes / RX ${serialLink.received} Bytes ` +
+        t`(${module._sim_crsf_received_frames()} Frames, ${module._sim_crsf_receive_errors()} Fehler). ` +
+        (module._sim_output() === 2 ? t("Externes Modul aktiv.") : t("Kanalausgabe aus: externes Modul im Sender waehlen."))
+      : serialMessage || t("Nicht verbunden.");
   }
 
   async function stopSerial(message = "") {
@@ -1006,15 +1421,15 @@ function startBrowser() {
   }
 
   function serialFailure(error) {
-    notice(`CRSF-Verbindung unterbrochen: ${error.message}`, true);
-    void stopSerial(`Verbindungsfehler: ${error.message}`);
+    notice(t`CRSF-Verbindung unterbrochen: ${error.message}`, true);
+    void stopSerial(t`Verbindungsfehler: ${error.message}`);
   }
 
   function receiveSerial(bytes) {
     for (let offset = 0; offset < bytes.length; offset += 64) {
       const chunk = bytes.subarray(offset, offset + 64);
       module.HEAPU8.set(chunk, module._sim_crsf_buffer());
-      if (module._sim_crsf_receive(chunk.length) !== 0) throw new Error("CRSF-Empfang fehlgeschlagen.");
+      if (module._sim_crsf_receive(chunk.length) !== 0) throw new Error(t("CRSF-Empfang fehlgeschlagen."));
     }
   }
 
@@ -1031,7 +1446,7 @@ function startBrowser() {
     }
     serialClock.onerror = event => {
       event.preventDefault();
-      serialFailure(new Error(event.message || "CRSF-Hintergrundtakt ausgefallen."));
+      serialFailure(new Error(event.message || t("CRSF-Hintergrundtakt ausgefallen.")));
     };
     serialClock.onmessage = () => {
       if (!serialLink || changing || !initialized || failed) return;
@@ -1046,7 +1461,7 @@ function startBrowser() {
           // Service auxiliary traffic even when every browser tick has a channel packet due.
           for (const due of packetClock.due(now) ? [1, 0] : [0]) {
             const size = module._sim_crsf_transmit(due);
-            if (size < 0 || size > 64) throw new Error("Ungueltiger CRSF-Senderahmen.");
+            if (size < 0 || size > 64) throw new Error(t("Ungueltiger CRSF-Senderahmen."));
             const pointer = module._sim_crsf_buffer();
             bytes.set(module.HEAPU8.subarray(pointer, pointer + size), length);
             length += size;
@@ -1064,7 +1479,7 @@ function startBrowser() {
 
   async function connectSerial() {
     if (!serialSupported || serialOpening || serialClosing || serialLink || !initialized || failed) return;
-    stopGamepad("Fuer die Portwahl deaktiviert. Danach Gamepad wieder aktivieren.");
+    stopGamepad(t("Fuer die Portwahl deaktiviert. Danach Gamepad wieder aktivieren."));
     serialOpening = true;
     serialMessage = "";
     const generation = ++serialGeneration;
@@ -1082,8 +1497,8 @@ function startBrowser() {
         opened = false;
         return;
       }
-      if (!port.readable || !port.writable) throw new Error("Port bietet keinen Full-Duplex-Datenstrom.");
-      if (module._sim_crsf_connect(baudRate) !== 0) throw new Error("Ungueltige CRSF-Baudrate.");
+      if (!port.readable || !port.writable) throw new Error(t("Port bietet keinen Full-Duplex-Datenstrom."));
+      if (module._sim_crsf_connect(baudRate) !== 0) throw new Error(t("Ungueltige CRSF-Baudrate."));
       serialLink = new SerialLink(port, receiveSerial, serialFailure);
       opened = false;
       packetClock = new CrsfPacketClock(Number(elements["serial-rate"].value));
@@ -1092,12 +1507,12 @@ function startBrowser() {
     } catch (error) {
       if (opened) {
         try { await port.close(); } catch (closeError) {
-          notice(`Portfehler: ${error.message}; Schliessen fehlgeschlagen: ${closeError.message}`, true);
+          notice(t`Portfehler: ${error.message}; Schliessen fehlgeschlagen: ${closeError.message}`, true);
         }
       }
       await stopSerial();
       if (error.name !== "NotFoundError" || port) {
-        serialMessage = `Verbindung fehlgeschlagen: ${error.message}`;
+        serialMessage = t`Verbindung fehlgeschlagen: ${error.message}`;
         notice(serialMessage, true);
       }
     } finally {
@@ -1127,14 +1542,14 @@ function startBrowser() {
 
   function fatal(error) {
     failed = true;
-    stopGamepad("Simulator angehalten; Gamepad deaktiviert.");
-    void stopSerial("Simulator angehalten; CRSF getrennt.");
+    stopGamepad(t("Simulator angehalten; Gamepad deaktiviert."));
+    void stopSerial(t("Simulator angehalten; CRSF getrennt."));
     stopFrames();
     releaseAll();
-    elements.fatal.textContent = `Simulator angehalten: ${error.message || error}. ` +
-      "Der gespeicherte Browser-Stand bleibt erhalten. Profil neu laden oder EEPROM sichern.";
+    elements.fatal.textContent = t`Simulator angehalten: ${error.message || error}. ` +
+      t("Der gespeicherte Browser-Stand bleibt erhalten. Profil neu laden oder EEPROM sichern.");
     elements.fatal.hidden = false;
-    elements["run-status"].textContent = "Firmware-Fehler";
+    elements["run-status"].textContent = t("Firmware-Fehler");
     flags = STATUS.fatal;
     updateEnabled();
     renderChannels();
@@ -1159,6 +1574,7 @@ function startBrowser() {
     elements["analog-controls"].disabled = !active;
     const serialTransition = serialOpening || serialClosing;
     elements.profile.disabled = changing || serialTransition || usbBusy;
+    elements.language.disabled = changing || serialTransition || usbBusy || templateBusy;
     elements["serial-connect"].disabled = !serialSupported || !active || serialTransition || Boolean(serialLink);
     elements["serial-disconnect"].disabled = !serialLink;
     elements["serial-baud"].disabled = serialTransition || Boolean(serialLink) || usbBusy;
@@ -1195,22 +1611,22 @@ function startBrowser() {
       encoded = localStorage.getItem(STORAGE_PREFIX + nextProfile);
     } catch (error) {
       return { bytes: new Uint8Array(EEPROM_SIZE).fill(255),
-        warning: `Browser-Speicher nicht lesbar: ${error.message}. ` +
-          "Diese Sitzung startet mit leerem EEPROM. Unbedingt eine Datei als Backup herunterladen.",
+        warning: t`Browser-Speicher nicht lesbar: ${error.message}. ` +
+          t("Diese Sitzung startet mit leerem EEPROM. Unbedingt eine Datei als Backup herunterladen."),
         protect: true };
     }
     if (encoded === null) return { bytes: new Uint8Array(EEPROM_SIZE).fill(255), encoded: null };
     try {
       return { bytes: decodeEEPROM(encoded), encoded };
     } catch (error) {
-      return { error: `${error.message} Der gespeicherte Inhalt wird nicht veraendert. ` +
-        "Eine gueltige EEPROM-Datei importieren oder bewusst mit leerem EEPROM starten." };
+      return { error: t`${error.message} Der gespeicherte Inhalt wird nicht veraendert. ` +
+        t("Eine gueltige EEPROM-Datei importieren oder bewusst mit leerem EEPROM starten.") };
     }
   }
 
   function snapshot() {
-    if (!initialized) throw new Error("EEPROM ist noch nicht gestartet.");
-    if (busy()) throw new Error("Firmware ist beschaeftigt oder ein Menue-Edit ist offen. Erst abschliessen.");
+    if (!initialized) throw new Error(t("EEPROM ist noch nicht gestartet."));
+    if (busy()) throw new Error(t("Firmware ist beschaeftigt oder ein Menue-Edit ist offen. Erst abschliessen."));
     return module.HEAPU8.slice(module._sim_eeprom(), module._sim_eeprom() + EEPROM_SIZE);
   }
 
@@ -1222,12 +1638,12 @@ function startBrowser() {
         const values = JSON.parse(encoded);
         if (!Array.isArray(values) || values.length !== 4 ||
           values.some(value => typeof value !== "boolean")) {
-          throw new Error("Ungueltige Rueckstelloptionen");
+          throw new Error(t("Ungueltige Rueckstelloptionen"));
         }
         springs.splice(0, 4, ...values);
       }
     } catch (error) {
-      notice(`Geberoptionen nicht lesbar: ${error.message}. Standard-Rueckstellung ist aktiv.`, true);
+      notice(t`Geberoptionen nicht lesbar: ${error.message}. Standard-Rueckstellung ist aktiv.`, true);
     }
     springInputs.forEach((input, index) => { input.checked = springs[index]; });
   }
@@ -1240,8 +1656,8 @@ function startBrowser() {
     try {
       if (!explicit && localStorage.getItem(STORAGE_PREFIX + profile) !== savedEncoded) {
         protectedStorage = true;
-        storageWarning("Der Browser-Stand wurde in einem anderen Fenster geaendert. " +
-          "Autosicherung angehalten. Laufendes EEPROM herunterladen oder Browser-Stand neu laden.");
+        storageWarning(t("Der Browser-Stand wurde in einem anderen Fenster geaendert. ") +
+          t("Autosicherung angehalten. Laufendes EEPROM herunterladen oder Browser-Stand neu laden."));
         return false;
       }
       const encoded = encodeEEPROM(snapshot());
@@ -1252,13 +1668,13 @@ function startBrowser() {
       protectedStorage = false;
       saveRetryAt = 0;
       storageWarning("");
-      detail(`Lokal gespeichert (${new Date().toLocaleTimeString("de-DE")}). Kein Datei-Backup.`);
+      detail(t`Lokal gespeichert (${new Date().toLocaleTimeString(interfaceLanguage === "en" ? "en-GB" : "de-DE")}). Kein Datei-Backup.`);
       updateEnabled();
       return true;
     } catch (error) {
       saveRetryAt = now + 10000;
-      storageWarning(`Automatisches Speichern fehlgeschlagen: ${error.message}. ` +
-        "Aenderungen sind nur in dieser Sitzung. Bitte EEPROM herunterladen; Browser-Stand wurde nicht ersetzt.");
+      storageWarning(t`Automatisches Speichern fehlgeschlagen: ${error.message}. ` +
+        t("Aenderungen sind nur in dieser Sitzung. Bitte EEPROM herunterladen; Browser-Stand wurde nicht ersetzt."));
       return false;
     }
   }
@@ -1273,8 +1689,8 @@ function startBrowser() {
     editorState = editorSnapshot = null;
     editorError = "";
     editorPollAt = 0;
-    stopGamepad("Simulator neu gestartet; Gamepad erneut aktivieren.");
-    void stopSerial("Simulator neu gestartet; CRSF getrennt.");
+    stopGamepad(t("Simulator neu gestartet; Gamepad erneut aktivieren."));
+    void stopSerial(t("Simulator neu gestartet; CRSF getrennt."));
     stopFrames();
     releaseAll();
     initialized = false;
@@ -1293,28 +1709,44 @@ function startBrowser() {
     digitalModes = -1;
     module._sim_step(1);
     flags = module._sim_status();
-    if (asStaged) detail("Teststand: Bisheriger Browser-Stand bleibt unveraendert. Erst nach Pruefung bewusst uebernehmen.");
-    else detail("Browser-Speicher aktiv. Aenderungen werden nach Abschluss aller Schreibvorgaenge gesichert.");
+    if (asStaged) detail(t("Teststand: Bisheriger Browser-Stand bleibt unveraendert. Erst nach Pruefung bewusst uebernehmen."));
+    else detail(t("Browser-Speicher aktiv. Aenderungen werden nach Abschluss aller Schreibvorgaenge gesichert."));
     updateEnabled();
     render();
     startFrames();
   }
 
-  async function changeProfile(nextProfile, first = false) {
+  async function changeProfile(nextProfile, first = false, nextLanguage = interfaceLanguage) {
     elements.profile.value = profile;
-    if (changing || (!first && nextProfile === profile)) return;
-    if (!first && !allowDiscard("Senderprofil wechseln")) return;
+    elements.language.value = interfaceLanguage;
+    const languageChange = nextLanguage !== interfaceLanguage;
+    if (changing || usbBusy || templateBusy || serialOpening || serialClosing ||
+      (!first && nextProfile === profile && !languageChange)) return;
+    let languageSnapshot = null;
+    if (languageChange && initialized) {
+      const currentEditor = JSON.parse(module.UTF8ToString(module._sim_editor_state()));
+      if (busy() || !currentEditor.ready || currentEditor.active || staged || protectedStorage || persistentWarning) {
+        notice(t("Vor dem Sprachwechsel HF ausschalten, LCD-Eingaben abschliessen, Modell-Entwurf uebernehmen oder verwerfen und Teststand oder Speicherwarnungen klaeren."), true);
+        return;
+      }
+      if (!save(performance.now())) {
+        notice(t("Sprachwechsel abgebrochen: Aktuellen Stand zuerst sichern."), true);
+        return;
+      }
+      languageSnapshot = { bytes: snapshot(), encoded: savedEncoded };
+    } else if (!first && !allowDiscard(t("Senderprofil wechseln"))) return;
     changing = true;
-    stopGamepad("Senderprofil gewechselt; Gamepad erneut aktivieren.");
-    await stopSerial("Senderprofil gewechselt; CRSF getrennt.");
+    stopGamepad(t("Senderprofil gewechselt; Gamepad erneut aktivieren."));
+    await stopSerial(t("Senderprofil gewechselt; CRSF getrennt."));
     releaseAll();
     stopFrames();
     updateEnabled();
-    notice(`Lade FS-${nextProfile.slice(0, 2)}${nextProfile.slice(2).toUpperCase()} WebAssembly ...`);
+    notice(t`Lade FS-${nextProfile.slice(0, 2)}${nextProfile.slice(2).toUpperCase()} WebAssembly ...`);
     try {
-      const response = await fetch(new URL(`./coretx-${nextProfile}.json`, import.meta.url), { cache: "no-store" });
-      if (!response.ok) throw new Error(`Firmware-Build-Manifest: HTTP ${response.status}`);
-      const urls = firmwareURLs(nextProfile, await response.json(), import.meta.url);
+      const base = `coretx-${nextProfile}${nextLanguage === "en" ? "-en" : ""}`;
+      const response = await fetch(new URL(`./${base}.json`, import.meta.url), { cache: "no-store" });
+      if (!response.ok) throw new Error(t`Firmware-Build-Manifest: HTTP ${response.status}`);
+      const urls = firmwareURLs(nextProfile, await response.json(), import.meta.url, nextLanguage);
       const { default: createCoreTX } = await import(urls.javascript);
       const nextModule = await createCoreTX({
         locateFile: path => path.endsWith(".wasm") ? urls.wasm : new URL(path, urls.javascript).href,
@@ -1323,7 +1755,7 @@ function startBrowser() {
         "_sim_key", "_sim_trim", "_sim_touch", "_sim_eeprom", "_sim_model_buffer",
         "_sim_model_slot", "_sim_model_export", "_sim_model_import", "_sim_revision", "_sim_busy",
         "_sim_status", "_sim_lcd", "_sim_channels", "_sim_error", "_sim_output", "UTF8ToString"]) {
-        if (typeof nextModule[name] !== "function") throw new Error(`WASM-Export fehlt: ${name}`);
+        if (typeof nextModule[name] !== "function") throw new Error(t`WASM-Export fehlt: ${name}`);
       }
       for (const name of ["_sim_text_token", "_sim_text_label", "_sim_text_value", "_sim_text_characters",
         "_sim_text_limit", "_sim_text_buffer", "_sim_text_submit", "_sim_text_error",
@@ -1331,21 +1763,28 @@ function startBrowser() {
         "_sim_value_current", "_sim_value_minimum", "_sim_value_maximum", "_sim_value_step",
         "_sim_value_decimals", "_sim_value_option_count", "_sim_value_option_label",
         "_sim_value_option_value", "_sim_value_submit"]) {
-        if (typeof nextModule[name] !== "function") throw new Error(`WASM-Export fehlt: ${name}`);
+        if (typeof nextModule[name] !== "function") throw new Error(t`WASM-Export fehlt: ${name}`);
       }
       for (const name of ["_sim_editor_state", "_sim_editor_snapshot", "_sim_editor_error",
         "_sim_editor_begin", "_sim_editor_set", "_sim_editor_action", "_sim_editor_apply",
         "_sim_editor_discard", "_sim_template_buffer", "_sim_template_capacity",
         "_sim_template_export", "_sim_template_load"]) {
-        if (typeof nextModule[name] !== "function") throw new Error(`WASM-Export fehlt: ${name}`);
+        if (typeof nextModule[name] !== "function") throw new Error(t`WASM-Export fehlt: ${name}`);
       }
       for (const name of ["_sim_crsf_buffer", "_sim_crsf_connect", "_sim_crsf_receive", "_sim_crsf_transmit",
         "_sim_crsf_received_frames", "_sim_crsf_receive_errors"]) {
-        if (typeof nextModule[name] !== "function") throw new Error(`WASM-Export fehlt: ${name}`);
+        if (typeof nextModule[name] !== "function") throw new Error(t`WASM-Export fehlt: ${name}`);
       }
-      const stored = readStored(nextProfile);
+      interfaceLanguage = nextLanguage;
+      applyInterfaceLanguage();
+      const stored = languageSnapshot || readStored(nextProfile);
       module = nextModule;
       profile = nextProfile;
+      try {
+        localStorage.setItem(LANGUAGE_KEY, interfaceLanguage);
+      } catch (error) {
+        languageWarning = t`Spracheinstellung nur fuer diese Sitzung: ${error.message}`;
+      }
       elements["firmware-version"].textContent = `v${module._sim_version()}`;
       elements["firmware-version"].hidden = false;
       analogCount = Math.min(module._sim_analog_count(), AXES.length);
@@ -1354,31 +1793,34 @@ function startBrowser() {
       protectedStorage = Boolean(stored.protect || stored.error);
       savedEncoded = stored.encoded ?? null;
       staged = false;
-      switches.fill(0);
-      analogs.fill(2048);
+      if (!languageChange) {
+        switches.fill(0);
+        analogs.fill(2048);
+      }
       elements.profile.value = profile;
       elements["lcd-hint"].textContent = profile === "i6s"
-        ? "Touch-LCD: Antippen, Wischen und Halten wie am Sender; Zusatzknoepfe beruehren die LCD-Touchleisten."
-        : "LCD der nativen Firmware; Bedienung mit den Sendertasten.";
+        ? t("Touch-LCD: Antippen, Wischen und Halten wie am Sender; Zusatzknoepfe beruehren die LCD-Touchleisten.")
+        : t("LCD der nativen Firmware; Bedienung mit den Sendertasten.");
       elements["control-hint"].textContent = profile === "i6s"
-        ? "LCD-Touchleisten: Oben, OK und Zurueck. OK halten oeffnet das Sendermenue. " +
-          "Tastatur: Pfeil hoch / Enter / Escape beruehren dieselben LCD-Flaechen."
-        : "Sendertasten: Hoch, Runter, OK und Zurueck. OK oder Zurueck halten fuer Langdruck. " +
-          "Tastatur: Pfeil hoch / runter, Enter / Escape; ebenfalls halten statt zusaetzlicher Langdruck-Tasten.";
+        ? t("LCD-Touchleisten: Oben, OK und Zurueck. OK halten oeffnet das Sendermenue. ") +
+          t("Tastatur: Pfeil hoch / Enter / Escape beruehren dieselben LCD-Flaechen.")
+        : t("Sendertasten: Hoch, Runter, OK und Zurueck. OK oder Zurueck halten fuer Langdruck. ") +
+          t("Tastatur: Pfeil hoch / runter, Enter / Escape; ebenfalls halten statt zusaetzlicher Langdruck-Tasten.");
       elements.lcd.setAttribute("aria-label", profile === "i6s"
-        ? "Touch-LCD, 128 mal 64 Pixel. Pfeil hoch, Enter und Escape bedienen die LCD-Touchleisten."
-        : "Sender-LCD, 128 mal 64 Pixel. Pfeil hoch und runter, Enter fuer OK, Escape fuer Zurueck.");
+        ? t("Touch-LCD, 128 mal 64 Pixel. Pfeil hoch, Enter und Escape bedienen die LCD-Touchleisten.")
+        : t("Sender-LCD, 128 mal 64 Pixel. Pfeil hoch und runter, Enter fuer OK, Escape fuer Zurueck."));
       elements.lcd.classList.toggle("touch", profile === "i6s");
       buildPhysicalControls();
       storageWarning(stored.warning || stored.error || "");
       elements.fatal.hidden = true;
       changing = false;
-      notice("");
+      notice(languageWarning);
+      languageWarning = "";
       loadControlSettings();
       loadGamepadSettings();
       if (stored.error) {
-        elements["run-status"].textContent = "Browser-EEPROM beschaedigt: Start gesperrt";
-        detail("Keine Daten wurden verworfen. Importieren oder leeren Teststand starten.");
+        elements["run-status"].textContent = t("Browser-EEPROM beschaedigt: Start gesperrt");
+        detail(t("Keine Daten wurden verworfen. Importieren oder leeren Teststand starten."));
         context?.clearRect(0, 0, 128, 64);
         renderChannels();
       } else {
@@ -1386,10 +1828,10 @@ function startBrowser() {
       }
     } catch (error) {
       changing = false;
-      notice(`Profil konnte nicht geladen werden: ${error.message}. ` +
-        "Die passenden .js- und .wasm-Dateien muessen neben dieser Seite liegen. Ueber HTTP(S) oeffnen.", true);
+      notice(t`Profil konnte nicht geladen werden: ${error.message}. ` +
+        t("Die passenden .js- und .wasm-Dateien muessen neben dieser Seite liegen. Ueber HTTP(S) oeffnen."), true);
       if (initialized) startFrames();
-      else elements["run-status"].textContent = "Firmware nicht verfuegbar";
+      else elements["run-status"].textContent = t("Firmware nicht verfuegbar");
     }
     updateEnabled();
   }
@@ -1401,9 +1843,9 @@ function startBrowser() {
     if (!unsafe && !staged && dirty && !protectedStorage) save(performance.now());
     if (unsafe || staged || isDirty() || persistentWarning) {
       return window.confirm(`${action}?\n\n` +
-        (unsafe ? "Die Firmware hat offene Menue-Aenderungen oder schreibt gerade. " : "") +
-        "Nicht gespeicherte Aenderungen und ein nicht uebernommener Teststand gehen verloren. " +
-        "Bei Abbrechen erst Menue-Edit abschliessen und EEPROM herunterladen.");
+        (unsafe ? t("Die Firmware hat offene Menue-Aenderungen oder schreibt gerade. ") : "") +
+        t("Nicht gespeicherte Aenderungen und ein nicht uebernommener Teststand gehen verloren. ") +
+        t("Bei Abbrechen erst Menue-Edit abschliessen und EEPROM herunterladen."));
     }
     return true;
   }
@@ -1523,7 +1965,7 @@ function startBrowser() {
       label.htmlFor = `axis-${index}`;
       label.append(document.createTextNode(name));
       const sub = document.createElement("small");
-      sub.textContent = description;
+      sub.textContent = t(description);
       label.append(sub);
       const range = document.createElement("input");
       range.type = "range";
@@ -1539,7 +1981,7 @@ function startBrowser() {
       number.max = "4095";
       number.step = "1";
       number.value = "2048";
-      number.setAttribute("aria-label", `${name} ADC-Rohwert`);
+      number.setAttribute("aria-label", t`${name} ADC-Rohwert`);
       number.addEventListener("input", () => {
         if (number.value !== "" && number.validity.valid) setAnalog(index, number.valueAsNumber);
       });
@@ -1561,12 +2003,12 @@ function startBrowser() {
       const label = document.createElement("p");
       label.className = "stick-label";
       label.id = right ? "right-stick-label" : "left-stick-label";
-      label.textContent = right ? "Rechts / RH + RV" : "Links / LH + LV";
+      label.textContent = right ? t("Rechts / RH + RV") : t("Links / LH + LV");
       const pad = document.createElement("div");
       pad.className = "stick-pad";
       pad.setAttribute("role", "group");
       pad.setAttribute("aria-labelledby", label.id);
-      pad.setAttribute("aria-description", "Ziehen mit Maus oder Touch.");
+      pad.setAttribute("aria-description", t("Ziehen mit Maus oder Touch."));
       const knob = document.createElement("span");
       knob.className = "stick-knob";
       pad.append(knob);
@@ -1600,14 +2042,14 @@ function startBrowser() {
         input.type = "checkbox";
         input.checked = springs[index];
         springInputs[index] = input;
-        input.setAttribute("aria-label", `${AXES[index][0]} automatisch zentrieren`);
+        input.setAttribute("aria-label", t`${AXES[index][0]} automatisch zentrieren`);
         input.addEventListener("change", () => {
           springs[index] = input.checked;
           if (input.checked) setAnalog(index, 2048);
           try {
             localStorage.setItem(SETTINGS_PREFIX + profile, JSON.stringify(springs));
           } catch (error) {
-            notice(`Geberoptionen nicht gespeichert: ${error.message}.`, true);
+            notice(t`Geberoptionen nicht gespeichert: ${error.message}.`, true);
           }
         });
         toggleLabel.append(input, document.createTextNode(AXES[index][0]));
@@ -1624,12 +2066,12 @@ function startBrowser() {
     const label = document.createElement("div");
     label.className = "switch-control";
     const caption = document.createElement("span");
-    caption.textContent = `${name} / ${threeWay ? 3 : 2}-fach`;
+    caption.textContent = t`${name} / ${threeWay ? 3 : 2}-fach`;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "switch-toggle";
     button.dataset.position = String(initial);
-    button.setAttribute("aria-label", `Schalter ${name}`);
+    button.setAttribute("aria-label", t`Schalter ${name}`);
     const lever = document.createElement("span");
     lever.className = "switch-lever";
     lever.setAttribute("aria-hidden", "true");
@@ -1637,16 +2079,16 @@ function startBrowser() {
     const position = document.createElement("span");
     position.className = "switch-position";
     position.id = `switch-position-${id}`;
-    position.textContent = ["Oben", "Mitte", "Unten"][initial];
+    position.textContent = [t("Oben"), t("Mitte"), t("Unten")][initial];
     position.setAttribute("aria-live", "polite");
     button.setAttribute("aria-describedby", position.id);
-    button.title = `${threeWay ? 3 : 2} Stellungen; mit Klick, Enter oder Leertaste umschalten.`;
+    button.title = t`${threeWay ? 3 : 2} Stellungen; mit Klick, Enter oder Leertaste umschalten.`;
     const positions = threeWay ? [0, 1, 2] : [0, 2];
     let current = initial;
     const update = value => {
       current = value;
       button.dataset.position = String(value);
-      position.textContent = ["Oben", "Mitte", "Unten"][value];
+      position.textContent = [t("Oben"), t("Mitte"), t("Unten")][value];
     };
     switchViews.set(id, { button, update });
     button.addEventListener("click", () => {
@@ -1679,7 +2121,7 @@ function startBrowser() {
       const threeWay = mode === 2;
       if (profile === "i6x") {
         // i6X: SE at the left, SF at the right edge. Three-position: upper and lower contact.
-        const contacts = threeWay ? [[i, "oben"], [i + 1, "unten"]] : [[i, ""]];
+        const contacts = threeWay ? [[i, t("oben")], [i + 1, t("unten")]] : [[i, ""]];
         for (const [bit, text] of contacts) {
           const id = `d${bit}`;
           const push = buildPushButton(name, id, text, down => module._sim_set_switch(4 + bit, down ? 2 : 0));
@@ -1708,12 +2150,12 @@ function startBrowser() {
     control.className = slider ? "pot-slider" : "pot-knob";
     control.tabIndex = 0;
     control.setAttribute("role", "slider");
-    control.setAttribute("aria-label", slider ? `${name} Slider, selbstneutralisierend` : `${name} Drehpoti`);
+    control.setAttribute("aria-label", slider ? t`${name} Slider, selbstneutralisierend` : t`${name} Drehpoti`);
     control.setAttribute("aria-orientation", "vertical");
     control.setAttribute("aria-valuemin", "0");
     control.setAttribute("aria-valuemax", "4095");
-    control.title = slider ? `${name}: ziehen, federt auf Mitte zurueck`
-      : `${name}: senkrecht ziehen, Mausrad oder Pfeiltasten; Doppelklick stellt Mitte ein`;
+    control.title = slider ? t`${name}: ziehen, federt auf Mitte zurueck`
+      : t`${name}: senkrecht ziehen, Mausrad oder Pfeiltasten; Doppelklick stellt Mitte ein`;
     const thumb = document.createElement("span");
     thumb.className = slider ? "pot-thumb" : "pot-marker";
     control.append(thumb);
@@ -1819,8 +2261,8 @@ function startBrowser() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "push-button";
-    button.setAttribute("aria-label", `Taster ${name}${text ? ` ${text}` : ""}, halten zum Druecken`);
-    button.title = `${name}${text ? ` ${text}` : ""}: Taster, gedrueckt halten`;
+    button.setAttribute("aria-label", t`Taster ${name}${text ? ` ${text}` : ""}, halten zum Druecken`);
+    button.title = t`${name}${text ? ` ${text}` : ""}: Taster, gedrueckt halten`;
     const caption = document.createElement("span");
     caption.className = "push-label";
     caption.textContent = text ? `${name} ${text}` : name;
@@ -1846,16 +2288,16 @@ function startBrowser() {
     elements.navigation.replaceChildren();
     navigationKeys.clear();
     elements.navigation.classList.toggle("touch-controls", profile === "i6s");
-    elements.navigation.setAttribute("aria-label", profile === "i6s" ? "LCD-Touchleisten" : "Sendertasten");
+    elements.navigation.setAttribute("aria-label", profile === "i6s" ? t("LCD-Touchleisten") : t("Sendertasten"));
     const controls = profile === "i6s" ? [
-      { label: "LCD: Oben", shortcut: "ArrowUp", touch: [64, 7] },
+      { label: t("LCD: Oben"), shortcut: "ArrowUp", touch: [64, 7] },
       { label: "LCD: OK", shortcut: "Enter", touch: [32, 55] },
-      { label: "LCD: Zurueck", shortcut: "Escape", touch: [96, 55] },
+      { label: t("LCD: Zurueck"), shortcut: "Escape", touch: [96, 55] },
     ] : [
-      { label: "Hoch", shortcut: "ArrowUp", key: 1 },
-      { label: "Runter", shortcut: "ArrowDown", key: 2 },
+      { label: t("Hoch"), shortcut: "ArrowUp", key: 1 },
+      { label: t("Runter"), shortcut: "ArrowDown", key: 2 },
       { label: "OK", shortcut: "Enter", key: 5 },
-      { label: "Zurueck", shortcut: "Escape", key: 6 },
+      { label: t("Zurueck"), shortcut: "Escape", key: 6 },
     ];
     for (const control of controls) {
       const button = document.createElement("button");
@@ -1913,7 +2355,7 @@ function startBrowser() {
           const button = document.createElement("button");
           button.type = "button";
           button.textContent = text;
-          button.setAttribute("aria-label", `Trimmung ${name} ${text === "+" ? "erhoehen" : "verringern"}`);
+          button.setAttribute("aria-label", t`Trimmung ${name} ${text === "+" ? t("erhoehen") : t("verringern")}`);
           const index = axis * 2 + offset;
           bindHold(button, `t${index}`, down => module._sim_trim(index, Number(down)), true);
           pair.append(button);
@@ -1953,8 +2395,8 @@ function startBrowser() {
       !(flags & (STATUS.off | STATUS.fatal | STATUS.recovery));
     elements.channels.classList.toggle("invalid", !valid);
     elements["output-state"].textContent = valid
-      ? "Gueltige Firmware-Ausgaenge / kein RF-Signal"
-      : "UNGUELTIG / keine verlaesslichen Kanalausgaenge";
+      ? t("Gueltige Firmware-Ausgaenge / kein RF-Signal")
+      : t("UNGUELTIG / keine verlaesslichen Kanalausgaenge");
     const base = valid ? module._sim_channels() >> 1 : 0;
     channelViews.forEach((view, index) => {
       if (!valid) {
@@ -2011,9 +2453,9 @@ function startBrowser() {
     updateModelEditorEnabled();
     const current = () => {
       if (generation !== templateGeneration || owner !== module || ownerProfile !== profile || changing)
-        throw new Error("Senderprofil oder Simulator wurde waehrend des Ladens gewechselt.");
+        throw new Error(t("Senderprofil oder Simulator wurde waehrend des Ladens gewechselt."));
     };
-    const timeout = window.setTimeout(() => controller.abort(new Error("Zeitlimit beim Laden erreicht.")), 15000);
+    const timeout = window.setTimeout(() => controller.abort(new Error(t("Zeitlimit beim Laden erreicht."))), 15000);
     try {
       await operation({ current, signal: controller.signal, profile: ownerProfile });
     } catch (error) {
@@ -2035,9 +2477,9 @@ function startBrowser() {
     const response = await fetch(TEMPLATE_REPOSITORY + file, {
       signal, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
     });
-    if (!response.ok) throw new Error(`GitHub-Datei ${file} konnte nicht geladen werden (HTTP ${response.status}).`);
+    if (!response.ok) throw new Error(t`GitHub-Datei ${file} konnte nicht geladen werden (HTTP ${response.status}).`);
     if (Number(response.headers.get("content-length")) > TEMPLATE_LIMIT)
-      throw new Error("GitHub-Datei ist groesser als 256 KiB.");
+      throw new Error(t("GitHub-Datei ist groesser als 256 KiB."));
     const text = await response.text();
     return parseModelTemplate(text);
   }
@@ -2046,24 +2488,24 @@ function startBrowser() {
     await templateTask(async operation => {
       const before = JSON.parse(module.UTF8ToString(module._sim_editor_state()));
       if (!before.ready || before.conflict)
-        throw new Error("HF ausschalten, Konflikte verwerfen und offene LCD-Eingaben abschliessen.");
-      templateMessage("Template wird gelesen und geprueft ...");
+        throw new Error(t("HF ausschalten, Konflikte verwerfen und offene LCD-Eingaben abschliessen."));
+      templateMessage(t("Template wird gelesen und geprueft ..."));
       const document = await read(operation.signal);
       operation.current();
       const data = encodeModelTemplate(document, operation.profile);
-      if (data.length > module._sim_template_capacity()) throw new Error("Template ist zu gross.");
+      if (data.length > module._sim_template_capacity()) throw new Error(t("Template ist zu gross."));
       const state = JSON.parse(module.UTF8ToString(module._sim_editor_state()));
       if (state.token !== before.token || state.stamp !== before.stamp || !state.ready || state.conflict)
-        throw new Error("Modell, Eingangssetup oder Entwurf wurde inzwischen geaendert. Erneut laden.");
-      const modules = [document.tank.enabled ? "Kettenmischer" : "",
+        throw new Error(t("Modell, Eingangssetup oder Entwurf wurde inzwischen geaendert. Erneut laden."));
+      const modules = [document.tank.enabled ? t("Kettenmischer") : "",
         document.multiswitch.pages.some(page => page.address >= 0) ? "MultiSwitch" : ""].filter(Boolean);
-      if (!window.confirm(`Komplettes Template "${document.name}" als Entwurf laden?\n\n` +
-        `${document.inputs.length} Inputs, ${document.mixers.length} manuelle Mischer, 16 Outputs, ` +
-        "8 logische Schalter, 4 Kurven sowie Dashboard, Trimmungen und Module.\n" +
-        `Aktive Module: ${modules.join(", ") || "keine"}.\n\n` +
-        `Der gesamte ${before.active ? "offene Entwurf" : "Modellinhalt im neuen Entwurf"} wird ersetzt. ` +
-        "Funkdaten und Senderkalibrierung bleiben erhalten. Gespeichert wird erst mit 'Entwurf uebernehmen'.")) {
-        templateMessage("Laden abgebrochen. Modell und Entwurf bleiben unveraendert.");
+      if (!window.confirm(t`Komplettes Template "${document.name}" als Entwurf laden?\n\n` +
+        t`${document.inputs.length} Inputs, ${document.mixers.length} manuelle Mischer, 16 Outputs, ` +
+        t("8 logische Schalter, 4 Kurven sowie Dashboard, Trimmungen und Module.\n") +
+        t`Aktive Module: ${modules.join(", ") || t("keine")}.\n\n` +
+        t`Der gesamte ${before.active ? t("offene Entwurf") : t("Modellinhalt im neuen Entwurf")} wird ersetzt. ` +
+        t("Funkdaten und Senderkalibrierung bleiben erhalten. Gespeichert wird erst mit 'Entwurf uebernehmen'."))) {
+        templateMessage(t("Laden abgebrochen. Modell und Entwurf bleiben unveraendert."));
         return;
       }
       new Int32Array(module.HEAPU8.buffer, module._sim_template_buffer(), data.length).set(data);
@@ -2071,7 +2513,7 @@ function startBrowser() {
       if (result !== 0) throw new Error(module.UTF8ToString(module._sim_editor_error()));
       templateMetadata = { name: document.name, description: document.description };
       renderModelEditor(true);
-      templateMessage(`Template "${document.name}" als Entwurf geladen; noch nicht uebernommen.`);
+      templateMessage(t`Template "${document.name}" als Entwurf geladen; noch nicht uebernommen.`);
     });
   }
 
@@ -2081,21 +2523,21 @@ function startBrowser() {
     elements["template-file"].value = "";
     if (!file) return;
     void loadTemplate(async () => {
-      if (file.size > TEMPLATE_LIMIT) throw new Error("Lokale Datei ist groesser als 256 KiB.");
+      if (file.size > TEMPLATE_LIMIT) throw new Error(t("Lokale Datei ist groesser als 256 KiB."));
       return parseModelTemplate(await file.text());
     });
   });
   elements["template-catalog"].addEventListener("click", () => {
     void templateTask(async operation => {
-      templateMessage("GitHub-Katalog wird geladen ...");
+      templateMessage(t("GitHub-Katalog wird geladen ..."));
       const entries = validateTemplateCatalog(await templateFetch("index.json", operation.signal));
       operation.current();
       templateEntries = entries;
       elements["template-choice"].replaceChildren(...entries.map(entry => new Option(entry.name, entry.file)));
       elements["template-repository"].hidden = entries.length === 0;
       elements["template-description"].textContent = entries[0]?.description || "";
-      templateMessage(entries.length ? `${entries.length} Templates aus wimalopaan/CoreTx (main).`
-        : "Der GitHub-Katalog enthaelt keine Templates.");
+      templateMessage(entries.length ? t`${entries.length} Templates aus wimalopaan/CoreTx (main).`
+        : t("Der GitHub-Katalog enthaelt keine Templates."));
     });
   });
   elements["template-choice"].addEventListener("change", () => {
@@ -2121,8 +2563,8 @@ function startBrowser() {
       link.download = (document.name.replace(/[^a-z0-9_-]+/gi, "-").replace(/^-|-$/g, "") || "coretx-model") + ".coretx.json";
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      templateMessage(editorState.active ? "Vollstaendiger Entwurf lokal exportiert; nicht im Modell gespeichert."
-        : "Vollstaendige Modellkonfiguration lokal exportiert.");
+      templateMessage(editorState.active ? t("Vollstaendiger Entwurf lokal exportiert; nicht im Modell gespeichert.")
+        : t("Vollstaendige Modellkonfiguration lokal exportiert."));
     });
   });
 
@@ -2137,7 +2579,7 @@ function startBrowser() {
   }
 
   function editorAction(section, row, action) {
-    if (action === 2 && !window.confirm(`${editorSections[section].name}: Zeile ${row + 1} im Entwurf loeschen?`))
+    if (action === 2 && !window.confirm(t`${t(editorSections[section].name)}: Zeile ${row + 1} im Entwurf loeschen?`))
       return;
     nativeCall(() => editorResult(module._sim_editor_action(editorState.token, section, row, action)));
   }
@@ -2156,10 +2598,10 @@ function startBrowser() {
         toolbar.className = "section-heading";
         const count = document.createElement("span");
         count.className = "badge";
-        count.textContent = `${section.rows.length} / ${section.capacity} Zeilen`;
+        count.textContent = t`${section.rows.length} / ${section.capacity} Zeilen`;
         const add = document.createElement("button");
         add.type = "button";
-        add.textContent = "Zeile hinzufuegen";
+        add.textContent = t("Zeile hinzufuegen");
         add.disabled = section.rows.length >= section.capacity;
         add.addEventListener("click", () => editorAction(sectionIndex,
           Math.min(editorSelections[sectionIndex], Math.max(0, section.rows.length - 1)), 0));
@@ -2170,13 +2612,13 @@ function startBrowser() {
       scroll.className = "model-table-scroll";
       const table = document.createElement("table");
       table.className = "model-table";
-      table.setAttribute("aria-label", description.name);
+      table.setAttribute("aria-label", t(description.name));
       const head = table.createTHead().insertRow();
-      for (const label of ["Zeile", "Live", ...description.columns.map(([, label]) => label),
-        ...(sectionIndex < 2 ? ["Aktionen"] : [])]) {
+      for (const label of [t("Zeile"), t("Live"), ...description.columns.map(([, label]) => label),
+        ...(sectionIndex < 2 ? [t("Aktionen")] : [])]) {
         const cell = document.createElement("th");
         cell.scope = "col";
-        cell.textContent = label;
+        cell.textContent = t(label);
         head.append(cell);
       }
       const body = table.createTBody();
@@ -2195,7 +2637,7 @@ function startBrowser() {
           snapshot.validation.row === rowIndex);
         const label = document.createElement("th");
         label.scope = "row";
-        label.textContent = row.managed ? `${rowLabel} · Kettenmischer` : rowLabel;
+        label.textContent = row.managed ? t`${rowLabel} · Kettenmischer` : rowLabel;
         line.append(label);
         const live = line.insertCell();
         live.className = "model-live";
@@ -2216,7 +2658,7 @@ function startBrowser() {
           control.dataset.editorRow = rowIndex;
           control.dataset.editorField = fieldIndex;
           control.id = `model-field-${sectionIndex}-${rowIndex}-${fieldIndex}`;
-          control.setAttribute("aria-label", `${description.name} ${rowLabel} ${fieldLabel}`);
+          control.setAttribute("aria-label", `${t(description.name)} ${rowLabel} ${t(fieldLabel)}`);
           control.disabled = Boolean(row.managed);
           if (field.kind === 2) {
             for (const [value, text] of field.options)
@@ -2234,7 +2676,7 @@ function startBrowser() {
           }
           control.addEventListener("change", () => {
             if (!control.checkValidity() || (control.type === "number" && control.value.trim() === "")) {
-              editorError = `${description.name} ${rowLabel}: Bitte einen gueltigen ganzzahligen Wert eingeben.`;
+              editorError = t`${t(description.name)} ${rowLabel}: Bitte einen gueltigen ganzzahligen Wert eingeben.`;
               control.setAttribute("aria-invalid", "true");
               elements["model-editor-error"].textContent = editorError;
               elements["model-editor-error"].hidden = false;
@@ -2245,7 +2687,7 @@ function startBrowser() {
               const value = field.kind === 3 ? Number(control.checked) : Number(control.value);
               const result = module._sim_editor_set(snapshot.token, sectionIndex, rowIndex, fieldIndex, value);
               control.setAttribute("aria-invalid", String(result !== 0));
-              editorResult(result, `${description.name} ${rowLabel}: `);
+              editorResult(result, `${t(description.name)} ${rowLabel}: `);
             });
           });
           cell.append(control);
@@ -2253,11 +2695,11 @@ function startBrowser() {
         if (sectionIndex < 2) {
           const actions = document.createElement("div");
           actions.className = "row-actions";
-          for (const [action, text] of [[1, "Duplizieren"], [2, "Loeschen"], [3, "Hoch"], [4, "Runter"]]) {
+          for (const [action, text] of [[1, t("Duplizieren")], [2, t("Loeschen")], [3, t("Hoch")], [4, t("Runter")]]) {
             const button = document.createElement("button");
             button.type = "button";
             button.textContent = text;
-            button.setAttribute("aria-label", `${description.name} Zeile ${rowIndex + 1} ${text}`);
+            button.setAttribute("aria-label", t`${t(description.name)} Zeile ${rowIndex + 1} ${text}`);
             const neighbor = section.rows[rowIndex + (action === 3 ? -1 : 1)];
             button.disabled = Boolean(row.managed) || (action === 1 && section.rows.length >= section.capacity) ||
               (action >= 3 && (!neighbor || neighbor.fields[targetField].value !== row.fields[targetField].value));
@@ -2290,15 +2732,15 @@ function startBrowser() {
     }
     editorState = state;
     if (!state.active) templateMetadata = null;
-    elements["model-editor-name"].textContent = `${profile.toUpperCase()} · Modell ${state.slot}: ${state.name.trimEnd()}`;
+    elements["model-editor-name"].textContent = t`${profile.toUpperCase()} · Modell ${state.slot}: ${state.name.trimEnd()}`;
     elements["model-editor-status"].textContent = state.conflict
-      ? "Konflikt: Modell oder Eingangssetup wurde ausserhalb des Editors geaendert. Entwurf verwerfen und neu laden."
-      : !state.loaded ? "Modell noch nicht bereit."
-      : state.output !== 0 ? "HF ist aktiv. Zum Bearbeiten und Uebernehmen HF ausschalten."
-      : state.saving ? "Modell wird gespeichert. Bitte warten."
-      : !state.ready ? "Offene LCD-Eingaben, Kalibrierung oder Speichervorgaenge zuerst abschliessen."
-      : state.active ? state.dirty ? "Entwurf geaendert / noch nicht uebernommen." : "Entwurf offen / unveraendert."
-      : "Gespeichertes Modell. Zum Aendern 'Modell bearbeiten' waehlen.";
+      ? t("Konflikt: Modell oder Eingangssetup wurde ausserhalb des Editors geaendert. Entwurf verwerfen und neu laden.")
+      : !state.loaded ? t("Modell noch nicht bereit.")
+      : state.output !== 0 ? t("HF ist aktiv. Zum Bearbeiten und Uebernehmen HF ausschalten.")
+      : state.saving ? t("Modell wird gespeichert. Bitte warten.")
+      : !state.ready ? t("Offene LCD-Eingaben, Kalibrierung oder Speichervorgaenge zuerst abschliessen.")
+      : state.active ? state.dirty ? t("Entwurf geaendert / noch nicht uebernommen.") : t("Entwurf offen / unveraendert.")
+      : t("Gespeichertes Modell. Zum Aendern 'Modell bearbeiten' waehlen.");
     const error = editorError || state.validation.message;
     elements["model-editor-error"].textContent = error;
     elements["model-editor-error"].hidden = !error;
@@ -2309,7 +2751,7 @@ function startBrowser() {
         : section === 3 ? (state.logicalActive & (1 << row)) !== 0 : false;
       const available = section !== 3 || (state.logicalAvailable & (1 << row)) !== 0;
       cell.textContent = !state.valid || !available ? "--"
-        : section === 2 ? `${state.channels[row]}%` : active ? "AN" : "AUS";
+        : section === 2 ? `${state.channels[row]}%` : active ? t("AN") : t("AUS");
       cell.parentElement.classList.toggle("is-active", Boolean(state.valid && active));
     }
     updateModelEditorEnabled();
@@ -2326,7 +2768,7 @@ function startBrowser() {
     const tab = document.createElement("button");
     tab.type = "button";
     tab.id = `model-tab-${index}`;
-    tab.textContent = section.name;
+    tab.textContent = t(section.name);
     tab.setAttribute("role", "tab");
     tab.setAttribute("aria-controls", `model-table-${index}`);
     tab.setAttribute("aria-selected", String(index === editorTab));
@@ -2356,7 +2798,7 @@ function startBrowser() {
   elements["model-apply"].addEventListener("click", () =>
     nativeCall(() => editorResult(module._sim_editor_apply(editorState.token))));
   elements["model-discard"].addEventListener("click", () => {
-    if (editorState?.dirty && !window.confirm("Modell-Entwurf verwerfen? Das gespeicherte Modell bleibt unveraendert."))
+    if (editorState?.dirty && !window.confirm(t("Modell-Entwurf verwerfen? Das gespeicherte Modell bleibt unveraendert.")))
       return;
     nativeCall(() => editorResult(module._sim_editor_discard(editorState.token)));
   });
@@ -2381,31 +2823,31 @@ function startBrowser() {
     renderTextHelp();
     renderModelEditor();
     let state;
-    if (flags & STATUS.fatal) state = "Fataler Firmware-Fehler";
-    else if (flags & STATUS.off) state = "Sender ausgeschaltet";
-    else if (flags & STATUS.recovery) state = "Wiederherstellung erforderlich";
-    else if (!(flags & STATUS.loaded)) state = "Einrichtung / Kalibrierung";
-    else if (!(flags & STATUS.editable)) state = "Modelle geladen / schreibgeschuetzt";
-    else state = "Modelle geladen / bereit";
+    if (flags & STATUS.fatal) state = t("Fataler Firmware-Fehler");
+    else if (flags & STATUS.off) state = t("Sender ausgeschaltet");
+    else if (flags & STATUS.recovery) state = t("Wiederherstellung erforderlich");
+    else if (!(flags & STATUS.loaded)) state = t("Einrichtung / Kalibrierung");
+    else if (!(flags & STATUS.editable)) state = t("Modelle geladen / schreibgeschuetzt");
+    else state = t("Modelle geladen / bereit");
     const message = module.UTF8ToString(module._sim_error());
     if (message) state += ` / ${message}`;
     if (elements["run-status"].textContent !== state) elements["run-status"].textContent = state;
     elements["run-status"].dataset.warning = String(!(flags & STATUS.valid));
     const isBusy = busy();
     const dirty = isDirty();
-    let storageState = isBusy ? "Firmware beschaeftigt / Menue-Edit offen"
-      : staged ? "Teststand / nicht im Browser uebernommen"
-      : protectedStorage ? "Browser-Stand geschuetzt / keine Autosicherung"
-      : persistentWarning ? "Speicherfehler / bitte Datei sichern"
-      : editorState?.dirty ? "Modell-Entwurf / noch nicht uebernommen"
-      : dirty ? "Aenderungen / Sicherung ausstehend" : "Browser-Stand gesichert";
-    if (flags & STATUS.recovery) storageState = "Wiederherstellung / Autosicherung gesperrt";
+    let storageState = isBusy ? t("Firmware beschaeftigt / Menue-Edit offen")
+      : staged ? t("Teststand / nicht im Browser uebernommen")
+      : protectedStorage ? t("Browser-Stand geschuetzt / keine Autosicherung")
+      : persistentWarning ? t("Speicherfehler / bitte Datei sichern")
+      : editorState?.dirty ? t("Modell-Entwurf / noch nicht uebernommen")
+      : dirty ? t("Aenderungen / Sicherung ausstehend") : t("Browser-Stand gesichert");
+    if (flags & STATUS.recovery) storageState = t("Wiederherstellung / Autosicherung gesperrt");
     elements["storage-status"].textContent = storageState;
     elements["storage-status"].dataset.warning = String(isBusy || dirty || Boolean(persistentWarning));
     const output = module._sim_output();
     elements["rf-status"].textContent = serialLink
-      ? `CRSF-Hardware verbunden / ${output === 2 ? "extern aktiv" : "externe Ausgabe AUS"}`
-      : `RF simuliert: ${output === 1 ? "intern" : output === 2 ? "extern" : "AUS"} / kein Funk`;
+      ? t`CRSF-Hardware verbunden / ${output === 2 ? t("extern aktiv") : t("externe Ausgabe AUS")}`
+      : t`RF simuliert: ${output === 1 ? t("intern") : output === 2 ? t("extern") : t("AUS")} / kein Funk`;
     updateEnabled();
   }
 
@@ -2467,7 +2909,7 @@ function startBrowser() {
       // Avoid nativeCall recursion while recovering from a trap.
       if (initialized && module && !failed) {
         try { hold.setter(false); } catch (error) {
-          storageWarning(`Freigabe der Tasten fehlgeschlagen: ${error.message}. Profil bitte neu laden.`);
+          storageWarning(t`Freigabe der Tasten fehlgeschlagen: ${error.message}. Profil bitte neu laden.`);
         }
       }
     }
@@ -2515,7 +2957,7 @@ function startBrowser() {
       textField.characters = module.UTF8ToString(module._sim_text_characters());
       textField.limit = module._sim_text_limit();
       elements["text-value"].maxLength = textField.limit;
-      hint = `Maximal ${textField.limit} Zeichen. Erlaubt: ${textField.characters}. `;
+      hint = t`Maximal ${textField.limit} Zeichen. Erlaubt: ${textField.characters}. `;
     } else {
       textField.value = module._sim_value_current();
       textField.decimals = module._sim_value_decimals();
@@ -2528,7 +2970,7 @@ function startBrowser() {
         elements["value-number"].min = minimum;
         elements["value-number"].max = maximum;
         elements["value-number"].step = step;
-        hint = `${minimum} bis ${maximum}${unit ? " " + unit : ""}; Schrittweite ${step}. `;
+        hint = t`${minimum} bis ${maximum}${unit ? " " + unit : ""}; Schrittweite ${step}. `;
       } else if (kind === 3) {
         elements["value-choice"].replaceChildren();
         for (let i = 0; i < module._sim_value_option_count(); ++i) {
@@ -2537,14 +2979,14 @@ function startBrowser() {
           option.textContent = module.UTF8ToString(module._sim_value_option_label(i));
           elements["value-choice"].append(option);
         }
-        hint = "Auswahl aus den fuer dieses Feld verfuegbaren Werten. ";
+        hint = t("Auswahl aus den fuer dieses Feld verfuegbaren Werten. ");
       } else {
-        hint = "Ein/Aus. ";
+        hint = t("Ein/Aus. ");
       }
     }
     resetHelpValue();
     elements["text-hint"].textContent = hint +
-      "Nur Uebernehmen aendert den Senderwert; Feldwechsel verwirft die Eingabe.";
+      t("Nur Uebernehmen aendert den Senderwert; Feldwechsel verwirft die Eingabe.");
     textError("");
   }
 
@@ -2563,7 +3005,7 @@ function startBrowser() {
     const value = elements["text-value"].value;
     if (textField.kind === 1 &&
         (value.length > textField.limit || [...value].some(c => !textField.characters.includes(c)))) {
-      textError("Text zu lang oder nicht erlaubte Zeichen. Bitte die angegebenen Zeichen verwenden.");
+      textError(t("Text zu lang oder nicht erlaubte Zeichen. Bitte die angegebenen Zeichen verwenden."));
       return;
     }
     let raw;
@@ -2606,14 +3048,14 @@ function startBrowser() {
     try {
       localStorage.setItem(INPUT_HELP_KEY, String(elements["input-help"].checked));
     } catch (error) {
-      notice(`Eingabehilfe-Einstellung konnte nicht gespeichert werden: ${error.message}`, true);
+      notice(t`Eingabehilfe-Einstellung konnte nicht gespeichert werden: ${error.message}`, true);
     }
     if (initialized) nativeCall(renderTextHelp);
   });
   try {
     elements["input-help"].checked = localStorage.getItem(INPUT_HELP_KEY) === "true";
   } catch (error) {
-    notice(`Eingabehilfe-Einstellung konnte nicht gelesen werden: ${error.message}`, true);
+    notice(t`Eingabehilfe-Einstellung konnte nicht gelesen werden: ${error.message}`, true);
   }
 
   document.addEventListener("keydown", event => {
@@ -2668,15 +3110,16 @@ function startBrowser() {
     elements["gamepad-panel"].hidden = !visible;
   });
   elements.profile.addEventListener("change", () => changeProfile(elements.profile.value));
+  elements.language.addEventListener("change", () => void changeProfile(profile, false, elements.language.value));
   async function transferUSBModel(toSender) {
     if (usbBusy || !initialized || changing || failed || serialLink || serialOpening || serialClosing)
       return;
     if (staged || protectedStorage) {
-      notice("Modelltransfer gesperrt: Teststand erst uebernehmen oder Browser-Stand wiederherstellen.", true);
+      notice(t("Modelltransfer gesperrt: Teststand erst uebernehmen oder Browser-Stand wiederherstellen."), true);
       return;
     }
     if (module._sim_model_export() !== 0) {
-      notice("Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten.", true);
+      notice(t("Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten."), true);
       return;
     }
     const target = module._sim_model_slot();
@@ -2686,9 +3129,9 @@ function startBrowser() {
     const activeProfile = profile;
     const source = module.HEAPU8.slice(module._sim_model_buffer(),
       module._sim_model_buffer() + MODEL_RECORD_SIZE);
-    const action = toSender ? "Das aktive Sender-Modell ersetzen" : "Das aktive Simulator-Modell ersetzen";
-    if (!window.confirm(`${action}?\n\nVorher das EEPROM sichern. HF muss ausgeschaltet sein. ` +
-      "Sender und Simulator muessen jeweils das gewuenschte Modell aktiv haben.")) return;
+    const action = toSender ? t("Das aktive Sender-Modell ersetzen") : t("Das aktive Simulator-Modell ersetzen");
+    if (!window.confirm(t`${action}?\n\nVorher das EEPROM sichern. HF muss ausgeschaltet sein. ` +
+      t("Sender und Simulator muessen jeweils das gewuenschte Modell aktiv haben."))) return;
     usbBusy = true;
     updateEnabled();
     let port;
@@ -2697,41 +3140,41 @@ function startBrowser() {
     let error = null;
     try {
       elements["usb-model-status"].textContent = rawSerial
-        ? "UART-Adapter auswaehlen (300 Baud) ..." : "USB-Port auswaehlen ...";
+        ? t("UART-Adapter auswaehlen (300 Baud) ...") : t("USB-Port auswaehlen ...");
       port = await navigator.serial.requestPort();
       await port.open({ baudRate: rawSerial ? 300 : 115200,
         dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
       opened = true;
       if (!rawSerial) await port.setSignals({ dataTerminalReady: true });
       elements["usb-model-status"].textContent = rawSerial
-        ? "Modelltransfer mit 300 Baud; bitte etwa eine Minute warten ..." : "Modelltransfer ...";
+        ? t("Modelltransfer mit 300 Baud; bitte etwa eine Minute warten ...") : t("Modelltransfer ...");
       link = new ModelSerial(port);
       if (toSender) {
         await sendUSBModel(link, senderSlot, source, () => {
-          elements["usb-model-status"].textContent = "Am Sender das Ersetzen des Modells bestaetigen.";
+          elements["usb-model-status"].textContent = t("Am Sender das Ersetzen des Modells bestaetigen.");
         });
-        elements["usb-model-status"].textContent = "Modell auf dem Sender gespeichert; HF bleibt aus.";
+        elements["usb-model-status"].textContent = t("Modell auf dem Sender gespeichert; HF bleibt aus.");
       } else {
         const received = await receiveUSBModel(link, senderSlot);
         if (module !== activeModule || profile !== activeProfile || module._sim_model_slot() !== target ||
             module._sim_model_export() !== 0)
-          throw new Error("Simulatorzustand hat sich geaendert; Modell wurde nicht ersetzt");
+          throw new Error(t("Simulatorzustand hat sich geaendert; Modell wurde nicht ersetzt"));
         const current = module.HEAPU8.subarray(module._sim_model_buffer(),
           module._sim_model_buffer() + MODEL_RECORD_SIZE);
         if (!source.every((byte, index) => byte === current[index]))
-          throw new Error("Simulator-Modell hat sich geaendert; Modell wurde nicht ersetzt");
+          throw new Error(t("Simulator-Modell hat sich geaendert; Modell wurde nicht ersetzt"));
         module.HEAPU8.set(received, module._sim_model_buffer());
         if (module._sim_model_import() !== 0)
-          throw new Error("Sender-Modell ungueltig oder Simulator nicht bereit");
+          throw new Error(t("Sender-Modell ungueltig oder Simulator nicht bereit"));
         const started = performance.now();
         while (module._sim_busy()) {
           if (performance.now() - started > 10000)
-            throw new Error("Simulator speichert noch; Ergebnis bitte am LCD pruefen");
+            throw new Error(t("Simulator speichert noch; Ergebnis bitte am LCD pruefen"));
           await new Promise(resolve => setTimeout(resolve, 20));
         }
         if (module._sim_model_export() !== 0)
-          throw new Error("Simulator-Modell konnte nicht gespeichert werden");
-        elements["usb-model-status"].textContent = "Sender-Modell im Simulator gespeichert; HF bleibt aus.";
+          throw new Error(t("Simulator-Modell konnte nicht gespeichert werden"));
+        elements["usb-model-status"].textContent = t("Sender-Modell im Simulator gespeichert; HF bleibt aus.");
       }
     } catch (caught) {
       error = caught;
@@ -2746,7 +3189,7 @@ function startBrowser() {
       updateEnabled();
     }
     if (error) {
-      elements["usb-model-status"].textContent = `Modelltransfer fehlgeschlagen: ${error.message}`;
+      elements["usb-model-status"].textContent = t`Modelltransfer fehlgeschlagen: ${error.message}`;
       notice(elements["usb-model-status"].textContent, true);
     }
   }
@@ -2763,9 +3206,9 @@ function startBrowser() {
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      notice("EEPROM-Download angefordert. Datei im Download-Ordner pruefen; Browser-Speicher bleibt unveraendert.");
+      notice(t("EEPROM-Download angefordert. Datei im Download-Ordner pruefen; Browser-Speicher bleibt unveraendert."));
     } catch (error) {
-      notice(`Kein Download: ${error.message}`, true);
+      notice(t`Kein Download: ${error.message}`, true);
     }
   });
 
@@ -2774,55 +3217,56 @@ function startBrowser() {
     elements["import-file"].value = "";
     if (!file || !module || changing) return;
     if (file.size !== EEPROM_SIZE) {
-      notice(`Import abgelehnt: ${file.size} Bytes statt genau 16384 Bytes. Aktueller Stand bleibt unveraendert.`, true);
+      notice(t`Import abgelehnt: ${file.size} Bytes statt genau 16384 Bytes. Aktueller Stand bleibt unveraendert.`, true);
       return;
     }
     const importingProfile = profile;
+    const importingModule = module;
     let bytes;
     try { bytes = new Uint8Array(await file.arrayBuffer()); } catch (error) {
-      notice(`Datei konnte nicht gelesen werden: ${error.message}`, true);
+      notice(t`Datei konnte nicht gelesen werden: ${error.message}`, true);
       return;
     }
-    if (profile !== importingProfile || changing) {
-      notice("Import abgebrochen, weil das Senderprofil inzwischen gewechselt wurde.", true);
+    if (profile !== importingProfile || module !== importingModule || changing) {
+      notice(t("Import abgebrochen, weil das Senderprofil oder die Sprache inzwischen gewechselt wurde."), true);
       return;
     }
-    if (!window.confirm(`EEPROM-Datei "${file.name}" als Teststand fuer ${profile.toUpperCase()} laden?\n\n` +
-      "Dies ersetzt den laufenden Senderzustand, einschliesslich ungesicherter Aenderungen und offener Menue-Edits. " +
-      "Der bisher gespeicherte Browser-Stand bleibt erhalten. Die Firmware prueft das Format. " +
-      "Erst 'Teststand im Browser uebernehmen' ersetzt die lokale Sicherung.")) return;
+    if (!window.confirm(t`EEPROM-Datei "${file.name}" als Teststand fuer ${profile.toUpperCase()} laden?\n\n` +
+      t("Dies ersetzt den laufenden Senderzustand, einschliesslich ungesicherter Aenderungen und offener Menue-Edits. ") +
+      t("Der bisher gespeicherte Browser-Stand bleibt erhalten. Die Firmware prueft das Format. ") +
+      t("Erst 'Teststand im Browser uebernehmen' ersetzt die lokale Sicherung."))) return;
     try {
       startEEPROM(bytes, true);
-      notice("Datei als Teststand geladen. LCD und nativen Status pruefen. Bei Wiederherstellung NICHT uebernehmen; " +
-        "'Browser-Stand neu laden' stellt die vorherige lokale Sicherung wieder her.");
+      notice(t("Datei als Teststand geladen. LCD und nativen Status pruefen. Bei Wiederherstellung NICHT uebernehmen; ") +
+        t("'Browser-Stand neu laden' stellt die vorherige lokale Sicherung wieder her."));
     } catch (error) { fatal(error); }
   });
 
   elements["commit-import"].addEventListener("click", () => {
     if (busy() || !(flags & STATUS.loaded) || (flags & (STATUS.recovery | STATUS.fatal | STATUS.off))) {
-      notice("Teststand kann noch nicht uebernommen werden: Einrichtung abschliessen und nativen Fehlerstatus pruefen.", true);
+      notice(t("Teststand kann noch nicht uebernommen werden: Einrichtung abschliessen und nativen Fehlerstatus pruefen."), true);
       return;
     }
-    if (!window.confirm("Teststand dauerhaft im Browser uebernehmen?\n\n" +
-      `Dies ERSETZT die bisherige lokale EEPROM-Sicherung fuer ${profile.toUpperCase()}. ` +
-      "Vorherige Modelle sind dann nur mit einem Datei-Backup wiederherstellbar.")) return;
-    if (save(performance.now(), true)) notice("Teststand ist jetzt die lokale Browser-Sicherung.");
+    if (!window.confirm(t("Teststand dauerhaft im Browser uebernehmen?\n\n") +
+      t`Dies ERSETZT die bisherige lokale EEPROM-Sicherung fuer ${profile.toUpperCase()}. ` +
+      t("Vorherige Modelle sind dann nur mit einem Datei-Backup wiederherstellbar."))) return;
+    if (save(performance.now(), true)) notice(t("Teststand ist jetzt die lokale Browser-Sicherung."));
   });
 
   elements.reset.addEventListener("click", () => {
-    if (!window.confirm("Simulator-Werkseinstellungen starten?\n\n" +
-      "ALLE Modelle, Kalibrierungen und offenen Aenderungen der laufenden Sitzung gehen verloren. " +
-      "Der Simulator erstellt ein Vierkanalmodell und passende Kalibrierwerte fuer seine virtuellen Geber. " +
-      "Der bisherige Browser-Stand bleibt bis zum bewussten Uebernehmen des neuen Teststands erhalten.")) return;
+    if (!window.confirm(t("Simulator-Werkseinstellungen starten?\n\n") +
+      t("ALLE Modelle, Kalibrierungen und offenen Aenderungen der laufenden Sitzung gehen verloren. ") +
+      t("Der Simulator erstellt ein Vierkanalmodell und passende Kalibrierwerte fuer seine virtuellen Geber. ") +
+      t("Der bisherige Browser-Stand bleibt bis zum bewussten Uebernehmen des neuen Teststands erhalten."))) return;
     try {
       startEEPROM(new Uint8Array(EEPROM_SIZE).fill(255), true);
-      notice("Neuer Vierkanal-Teststand mit kalibrierten virtuellen Gebern gestartet. " +
-        "Anschliessend bewusst im Browser uebernehmen.");
+      notice(t("Neuer Vierkanal-Teststand mit kalibrierten virtuellen Gebern gestartet. ") +
+        t("Anschliessend bewusst im Browser uebernehmen."));
     } catch (error) { fatal(error); }
   });
 
   elements.restore.addEventListener("click", () => {
-    if (!allowDiscard("Gespeicherten Browser-Stand neu laden")) return;
+    if (!allowDiscard(t("Gespeicherten Browser-Stand neu laden"))) return;
     const stored = readStored(profile);
     if (stored.error) {
       storageWarning(stored.error);
@@ -2830,7 +3274,7 @@ function startBrowser() {
     }
     if (stored.warning) {
       storageWarning(stored.warning);
-      notice("Neu laden abgebrochen: Browser-Speicher nicht lesbar. Laufende Sitzung bleibt erhalten.", true);
+      notice(t("Neu laden abgebrochen: Browser-Speicher nicht lesbar. Laufende Sitzung bleibt erhalten."), true);
       return;
     }
     try {
@@ -2838,21 +3282,21 @@ function startBrowser() {
       savedEncoded = stored.encoded ?? null;
       storageWarning("");
       startEEPROM(stored.bytes);
-      notice("Gespeicherten Browser-Stand neu geladen.");
+      notice(t("Gespeicherten Browser-Stand neu geladen."));
     } catch (error) { fatal(error); }
   });
 
   elements["serial-connect"].addEventListener("click", connectSerial);
-  elements["serial-disconnect"].addEventListener("click", () => { void stopSerial("Verbindung getrennt."); });
+  elements["serial-disconnect"].addEventListener("click", () => { void stopSerial(t("Verbindung getrennt.")); });
   elements["serial-rate"].addEventListener("change", () => {
     packetClock = new CrsfPacketClock(Number(elements["serial-rate"].value));
   });
   navigator.serial?.addEventListener("disconnect", event => {
-    if (event.target === serialLink?.port) serialFailure(new Error("USB-UART-Adapter entfernt."));
+    if (event.target === serialLink?.port) serialFailure(new Error(t("USB-UART-Adapter entfernt.")));
   });
 
   elements["gamepad-enable"].addEventListener("click", activateGamepad);
-  elements["gamepad-disable"].addEventListener("click", () => stopGamepad("Gamepad deaktiviert; manuelle Eingaben aktiv."));
+  elements["gamepad-disable"].addEventListener("click", () => stopGamepad(t("Gamepad deaktiviert; manuelle Eingaben aktiv.")));
   elements["gamepad-device"].addEventListener("change", () => {
     gamepadSettings.device = selectedGamepad()?.id || "";
     gamepadMessage = "";
@@ -2863,7 +3307,7 @@ function startBrowser() {
   elements["gamepad-deadzone"].addEventListener("change", () => {
     const input = elements["gamepad-deadzone"];
     if (!input.checkValidity() || input.value === "") {
-      notice("Gamepad-Totzone muss zwischen 0 und 40 Prozent liegen.", true);
+      notice(t("Gamepad-Totzone muss zwischen 0 und 40 Prozent liegen."), true);
       input.value = Math.round(gamepadSettings.deadzone * 100);
       return;
     }
@@ -2881,32 +3325,32 @@ function startBrowser() {
     refreshGamepads(true);
   });
   window.addEventListener("gamepaddisconnected", event => {
-    if (event.gamepad.index === gamepadActive?.index) stopGamepad("Controller wurde getrennt. Erneut verbinden und aktivieren.");
+    if (event.gamepad.index === gamepadActive?.index) stopGamepad(t("Controller wurde getrennt. Erneut verbinden und aktivieren."));
     refreshGamepads(true);
   });
   window.addEventListener("blur", () => {
-    stopGamepad("Fokus verloren. Gamepad bewusst erneut aktivieren.");
+    stopGamepad(t("Fokus verloren. Gamepad bewusst erneut aktivieren."));
     releaseAll();
   });
   window.addEventListener("storage", event => {
     if (event.storageArea === localStorage &&
       (event.key === STORAGE_PREFIX + profile || event.key === null)) {
       protectedStorage = true;
-      storageWarning("Der Browser-Stand wurde in einem anderen Fenster geaendert. " +
-        "Autosicherung angehalten. Laufendes EEPROM herunterladen oder Browser-Stand neu laden.");
+      storageWarning(t("Der Browser-Stand wurde in einem anderen Fenster geaendert. ") +
+        t("Autosicherung angehalten. Laufendes EEPROM herunterladen oder Browser-Stand neu laden."));
     }
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
-      stopGamepad("Tab verborgen. Gamepad bewusst erneut aktivieren.");
+      stopGamepad(t("Tab verborgen. Gamepad bewusst erneut aktivieren."));
       releaseAll();
       stopFrames();
       if (initialized && !busy() && isDirty()) save(performance.now());
     } else startFrames();
   });
   window.addEventListener("pagehide", () => {
-    stopGamepad("Seite verlassen; Gamepad deaktiviert.");
-    void stopSerial("Seite verlassen; CRSF getrennt.");
+    stopGamepad(t("Seite verlassen; Gamepad deaktiviert."));
+    void stopSerial(t("Seite verlassen; CRSF getrennt."));
     releaseAll();
     stopFrames();
   });
@@ -2928,10 +3372,11 @@ function startBrowser() {
   window.addEventListener("resize", resizeLCD);
   buildAxes();
   buildSticks();
+  applyInterfaceLanguage();
   buildChannels();
   resizeLCD();
   if (!context) {
-    elements.fatal.textContent = "Canvas 2D nicht verfuegbar. Bitte einen Browser mit Canvas-Unterstuetzung verwenden.";
+    elements.fatal.textContent = t("Canvas 2D nicht verfuegbar. Bitte einen Browser mit Canvas-Unterstuetzung verwenden.");
     elements.fatal.hidden = false;
   } else changeProfile(profile, true);
 }

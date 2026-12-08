@@ -8,10 +8,22 @@ const source = await readFile(new URL("../platform/web/simulator.js", import.met
 const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs, inputRawValue,
   modelCRC32, encodeUSBFrame, ModelSerial, receiveUSBModel, sendUSBModel,
   gamepadAnalog, defaultGamepadSettings, validateGamepadSettings, GamepadInput,
-  parseModelTemplate, encodeModelTemplate, decodeModelTemplate, stringifyModelTemplate, validateTemplateCatalog } =
+  parseModelTemplate, encodeModelTemplate, decodeModelTemplate, stringifyModelTemplate, validateTemplateCatalog, translate } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 const template = JSON.parse(await readFile(new URL("../templates/grundmodell.coretx.json", import.meta.url), "utf8"));
+
+test("English translations preserve substitutions and language-specific firmware URLs", () => {
+  assert.equal(translate("Gewicht %", "en"), "Weight %");
+  assert.equal(translate("Gewicht %", "de"), "Gewicht %");
+  assert.equal(translate("{0}: Ganze Zahl von {1} bis {2} erwartet.", "en", "weight", -100, 100),
+    "weight: expected an integer from -100 to 100.");
+  assert.throws(() => translate("missing translation", "en"), /Missing English translation/);
+  const manifest = { javascript: "a".repeat(64), wasm: "b".repeat(64) };
+  assert.match(firmwareURLs("i6s", manifest, "https://example.test/", "en").javascript, /coretx-i6s-en\.js/);
+  assert.match(firmwareURLs("i6s", manifest, "https://example.test/", "de").wasm, /coretx-i6s\.wasm/);
+  assert.throws(() => firmwareURLs("i6x", manifest, "https://example.test/", "fr"));
+});
 
 test("complete ASCII templates round-trip precision, curves, module settings and Unicode metadata", () => {
   const model = structuredClone(template);

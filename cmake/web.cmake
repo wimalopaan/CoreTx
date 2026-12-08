@@ -10,11 +10,15 @@ if(CORETX_BOARD STREQUAL "I6S")
 else()
     set(web_profile i6x)
 endif()
+set(web_base "coretx-${web_profile}")
+if(TRANSLATION STREQUAL "EN")
+    string(APPEND web_base "-en")
+endif()
 add_executable(coretx_web platform/web/simulator.cpp)
 target_compile_definitions(coretx_web PRIVATE CORETX_WEB_INPUT_HELP=1)
 target_link_libraries(coretx_web PRIVATE coretx coretx_stm32f072_cmsis)
 set_target_properties(coretx_web PROPERTIES
-    OUTPUT_NAME "coretx-${web_profile}" SUFFIX ".js" CXX_SCAN_FOR_MODULES OFF)
+    OUTPUT_NAME "${web_base}" SUFFIX ".js" CXX_SCAN_FOR_MODULES OFF)
 target_link_options(coretx_web PRIVATE
     -sMODULARIZE=1
     -sEXPORT_ES6=1
@@ -30,10 +34,10 @@ set_property(TARGET coretx_web APPEND PROPERTY LINK_DEPENDS
     "${PROJECT_SOURCE_DIR}/platform/web/simulator.js")
 add_custom_command(TARGET coretx_web POST_BUILD
     COMMAND "${CMAKE_COMMAND}"
-        "-DCORETX_WEB_BASE=${CMAKE_CURRENT_BINARY_DIR}/coretx-${web_profile}"
+        "-DCORETX_WEB_BASE=${CMAKE_CURRENT_BINARY_DIR}/${web_base}"
         "-DCORETX_WEB_UI=${PROJECT_SOURCE_DIR}/platform/web/simulator.js"
         -P "${PROJECT_SOURCE_DIR}/cmake/web_manifest.cmake"
-    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/coretx-${web_profile}.json"
+    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/${web_base}.json"
     VERBATIM)
 foreach(asset index.html simulator.js simulator.css logo.png)
     configure_file("${PROJECT_SOURCE_DIR}/platform/web/${asset}"

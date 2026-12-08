@@ -42,6 +42,26 @@ The linker enforces 128 KiB flash, 16 KiB SRAM and a reserved 2 KiB stack;
 optional features must still fit these limits.
 The source firmware version is set in `coretx/version.hpp`.
 
+The `memory-report` target compares both boards with USB CDC and Raw Serial,
+each in English and German:
+
+[source,shell]
+----
+cmake --preset i6x
+cmake --build --preset i6x --target memory-report
+----
+
+It builds separate `MinSizeRel` firmware configurations under
+`build-i6x/memory-report-builds/`, without modifying the normal firmware builds.
+The comparison uses its own default feature configuration, not the invoking
+build's optional feature settings. USB and Raw Serial are mutually exclusive.
+The final summary shows flash, static RAM, reserved stack and remaining RAM in
+bytes; it is printed on every invocation, even if no recompilation is needed.
+Detailed `*-resource-report.txt` files include compiler-reported stack frames.
+Remaining RAM is not a measurement of worst-case runtime stack usage.
+The target is also available from other configured build directories; it needs
+Ninja, Python and the same C++26 ARM GCC toolchain as a firmware build.
+
 Only build one language when desired:
 
 [source,shell]
@@ -387,26 +407,39 @@ transmitter firmware and storage formats do not change.
 
 === Building and running
 
-Build both profiles with Emscripten 7.x, CMake >= 3.30 and Ninja, then serve them
+Build both profiles in both languages with Emscripten 7.x, CMake >= 3.30 and Ninja, then serve them
 together over HTTP (not `file://`). These commands use Bash:
 
 [source,shell]
 ----
 for profile in i6x i6s; do
-  emcmake cmake -S . -B "build-web-$profile" -G Ninja \
-    -DCORETX_WEB=ON -DCORETX_BOARD="${profile^^}" \
-    -DTRANSLATION=DE -DCMAKE_BUILD_TYPE=Release
-  cmake --build "build-web-$profile" --parallel 2
+  for language in DE EN; do
+    directory="build-web-$profile"
+    if [ "$language" = EN ]; then directory="$directory-en"; fi
+    emcmake cmake -S . -B "$directory" -G Ninja \
+      -DCORETX_WEB=ON -DCORETX_BOARD="${profile^^}" \
+      -DTRANSLATION="$language" -DCMAKE_BUILD_TYPE=Release
+    cmake --build "$directory" --parallel 2
+  done
 done
 mkdir -p build-web-site
 cp platform/web/{index.html,simulator.js,simulator.css,logo.png} build-web-site/
 cp build-web-i6x/coretx-i6x.{js,wasm,json} build-web-i6s/coretx-i6s.{js,wasm,json} build-web-site/
+cp build-web-i6x-en/coretx-i6x-en.{js,wasm,json} build-web-i6s-en/coretx-i6s-en.{js,wasm,json} build-web-site/
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build-web-site
 ----
 
 Open `http://127.0.0.1:8080`. Activate the Emscripten environment first if necessary;
 some distributions install its tools in `/usr/lib/emscripten` without updating
 `PATH`. This build does not require SDL3.
+
+The *Language* selector switches the entire website and native transmitter LCD
+between German and English. The browser remembers this choice for both profiles.
+Switching reloads the matching firmware without changing saved EEPROM data.
+Turn RF off, finish LCD edits and apply or discard model drafts first; staged imports and
+storage warnings must also be resolved. Gamepad and CRSF connections are stopped
+and require explicit reactivation. User model names and template contents are
+not translated.
 
 Each profile automatically saves its native 16-KiB EEPROM image locally after
 edits and writes finish, including models, calibration and radio settings.
@@ -421,7 +454,7 @@ firmware BINs or the old SDL simulator's 1-/2-KiB state files. EEPROM downloads
 are *not flashable firmware*. Always calibrate real hardware separately; do not
 reuse virtual calibration values on a physical transmitter without verification.
 
-The `Browser simulator` Action builds/tests both profiles on pushes/PRs and
+The `Browser simulator` Action builds/tests both profiles in both languages on pushes/PRs and
 uploads a website artifact. Version tags (`v...`) and manual runs additionally
 deploy to GitHub Pages. The same version tags build the firmware and attach
 `coretx-browser-simulator.zip` to the shared GitHub release. Extract the ZIP and
@@ -432,7 +465,7 @@ in the `github-pages` environment if required.
 After deployment, https://wimalopaan.github.io/CoreTx/[open the simulator on GitHub Pages].
 
 CTest includes the native engine tests. Run `node --test tests/web_controls_test.mjs`
-and `node tests/web_wasm_test.mjs build-web-i6x build-web-i6s` for the frontend
+and `node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en` for the frontend
 helpers and compiled modules. CI additionally exercises the actual website
 using Playwright/Chromium.
 

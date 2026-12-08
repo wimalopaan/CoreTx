@@ -35,39 +35,46 @@ inline const char *validation_message(const Status &status) {
     case ErrorCode::none:
         return "";
     case ErrorCode::logical_cycle:
-        return "Zyklus in den logischen Schaltern.";
+        return translate("Zyklus in den logischen Schaltern.", "Cycle in logical switches.");
     case ErrorCode::logical_settings:
-        return "Ungueltige Operanden eines logischen Schalters.";
+        return translate("Ungueltige Operanden eines logischen Schalters.",
+                         "Invalid logical switch operands.");
     case ErrorCode::condition:
-        return "Ungueltige Schaltbedingung.";
+        return translate("Ungueltige Schaltbedingung.", "Invalid switch condition.");
     case ErrorCode::source:
-        return "Ungueltige Quelle.";
+        return translate("Ungueltige Quelle.", "Invalid source.");
     case ErrorCode::output_settings:
-        return "Minimum darf Maximum nicht ueberschreiten.";
+        return translate("Minimum darf Maximum nicht ueberschreiten.",
+                         "Minimum must not exceed maximum.");
     case ErrorCode::input_settings:
-        return "Ungueltige Eingangseinstellungen.";
+        return translate("Ungueltige Eingangseinstellungen.", "Invalid input settings.");
     case ErrorCode::mix_settings:
-        return "Ungueltige Mischereinstellungen.";
+        return translate("Ungueltige Mischereinstellungen.", "Invalid mixer settings.");
     case ErrorCode::line_order:
-        return "Zeilen muessen nach ihrem Ziel gruppiert bleiben.";
+        return translate("Zeilen muessen nach ihrem Ziel gruppiert bleiben.",
+                         "Lines must remain grouped by destination.");
     case ErrorCode::destination:
-        return "Ungueltiges Ziel.";
+        return translate("Ungueltiges Ziel.", "Invalid destination.");
     case ErrorCode::curve_settings:
-        return "Ungueltige Kurvenpunkte.";
+        return translate("Ungueltige Kurvenpunkte.", "Invalid curve points.");
     case ErrorCode::tank_settings:
-        return "Ungueltige Kettenmischer-Einstellungen.";
+        return translate("Ungueltige Kettenmischer-Einstellungen.", "Invalid tank mixer settings.");
     case ErrorCode::tank_conflict:
-        return "Kettenmischer-Kanal durch manuellen Mischer belegt.";
+        return translate("Kettenmischer-Kanal durch manuellen Mischer belegt.",
+                         "Tank mixer channel is occupied by a manual mixer.");
     case ErrorCode::tank_unavailable:
-        return "Kettenmischer-Modul ist nicht verfuegbar.";
+        return translate("Kettenmischer-Modul ist nicht verfuegbar.",
+                         "Tank mixer module is unavailable.");
     case ErrorCode::capacity:
-        return "Zu viele Mischerzeilen einschliesslich Modulzeilen.";
+        return translate("Zu viele Mischerzeilen einschliesslich Modulzeilen.",
+                         "Too many mixer lines including module lines.");
     case ErrorCode::multiswitch_settings:
-        return "Ungueltige MultiSwitch-Einstellungen.";
+        return translate("Ungueltige MultiSwitch-Einstellungen.", "Invalid MultiSwitch settings.");
     case ErrorCode::multiswitch_duplicate:
-        return "MultiSwitch-Ausgang ist mehrfach belegt.";
+        return translate("MultiSwitch-Ausgang ist mehrfach belegt.",
+                         "MultiSwitch output is assigned more than once.");
     default:
-        return error_message(status.code);
+        return localize_error(error_message(status.code));
     }
 }
 
@@ -106,10 +113,12 @@ class ModelEditor {
     template <typename App> int begin(const App &app) {
         error_.clear();
         if (active_)
-            return fail("Es ist bereits ein Modell-Entwurf offen.");
+            return fail(translate("Es ist bereits ein Modell-Entwurf offen.",
+                                  "A model draft is already open."));
         if (!app.model_editor_ready() || !capture(app, baseline_))
-            return fail(
-                "HF ausschalten und offene LCD-Eingaben oder Speichervorgaenge abschliessen.");
+            return fail(translate(
+                "HF ausschalten und offene LCD-Eingaben oder Speichervorgaenge abschliessen.",
+                "Turn RF off and finish pending LCD edits or storage operations."));
         draft_ = app.models().data().model;
         input_setup_ = app.diagnostics().input_setup();
         active_ = true;
@@ -121,7 +130,8 @@ class ModelEditor {
     int discard(const std::uint32_t token) {
         error_.clear();
         if (!active_ || token != token_)
-            return fail("Der Modell-Entwurf wurde gewechselt.");
+            return fail(
+                translate("Der Modell-Entwurf wurde gewechselt.", "The model draft changed."));
         active_ = false;
         advance_token();
         return 0;
@@ -134,18 +144,22 @@ class ModelEditor {
         if (!editable(app, token))
             return -1;
         if (!std::isfinite(value) || std::trunc(value) != value || value < -10000 || value > 10000)
-            return fail("Bitte einen gueltigen ganzzahligen Wert eingeben.");
+            return fail(translate("Bitte einen gueltigen ganzzahligen Wert eingeben.",
+                                  "Please enter a valid integer."));
         if (!valid_cell(draft_, section, row, column) || managed(draft_, section, row))
-            return fail("Dieses Feld ist schreibgeschuetzt oder nicht vorhanden.");
+            return fail(translate("Dieses Feld ist schreibgeschuetzt oder nicht vorhanden.",
+                                  "This field is read-only or does not exist."));
         auto candidate = draft_;
         const auto field = metadata(app.diagnostics(), candidate, section, row, column);
         if (field.id == 0)
-            return fail("Dieses Feld ist fuer diese Funktion nicht verwendbar.");
+            return fail(translate("Dieses Feld ist fuer diese Funktion nicht verwendbar.",
+                                  "This field is not available for this function."));
         const auto integer = static_cast<int>(value);
         if (integer == field.value)
             return 0;
         if (!field.accepts(integer))
-            return fail("Wert oder Auswahl liegt ausserhalb des erlaubten Bereichs.");
+            return fail(translate("Wert oder Auswahl liegt ausserhalb des erlaubten Bereichs.",
+                                  "Value or selection is outside the allowed range."));
         if (section == 3)
             set_logical(candidate, row, column, integer);
         else {
@@ -167,9 +181,10 @@ class ModelEditor {
             return -1;
         if (section < 0 || section > 1 || action < 0 || action > 4 || row < 0 ||
             static_cast<std::size_t>(row) >= std::max<std::size_t>(1, count(draft_, section)))
-            return fail("Ungueltige Zeilenaktion.");
+            return fail(translate("Ungueltige Zeilenaktion.", "Invalid line action."));
         if (action != 0 && managed(draft_, section, row))
-            return fail("Kettenmischer-Zeilen sind schreibgeschuetzt.");
+            return fail(translate("Kettenmischer-Zeilen sind schreibgeschuetzt.",
+                                  "Tank mixer lines are read-only."));
         auto candidate = draft_;
         const auto operation = static_cast<ui::LineAction>(action);
         const auto selected = static_cast<std::size_t>(row);
@@ -194,9 +209,12 @@ class ModelEditor {
         data.model = draft_;
         firmware::models::Record record{};
         if (!firmware::models::encode(data, app.models().active(), true, 0, record))
-            return fail("Modell konnte nicht kodiert werden.");
+            return fail(
+                translate("Modell konnte nicht kodiert werden.", "Could not encode model."));
         if (record != baseline_ && !app.import_editor_model(record))
-            return fail("Modell konnte nicht gespeichert werden. Nativen Fehlerstatus pruefen.");
+            return fail(
+                translate("Modell konnte nicht gespeichert werden. Nativen Fehlerstatus pruefen.",
+                          "Could not save model. Check native error status."));
         active_ = false;
         advance_token();
         return 0;
@@ -206,12 +224,14 @@ class ModelEditor {
     int export_template(const App &app, const std::span<std::int32_t> values) {
         error_.clear();
         if (!app.models().loaded())
-            return fail("Modell ist noch nicht geladen.");
+            return fail(translate("Modell ist noch nicht geladen.", "Model has not loaded yet."));
         const auto &model = active_ ? draft_ : app.models().data().model;
         if (const auto status = validate(model); !status)
             return fail(editor_detail::validation_message(status));
         const auto size = model_template::encode(model, values);
-        return size ? static_cast<int>(size) : fail("Template konnte nicht exportiert werden.");
+        return size ? static_cast<int>(size)
+                    : fail(translate("Template konnte nicht exportiert werden.",
+                                     "Could not export template."));
     }
 
     template <typename App>
@@ -220,18 +240,22 @@ class ModelEditor {
         error_.clear();
         common(app);
         if (token != token_ || stamp != stamp_)
-            return fail("Modell oder Entwurf wurde waehrend des Ladens geaendert. Erneut laden.");
+            return fail(
+                translate("Modell oder Entwurf wurde waehrend des Ladens geaendert. Erneut laden.",
+                          "Model or draft changed while loading. Load again."));
         if (active_) {
             if (!editable(app, token))
                 return -1;
         } else if (!app.model_editor_ready())
-            return fail(
-                "HF ausschalten und offene LCD-Eingaben oder Speichervorgaenge abschliessen.");
+            return fail(translate(
+                "HF ausschalten und offene LCD-Eingaben oder Speichervorgaenge abschliessen.",
+                "Turn RF off and finish pending LCD edits or storage operations."));
         Model candidate{};
         if (const auto error = model_template::decode(values, candidate))
             return fail(error);
         if (!coretx::detail::valid_tank(candidate.tank))
-            return fail("Ungueltige Kettenmischer-Einstellungen.");
+            return fail(translate("Ungueltige Kettenmischer-Einstellungen.",
+                                  "Invalid tank mixer settings."));
         Status status{};
         if (candidate.tank.enabled) {
 #if CORETX_MODUL_TANKMIX
@@ -247,11 +271,12 @@ class ModelEditor {
         if (!status) {
             error_ = editor_detail::validation_message(status);
             const auto section = editor_detail::error_section(status);
-            constexpr std::array names{"Inputs", "Mischer", "Outputs", "Logische Schalter"};
+            constexpr std::array names{"Inputs", translate("Mischer", "Mixers"), "Outputs",
+                                       translate("Logische Schalter", "Logical switches")};
             error_ += " ";
-            error_ +=
-                section < 0 ? "Modelleinstellungen" : names[static_cast<std::size_t>(section)];
-            error_ += ", Zeile " + std::to_string(status.index + 1) + ".";
+            error_ += section < 0 ? translate("Modelleinstellungen", "Model settings")
+                                  : names[static_cast<std::size_t>(section)];
+            error_ += translate(", Zeile ", ", row ") + std::to_string(status.index + 1) + ".";
             return -1;
         }
         if (const auto error = template_availability(app.diagnostics(), candidate);
@@ -263,10 +288,12 @@ class ModelEditor {
         data.model = candidate;
         Record record{};
         if (!firmware::models::encode(data, app.models().active(), true, 0, record))
-            return fail("Template passt nicht in das native Modellformat.");
+            return fail(translate("Template passt nicht in das native Modellformat.",
+                                  "Template does not fit the native model format."));
         if (!active_) {
             if (!capture(app, baseline_))
-                return fail("Aktuelles Modell konnte nicht gelesen werden.");
+                return fail(translate("Aktuelles Modell konnte nicht gelesen werden.",
+                                      "Could not read the current model."));
             input_setup_ = app.diagnostics().input_setup();
         }
         draft_ = candidate;
@@ -383,8 +410,10 @@ class ModelEditor {
         const auto choices = editor_detail::model_switch_choices(diagnostics, model);
         if constexpr (!firmware::board::trim_buttons)
             if (model.trim_switches != 0)
-                return "Template verwendet Trimmschalter, die dieses Senderprofil nicht "
-                       "unterstuetzt.";
+                return translate(
+                    "Template verwendet Trimmschalter, die dieses Senderprofil nicht "
+                    "unterstuetzt.",
+                    "Template uses trim switches unsupported by this transmitter profile.");
         const auto condition_available = [&](Condition condition) {
             if (!condition.enabled)
                 return true;
@@ -407,13 +436,17 @@ class ModelEditor {
         const auto lines_available = [&](const auto &lines, const std::string_view name) {
             for (std::size_t i = 0; i < lines.size(); ++i)
                 if (!source_available(lines[i].source) || !condition_available(lines[i].condition))
-                    return std::string{name} + ", Zeile " + std::to_string(i + 1) +
-                           ": Quelle oder Schalterposition ist im Eingangssetup nicht verfuegbar.";
+                    return std::string{name} + translate(", Zeile ", ", row ") +
+                           std::to_string(i + 1) +
+                           translate(": Quelle oder Schalterposition ist im Eingangssetup nicht "
+                                     "verfuegbar.",
+                                     ": Source or switch position is unavailable in input setup.");
             return std::string{};
         };
         if (auto error = lines_available(model.inputs, "Inputs"); !error.empty())
             return error;
-        if (auto error = lines_available(model.mixes, "Mischer"); !error.empty())
+        if (auto error = lines_available(model.mixes, translate("Mischer", "Mixers"));
+            !error.empty())
             return error;
         for (std::size_t i = 0; i < logical_switch_count; ++i) {
             const auto &line = model.logical_switches[i];
@@ -431,19 +464,25 @@ class ModelEditor {
                                                                       static_cast<std::uint8_t>(
                                                                           line.a - analog_count)});
             if (!available)
-                return "Logischer Schalter L" + std::to_string(i + 1) +
-                       ": Operand ist im Eingangssetup nicht verfuegbar.";
+                return translate("Logischer Schalter L", "Logical switch L") +
+                       std::to_string(i + 1) +
+                       translate(": Operand ist im Eingangssetup nicht verfuegbar.",
+                                 ": Operand is unavailable in input setup.");
         }
         if (!firmware::features::multiswitch && multiswitch::available(model) != 0)
-            return "Template benoetigt das MultiSwitch-Modul.";
+            return translate("Template benoetigt das MultiSwitch-Modul.",
+                             "Template requires the MultiSwitch module.");
         if (!firmware::features::crsf && model.crsf_dashboard)
-            return "Template benoetigt CRSF fuer das Dashboard.";
+            return translate("Template benoetigt CRSF fuer das Dashboard.",
+                             "Template requires CRSF for the dashboard.");
         for (std::size_t page = 0; page < multiswitch_page_count; ++page)
             if (multiswitch::enabled(model.multiswitch[page]))
                 for (std::size_t button = 0; button < multiswitch_function_count; ++button)
                     if (!condition_available(model.multiswitch[page].controls[button].condition()))
-                        return "MultiSwitch " + std::to_string(page + 1) + ", Taste " +
-                               std::to_string(button + 1) + ": Schalterposition nicht verfuegbar.";
+                        return "MultiSwitch " + std::to_string(page + 1) +
+                               translate(", Taste ", ", button ") + std::to_string(button + 1) +
+                               translate(": Schalterposition nicht verfuegbar.",
+                                         ": Switch position unavailable.");
         return {};
     }
 
@@ -477,16 +516,21 @@ class ModelEditor {
     }
     template <typename App> bool editable(const App &app, const std::uint32_t token) {
         if (!active_ || token != token_) {
-            fail("Der Modell-Entwurf oder seine Zeilen wurden gewechselt.");
+            fail(translate("Der Modell-Entwurf oder seine Zeilen wurden gewechselt.",
+                           "The model draft or its lines changed."));
             return false;
         }
         if (!app.model_editor_ready()) {
-            fail("HF ausschalten und offene LCD-Eingaben oder Speichervorgaenge abschliessen.");
+            fail(translate(
+                "HF ausschalten und offene LCD-Eingaben oder Speichervorgaenge abschliessen.",
+                "Turn RF off and finish pending LCD edits or storage operations."));
             return false;
         }
         if (conflict(app)) {
-            fail("Modell oder Eingangssetup wurde ausserhalb des Editors geaendert. Entwurf "
-                 "verwerfen und neu laden.");
+            fail(translate(
+                "Modell oder Eingangssetup wurde ausserhalb des Editors geaendert. Entwurf "
+                "verwerfen und neu laden.",
+                "Model or input setup changed outside the editor. Discard the draft and reload."));
             return false;
         }
         return true;
@@ -503,7 +547,7 @@ class ModelEditor {
         preview_ = {{ErrorCode::control_value, Stage::controls, 0}, {}};
     }
     int fail(const char *error) {
-        error_ = error;
+        error_ = localize_error(error);
         return -1;
     }
 
@@ -529,12 +573,13 @@ class ModelEditor {
             if (field.kind == ui::InputKind::choice &&
                 std::none_of(field.options.begin(), field.options.end(),
                              [&](const auto &option) { return option.value == field.value; })) {
-                std::string label = "Gespeichert (inaktiv): " + std::to_string(field.value);
+                std::string label = translate("Gespeichert (inaktiv): ", "Stored (inactive): ") +
+                                    std::to_string(field.value);
                 if (column == 0)
                     label = ui::detail::source_name(
                                 ui::detail::select_source(static_cast<int>(field.value), false),
                                 &firmware::switch_names) +
-                            " (inaktiv)";
+                            translate(" (inaktiv)", " (inactive)");
                 field.options.push_back({field.value, label});
             }
             return field;
@@ -592,7 +637,8 @@ class ModelEditor {
         if (field.kind == ui::InputKind::choice &&
             std::none_of(field.options.begin(), field.options.end(),
                          [&](const auto &option) { return option.value == field.value; }))
-            field.options.push_back({field.value, "Gespeichert (inaktiv)"});
+            field.options.push_back(
+                {field.value, translate("Gespeichert (inaktiv)", "Stored (inactive)")});
         return field;
     }
     static void set_logical(Model &model, const int row, const int column, const int value) {
