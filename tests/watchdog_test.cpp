@@ -11,8 +11,7 @@
 namespace {
 
 namespace fw = coretx::firmware;
-namespace reg = fw::watchdog_registers;
-namespace chip = fw::stm32f072::registers;
+namespace chip = fw::stm32f072;
 using Error = fw::WatchdogError;
 using namespace coretx::literals;
 
@@ -47,10 +46,10 @@ struct Registers {
     }
 
     constexpr void reset(const std::uint32_t flags) {
-        cell(reg::reset_flags) = flags;
-        cell(reg::power_control) = 0;
-        cell(chip::rcc_apb1enr) = 0;
-        cell(reg::window) = IWDG_WINR_WIN;
+        cell(chip::Rcc::csr) = flags;
+        cell(chip::Pwr::cr) = 0;
+        cell(chip::Rcc::apb1enr) = 0;
+        cell(chip::Iwdg::winr) = IWDG_WINR_WIN;
         started = false;
         unlocked = false;
         pending = 0;
@@ -58,7 +57,7 @@ struct Registers {
     }
 
     constexpr std::uint32_t read(const std::uintptr_t address) {
-        if (address == reg::status) {
+        if (address == chip::Iwdg::sr) {
             if (blocked || (pending != 0)) {
                 if (pending != 0)
                     --pending;
@@ -70,10 +69,10 @@ struct Registers {
     }
 
     constexpr void write(const std::uintptr_t address, const std::uint32_t value) {
-        if (address == reg::key) {
+        if (address == chip::Iwdg::kr) {
             if (value == 0xCCCC) {
                 started = true;
-                cell(reg::reset_flags) |= RCC_CSR_LSION | RCC_CSR_LSIRDY;
+                cell(chip::Rcc::csr) |= RCC_CSR_LSION | RCC_CSR_LSIRDY;
             } else if (value == 0xAAAA) {
                 ++feeds;
                 early_feed |= blocked || (pending != 0);
@@ -82,20 +81,21 @@ struct Registers {
             }
             return;
         }
-        if ((address == reg::prescaler) || (address == reg::reload) || (address == reg::window)) {
+        if ((address == chip::Iwdg::pr) || (address == chip::Iwdg::rlr) ||
+            (address == chip::Iwdg::winr)) {
             if (!unlocked)
                 return;
             pending = 1;
         }
-        if ((address == reg::power_control) && deny_backup)
+        if ((address == chip::Pwr::cr) && deny_backup)
             return;
-        if ((address == reg::backup_magic) || (address == reg::backup_count) ||
-            (address == reg::backup_fault) || (address == reg::backup_fault_magic)) {
-            if (corrupt_backup || ((cell(chip::rcc_apb1enr) & RCC_APB1ENR_PWREN) == 0) ||
-                ((cell(reg::power_control) & PWR_CR_DBP) == 0))
+        if ((address == chip::Rtc::bkp0r) || (address == chip::Rtc::bkp1r) ||
+            (address == chip::Rtc::bkp2r) || (address == chip::Rtc::bkp3r)) {
+            if (corrupt_backup || ((cell(chip::Rcc::apb1enr) & RCC_APB1ENR_PWREN) == 0) ||
+                ((cell(chip::Pwr::cr) & PWR_CR_DBP) == 0))
                 return;
         }
-        cell(address) = (address == reg::reset_flags) && ((value & RCC_CSR_RMVF) != 0)
+        cell(address) = (address == chip::Rcc::csr) && ((value & RCC_CSR_RMVF) != 0)
                             ? value & 0x00FF'FFFFU
                             : value;
     }
@@ -114,11 +114,11 @@ bool reset_history() {
     using Driver = fw::Watchdog<Test::Io>;
     Test::reset_registers();
     auto &io = Test::registers;
-    io.cell(reg::backup_count) = 99;
+    io.cell(chip::Rtc::bkp1r) = 99;
     if ((Driver::initialize() != Error::none) || (Driver::resets() != 0) ||
-        ((io.cell(reg::reset_flags) & RCC_CSR_PORRSTF) != 0) ||
-        ((io.cell(reg::reset_flags) & RCC_CSR_LSION) == 0) ||
-        ((io.cell(reg::power_control) & PWR_CR_DBP) != 0))
+        ((io.cell(chip::Rcc::csr) & RCC_CSR_PORRSTF) != 0) ||
+        ((io.cell(chip::Rcc::csr) & RCC_CSR_LSION) == 0) ||
+        ((io.cell(chip::Pwr::cr) & PWR_CR_DBP) != 0))
         return false;
     unsigned expected{};
     for (const auto cause : std::array<std::uint32_t, 4>{RCC_CSR_IWDGRSTF, RCC_CSR_IWDGRSTF,
@@ -129,7 +129,7 @@ bool reset_history() {
         if ((Driver::initialize() != Error::none) || (Driver::resets() != expected))
             return false;
     }
-    io.cell(reg::backup_count) = 0xFFFF'FFFFU;
+    io.cell(chip::Rtc::bkp1r) = 0xFFFF'FFFFU;
     io.reset(RCC_CSR_IWDGRSTF);
     if ((Driver::initialize() != Error::none) || (Driver::resets() != 0xFFFF'FFFFU))
         return false;
@@ -145,13 +145,13 @@ bool startup_and_refresh() {
         Test::reset_registers();
         auto &io = Test::registers;
         if ((Driver::initialize() != Error::none) || !io.started || io.early_feed ||
-            (io.cell(reg::prescaler) != IWDG_PR_PR_2) ||
-            (io.cell(reg::reload) != State::startup_reload) ||
-            ((io.cell(chip::dbg_apb1fz) & DBGMCU_APB1_FZ_DBG_IWDG_STOP) == 0))
+            (io.cell(chip::Iwdg::pr) != IWDG_PR_PR_2) ||
+            (io.cell(chip::Iwdg::rlr) != State::startup_reload) ||
+            ((io.cell(chip::DbgMcu::apb1fz) & DBGMCU_APB1_FZ_DBG_IWDG_STOP) == 0))
             return false;
         const coretx::TimestampUs now{raw};
         if ((Driver::start_runtime(now) != Error::none) ||
-            (io.cell(reg::reload) != State::runtime_reload))
+            (io.cell(chip::Iwdg::rlr) != State::runtime_reload))
             return false;
         const auto initial_feeds = io.feeds;
         if ((Driver::service(now + 49'999_us) != Error::none) || (io.feeds != initial_feeds))
@@ -180,7 +180,7 @@ bool fault_history() {
     Driver::record_failure(3);
     io.reset(RCC_CSR_IWDGRSTF);
     if ((Driver::initialize() != Error::none) || (Driver::last_fault() != 0x0301) ||
-        (io.cell(reg::backup_fault) != 0) || ((io.cell(reg::power_control) & PWR_CR_DBP) != 0))
+        (io.cell(chip::Rtc::bkp2r) != 0) || ((io.cell(chip::Pwr::cr) & PWR_CR_DBP) != 0))
         return false;
     Driver::mark(2);
     Driver::mark(0);
@@ -191,8 +191,8 @@ bool fault_history() {
     io.reset(RCC_CSR_PORRSTF);
     if ((Driver::initialize() != Error::none) || (Driver::last_fault() != 0))
         return false;
-    io.cell(reg::backup_fault_magic) = 0;
-    io.cell(reg::backup_fault) = 0xFFFFFFFFU;
+    io.cell(chip::Rtc::bkp3r) = 0;
+    io.cell(chip::Rtc::bkp2r) = 0xFFFFFFFFU;
     io.reset(RCC_CSR_IWDGRSTF);
     if ((Driver::initialize() != Error::none) || (Driver::last_fault() != 0))
         return false;
@@ -225,7 +225,7 @@ bool errors_stop_feeding() {
                                           : Error::none;
         if (initialized != expected)
             return false;
-        if ((io.cell(reg::power_control) & PWR_CR_DBP) != 0)
+        if ((io.cell(chip::Pwr::cr) & PWR_CR_DBP) != 0)
             return false;
         if (kind == 3) {
             io.blocked = true;
@@ -246,11 +246,11 @@ bool backup_and_window() {
     Test::reset_registers();
     auto &io = Test::registers;
     io.reset(RCC_CSR_IWDGRSTF);
-    io.cell(reg::power_control) = PWR_CR_DBP;
-    io.cell(reg::window) = 1;
+    io.cell(chip::Pwr::cr) = PWR_CR_DBP;
+    io.cell(chip::Iwdg::winr) = 1;
     if ((Driver::initialize() != Error::none) || (Driver::resets() != 1) ||
-        ((io.cell(reg::power_control) & PWR_CR_DBP) == 0) ||
-        (io.cell(reg::window) != IWDG_WINR_WIN) || io.early_feed)
+        ((io.cell(chip::Pwr::cr) & PWR_CR_DBP) == 0) ||
+        (io.cell(chip::Iwdg::winr) != IWDG_WINR_WIN) || io.early_feed)
         return false;
     const auto feeds = io.feeds;
     return (Driver::service(coretx::TimestampUs{1'000'000}) == Error::not_initialized) &&

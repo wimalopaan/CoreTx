@@ -14,11 +14,6 @@ template <typename Io, typename Assignment>
 class EepromState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
     using Bus = ProbeState<Io, Assignment>;
     using Registers = stm32f072::I2cTraits<Assignment::storage.peripheral>;
-    using Registers::cr2;
-    using Registers::icr;
-    using Registers::isr;
-    using Registers::rxdr;
-    using Registers::txdr;
 
   public:
     inline static constexpr std::size_t capacity = 16'384;
@@ -66,7 +61,7 @@ class EepromState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
             started_ = now;
             stage_ = Stage::idle;
         }
-        const auto status = Io::read(isr);
+        const auto status = Io::read(Registers::isr);
         if ((status & (I2C_ISR_BERR | I2C_ISR_ARLO | I2C_ISR_OVR)) != 0) {
             fail((status & I2C_ISR_BERR) != 0   ? I2cError::bus
                  : (status & I2C_ISR_ARLO) != 0 ? I2cError::arbitration
@@ -90,11 +85,12 @@ class EepromState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
         switch (stage_) {
         case Stage::idle:
             if ((status & I2C_ISR_BUSY) == 0) {
-                Io::write(icr, I2C_ICR_STOPCF | I2C_ICR_NACKCF);
+                Io::write(Registers::icr, I2C_ICR_STOPCF | I2C_ICR_NACKCF);
                 const auto count = writing_ ? output_.size() + 2U : 2U;
-                Io::write(cr2, (std::uint32_t{device_} << 1U) |
-                                   (static_cast<std::uint32_t>(count) << I2C_CR2_NBYTES_Pos) |
-                                   I2C_CR2_START | (writing_ ? I2C_CR2_AUTOEND : 0U));
+                Io::write(Registers::cr2,
+                          (std::uint32_t{device_} << 1U) |
+                              (static_cast<std::uint32_t>(count) << I2C_CR2_NBYTES_Pos) |
+                              I2C_CR2_START | (writing_ ? I2C_CR2_AUTOEND : 0U));
                 stage_ = Stage::address_high;
                 started_ = now;
             }
@@ -103,14 +99,14 @@ class EepromState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
         case Stage::address_low:
             if ((status & I2C_ISR_TXIS) != 0) {
                 const bool high = stage_ == Stage::address_high;
-                Io::write(txdr, high ? address_ >> 8U : address_ & 0xFFU);
+                Io::write(Registers::txdr, high ? address_ >> 8U : address_ & 0xFFU);
                 stage_ = high ? Stage::address_low : writing_ ? Stage::transmit : Stage::restart;
                 started_ = now;
             }
             break;
         case Stage::restart:
             if ((status & I2C_ISR_TC) != 0) {
-                Io::write(cr2,
+                Io::write(Registers::cr2,
                           (std::uint32_t{device_} << 1U) |
                               (static_cast<std::uint32_t>(input_.size()) << I2C_CR2_NBYTES_Pos) |
                               I2C_CR2_RD_WRN | I2C_CR2_AUTOEND | I2C_CR2_START);
@@ -120,7 +116,7 @@ class EepromState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
             break;
         case Stage::transmit:
             if ((status & I2C_ISR_TXIS) != 0) {
-                Io::write(txdr, output_[position_++]);
+                Io::write(Registers::txdr, output_[position_++]);
                 started_ = now;
                 if (position_ == output_.size()) {
                     stage_ = Stage::stop;
@@ -129,7 +125,7 @@ class EepromState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
             break;
         case Stage::receive:
             if ((status & I2C_ISR_RXNE) != 0) {
-                input_[position_++] = static_cast<std::uint8_t>(Io::read(rxdr));
+                input_[position_++] = static_cast<std::uint8_t>(Io::read(Registers::rxdr));
                 started_ = now;
                 if (position_ == input_.size()) {
                     stage_ = Stage::stop;
@@ -138,7 +134,7 @@ class EepromState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
             break;
         case Stage::stop:
             if ((status & I2C_ISR_STOPF) != 0) {
-                Io::write(icr, I2C_ICR_STOPCF);
+                Io::write(Registers::icr, I2C_ICR_STOPCF);
                 if (writing_) {
                     write_finished_ = now;
                     started_ = now;
@@ -150,8 +146,9 @@ class EepromState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
             break;
         case Stage::write_wait:
             if (((now - started_) >= 500_us) && ((status & I2C_ISR_BUSY) == 0)) {
-                Io::write(icr, I2C_ICR_STOPCF | I2C_ICR_NACKCF);
-                Io::write(cr2, (std::uint32_t{device_} << 1U) | I2C_CR2_AUTOEND | I2C_CR2_START);
+                Io::write(Registers::icr, I2C_ICR_STOPCF | I2C_ICR_NACKCF);
+                Io::write(Registers::cr2,
+                          (std::uint32_t{device_} << 1U) | I2C_CR2_AUTOEND | I2C_CR2_START);
                 nack_ = false;
                 stage_ = Stage::poll_stop;
             }
@@ -159,7 +156,7 @@ class EepromState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
         case Stage::poll_stop:
             nack_ = nack_ || ((status & I2C_ISR_NACKF) != 0);
             if ((status & I2C_ISR_STOPF) != 0) {
-                Io::write(icr, I2C_ICR_STOPCF | I2C_ICR_NACKCF);
+                Io::write(Registers::icr, I2C_ICR_STOPCF | I2C_ICR_NACKCF);
                 stage_ = nack_ ? Stage::write_wait : Stage::complete;
                 started_ = now;
             }
@@ -221,7 +218,7 @@ class EepromState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
     constexpr void fail(const I2cError error) noexcept {
 #ifdef CORETX_I6S_TOUCH_TRACE
         trace_stage_ = stage_;
-        trace_status_ = Io::read(isr);
+        trace_status_ = Io::read(Registers::isr);
 #endif
         Bus::reset();
         Io::write(Registers::cr1, 0);

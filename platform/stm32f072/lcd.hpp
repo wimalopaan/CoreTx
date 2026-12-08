@@ -16,12 +16,12 @@ namespace detail {
 template <typename Io, typename Assignment> class LcdState {
   public:
     [[nodiscard]] constexpr LcdError initialize() noexcept {
-        using namespace stm32f072::registers;
         *this = {};
-        Io::write(rcc_ahbenr, Io::read(rcc_ahbenr) | gpio_clock({Assignment::lcd.data_port, 0}) |
-                                  gpio_clocks(std::array{rs, reset, rw, select, enable, backlight,
-                                                         brightness}));
-        (void)Io::read(rcc_ahbenr);
+        Io::write(
+            stm32f072::Rcc::ahbenr,
+            Io::read(stm32f072::Rcc::ahbenr) | gpio_clock({Assignment::lcd.data_port, 0}) |
+                gpio_clocks(std::array{rs, reset, rw, select, enable, backlight, brightness}));
+        (void)Io::read(stm32f072::Rcc::ahbenr);
         for (std::uint8_t i = 0; i < 8; ++i) {
             const Pin pin{Assignment::lcd.data_port, i};
             drive<Io>(pin, false);
@@ -229,7 +229,7 @@ template <typename Io, typename Assignment> class LcdState {
         constexpr std::uint32_t data_mask = GPIO_BSRR_BS_0 | GPIO_BSRR_BS_1 | GPIO_BSRR_BS_2 |
                                             GPIO_BSRR_BS_3 | GPIO_BSRR_BS_4 | GPIO_BSRR_BS_5 |
                                             GPIO_BSRR_BS_6 | GPIO_BSRR_BS_7;
-        Io::write(Assignment::lcd.data_port + offsetof(GPIO_TypeDef, BSRR),
+        Io::write(stm32f072::Gpio::bsrr(Assignment::lcd.data_port),
                   ((data_mask & ~std::uint32_t{byte}) << bsrr_reset_shift) | byte);
         since_ = Io::now_us();
         bus_ = Bus::setup;

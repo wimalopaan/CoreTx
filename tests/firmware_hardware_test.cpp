@@ -13,51 +13,52 @@
 
 namespace {
 
+namespace chip = coretx::firmware::stm32f072;
+
 namespace hw = coretx::firmware::i6s;
-namespace reg = hw::registers;
 
 struct FakeRegisters {
     hw::HardwareError failure{};
-    static constexpr std::array addresses{reg::rcc_apb2enr,
-                                          reg::rcc_cr,
-                                          reg::rcc_cfgr,
-                                          reg::rcc_apb1rstr,
-                                          reg::rcc_ahbenr,
-                                          reg::rcc_apb1enr,
-                                          reg::rcc_cfgr2,
-                                          reg::flash_acr,
-                                          reg::gpiob_moder,
-                                          reg::gpiob_otyper,
-                                          reg::gpiob_bsrr,
-                                          reg::tim2_cr1,
-                                          reg::tim2_sr,
-                                          reg::tim2_egr,
-                                          reg::tim2_cnt,
-                                          reg::tim2_psc,
-                                          reg::tim2_arr,
-                                          reg::dbg_apb1fz,
-                                          reg::tim2_dier,
-                                          reg::systick_control,
-                                          reg::scb_icsr,
-                                          GPIOB_BASE + offsetof(GPIO_TypeDef, PUPDR),
-                                          GPIOB_BASE + offsetof(GPIO_TypeDef, IDR),
-                                          RCC_BASE + offsetof(RCC_TypeDef, CSR),
-                                          GPIOD_BASE + offsetof(GPIO_TypeDef, BSRR)};
+    static constexpr std::array addresses{chip::Rcc::apb2enr,
+                                          chip::Rcc::cr,
+                                          chip::Rcc::cfgr,
+                                          chip::Rcc::apb1rstr,
+                                          chip::Rcc::ahbenr,
+                                          chip::Rcc::apb1enr,
+                                          chip::Rcc::cfgr2,
+                                          chip::Flash::acr,
+                                          chip::Gpio::moder(GPIOB_BASE),
+                                          chip::Gpio::otyper(GPIOB_BASE),
+                                          chip::Gpio::bsrr(GPIOB_BASE),
+                                          chip::TimerRegisters<TIM2_BASE>::cr1,
+                                          chip::TimerRegisters<TIM2_BASE>::sr,
+                                          chip::TimerRegisters<TIM2_BASE>::egr,
+                                          chip::TimerRegisters<TIM2_BASE>::cnt,
+                                          chip::TimerRegisters<TIM2_BASE>::psc,
+                                          chip::TimerRegisters<TIM2_BASE>::arr,
+                                          chip::DbgMcu::apb1fz,
+                                          chip::TimerRegisters<TIM2_BASE>::dier,
+                                          chip::Systick::ctrl,
+                                          chip::Scb::icsr,
+                                          chip::Gpio::pupdr(GPIOB_BASE),
+                                          chip::Gpio::idr(GPIOB_BASE),
+                                          chip::Rcc::csr,
+                                          chip::Gpio::bsrr(GPIOD_BASE)};
     std::array<std::uint32_t, addresses.size()> values{};
     std::array<std::pair<std::uintptr_t, std::uint32_t>, 32> writes{};
     std::size_t write_count{};
 
     constexpr FakeRegisters() {
-        cell(reg::rcc_cr) = RCC_CR_HSION | RCC_CR_HSIRDY | RCC_CR_HSEON | RCC_CR_HSERDY |
-                            RCC_CR_PLLON | RCC_CR_PLLRDY;
-        cell(reg::rcc_cfgr) = RCC_CFGR_SW_PLL | RCC_CFGR_SWS_PLL | RCC_CFGR_HPRE | RCC_CFGR_PPRE;
-        cell(reg::gpiob_moder) = 0x2AAAAAAAU;
-        cell(reg::gpiob_otyper) = 0xFFFFFFFFU;
-        cell(reg::rcc_ahbenr) = RCC_AHBENR_GPIOAEN;
-        cell(reg::rcc_apb1enr) = RCC_APB1ENR_TIM6EN;
-        cell(reg::rcc_apb2enr) = RCC_APB2ENR_SYSCFGEN;
-        cell(reg::systick_control) = SysTick_CTRL_ENABLE_Msk | SysTick_CTRL_TICKINT_Msk;
-        cell(reg::tim2_dier) = TIM_DIER_UIE;
+        cell(chip::Rcc::cr) = RCC_CR_HSION | RCC_CR_HSIRDY | RCC_CR_HSEON | RCC_CR_HSERDY |
+                              RCC_CR_PLLON | RCC_CR_PLLRDY;
+        cell(chip::Rcc::cfgr) = RCC_CFGR_SW_PLL | RCC_CFGR_SWS_PLL | RCC_CFGR_HPRE | RCC_CFGR_PPRE;
+        cell(chip::Gpio::moder(GPIOB_BASE)) = 0x2AAAAAAAU;
+        cell(chip::Gpio::otyper(GPIOB_BASE)) = 0xFFFFFFFFU;
+        cell(chip::Rcc::ahbenr) = RCC_AHBENR_GPIOAEN;
+        cell(chip::Rcc::apb1enr) = RCC_APB1ENR_TIM6EN;
+        cell(chip::Rcc::apb2enr) = RCC_APB2ENR_SYSCFGEN;
+        cell(chip::Systick::ctrl) = SysTick_CTRL_ENABLE_Msk | SysTick_CTRL_TICKINT_Msk;
+        cell(chip::TimerRegisters<TIM2_BASE>::dier) = TIM_DIER_UIE;
     }
 
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
@@ -70,7 +71,8 @@ struct FakeRegisters {
     }
 
     constexpr std::uint32_t read(const std::uintptr_t address) {
-        if ((address == reg::tim2_cnt) && ((cell(reg::tim2_cr1) & TIM_CR1_CEN) != 0) &&
+        if ((address == chip::TimerRegisters<TIM2_BASE>::cnt) &&
+            ((cell(chip::TimerRegisters<TIM2_BASE>::cr1) & TIM_CR1_CEN) != 0) &&
             (failure != hw::HardwareError::timer_stopped)) {
             ++cell(address);
         }
@@ -82,13 +84,13 @@ struct FakeRegisters {
             std::abort();
         }
         writes[write_count++] = {address, value};
-        if ((address == reg::dbg_apb1fz) &&
-            ((cell(reg::rcc_apb2enr) & RCC_APB2ENR_DBGMCUEN) == 0)) {
+        if ((address == chip::DbgMcu::apb1fz) &&
+            ((cell(chip::Rcc::apb2enr) & RCC_APB2ENR_DBGMCUEN) == 0)) {
             return;
         }
         const auto previous = cell(address);
         cell(address) = value;
-        if (address == reg::rcc_cr) {
+        if (address == chip::Rcc::cr) {
             constexpr std::uint32_t ready_bits = RCC_CR_HSIRDY | RCC_CR_HSERDY | RCC_CR_PLLRDY;
             auto &cr = cell(address);
             cr &= ~ready_bits;
@@ -104,7 +106,7 @@ struct FakeRegisters {
             if (failure == hw::HardwareError::oscillators_off) {
                 cr |= RCC_CR_PLLRDY;
             }
-        } else if (address == reg::rcc_cfgr) {
+        } else if (address == chip::Rcc::cfgr) {
             const auto source = value & std::uint32_t{RCC_CFGR_SW};
             const bool blocked =
                 ((source == RCC_CFGR_SW_HSI) && (failure == hw::HardwareError::hsi_switch)) ||
@@ -112,7 +114,7 @@ struct FakeRegisters {
             cell(address) =
                 (value & ~std::uint32_t{RCC_CFGR_SWS}) |
                 (blocked ? previous & std::uint32_t{RCC_CFGR_SWS} : source << RCC_CFGR_SWS_Pos);
-        } else if ((address == reg::flash_acr) && (failure == hw::HardwareError::flash_latency)) {
+        } else if ((address == chip::Flash::acr) && (failure == hw::HardwareError::flash_latency)) {
             cell(address) &= ~std::uint32_t{FLASH_ACR_LATENCY};
         }
     }
@@ -131,18 +133,22 @@ bool board_initialization() {
     Test::reset_registers();
     auto &io = Test::registers;
     if ((hw::initialize<Test::Io>(4) != hw::HardwareError::none) ||
-        (io.cell(reg::gpiob_moder) != 0x6AAAAAAAU) || (io.cell(reg::gpiob_otyper) != 0xFFFF7FFFU) ||
-        (io.cell(reg::rcc_ahbenr) != (RCC_AHBENR_GPIOAEN | RCC_AHBENR_GPIOBEN)) ||
-        (io.cell(reg::rcc_apb1enr) != (RCC_APB1ENR_TIM6EN | RCC_APB1ENR_TIM2EN)) ||
-        ((io.cell(reg::rcc_cfgr) & (RCC_CFGR_PLLSRC | RCC_CFGR_PLLXTPRE | RCC_CFGR_PLLMUL |
-                                    RCC_CFGR_HPRE | RCC_CFGR_PPRE | RCC_CFGR_SW | RCC_CFGR_SWS)) !=
+        (io.cell(chip::Gpio::moder(GPIOB_BASE)) != 0x6AAAAAAAU) ||
+        (io.cell(chip::Gpio::otyper(GPIOB_BASE)) != 0xFFFF7FFFU) ||
+        (io.cell(chip::Rcc::ahbenr) != (RCC_AHBENR_GPIOAEN | RCC_AHBENR_GPIOBEN)) ||
+        (io.cell(chip::Rcc::apb1enr) != (RCC_APB1ENR_TIM6EN | RCC_APB1ENR_TIM2EN)) ||
+        ((io.cell(chip::Rcc::cfgr) &
+          (RCC_CFGR_PLLSRC | RCC_CFGR_PLLXTPRE | RCC_CFGR_PLLMUL | RCC_CFGR_HPRE | RCC_CFGR_PPRE |
+           RCC_CFGR_SW | RCC_CFGR_SWS)) !=
          (RCC_CFGR_PLLSRC_HSE_PREDIV | RCC_CFGR_PLLMUL6 | RCC_CFGR_SW_PLL | RCC_CFGR_SWS_PLL)) ||
-        (io.cell(reg::rcc_cfgr2) != 0) || (io.cell(reg::tim2_psc) != 47) ||
-        (io.cell(reg::tim2_arr) != TIM_ARR_ARR) || (io.cell(reg::tim2_cr1) != TIM_CR1_CEN) ||
-        (io.cell(reg::tim2_dier) != 0) || (io.cell(reg::systick_control) != 0) ||
-        (io.cell(reg::scb_icsr) != SCB_ICSR_PENDSTCLR_Msk) ||
-        (io.cell(reg::rcc_apb2enr) != (RCC_APB2ENR_SYSCFGEN | RCC_APB2ENR_DBGMCUEN)) ||
-        ((io.cell(reg::dbg_apb1fz) & DBGMCU_APB1_FZ_DBG_TIM2_STOP) == 0)) {
+        (io.cell(chip::Rcc::cfgr2) != 0) || (io.cell(chip::TimerRegisters<TIM2_BASE>::psc) != 47) ||
+        (io.cell(chip::TimerRegisters<TIM2_BASE>::arr) != TIM_ARR_ARR) ||
+        (io.cell(chip::TimerRegisters<TIM2_BASE>::cr1) != TIM_CR1_CEN) ||
+        (io.cell(chip::TimerRegisters<TIM2_BASE>::dier) != 0) ||
+        (io.cell(chip::Systick::ctrl) != 0) ||
+        (io.cell(chip::Scb::icsr) != SCB_ICSR_PENDSTCLR_Msk) ||
+        (io.cell(chip::Rcc::apb2enr) != (RCC_APB2ENR_SYSCFGEN | RCC_APB2ENR_DBGMCUEN)) ||
+        ((io.cell(chip::DbgMcu::apb1fz) & DBGMCU_APB1_FZ_DBG_TIM2_STOP) == 0)) {
         return false;
     }
     std::size_t latch_high = io.write_count;
@@ -151,13 +157,13 @@ bool board_initialization() {
     std::size_t pll_switch = io.write_count;
     for (std::size_t i = 0; i < io.write_count; ++i) {
         const auto &[address, value] = io.writes[i];
-        if ((address == reg::gpiob_bsrr) && (value == GPIO_BSRR_BS_15)) {
+        if ((address == chip::Gpio::bsrr(GPIOB_BASE)) && (value == GPIO_BSRR_BS_15)) {
             latch_high = i;
-        } else if (address == reg::gpiob_moder) {
+        } else if (address == chip::Gpio::moder(GPIOB_BASE)) {
             latch_output = i;
-        } else if ((address == reg::flash_acr) && ((value & FLASH_ACR_LATENCY) != 0)) {
+        } else if ((address == chip::Flash::acr) && ((value & FLASH_ACR_LATENCY) != 0)) {
             latency = i;
-        } else if ((address == reg::rcc_cfgr) && ((value & RCC_CFGR_SW) == RCC_CFGR_SW_PLL)) {
+        } else if ((address == chip::Rcc::cfgr) && ((value & RCC_CFGR_SW) == RCC_CFGR_SW_PLL)) {
             pll_switch = i;
         }
     }
@@ -188,11 +194,13 @@ bool sender_power_preparation() {
     if constexpr (!coretx::firmware::features::i6s) {
         return io.write_count == 0;
     }
-    return (io.write_count == 4) && (io.writes[0].first == reg::rcc_ahbenr) &&
-           (io.writes[1] == std::pair{reg::gpiob_bsrr, std::uint32_t{GPIO_BSRR_BS_15}}) &&
-           (io.writes[2].first == reg::gpiob_otyper) && (io.writes[3].first == reg::gpiob_moder) &&
-           (io.cell(reg::gpiob_moder) == 0x6AAAAAAAU) &&
-           (io.cell(reg::gpiob_otyper) == 0xFFFF7FFFU);
+    return (io.write_count == 4) && (io.writes[0].first == chip::Rcc::ahbenr) &&
+           (io.writes[1] ==
+            std::pair{chip::Gpio::bsrr(GPIOB_BASE), std::uint32_t{GPIO_BSRR_BS_15}}) &&
+           (io.writes[2].first == chip::Gpio::otyper(GPIOB_BASE)) &&
+           (io.writes[3].first == chip::Gpio::moder(GPIOB_BASE)) &&
+           (io.cell(chip::Gpio::moder(GPIOB_BASE)) == 0x6AAAAAAAU) &&
+           (io.cell(chip::Gpio::otyper(GPIOB_BASE)) == 0xFFFF7FFFU);
 }
 
 constexpr bool power_button_sequence() {
@@ -229,21 +237,22 @@ bool power_pins() {
     auto &io = Test::registers;
     hw::hold_power<Test::Io>();
     hw::initialize_power_button<Test::Io>();
-    const auto mode = io.cell(reg::gpiob_moder);
+    const auto mode = io.cell(chip::Gpio::moder(GPIOB_BASE));
     if (((mode >> 28) & 15U) != 4U)
         return false;
-    if (((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, PUPDR)) >> 28) & 3U) != 1U)
+    if (((io.cell(chip::Gpio::pupdr(GPIOB_BASE)) >> 28) & 3U) != 1U)
         return false;
-    io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, IDR)) = 1U << 14;
+    io.cell(chip::Gpio::idr(GPIOB_BASE)) = 1U << 14;
     if (hw::power_button_pressed<Test::Io>())
         return false;
-    io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, IDR)) = 0;
+    io.cell(chip::Gpio::idr(GPIOB_BASE)) = 0;
     if (!hw::power_button_pressed<Test::Io>())
         return false;
     hw::release_power<Test::Io>();
-    return io.writes[1] == std::pair{reg::gpiob_bsrr, std::uint32_t{GPIO_BSRR_BS_15}} &&
+    return io.writes[1] ==
+               std::pair{chip::Gpio::bsrr(GPIOB_BASE), std::uint32_t{GPIO_BSRR_BS_15}} &&
            io.writes[io.write_count - 1] ==
-               std::pair{reg::gpiob_bsrr, std::uint32_t{GPIO_BSRR_BR_15}};
+               std::pair{chip::Gpio::bsrr(GPIOB_BASE), std::uint32_t{GPIO_BSRR_BR_15}};
 }
 
 bool shared_timebase() {
@@ -257,11 +266,11 @@ bool shared_timebase() {
         return false;
     }
     const auto writes = io.write_count;
-    io.cell(reg::tim2_cnt) = 0xFFFF'FFFEU;
+    io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) = 0xFFFF'FFFEU;
     const auto before_wrap = Clock::sample();
     const auto after_wrap = Clock::sample();
     auto &other = Second::registers;
-    other.cell(reg::tim2_cnt) = 123U;
+    other.cell(chip::TimerRegisters<TIM2_BASE>::cnt) = 123U;
     return (before_wrap == coretx::TimestampUs{0xFFFF'FFFFU}) &&
            (after_wrap == coretx::TimestampUs{}) &&
            ((after_wrap - before_wrap) == coretx::DurationUs{1U}) &&
@@ -271,73 +280,73 @@ bool shared_timebase() {
 }
 
 struct BootRegisters {
-    static constexpr std::array addresses{reg::rcc_cr,
-                                          reg::rcc_cfgr,
-                                          reg::rcc_cfgr2,
-                                          reg::rcc_ahbenr,
-                                          reg::rcc_apb1enr,
-                                          reg::rcc_apb1rstr,
-                                          reg::rcc_apb2enr,
-                                          reg::flash_acr,
-                                          reg::systick_control,
-                                          reg::scb_icsr,
-                                          reg::tim2_cr1,
-                                          reg::tim2_sr,
-                                          reg::tim2_egr,
-                                          reg::tim2_cnt,
-                                          reg::tim2_psc,
-                                          reg::tim2_arr,
-                                          reg::tim2_dier,
-                                          reg::dbg_apb1fz,
-                                          RCC_BASE + offsetof(RCC_TypeDef, CSR),
-                                          RCC_BASE + offsetof(RCC_TypeDef, CIR),
-                                          RCC_BASE + offsetof(RCC_TypeDef, AHBRSTR),
-                                          SysTick_BASE + offsetof(SysTick_Type, LOAD),
-                                          SysTick_BASE + offsetof(SysTick_Type, VAL),
-                                          GPIOA_BASE + offsetof(GPIO_TypeDef, MODER),
-                                          GPIOA_BASE + offsetof(GPIO_TypeDef, PUPDR),
-                                          GPIOB_BASE + offsetof(GPIO_TypeDef, MODER),
-                                          GPIOB_BASE + offsetof(GPIO_TypeDef, OTYPER),
-                                          GPIOB_BASE + offsetof(GPIO_TypeDef, OSPEEDR),
-                                          GPIOB_BASE + offsetof(GPIO_TypeDef, ODR),
-                                          GPIOB_BASE + offsetof(GPIO_TypeDef, PUPDR),
-                                          GPIOC_BASE + offsetof(GPIO_TypeDef, MODER),
-                                          GPIOC_BASE + offsetof(GPIO_TypeDef, OTYPER),
-                                          GPIOC_BASE + offsetof(GPIO_TypeDef, OSPEEDR),
-                                          GPIOC_BASE + offsetof(GPIO_TypeDef, PUPDR),
-                                          GPIOC_BASE + offsetof(GPIO_TypeDef, ODR),
-                                          GPIOD_BASE + offsetof(GPIO_TypeDef, MODER),
-                                          GPIOD_BASE + offsetof(GPIO_TypeDef, OTYPER),
-                                          GPIOD_BASE + offsetof(GPIO_TypeDef, OSPEEDR),
-                                          GPIOD_BASE + offsetof(GPIO_TypeDef, PUPDR),
-                                          GPIOD_BASE + offsetof(GPIO_TypeDef, ODR),
-                                          GPIOE_BASE + offsetof(GPIO_TypeDef, MODER),
-                                          GPIOE_BASE + offsetof(GPIO_TypeDef, OTYPER),
-                                          GPIOE_BASE + offsetof(GPIO_TypeDef, OSPEEDR),
-                                          GPIOE_BASE + offsetof(GPIO_TypeDef, PUPDR),
-                                          GPIOE_BASE + offsetof(GPIO_TypeDef, ODR),
-                                          GPIOF_BASE + offsetof(GPIO_TypeDef, MODER),
-                                          GPIOF_BASE + offsetof(GPIO_TypeDef, OTYPER),
-                                          GPIOF_BASE + offsetof(GPIO_TypeDef, OSPEEDR),
-                                          GPIOF_BASE + offsetof(GPIO_TypeDef, PUPDR),
-                                          GPIOF_BASE + offsetof(GPIO_TypeDef, ODR),
-                                          NVIC_BASE + offsetof(NVIC_Type, ICER),
-                                          GPIOA_BASE + offsetof(GPIO_TypeDef, OTYPER),
-                                          GPIOA_BASE + offsetof(GPIO_TypeDef, OSPEEDR),
-                                          GPIOA_BASE + offsetof(GPIO_TypeDef, AFR),
-                                          GPIOA_BASE + offsetof(GPIO_TypeDef, AFR) + 4U,
-                                          TIM1_BASE + offsetof(TIM_TypeDef, CR1),
-                                          TIM1_BASE + offsetof(TIM_TypeDef, DIER),
-                                          TIM1_BASE + offsetof(TIM_TypeDef, PSC),
-                                          TIM1_BASE + offsetof(TIM_TypeDef, ARR),
-                                          TIM1_BASE + offsetof(TIM_TypeDef, CCMR1),
-                                          TIM1_BASE + offsetof(TIM_TypeDef, CCER),
-                                          TIM1_BASE + offsetof(TIM_TypeDef, CCR1),
-                                          TIM1_BASE + offsetof(TIM_TypeDef, CNT),
-                                          TIM1_BASE + offsetof(TIM_TypeDef, EGR),
-                                          TIM1_BASE + offsetof(TIM_TypeDef, BDTR),
-                                          NVIC_BASE + offsetof(NVIC_Type, ICPR),
-                                          SYSCFG_BASE + offsetof(SYSCFG_TypeDef, CFGR1),
+    static constexpr std::array addresses{chip::Rcc::cr,
+                                          chip::Rcc::cfgr,
+                                          chip::Rcc::cfgr2,
+                                          chip::Rcc::ahbenr,
+                                          chip::Rcc::apb1enr,
+                                          chip::Rcc::apb1rstr,
+                                          chip::Rcc::apb2enr,
+                                          chip::Flash::acr,
+                                          chip::Systick::ctrl,
+                                          chip::Scb::icsr,
+                                          chip::TimerRegisters<TIM2_BASE>::cr1,
+                                          chip::TimerRegisters<TIM2_BASE>::sr,
+                                          chip::TimerRegisters<TIM2_BASE>::egr,
+                                          chip::TimerRegisters<TIM2_BASE>::cnt,
+                                          chip::TimerRegisters<TIM2_BASE>::psc,
+                                          chip::TimerRegisters<TIM2_BASE>::arr,
+                                          chip::TimerRegisters<TIM2_BASE>::dier,
+                                          chip::DbgMcu::apb1fz,
+                                          chip::Rcc::csr,
+                                          chip::Rcc::cir,
+                                          chip::Rcc::ahbrstr,
+                                          chip::Systick::load,
+                                          chip::Systick::val,
+                                          chip::Gpio::moder(GPIOA_BASE),
+                                          chip::Gpio::pupdr(GPIOA_BASE),
+                                          chip::Gpio::moder(GPIOB_BASE),
+                                          chip::Gpio::otyper(GPIOB_BASE),
+                                          chip::Gpio::ospeedr(GPIOB_BASE),
+                                          chip::Gpio::odr(GPIOB_BASE),
+                                          chip::Gpio::pupdr(GPIOB_BASE),
+                                          chip::Gpio::moder(GPIOC_BASE),
+                                          chip::Gpio::otyper(GPIOC_BASE),
+                                          chip::Gpio::ospeedr(GPIOC_BASE),
+                                          chip::Gpio::pupdr(GPIOC_BASE),
+                                          chip::Gpio::odr(GPIOC_BASE),
+                                          chip::Gpio::moder(GPIOD_BASE),
+                                          chip::Gpio::otyper(GPIOD_BASE),
+                                          chip::Gpio::ospeedr(GPIOD_BASE),
+                                          chip::Gpio::pupdr(GPIOD_BASE),
+                                          chip::Gpio::odr(GPIOD_BASE),
+                                          chip::Gpio::moder(GPIOE_BASE),
+                                          chip::Gpio::otyper(GPIOE_BASE),
+                                          chip::Gpio::ospeedr(GPIOE_BASE),
+                                          chip::Gpio::pupdr(GPIOE_BASE),
+                                          chip::Gpio::odr(GPIOE_BASE),
+                                          chip::Gpio::moder(GPIOF_BASE),
+                                          chip::Gpio::otyper(GPIOF_BASE),
+                                          chip::Gpio::ospeedr(GPIOF_BASE),
+                                          chip::Gpio::pupdr(GPIOF_BASE),
+                                          chip::Gpio::odr(GPIOF_BASE),
+                                          chip::Nvic::icer,
+                                          chip::Gpio::otyper(GPIOA_BASE),
+                                          chip::Gpio::ospeedr(GPIOA_BASE),
+                                          chip::Gpio::afr(GPIOA_BASE),
+                                          chip::Gpio::afr(GPIOA_BASE, 1),
+                                          chip::TimerRegisters<TIM1_BASE>::cr1,
+                                          chip::TimerRegisters<TIM1_BASE>::dier,
+                                          chip::TimerRegisters<TIM1_BASE>::psc,
+                                          chip::TimerRegisters<TIM1_BASE>::arr,
+                                          chip::TimerRegisters<TIM1_BASE>::ccmr1,
+                                          chip::TimerRegisters<TIM1_BASE>::ccer,
+                                          chip::TimerRegisters<TIM1_BASE>::ccr1,
+                                          chip::TimerRegisters<TIM1_BASE>::cnt,
+                                          chip::TimerRegisters<TIM1_BASE>::egr,
+                                          chip::TimerRegisters<TIM1_BASE>::bdtr,
+                                          chip::Nvic::icpr,
+                                          chip::Syscfg::cfgr1,
                                           std::uintptr_t{0x1FFFC800},
                                           std::uintptr_t{0x1FFFC804}};
     std::array<std::uint32_t, addresses.size()> values{};
@@ -357,8 +366,8 @@ struct BootRegisters {
     std::size_t frame_count{}, frame_byte{};
 
     constexpr BootRegisters() {
-        cell(reg::rcc_cr) = RCC_CR_HSION | RCC_CR_HSIRDY;
-        cell(RCC_BASE + offsetof(RCC_TypeDef, CSR)) = RCC_CSR_PORRSTF;
+        cell(chip::Rcc::cr) = RCC_CR_HSION | RCC_CR_HSIRDY;
+        cell(chip::Rcc::csr) = RCC_CSR_PORRSTF;
         cell(0x1FFFC800) = 0x20004000;
         cell(0x1FFFC804) = 0x1FFFC901;
     }
@@ -369,45 +378,46 @@ struct BootRegisters {
         std::abort();
     }
     std::uint32_t read(const std::uintptr_t address) {
-        if ((address == reg::tim2_cnt) && ((cell(reg::tim2_cr1) & TIM_CR1_CEN) != 0) &&
+        if ((address == chip::TimerRegisters<TIM2_BASE>::cnt) &&
+            ((cell(chip::TimerRegisters<TIM2_BASE>::cr1) & TIM_CR1_CEN) != 0) &&
             (failure != hw::HardwareError::timer_stopped))
             ++cell(address);
         const auto pressed =
             (milliseconds >= press_from) && (milliseconds < release_at) ? keys : 0U;
-        if (address == GPIOA_BASE + offsetof(GPIO_TypeDef, IDR))
+        if (address == chip::Gpio::idr(GPIOA_BASE))
             return 0xFFFFU & ~(pressed << 9);
-        if (address == GPIOB_BASE + offsetof(GPIO_TypeDef, IDR))
+        if (address == chip::Gpio::idr(GPIOB_BASE))
             return (milliseconds >= power_press_from) &&
                            ((milliseconds < power_release_at) || (milliseconds >= power_repress_at))
                        ? 0xFFFFU & ~std::uint32_t{GPIO_IDR_14}
                        : 0xFFFFU;
-        if (address == GPIOD_BASE + offsetof(GPIO_TypeDef, IDR)) {
+        if (address == chip::Gpio::idr(GPIOD_BASE)) {
             std::uint32_t rows{};
             for (unsigned column = 0; column < 3; ++column)
-                if ((cell(GPIOC_BASE + offsetof(GPIO_TypeDef, ODR)) & (1U << (6U + column))) == 0)
+                if ((cell(chip::Gpio::odr(GPIOC_BASE)) & (1U << (6U + column))) == 0)
                     rows |= (pressed >> (column * 4U)) & 0xFU;
             return 0xFFFFU & ~(rows << 12);
         }
-        if ((address == reg::systick_control) && ((cell(address) & SysTick_CTRL_ENABLE_Msk) != 0) &&
+        if ((address == chip::Systick::ctrl) && ((cell(address) & SysTick_CTRL_ENABLE_Msk) != 0) &&
             !tick_stopped && (milliseconds < tick_stop_at)) {
             ++milliseconds;
-            cell(reg::tim2_cnt) = milliseconds * 1'000U;
+            cell(chip::TimerRegisters<TIM2_BASE>::cnt) = milliseconds * 1'000U;
             return cell(address) | SysTick_CTRL_COUNTFLAG_Msk;
         }
         return cell(address);
     }
-    std::uint32_t now_us() { return read(reg::tim2_cnt); }
+    std::uint32_t now_us() { return read(chip::TimerRegisters<TIM2_BASE>::cnt); }
     void write(const std::uintptr_t address, const std::uint32_t value) {
         const auto &lcd = coretx::firmware::i6s::Hardware::lcd;
         const bool lcd_write =
-            (address == lcd.data_port + offsetof(GPIO_TypeDef, BSRR)) ||
-            ((address == GPIOB_BASE + offsetof(GPIO_TypeDef, BSRR)) &&
+            (address == chip::Gpio::bsrr(lcd.data_port)) ||
+            ((address == chip::Gpio::bsrr(GPIOB_BASE)) &&
              (((value & 0xFFFFU) | (value >> 16)) &
               ~(GPIO_BSRR_BS_3 | GPIO_BSRR_BS_4 | GPIO_BSRR_BS_5)) == 0) ||
-            ((address == GPIOD_BASE + offsetof(GPIO_TypeDef, BSRR)) &&
+            ((address == chip::Gpio::bsrr(GPIOD_BASE)) &&
              (((value & 0xFFFFU) | (value >> 16)) & ~(GPIO_BSRR_BS_2 | GPIO_BSRR_BS_7)) == 0) ||
-            (address == GPIOF_BASE + offsetof(GPIO_TypeDef, BSRR)) ||
-            ((address == GPIOC_BASE + offsetof(GPIO_TypeDef, BSRR)) &&
+            (address == chip::Gpio::bsrr(GPIOF_BASE)) ||
+            ((address == chip::Gpio::bsrr(GPIOC_BASE)) &&
              (((value & 0xFFFFU) | (value >> 16)) & ~GPIO_BSRR_BS_9) == 0);
         if (!lcd_write) {
             if (write_count == writes.size())
@@ -415,14 +425,14 @@ struct BootRegisters {
             writes[write_count++] = {address, value};
         }
         for (const auto port : {GPIOB_BASE, GPIOC_BASE, GPIOD_BASE, GPIOE_BASE, GPIOF_BASE})
-            if (address == port + offsetof(GPIO_TypeDef, BSRR)) {
+            if (address == chip::Gpio::bsrr(port)) {
                 if ((port == GPIOD_BASE) && ((value & GPIO_BSRR_BS_7) != 0) &&
-                    ((cell(GPIOB_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_3) != 0)) {
+                    ((cell(chip::Gpio::odr(GPIOB_BASE)) & GPIO_ODR_3) != 0)) {
                     if (frame_count == frames.size())
                         std::abort();
                     auto &frame = frames[frame_count];
                     frame.bytes[frame_byte++] =
-                        static_cast<std::uint8_t>(cell(GPIOE_BASE + offsetof(GPIO_TypeDef, ODR)));
+                        static_cast<std::uint8_t>(cell(chip::Gpio::odr(GPIOE_BASE)));
                     if (frame_byte == frame.bytes.size()) {
                         frame.at = milliseconds;
                         ++frame_count;
@@ -431,26 +441,25 @@ struct BootRegisters {
                 }
                 if ((port == GPIOB_BASE) && ((value & GPIO_BSRR_BS_15) != 0))
                     power_latched_at = milliseconds;
-                auto &output = cell(port + offsetof(GPIO_TypeDef, ODR));
+                auto &output = cell(chip::Gpio::odr(port));
                 output = (output | (value & 0xFFFFU)) & ~(value >> 16);
                 return;
             }
         cell(address) = value;
-        if (address == reg::rcc_cr) {
+        if (address == chip::Rcc::cr) {
             auto &cr = cell(address);
             cr &= ~std::uint32_t{RCC_CR_HSIRDY | RCC_CR_HSERDY | RCC_CR_PLLRDY};
             if (((value & RCC_CR_HSION) != 0) && (failure != hw::HardwareError::hsi_ready))
                 cr |= RCC_CR_HSIRDY;
             if (failure == hw::HardwareError::oscillators_off)
                 cr |= RCC_CR_PLLRDY;
-        } else if (address == reg::rcc_cfgr) {
+        } else if (address == chip::Rcc::cfgr) {
             cell(address) &= ~std::uint32_t{RCC_CFGR_SWS};
             if (failure == hw::HardwareError::hsi_switch)
                 cell(address) |= RCC_CFGR_SWS_PLL;
-        } else if ((address == RCC_BASE + offsetof(RCC_TypeDef, AHBRSTR)) &&
-                   ((value & RCC_AHBRSTR_GPIOARST) != 0)) {
-            cell(GPIOA_BASE + offsetof(GPIO_TypeDef, MODER)) = 0x28000000U;
-            cell(GPIOA_BASE + offsetof(GPIO_TypeDef, PUPDR)) = 0x24000000U;
+        } else if ((address == chip::Rcc::ahbrstr) && ((value & RCC_AHBRSTR_GPIOARST) != 0)) {
+            cell(chip::Gpio::moder(GPIOA_BASE)) = 0x28000000U;
+            cell(chip::Gpio::pupdr(GPIOA_BASE)) = 0x24000000U;
         }
     }
     void barrier() { barrier_called = true; }
@@ -481,20 +490,20 @@ bool power_on_startup() {
         shared.compact();
         shared.clip_page(3);
         I6S::prepare_power();
-        if ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_15) != 0)
+        if ((io.cell(chip::Gpio::odr(GPIOB_BASE)) & GPIO_ODR_15) != 0)
             return false;
         const bool started = I6S::power_on_startup();
         if (!started || (io.milliseconds != timing.ready) ||
-            (io.power_latched_at != timing.ready) || (io.cell(reg::systick_control) != 0) ||
+            (io.power_latched_at != timing.ready) || (io.cell(chip::Systick::ctrl) != 0) ||
             (io.frame_count < 3) || (io.frames[0].at >= 200) || I6S::Display::busy() ||
-            (io.cell(reg::tim2_psc) != 7) ||
-            ((io.cell(reg::rcc_cr) & (RCC_CR_HSEON | RCC_CR_PLLON)) != 0) ||
-            (io.cell(TIM1_BASE + offsetof(TIM_TypeDef, PSC)) != 7) ||
-            ((io.cell(TIM1_BASE + offsetof(TIM_TypeDef, CR1)) & TIM_CR1_CEN) != 0))
+            (io.cell(chip::TimerRegisters<TIM2_BASE>::psc) != 7) ||
+            ((io.cell(chip::Rcc::cr) & (RCC_CR_HSEON | RCC_CR_PLLON)) != 0) ||
+            (io.cell(chip::TimerRegisters<TIM1_BASE>::psc) != 7) ||
+            ((io.cell(chip::TimerRegisters<TIM1_BASE>::cr1) & TIM_CR1_CEN) != 0))
             return false;
         bool beeped{};
         for (std::size_t i = 0; i < io.write_count; ++i)
-            beeped |= (io.writes[i].first == TIM1_BASE + offsetof(TIM_TypeDef, CR1)) &&
+            beeped |= (io.writes[i].first == chip::TimerRegisters<TIM1_BASE>::cr1) &&
                       ((io.writes[i].second & TIM_CR1_CEN) != 0);
         if (!beeped)
             return false;
@@ -538,10 +547,10 @@ bool power_on_startup() {
           std::uint32_t{RCC_CSR_PORRSTF | RCC_CSR_SFTRSTF}}) {
         Test::reset_registers();
         auto &io = Test::registers;
-        io.cell(RCC_BASE + offsetof(RCC_TypeDef, CSR)) = flags;
+        io.cell(chip::Rcc::csr) = flags;
         I6S::prepare_power();
         if (!I6S::power_on_startup() || (io.milliseconds != 0) || (io.power_latched_at != 0) ||
-            (io.frame_count != 0) || ((io.cell(reg::rcc_apb1enr) & RCC_APB1ENR_TIM2EN) != 0))
+            (io.frame_count != 0) || ((io.cell(chip::Rcc::apb1enr) & RCC_APB1ENR_TIM2EN) != 0))
             return false;
     }
     Test::reset_registers();
@@ -555,7 +564,7 @@ bool power_on_startup() {
         io.tick_stop_at = press_from == 0 ? 2'999U : 3'500U;
         I6S::prepare_power();
         if (I6S::power_on_startup() || (io.power_latched_at != UINT32_MAX) ||
-            (io.cell(reg::systick_control) != 0))
+            (io.cell(chip::Systick::ctrl) != 0))
             return false;
     }
     Test::reset_registers();
@@ -563,7 +572,7 @@ bool power_on_startup() {
     io.failure = hw::HardwareError::timer_stopped;
     I6S::prepare_power();
     if (I6S::power_on_startup() || (io.power_latched_at != UINT32_MAX) || (io.frame_count != 0) ||
-        (io.cell(reg::systick_control) != 0))
+        (io.cell(chip::Systick::ctrl) != 0))
         return false;
     return true;
 }
@@ -579,8 +588,8 @@ bool bootloader_keys() {
         io.keys = keys;
         if (I6X::bootloader_request() != (keys == 0x42 ? Request::requested : Request::none))
             return false;
-        if ((io.milliseconds != 30) || (io.cell(reg::systick_control) != 0) ||
-            ((io.cell(GPIOC_BASE + offsetof(GPIO_TypeDef, ODR)) & 0x1C0U) != 0x1C0U))
+        if ((io.milliseconds != 30) || (io.cell(chip::Systick::ctrl) != 0) ||
+            ((io.cell(chip::Gpio::odr(GPIOC_BASE)) & 0x1C0U) != 0x1C0U))
             return false;
     }
     for (const auto keys : std::array<std::uint16_t, 4>{0, 1, 2, 3}) {
@@ -604,7 +613,7 @@ bool bootloader_keys() {
         }
         Test::reset_registers();
         Test::registers.tick_stopped = true;
-        if ((request() != Request::error) || (Test::registers.cell(reg::systick_control) != 0))
+        if ((request() != Request::error) || (Test::registers.cell(chip::Systick::ctrl) != 0))
             return false;
         for (const auto flags :
              {std::uint32_t{RCC_CSR_PINRSTF}, std::uint32_t{RCC_CSR_PORRSTF | RCC_CSR_IWDGRSTF},
@@ -613,7 +622,7 @@ bool bootloader_keys() {
             Test::reset_registers();
             auto &io = Test::registers;
             io.keys = touch ? 3 : 0x42;
-            io.cell(RCC_BASE + offsetof(RCC_TypeDef, CSR)) = flags;
+            io.cell(chip::Rcc::csr) = flags;
             if ((request() != Request::none) || (io.write_count != 0))
                 return false;
         }
@@ -627,24 +636,22 @@ bool bootloader_preparation() {
     Test::reset_registers();
     auto &io = Test::registers;
     hw::hold_power<Test::Io>();
-    io.cell(reg::rcc_cr) |= RCC_CR_HSEON | RCC_CR_PLLON | RCC_CR_CSSON | RCC_CR_HSEBYP;
-    io.cell(reg::rcc_cfgr) = RCC_CFGR_SW_PLL | RCC_CFGR_SWS_PLL;
-    io.cell(reg::rcc_apb1enr) = RCC_APB1ENR_TIM2EN;
-    io.cell(reg::flash_acr) = FLASH_ACR_LATENCY | FLASH_ACR_PRFTBE;
+    io.cell(chip::Rcc::cr) |= RCC_CR_HSEON | RCC_CR_PLLON | RCC_CR_CSSON | RCC_CR_HSEBYP;
+    io.cell(chip::Rcc::cfgr) = RCC_CFGR_SW_PLL | RCC_CFGR_SWS_PLL;
+    io.cell(chip::Rcc::apb1enr) = RCC_APB1ENR_TIM2EN;
+    io.cell(chip::Flash::acr) = FLASH_ACR_LATENCY | FLASH_ACR_PRFTBE;
     if (!Board::Bootloader::prepare() || !io.barrier_called ||
-        (io.cell(reg::systick_control) != 0) || (io.cell(reg::rcc_cfgr) != 0) ||
-        (io.cell(reg::rcc_apb1enr) != 0) || (io.cell(reg::rcc_apb2enr) != RCC_APB2ENR_SYSCFGEN) ||
-        ((io.cell(SYSCFG_BASE + offsetof(SYSCFG_TypeDef, CFGR1)) & SYSCFG_CFGR1_MEM_MODE) != 1) ||
-        (io.cell(NVIC_BASE + offsetof(NVIC_Type, ICER)) != 0xFFFFFFFFU) ||
-        (io.cell(NVIC_BASE + offsetof(NVIC_Type, ICPR)) != 0xFFFFFFFFU) ||
-        ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_15) == 0) ||
-        ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, MODER)) & GPIO_MODER_MODER15) !=
-         GPIO_MODER_MODER15_0) ||
-        ((io.cell(reg::rcc_ahbenr) & RCC_AHBENR_GPIOBEN) == 0))
+        (io.cell(chip::Systick::ctrl) != 0) || (io.cell(chip::Rcc::cfgr) != 0) ||
+        (io.cell(chip::Rcc::apb1enr) != 0) ||
+        (io.cell(chip::Rcc::apb2enr) != RCC_APB2ENR_SYSCFGEN) ||
+        ((io.cell(chip::Syscfg::cfgr1) & SYSCFG_CFGR1_MEM_MODE) != 1) ||
+        (io.cell(chip::Nvic::icer) != 0xFFFFFFFFU) || (io.cell(chip::Nvic::icpr) != 0xFFFFFFFFU) ||
+        ((io.cell(chip::Gpio::odr(GPIOB_BASE)) & GPIO_ODR_15) == 0) ||
+        ((io.cell(chip::Gpio::moder(GPIOB_BASE)) & GPIO_MODER_MODER15) != GPIO_MODER_MODER15_0) ||
+        ((io.cell(chip::Rcc::ahbenr) & RCC_AHBENR_GPIOBEN) == 0))
         return false;
     for (const auto &[address, value] : io.writes)
-        if ((address == RCC_BASE + offsetof(RCC_TypeDef, AHBRSTR)) &&
-            ((value & RCC_AHBRSTR_GPIOBRST) != 0))
+        if ((address == chip::Rcc::ahbrstr) && ((value & RCC_AHBRSTR_GPIOBRST) != 0))
             return false;
     for (const auto failure : {hw::HardwareError::hsi_ready, hw::HardwareError::hsi_switch,
                                hw::HardwareError::oscillators_off}) {
@@ -694,7 +701,7 @@ template <typename Assignment> struct BluetoothRegisters {
     using Uart = coretx::firmware::stm32f072::UartTraits<Assignment::bluetooth.peripheral>;
     using Rx = coretx::firmware::stm32f072::DmaTraits<Assignment::bluetooth_rx_dma>;
     using Tx = coretx::firmware::stm32f072::DmaTraits<Assignment::bluetooth_tx_dma>;
-    static constexpr auto status = Uart::base + offsetof(USART_TypeDef, ISR);
+    static constexpr auto status = Uart::isr;
     std::array<std::pair<std::uintptr_t, std::uint32_t>, 96> cells{};
     std::size_t cells_size{};
     std::uint8_t *receive{}, *transmit{};
@@ -726,7 +733,7 @@ template <typename Assignment> struct BluetoothRegisters {
                     (value & (1U << shift)) != 0 ? 15U << shift : value & (14U << shift);
                 cell(Rx::isr) &= ~mask;
             }
-        } else if (address == Uart::base + offsetof(USART_TypeDef, ICR)) {
+        } else if (address == Uart::icr) {
             cell(status) &= ~value;
         }
     }
@@ -779,11 +786,11 @@ template <typename Assignment> bool bluetooth_transport() {
     Driver driver{};
     const auto now = [&] { return coretx::TimestampUs{io.time}; };
     const auto service = [&] { return driver.service(now()); };
-    constexpr auto mapping = SYSCFG_BASE + offsetof(SYSCFG_TypeDef, CFGR1);
-    constexpr auto clock = RCC_BASE + offsetof(RCC_TypeDef, CFGR3);
+    constexpr auto mapping = chip::Syscfg::cfgr1;
+    constexpr auto clock = chip::Rcc::cfgr3;
     constexpr auto port = Assignment::bluetooth.tx.port;
-    constexpr auto moder = port + offsetof(GPIO_TypeDef, MODER);
-    constexpr auto afr = port + offsetof(GPIO_TypeDef, AFR);
+    constexpr auto moder = chip::Gpio::moder(port);
+    constexpr auto afr = chip::Gpio::afr(port);
     constexpr auto pin_mask = (3U << (2U * Assignment::bluetooth.tx.index)) |
                               (3U << (2U * Assignment::bluetooth.rx.index));
     constexpr auto alternate_mode = (2U << (2U * Assignment::bluetooth.tx.index)) |
@@ -791,7 +798,7 @@ template <typename Assignment> bool bluetooth_transport() {
     constexpr auto af_mask = (15U << (4U * Assignment::bluetooth.tx.index)) |
                              (15U << (4U * Assignment::bluetooth.rx.index));
     const auto other_uart = Assignment::bluetooth.peripheral == 1 ? USART2_BASE : USART1_BASE;
-    const auto other_cr1 = other_uart + offsetof(USART_TypeDef, CR1);
+    const auto other_cr1 = chip::UartRegisters<other_uart>::cr1;
     const auto other_ccr = coretx::firmware::stm32f072::DmaTraits<Assignment::crsf_rx_dma>::ccr;
     const auto other_error = coretx::firmware::stm32f072::DmaTraits<Assignment::crsf_rx_dma>::error;
     io.cell(mapping) = 0xFFFFFFFFU;
@@ -807,8 +814,7 @@ template <typename Assignment> bool bluetooth_transport() {
         io.cell(mapping) != ((0xFFFFFFFFU & ~Uart::dma_clear) | Uart::dma_set) ||
         io.cell(clock) != (0xFFFFFFFFU & ~Uart::clock_mask) ||
         io.cell(moder) != ((0x55555555U & ~pin_mask) | alternate_mode) ||
-        io.cell(afr) != (0xFFFFFFFFU & ~af_mask) ||
-        io.cell(Uart::base + offsetof(USART_TypeDef, BRR)) != 417U ||
+        io.cell(afr) != (0xFFFFFFFFU & ~af_mask) || io.cell(Uart::brr) != 417U ||
         io.cell(other_cr1) != 0x1234U || io.cell(other_ccr) != 0x4321U ||
         (io.cell(Rx::isr) & other_error) == 0)
         return false;
@@ -945,45 +951,44 @@ template <typename Assignment> bool bluetooth_transport() {
 }
 
 struct SerialRegisters {
-    static constexpr auto counter = TIM3_BASE + offsetof(TIM_TypeDef, CNT);
-    static constexpr auto status = TIM3_BASE + offsetof(TIM_TypeDef, SR);
-    static constexpr auto interrupts = TIM3_BASE + offsetof(TIM_TypeDef, DIER);
-    static constexpr auto rx_compare = TIM3_BASE + offsetof(TIM_TypeDef, CCR1);
-    static constexpr auto tx_compare = TIM3_BASE + offsetof(TIM_TypeDef, CCR2);
-    static constexpr auto input = GPIOA_BASE + offsetof(GPIO_TypeDef, IDR);
-    static constexpr auto mask = EXTI_BASE + offsetof(EXTI_TypeDef, IMR);
-    static constexpr auto pending = EXTI_BASE + offsetof(EXTI_TypeDef, PR);
-    static constexpr auto route = SYSCFG_BASE + offsetof(SYSCFG_TypeDef, EXTICR) + 8;
-    static constexpr std::array addresses{
-        reg::rcc_ahbenr,
-        reg::rcc_apb1enr,
-        reg::rcc_apb2enr,
-        reg::rcc_apb1rstr,
-        GPIOA_BASE + offsetof(GPIO_TypeDef, MODER),
-        GPIOA_BASE + offsetof(GPIO_TypeDef, OTYPER),
-        GPIOA_BASE + offsetof(GPIO_TypeDef, OSPEEDR),
-        GPIOA_BASE + offsetof(GPIO_TypeDef, PUPDR),
-        GPIOA_BASE + offsetof(GPIO_TypeDef, BSRR),
-        input,
-        TIM3_BASE + offsetof(TIM_TypeDef, CR1),
-        TIM3_BASE + offsetof(TIM_TypeDef, PSC),
-        TIM3_BASE + offsetof(TIM_TypeDef, ARR),
-        TIM3_BASE + offsetof(TIM_TypeDef, EGR),
-        counter,
-        status,
-        interrupts,
-        rx_compare,
-        tx_compare,
-        route,
-        mask,
-        pending,
-        EXTI_BASE + offsetof(EXTI_TypeDef, EMR),
-        EXTI_BASE + offsetof(EXTI_TypeDef, RTSR),
-        EXTI_BASE + offsetof(EXTI_TypeDef, FTSR),
-        NVIC_BASE + offsetof(NVIC_Type, ISER),
-        NVIC_BASE + offsetof(NVIC_Type, ICPR),
-        NVIC_BASE + offsetof(NVIC_Type, IP) + (unsigned{EXTI4_15_IRQn} / 4) * 4,
-        NVIC_BASE + offsetof(NVIC_Type, IP) + (unsigned{TIM3_IRQn} / 4) * 4};
+    static constexpr auto counter = chip::TimerRegisters<TIM3_BASE>::cnt;
+    static constexpr auto status = chip::TimerRegisters<TIM3_BASE>::sr;
+    static constexpr auto interrupts = chip::TimerRegisters<TIM3_BASE>::dier;
+    static constexpr auto rx_compare = chip::TimerRegisters<TIM3_BASE>::ccr1;
+    static constexpr auto tx_compare = chip::TimerRegisters<TIM3_BASE>::ccr2;
+    static constexpr auto input = chip::Gpio::idr(GPIOA_BASE);
+    static constexpr auto mask = chip::Exti::imr;
+    static constexpr auto pending = chip::Exti::pr;
+    static constexpr auto route = chip::Syscfg::exticr(2);
+    static constexpr std::array addresses{chip::Rcc::ahbenr,
+                                          chip::Rcc::apb1enr,
+                                          chip::Rcc::apb2enr,
+                                          chip::Rcc::apb1rstr,
+                                          chip::Gpio::moder(GPIOA_BASE),
+                                          chip::Gpio::otyper(GPIOA_BASE),
+                                          chip::Gpio::ospeedr(GPIOA_BASE),
+                                          chip::Gpio::pupdr(GPIOA_BASE),
+                                          chip::Gpio::bsrr(GPIOA_BASE),
+                                          input,
+                                          chip::TimerRegisters<TIM3_BASE>::cr1,
+                                          chip::TimerRegisters<TIM3_BASE>::psc,
+                                          chip::TimerRegisters<TIM3_BASE>::arr,
+                                          chip::TimerRegisters<TIM3_BASE>::egr,
+                                          counter,
+                                          status,
+                                          interrupts,
+                                          rx_compare,
+                                          tx_compare,
+                                          route,
+                                          mask,
+                                          pending,
+                                          chip::Exti::emr,
+                                          chip::Exti::rtsr,
+                                          chip::Exti::ftsr,
+                                          chip::Nvic::iser,
+                                          chip::Nvic::icpr,
+                                          chip::Nvic::ip(unsigned{EXTI4_15_IRQn} / 4),
+                                          chip::Nvic::ip(unsigned{TIM3_IRQn} / 4)};
     std::array<std::uint32_t, addresses.size()> values{};
     bool tx{true};
 
@@ -991,8 +996,8 @@ struct SerialRegisters {
         cell(input) = 1U << 11;
         cell(pending) = 1U << 12;
         cell(route) = 0x12345678;
-        cell(reg::rcc_apb1enr) = RCC_APB1ENR_TIM2EN;
-        cell(NVIC_BASE + offsetof(NVIC_Type, ISER)) = 1U << TIM2_IRQn;
+        cell(chip::Rcc::apb1enr) = RCC_APB1ENR_TIM2EN;
+        cell(chip::Nvic::iser) = 1U << TIM2_IRQn;
     }
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
         for (std::size_t i = 0; i < addresses.size(); ++i)
@@ -1006,17 +1011,17 @@ struct SerialRegisters {
             cell(address) &= ~value;
         else if (address == status)
             cell(address) &= value;
-        else if (address == NVIC_BASE + offsetof(NVIC_Type, ISER))
+        else if (address == chip::Nvic::iser)
             cell(address) |= value;
         else
             cell(address) = value;
-        if (address == GPIOA_BASE + offsetof(GPIO_TypeDef, BSRR)) {
+        if (address == chip::Gpio::bsrr(GPIOA_BASE)) {
             if ((value & (1U << 12)) != 0)
                 tx = true;
             if ((value & (1U << 28)) != 0)
                 tx = false;
         }
-        if (address == reg::rcc_apb1rstr && (value & RCC_APB1RSTR_TIM3RST) != 0)
+        if (address == chip::Rcc::apb1rstr && (value & RCC_APB1RSTR_TIM3RST) != 0)
             for (const auto reg_address : addresses)
                 if (reg_address >= TIM3_BASE && reg_address < TIM3_BASE + sizeof(TIM_TypeDef))
                     cell(reg_address) = 0;
@@ -1026,7 +1031,7 @@ struct SerialRegisters {
         return distance == 0 ? 65'536U : distance;
     }
     void advance_counter(const unsigned ticks) {
-        if ((cell(TIM3_BASE + offsetof(TIM_TypeDef, CR1)) & TIM_CR1_CEN) == 0)
+        if ((cell(chip::TimerRegisters<TIM3_BASE>::cr1) & TIM_CR1_CEN) == 0)
             return;
         if (ticks >= distance(rx_compare))
             cell(status) |= TIM_SR_CC1IF;
@@ -1051,8 +1056,7 @@ template <typename Scenario = SerialSingle> struct SerialPort {
     void level(const bool high) {
         const bool previous = (io().cell(SerialRegisters::input) & (1U << 11)) != 0;
         io().cell(SerialRegisters::input) = high ? 1U << 11 : 0;
-        const auto trigger = previous && !high ? EXTI_BASE + offsetof(EXTI_TypeDef, FTSR)
-                                               : EXTI_BASE + offsetof(EXTI_TypeDef, RTSR);
+        const auto trigger = previous && !high ? chip::Exti::ftsr : chip::Exti::rtsr;
         if (previous != high && (io().cell(trigger) & (1U << 11)) != 0)
             io().cell(SerialRegisters::pending) |= 1U << 11;
         if ((io().cell(SerialRegisters::pending) & io().cell(SerialRegisters::mask) & (1U << 11)) !=
@@ -1101,8 +1105,8 @@ bool serial_configuration() {
            io.cell(SerialRegisters::interrupts) == 0 &&
            io.cell(SerialRegisters::pending) == (1U << 12) &&
            io.cell(SerialRegisters::route) == (0x12345678U & ~(15U << 12)) &&
-           io.cell(reg::rcc_apb1enr) == (RCC_APB1ENR_TIM2EN | RCC_APB1ENR_TIM3EN) &&
-           (io.cell(NVIC_BASE + offsetof(NVIC_Type, ISER)) &
+           io.cell(chip::Rcc::apb1enr) == (RCC_APB1ENR_TIM2EN | RCC_APB1ENR_TIM3EN) &&
+           (io.cell(chip::Nvic::iser) &
             ((1U << TIM2_IRQn) | (1U << TIM3_IRQn) | (1U << EXTI4_15_IRQn))) ==
                ((1U << TIM2_IRQn) | (1U << TIM3_IRQn) | (1U << EXTI4_15_IRQn));
 }

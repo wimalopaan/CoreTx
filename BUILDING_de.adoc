@@ -9,8 +9,7 @@ link:BUILDING.adoc[English] | link:README_de.adoc[Projektübersicht]
 * CMake >= 3.30, Ninja und Compiler/Standardbibliothek mit C++26-Unterstützung.
 * Firmware: ARM GCC (`arm-none-eabi-g++`) samt Binutils im `PATH`.
   Die mitgelieferte Toolchain ist `cmake/arm-none-eabi-gcc.cmake`.
-* Host-Tests: GCC oder Clang und Python 3. Der SDL3-Simulator benötigt zusätzlich
-  SDL3-Entwicklungsdateien und einen POSIX-Host.
+* Host-Tests: GCC oder Clang und Python 3.
 * CMSIS-Header werden beim Konfigurieren in festgelegten Upstream-Versionen geladen.
   STM32-HAL und Hersteller-Startup-Code werden nicht verwendet.
   Lokale Quellen sind unter <<offline>> beschrieben.
@@ -292,27 +291,24 @@ Beide Firmware-Workflows bauen und veröffentlichen die Konverter-BIN/HEX bei je
 Release; der i6X-Workflow prüft Migration und Wiederherstellung mit abgeschaltetem
 Kettenmischer der Hauptfirmware.
 
-== Host-Simulator und Tests
+== Host-Builds und Tests
 
-Die Presets `build` und `sanitize` aktivieren den SDL3-Simulator:
+Die Presets `build` und `sanitize` bauen die nativen Host-Tests:
 
 [source,shell]
 ----
 cmake --preset build
 cmake --build --preset build
 ctest --preset build
-./build/coretx_simulator
 
 cmake --preset sanitize
 cmake --build --preset sanitize
 ctest --preset sanitize
 ----
 
-Für Tests ohne SDL3 mit `cmake --preset build -DCORETX_SIMULATOR=OFF`
-beziehungsweise dem entsprechenden `sanitize`-Befehl konfigurieren.
-Später den Simulator ausdrücklich mit `-DCORETX_SIMULATOR=ON` wieder einschalten.
 `sanitize` ergänzt AddressSanitizer und UndefinedBehaviorSanitizer.
-Host-Tests und Simulator sind keine flashbare Senderfirmware.
+Host-Builds sind keine flashbare Senderfirmware. Für die interaktive Simulation
+den <<web-simulator,Browser-Simulator>> verwenden.
 
 [[web-simulator]]
 == Browser-Simulator
@@ -484,7 +480,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory build-web-site
 Dann `http://127.0.0.1:8080` oeffnen. Die Kommandos verwenden Bash.
 Falls das Emscripten-Paket seine Werkzeuge nicht in `PATH` eintraegt, zuerst dessen
 Umgebung aktivieren beziehungsweise beispielsweise `/usr/lib/emscripten` zu `PATH`
-hinzufuegen. SDL3 wird fuer diesen Build nicht benoetigt.
+hinzufuegen.
 
 Die Auswahl *Sprache* schaltet die gesamte Website und das native Sender-LCD
 zwischen Deutsch und Englisch um. Der Browser merkt sich die Auswahl fuer beide
@@ -504,8 +500,8 @@ Unbekannte Modellformate fuehren zum normalen Wiederherstellungsdialog, nicht
 zu einem automatischen Reset. Es werden keine Modelldaten hochgeladen.
 
 Nur vollstaendige native CoreTX-EEPROM-Abbilder des passenden Senderprofils
-importieren, keine Firmware-BINs und keine 1-/2-KiB-Dateien des bisherigen
-SDL-Simulators. Ein EEPROM-Download ist *keine flashbare Firmware*. Physische
+importieren, keine Firmware-BINs und keine 1-/2-KiB-Dateien des ehemaligen
+Desktop-Simulators. Ein EEPROM-Download ist *keine flashbare Firmware*. Physische
 Sender immer separat kalibrieren; virtuelle Standardwerte nicht ungeprueft
 auf Hardware uebertragen.
 
@@ -548,8 +544,6 @@ Die folgenden Projektoptionen gelten ohne Überschreibung durch Preset/Cache:
 |Option |Standard |Wirkung
 |`CORETX_SANITIZERS` |`OFF`
 |Host-ASan/UBSan mit GCC/Clang; nicht mit STM32-Firmware kombinierbar.
-|`CORETX_SIMULATOR` |`OFF`
-|POSIX-SDL3-Desktop-Simulator; in den nativen Presets eingeschaltet.
 |`CORETX_WEB` |`OFF`
 |Browser-Simulator mit Emscripten; separates Build-Verzeichnis pro `CORETX_BOARD`.
 |`CORETX_STM32F072` |`OFF`

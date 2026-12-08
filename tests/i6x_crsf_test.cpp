@@ -12,6 +12,8 @@
 
 namespace {
 
+namespace chip = coretx::firmware::stm32f072;
+
 namespace hw = coretx::firmware;
 using reg = hw::CrsfRegisters<hw::Hardware>;
 struct MetadataIo;
@@ -107,12 +109,12 @@ struct Registers {
         cell(address) = value;
         if (address == reg::rx_cndtr) {
             receive_length = value;
-        } else if (address == (power_pin.port + offsetof(GPIO_TypeDef, BSRR))) {
-            auto &output = cell(power_pin.port + offsetof(GPIO_TypeDef, ODR));
+        } else if (address == (chip::Gpio::bsrr(power_pin.port))) {
+            auto &output = cell(chip::Gpio::odr(power_pin.port));
             output = (output | (value & 0xFFFFU)) & ~(value >> 16);
-        } else if (address == (power_pin.port + offsetof(GPIO_TypeDef, MODER))) {
-            if (((cell(power_pin.port + offsetof(GPIO_TypeDef, ODR)) & (1U << power_pin.index)) !=
-                 0) == power_on_high) {
+        } else if (address == (chip::Gpio::moder(power_pin.port))) {
+            if (((cell(chip::Gpio::odr(power_pin.port)) & (1U << power_pin.index)) != 0) ==
+                power_on_high) {
                 gate_glitch = true;
             }
         } else if (address == reg::cr1) {
@@ -457,21 +459,21 @@ bool wiring_and_baudrates() {
     if (Driver::set_baud(2, coretx::TimestampUs{0}))
         return false;
     // Seed unrelated shared GPIO/DMA settings to catch destructive register writes.
-    io.cell(GPIOC_BASE + offsetof(GPIO_TypeDef, MODER)) = 1U << 18;
-    io.cell(GPIOD_BASE + offsetof(GPIO_TypeDef, MODER)) = 1U << 14;
+    io.cell(chip::Gpio::moder(GPIOC_BASE)) = 1U << 18;
+    io.cell(chip::Gpio::moder(GPIOD_BASE)) = 1U << 14;
     constexpr auto adc_and_touch_modes =
         0xFFFFU | (coretx::firmware::features::i6s ? 1U << 30 : 0U);
-    io.cell(GPIOA_BASE + offsetof(GPIO_TypeDef, MODER)) = adc_and_touch_modes;
+    io.cell(chip::Gpio::moder(GPIOA_BASE)) = adc_and_touch_modes;
     io.cell(reg::dma_isr) = DMA_ISR_TCIF1;
     Driver::initialize(coretx::TimestampUs{0});
     if (Driver::set_baud(hw::crsf_baudrates.size(), coretx::TimestampUs{0}))
         return false;
     if (Driver::powered() || io.gate_glitch || (Driver::baudrate() != 400'000) ||
-        ((io.cell(power_pin.port + offsetof(GPIO_TypeDef, MODER)) &
-          (3U << (power_pin.index * 2))) != (1U << (power_pin.index * 2))) ||
-        ((io.cell(GPIOC_BASE + offsetof(GPIO_TypeDef, MODER)) & (3U << 18)) != (1U << 18)) ||
-        ((io.cell(GPIOD_BASE + offsetof(GPIO_TypeDef, MODER)) & (3U << 14)) != (1U << 14)) ||
-        ((io.cell(GPIOA_BASE + offsetof(GPIO_TypeDef, MODER)) & 0xFFFFU) != 0xFFFFU) ||
+        ((io.cell(chip::Gpio::moder(power_pin.port)) & (3U << (power_pin.index * 2))) !=
+         (1U << (power_pin.index * 2))) ||
+        ((io.cell(chip::Gpio::moder(GPIOC_BASE)) & (3U << 18)) != (1U << 18)) ||
+        ((io.cell(chip::Gpio::moder(GPIOD_BASE)) & (3U << 14)) != (1U << 14)) ||
+        ((io.cell(chip::Gpio::moder(GPIOA_BASE)) & 0xFFFFU) != 0xFFFFU) ||
         (io.cell(reg::tx_cpar) != reg::tdr) || (io.cell(reg::rx_cpar) != reg::rdr) ||
         (io.cell(reg::rx_ccr) != (DMA_CCR_MINC | DMA_CCR_CIRC | DMA_CCR_EN)) ||
         (io.cell(reg::rx_cndtr) != Limits::receive_buffer_size) || (io.receive == nullptr) ||
@@ -479,21 +481,20 @@ bool wiring_and_baudrates() {
         return false;
     }
     if constexpr (coretx::firmware::features::i6s) {
-        if ((reg::tdr != (USART1_BASE + offsetof(USART_TypeDef, TDR))) ||
+        if ((reg::tdr != (chip::UartRegisters<USART1_BASE>::tdr)) ||
             (reg::rx_ccr != DMA1_Channel3_BASE) || (reg::tx_ccr != DMA1_Channel2_BASE) ||
-            ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, MODER)) & 0xF000U) != 0xA000U) ||
-            (io.cell(GPIOA_BASE + offsetof(GPIO_TypeDef, MODER)) != adc_and_touch_modes) ||
-            ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, AFR)) & 0xFF000000U) != 0) ||
-            ((io.cell(SYSCFG_BASE + offsetof(SYSCFG_TypeDef, CFGR1)) &
+            ((io.cell(chip::Gpio::moder(GPIOB_BASE)) & 0xF000U) != 0xA000U) ||
+            (io.cell(chip::Gpio::moder(GPIOA_BASE)) != adc_and_touch_modes) ||
+            ((io.cell(chip::Gpio::afr(GPIOB_BASE)) & 0xFF000000U) != 0) ||
+            ((io.cell(chip::Syscfg::cfgr1) &
               (SYSCFG_CFGR1_USART1TX_DMA_RMP | SYSCFG_CFGR1_USART1RX_DMA_RMP)) != 0))
             return false;
     } else {
-        if (((io.cell(GPIOD_BASE + offsetof(GPIO_TypeDef, MODER)) & (3U << 10)) != (2U << 10)) ||
-            ((io.cell(GPIOA_BASE + offsetof(GPIO_TypeDef, MODER)) & (3U << 30)) != (2U << 30)) ||
-            (((io.cell(GPIOA_BASE + offsetof(GPIO_TypeDef, AFR) + 4) >> 28) & 0xFU) != 1) ||
-            (((io.cell(GPIOD_BASE + offsetof(GPIO_TypeDef, AFR)) >> 20) & 0xFU) != 0) ||
-            ((io.cell(SYSCFG_BASE + offsetof(SYSCFG_TypeDef, CFGR1)) &
-              SYSCFG_CFGR1_USART2_DMA_RMP) == 0))
+        if (((io.cell(chip::Gpio::moder(GPIOD_BASE)) & (3U << 10)) != (2U << 10)) ||
+            ((io.cell(chip::Gpio::moder(GPIOA_BASE)) & (3U << 30)) != (2U << 30)) ||
+            (((io.cell(chip::Gpio::afr(GPIOA_BASE, 1)) >> 28) & 0xFU) != 1) ||
+            (((io.cell(chip::Gpio::afr(GPIOD_BASE)) >> 20) & 0xFU) != 0) ||
+            ((io.cell(chip::Syscfg::cfgr1) & SYSCFG_CFGR1_USART2_DMA_RMP) == 0))
             return false;
     }
     constexpr std::array<std::uint32_t, 8> brr{417, 120, 115, 114, 52, 26, 0x15, 0x11};
@@ -543,8 +544,8 @@ bool wiring_and_baudrates() {
     Driver::power_off();
     return !Driver::powered() && (io.cell(reg::tx_ccr) == 0) && (io.cell(reg::rx_ccr) == 0) &&
            (io.cell(reg::cr1) == 0) &&
-           (((io.cell(power_pin.port + offsetof(GPIO_TypeDef, ODR)) & (1U << power_pin.index)) !=
-             0) != power_on_level);
+           (((io.cell(chip::Gpio::odr(power_pin.port)) & (1U << power_pin.index)) != 0) !=
+            power_on_level);
 }
 
 bool cooperative_transmission() {
@@ -1080,8 +1081,8 @@ bool power_polarity() {
         auto &io = Test::registers;
         io.power_on_high = power_on_level != inverted;
         const auto enabled = [&] {
-            return ((io.cell(power_pin.port + offsetof(GPIO_TypeDef, ODR)) &
-                     (1U << power_pin.index)) != 0) == io.power_on_high;
+            return ((io.cell(chip::Gpio::odr(power_pin.port)) & (1U << power_pin.index)) != 0) ==
+                   io.power_on_high;
         };
         Driver::set_power_inverted(inverted);
         for (const auto now : {1000U, 2000U}) {

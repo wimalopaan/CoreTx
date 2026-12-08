@@ -15,22 +15,9 @@ enum class WatchdogError : std::uint8_t {
     backup_verify
 };
 
-namespace watchdog_registers {
-inline constexpr auto key = IWDG_BASE + offsetof(IWDG_TypeDef, KR);
-inline constexpr auto prescaler = IWDG_BASE + offsetof(IWDG_TypeDef, PR);
-inline constexpr auto reload = IWDG_BASE + offsetof(IWDG_TypeDef, RLR);
-inline constexpr auto status = IWDG_BASE + offsetof(IWDG_TypeDef, SR);
-inline constexpr auto window = IWDG_BASE + offsetof(IWDG_TypeDef, WINR);
-inline constexpr auto reset_flags = RCC_BASE + offsetof(RCC_TypeDef, CSR);
-inline constexpr auto power_control = PWR_BASE + offsetof(PWR_TypeDef, CR);
-inline constexpr auto backup_magic = RTC_BASE + offsetof(RTC_TypeDef, BKP0R);
-inline constexpr auto backup_count = RTC_BASE + offsetof(RTC_TypeDef, BKP1R);
-inline constexpr auto backup_fault = RTC_BASE + offsetof(RTC_TypeDef, BKP2R);
-inline constexpr auto backup_fault_magic = RTC_BASE + offsetof(RTC_TypeDef, BKP3R);
-} // namespace watchdog_registers
-
 namespace detail {
 
+// BKP0/1: reset marker/count; BKP2/3: fault stage/code and marker.
 template <typename Io> class WatchdogState {
   public:
     inline static constexpr auto refresh_interval = 50_ms;
@@ -40,12 +27,13 @@ template <typename Io> class WatchdogState {
     [[nodiscard]] constexpr WatchdogError
     initialize(const std::uint32_t attempts = stm32f072::ready_timeout) noexcept {
         *this = {};
-        namespace reg = stm32f072::registers;
-        Io::write(reg::rcc_apb2enr, Io::read(reg::rcc_apb2enr) | RCC_APB2ENR_DBGMCUEN);
-        (void)Io::read(reg::rcc_apb2enr);
-        Io::write(reg::dbg_apb1fz, Io::read(reg::dbg_apb1fz) | DBGMCU_APB1_FZ_DBG_IWDG_STOP);
+        Io::write(stm32f072::Rcc::apb2enr,
+                  Io::read(stm32f072::Rcc::apb2enr) | RCC_APB2ENR_DBGMCUEN);
+        (void)Io::read(stm32f072::Rcc::apb2enr);
+        Io::write(stm32f072::DbgMcu::apb1fz,
+                  Io::read(stm32f072::DbgMcu::apb1fz) | DBGMCU_APB1_FZ_DBG_IWDG_STOP);
         // Starting the IWDG also starts LSI; it cannot be stopped until reset.
-        Io::write(watchdog_registers::key, 0xCCCC);
+        Io::write(stm32f072::Iwdg::kr, 0xCCCC);
         if (!configure(startup_reload, attempts)) {
             return fail(WatchdogError::update_timeout);
         }
@@ -77,7 +65,7 @@ template <typename Io> class WatchdogState {
             return fail(WatchdogError::not_initialized);
         }
         if ((now - refreshed_at_) >= refresh_interval) {
-            Io::write(watchdog_registers::key, 0xAAAA);
+            Io::write(stm32f072::Iwdg::kr, 0xAAAA);
             refreshed_at_ = now;
         }
         return error_;
@@ -86,59 +74,55 @@ template <typename Io> class WatchdogState {
     [[nodiscard]] constexpr std::uint32_t resets() const noexcept { return resets_; }
     [[nodiscard]] constexpr std::uint32_t last_fault() const noexcept { return last_fault_; }
     static void mark(const std::uint8_t stage) noexcept {
-        if ((stage == 0) && (Io::read(watchdog_registers::backup_fault) == 0))
+        if ((stage == 0) && (Io::read(stm32f072::Rtc::bkp2r) == 0))
             return;
-        const auto power = Io::read(watchdog_registers::power_control);
-        Io::write(watchdog_registers::power_control, power | PWR_CR_DBP);
-        (void)Io::read(watchdog_registers::power_control);
-        Io::write(watchdog_registers::backup_fault, stage);
-        Io::write(watchdog_registers::power_control, power);
+        const auto power = Io::read(stm32f072::Pwr::cr);
+        Io::write(stm32f072::Pwr::cr, power | PWR_CR_DBP);
+        (void)Io::read(stm32f072::Pwr::cr);
+        Io::write(stm32f072::Rtc::bkp2r, stage);
+        Io::write(stm32f072::Pwr::cr, power);
     }
     static void record_failure(const std::uint8_t failure) noexcept {
-        const auto stage = Io::read(watchdog_registers::backup_fault) & 0xFFU;
-        const auto power = Io::read(watchdog_registers::power_control);
-        Io::write(watchdog_registers::power_control, power | PWR_CR_DBP);
-        (void)Io::read(watchdog_registers::power_control);
-        Io::write(watchdog_registers::backup_fault,
-                  (static_cast<std::uint32_t>(failure) << 8) | stage);
-        Io::write(watchdog_registers::power_control, power);
+        const auto stage = Io::read(stm32f072::Rtc::bkp2r) & 0xFFU;
+        const auto power = Io::read(stm32f072::Pwr::cr);
+        Io::write(stm32f072::Pwr::cr, power | PWR_CR_DBP);
+        (void)Io::read(stm32f072::Pwr::cr);
+        Io::write(stm32f072::Rtc::bkp2r, (static_cast<std::uint32_t>(failure) << 8) | stage);
+        Io::write(stm32f072::Pwr::cr, power);
     }
     [[nodiscard]] constexpr WatchdogError error() const noexcept { return error_; }
 
   private:
     [[nodiscard]] constexpr bool ready(const std::uint32_t attempts) noexcept {
-        return stm32f072::wait_for<Io>(watchdog_registers::status,
-                                       IWDG_SR_PVU | IWDG_SR_RVU | IWDG_SR_WVU, 0, attempts);
+        return stm32f072::wait_for<Io>(stm32f072::Iwdg::sr, IWDG_SR_PVU | IWDG_SR_RVU | IWDG_SR_WVU,
+                                       0, attempts);
     }
     [[nodiscard]] constexpr bool configure(const std::uint32_t reload_value,
                                            const std::uint32_t attempts) noexcept {
-        using namespace watchdog_registers;
-        Io::write(key, 0x5555);
-        Io::write(prescaler, IWDG_PR_PR_2);
-        Io::write(reload, reload_value);
+        Io::write(stm32f072::Iwdg::kr, 0x5555);
+        Io::write(stm32f072::Iwdg::pr, IWDG_PR_PR_2);
+        Io::write(stm32f072::Iwdg::rlr, reload_value);
         if (!ready(attempts)) {
             return false;
         }
-        if (Io::read(window) != IWDG_WINR_WIN) {
-            Io::write(window, IWDG_WINR_WIN);
+        if (Io::read(stm32f072::Iwdg::winr) != IWDG_WINR_WIN) {
+            Io::write(stm32f072::Iwdg::winr, IWDG_WINR_WIN);
             if (!ready(attempts)) {
                 return false;
             }
         }
-        Io::write(key, 0xAAAA);
-        Io::write(key, 0);
+        Io::write(stm32f072::Iwdg::kr, 0xAAAA);
+        Io::write(stm32f072::Iwdg::kr, 0);
         return true;
     }
     [[nodiscard]] constexpr bool record_reset(const std::uint32_t attempts) noexcept {
-        using namespace watchdog_registers;
-        namespace reg = stm32f072::registers;
-        const auto flags = Io::read(reset_flags);
-        Io::write(reg::rcc_apb1enr, Io::read(reg::rcc_apb1enr) | RCC_APB1ENR_PWREN);
-        (void)Io::read(reg::rcc_apb1enr);
-        const auto power = Io::read(power_control);
-        Io::write(power_control, power | PWR_CR_DBP);
-        if (!stm32f072::wait_for<Io>(power_control, PWR_CR_DBP, PWR_CR_DBP, attempts)) {
-            Io::write(power_control, power);
+        const auto flags = Io::read(stm32f072::Rcc::csr);
+        Io::write(stm32f072::Rcc::apb1enr, Io::read(stm32f072::Rcc::apb1enr) | RCC_APB1ENR_PWREN);
+        (void)Io::read(stm32f072::Rcc::apb1enr);
+        const auto power = Io::read(stm32f072::Pwr::cr);
+        Io::write(stm32f072::Pwr::cr, power | PWR_CR_DBP);
+        if (!stm32f072::wait_for<Io>(stm32f072::Pwr::cr, PWR_CR_DBP, PWR_CR_DBP, attempts)) {
+            Io::write(stm32f072::Pwr::cr, power);
             (void)fail(WatchdogError::backup_access);
             return false;
         }
@@ -146,29 +130,31 @@ template <typename Io> class WatchdogState {
         constexpr std::uint32_t magic = 0x57444731;
         constexpr std::uint32_t fault_magic = 0x464C5431;
         const bool power_on = (flags & RCC_CSR_PORRSTF) != 0;
-        if (!power_on && (Io::read(backup_magic) == magic)) {
-            resets_ = Io::read(backup_count);
-            if (((flags & RCC_CSR_IWDGRSTF) != 0) && (Io::read(backup_fault_magic) == fault_magic))
-                last_fault_ = Io::read(backup_fault);
+        if (!power_on && (Io::read(stm32f072::Rtc::bkp0r) == magic)) {
+            resets_ = Io::read(stm32f072::Rtc::bkp1r);
+            if (((flags & RCC_CSR_IWDGRSTF) != 0) &&
+                (Io::read(stm32f072::Rtc::bkp3r) == fault_magic))
+                last_fault_ = Io::read(stm32f072::Rtc::bkp2r);
         }
         if (!power_on && ((flags & RCC_CSR_IWDGRSTF) != 0) &&
             (resets_ != std::numeric_limits<std::uint32_t>::max())) {
             ++resets_;
         }
-        Io::write(backup_count, resets_);
-        Io::write(backup_magic, magic);
-        Io::write(backup_fault, 0);
-        Io::write(backup_fault_magic, fault_magic);
-        const bool verified =
-            (Io::read(backup_count) == resets_) && (Io::read(backup_magic) == magic);
+        Io::write(stm32f072::Rtc::bkp1r, resets_);
+        Io::write(stm32f072::Rtc::bkp0r, magic);
+        Io::write(stm32f072::Rtc::bkp2r, 0);
+        Io::write(stm32f072::Rtc::bkp3r, fault_magic);
+        const bool verified = (Io::read(stm32f072::Rtc::bkp1r) == resets_) &&
+                              (Io::read(stm32f072::Rtc::bkp0r) == magic);
         if ((power & PWR_CR_DBP) == 0) {
-            Io::write(power_control, Io::read(power_control) & ~std::uint32_t{PWR_CR_DBP});
+            Io::write(stm32f072::Pwr::cr,
+                      Io::read(stm32f072::Pwr::cr) & ~std::uint32_t{PWR_CR_DBP});
         }
         if (!verified) {
             (void)fail(WatchdogError::backup_verify);
             return false;
         }
-        Io::write(reset_flags, Io::read(reset_flags) | RCC_CSR_RMVF);
+        Io::write(stm32f072::Rcc::csr, Io::read(stm32f072::Rcc::csr) | RCC_CSR_RMVF);
         return true;
     }
 

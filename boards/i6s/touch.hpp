@@ -26,9 +26,7 @@ inline constexpr DurationUs touch_boot_time{300'001};
 template <typename Assignment>
 struct TouchRegisters : stm32f072::I2cTraits<Assignment::touch.peripheral> {
     using Bus = stm32f072::I2cTraits<Assignment::touch.peripheral>;
-    static constexpr auto timing = Bus::timingr;
-    static constexpr auto interrupt =
-        Assignment::touch_interrupt.port + offsetof(GPIO_TypeDef, IDR);
+    static constexpr auto interrupt_idr = stm32f072::Gpio::idr(Assignment::touch_interrupt.port);
 };
 using touch_registers = TouchRegisters<Hardware>;
 
@@ -39,13 +37,6 @@ class TouchState : TouchRegisters<Assignment> {
     using Registers = TouchRegisters<Assignment>;
     using Bus = typename Registers::Bus;
     using Edge = stm32f072::ExtiTraits<Assignment::touch_interrupt>;
-    inline static constexpr auto pending = EXTI_BASE + offsetof(EXTI_TypeDef, PR);
-    using Registers::cr2;
-    using Registers::icr;
-    using Registers::interrupt;
-    using Registers::isr;
-    using Registers::rxdr;
-    using Registers::txdr;
     static_assert((Bus::alternate(Assignment::touch.scl, true) != stm32f072::invalid_af) &&
                       (Bus::alternate(Assignment::touch.sda, false) != stm32f072::invalid_af),
                   "Invalid touch I2C pins");
@@ -53,61 +44,56 @@ class TouchState : TouchRegisters<Assignment> {
   public:
     constexpr void initialize() noexcept {
         *this = {};
-        using namespace stm32f072::registers;
-        Io::write(rcc_ahbenr,
-                  Io::read(rcc_ahbenr) |
+        Io::write(stm32f072::Rcc::ahbenr,
+                  Io::read(stm32f072::Rcc::ahbenr) |
                       gpio_clocks(std::array{reset, Assignment::touch_interrupt,
                                              Assignment::touch.scl, Assignment::touch.sda}));
-        (void)Io::read(rcc_ahbenr);
+        (void)Io::read(stm32f072::Rcc::ahbenr);
         drive<Io>(reset, false);
         configure<Io>(reset, false);
         configure_input<Io>({Assignment::touch_interrupt.port, Assignment::touch_interrupt.index});
-        Io::write(rcc_apb2enr, Io::read(rcc_apb2enr) | RCC_APB2ENR_SYSCFGCOMPEN);
-        (void)Io::read(rcc_apb2enr);
+        Io::write(stm32f072::Rcc::apb2enr,
+                  Io::read(stm32f072::Rcc::apb2enr) | RCC_APB2ENR_SYSCFGCOMPEN);
+        (void)Io::read(stm32f072::Rcc::apb2enr);
         Io::write(Edge::route_register,
                   (Io::read(Edge::route_register) & ~Edge::route_mask) | Edge::route);
-        constexpr auto mask = EXTI_BASE + offsetof(EXTI_TypeDef, IMR);
-        constexpr auto event_mask = EXTI_BASE + offsetof(EXTI_TypeDef, EMR);
-        constexpr auto falling = EXTI_BASE + offsetof(EXTI_TypeDef, FTSR);
-        constexpr auto rising = EXTI_BASE + offsetof(EXTI_TypeDef, RTSR);
         // Latch short INT pulses in hardware without enabling an interrupt handler.
-        Io::write(mask, Io::read(mask) & ~Edge::line);
-        Io::write(event_mask, Io::read(event_mask) & ~Edge::line);
-        Io::write(rising, Io::read(rising) & ~Edge::line);
-        Io::write(falling, Io::read(falling) | Edge::line);
-        Io::write(pending, Edge::line);
+        Io::write(stm32f072::Exti::imr, Io::read(stm32f072::Exti::imr) & ~Edge::line);
+        Io::write(stm32f072::Exti::emr, Io::read(stm32f072::Exti::emr) & ~Edge::line);
+        Io::write(stm32f072::Exti::rtsr, Io::read(stm32f072::Exti::rtsr) & ~Edge::line);
+        Io::write(stm32f072::Exti::ftsr, Io::read(stm32f072::Exti::ftsr) | Edge::line);
+        Io::write(stm32f072::Exti::pr, Edge::line);
         for (const std::uint8_t index :
              {Assignment::touch.scl.index, Assignment::touch.sda.index}) {
             const auto port = index == Assignment::touch.scl.index ? Assignment::touch.scl.port
                                                                    : Assignment::touch.sda.port;
             const auto shift = index * 2U;
-            const auto moder = port + offsetof(GPIO_TypeDef, MODER);
-            const auto otyper = port + offsetof(GPIO_TypeDef, OTYPER);
-            const auto speed = port + offsetof(GPIO_TypeDef, OSPEEDR);
-            const auto pull = port + offsetof(GPIO_TypeDef, PUPDR);
             constexpr bool common_bank =
                 (Assignment::touch.scl.index / 8U) == (Assignment::touch.sda.index / 8U);
             const auto bank = common_bank ? Assignment::touch.scl.index / 8U : index / 8U;
-            const auto afr = port + offsetof(GPIO_TypeDef, AFR) + bank * sizeof(std::uint32_t);
             const auto af_shift = (index - bank * 8U) * 4U;
-            Io::write(otyper, Io::read(otyper) | (1U << index));
-            Io::write(pull, (Io::read(pull) & ~(3U << shift)) | (1U << shift));
-            Io::write(speed, Io::read(speed) | (3U << shift));
+            Io::write(stm32f072::Gpio::otyper(port),
+                      Io::read(stm32f072::Gpio::otyper(port)) | (1U << index));
+            Io::write(stm32f072::Gpio::pupdr(port),
+                      (Io::read(stm32f072::Gpio::pupdr(port)) & ~(3U << shift)) | (1U << shift));
+            Io::write(stm32f072::Gpio::ospeedr(port),
+                      Io::read(stm32f072::Gpio::ospeedr(port)) | (3U << shift));
             const auto alternate = index == Assignment::touch.scl.index
                                        ? Bus::alternate(Assignment::touch.scl, true)
                                        : Bus::alternate(Assignment::touch.sda, false);
-            Io::write(afr, (Io::read(afr) & ~(15U << af_shift)) |
-                               (std::uint32_t{alternate} << af_shift));
-            Io::write(moder, (Io::read(moder) & ~(3U << shift)) | (2U << shift));
+            Io::write(stm32f072::Gpio::afr(port, bank),
+                      (Io::read(stm32f072::Gpio::afr(port, bank)) & ~(15U << af_shift)) |
+                          (std::uint32_t{alternate} << af_shift));
+            Io::write(stm32f072::Gpio::moder(port),
+                      (Io::read(stm32f072::Gpio::moder(port)) & ~(3U << shift)) | (2U << shift));
         }
         Io::write(Bus::enable_register, Io::read(Bus::enable_register) | Bus::enable_mask);
-        (void)Io::read(rcc_apb1enr);
-        constexpr auto clock = RCC_BASE + offsetof(RCC_TypeDef, CFGR3);
-        Io::write(clock, Io::read(clock) | Bus::clock_mask);
+        (void)Io::read(stm32f072::Rcc::apb1enr);
+        Io::write(stm32f072::Rcc::cfgr3, Io::read(stm32f072::Rcc::cfgr3) | Bus::clock_mask);
         Io::write(Bus::reset_register, Io::read(Bus::reset_register) | Bus::reset_mask);
         Io::write(Bus::reset_register, Io::read(Bus::reset_register) & ~Bus::reset_mask);
         Io::write(Registers::cr1, 0);
-        Io::write(Registers::timing, 0x00B0'1A4B);
+        Io::write(Registers::timingr, 0x00B0'1A4B);
         Io::write(Registers::icr, clear_flags);
         Io::write(Registers::cr1, I2C_CR1_PE);
         since_ = Io::now_us();
@@ -142,7 +128,7 @@ class TouchState : TouchRegisters<Assignment> {
         const auto wait = [](const std::uint32_t mask) constexpr -> TouchError {
             const auto started = Io::now_us();
             for (;;) {
-                const auto flags = Io::read(isr);
+                const auto flags = Io::read(Registers::isr);
                 if ((flags & I2C_ISR_NACKF) != 0)
                     return TouchError::nack;
                 if ((flags & (I2C_ISR_BERR | I2C_ISR_ARLO | I2C_ISR_OVR)) != 0)
@@ -153,28 +139,28 @@ class TouchState : TouchRegisters<Assignment> {
                     return TouchError::timeout;
             }
         };
-        Io::write(icr, clear_flags);
-        Io::write(cr2, address | (1U << I2C_CR2_NBYTES_Pos) | I2C_CR2_START);
+        Io::write(Registers::icr, clear_flags);
+        Io::write(Registers::cr2, address | (1U << I2C_CR2_NBYTES_Pos) | I2C_CR2_START);
         auto error = wait(I2C_ISR_TXIS);
         if (error == TouchError::none) {
-            Io::write(txdr, index);
+            Io::write(Registers::txdr, index);
             error = wait(I2C_ISR_TC);
         }
         if (error == TouchError::none) {
-            Io::write(cr2, address | (1U << I2C_CR2_NBYTES_Pos) | I2C_CR2_START | I2C_CR2_RD_WRN |
-                               I2C_CR2_AUTOEND);
+            Io::write(Registers::cr2, address | (1U << I2C_CR2_NBYTES_Pos) | I2C_CR2_START |
+                                          I2C_CR2_RD_WRN | I2C_CR2_AUTOEND);
             error = wait(I2C_ISR_RXNE);
         }
         std::uint8_t value{};
         if (error == TouchError::none) {
-            value = static_cast<std::uint8_t>(Io::read(rxdr));
+            value = static_cast<std::uint8_t>(Io::read(Registers::rxdr));
             error = wait(I2C_ISR_STOPF);
         }
         if (error != TouchError::none) {
             (void)fail(error);
             return std::nullopt;
         }
-        Io::write(icr, I2C_ICR_STOPCF);
+        Io::write(Registers::icr, I2C_ICR_STOPCF);
         return value;
     }
 
@@ -196,7 +182,7 @@ class TouchState : TouchRegisters<Assignment> {
         bool received_byte{};
         std::uint32_t flags{};
         if (transfer_) {
-            flags = Io::read(isr);
+            flags = Io::read(Registers::isr);
             if ((flags & I2C_ISR_BERR) != 0)
                 return fail(TouchError::bus);
             if ((flags & I2C_ISR_ARLO) != 0)
@@ -216,7 +202,7 @@ class TouchState : TouchRegisters<Assignment> {
             break;
         case Stage::boot:
             if ((now - since_) >= touch_boot_time) {
-                Io::write(icr, clear_flags);
+                Io::write(Registers::icr, clear_flags);
                 transfer_ = true;
                 position_ = 0;
                 stage_ = Stage::configure;
@@ -224,26 +210,26 @@ class TouchState : TouchRegisters<Assignment> {
             break;
         case Stage::configure:
             if ((flags & I2C_ISR_BUSY) == 0) {
-                Io::write(cr2,
+                Io::write(Registers::cr2,
                           address | (2U << I2C_CR2_NBYTES_Pos) | I2C_CR2_START | I2C_CR2_AUTOEND);
                 stage_ = Stage::configure_register;
             }
             break;
         case Stage::configure_register:
             if ((flags & I2C_ISR_TXIS) != 0) {
-                Io::write(txdr, configuration[position_].index);
+                Io::write(Registers::txdr, configuration[position_].index);
                 stage_ = Stage::configure_value;
             }
             break;
         case Stage::configure_value:
             if ((flags & I2C_ISR_TXIS) != 0) {
-                Io::write(txdr, configuration[position_].value);
+                Io::write(Registers::txdr, configuration[position_].value);
                 stage_ = Stage::configure_stop;
             }
             break;
         case Stage::configure_stop:
             if ((flags & I2C_ISR_STOPF) != 0) {
-                Io::write(icr, I2C_ICR_STOPCF);
+                Io::write(Registers::icr, I2C_ICR_STOPCF);
                 if (++position_ < configuration.size()) {
                     stage_ = Stage::configure;
                     break;
@@ -251,14 +237,14 @@ class TouchState : TouchRegisters<Assignment> {
                 position_ = 0;
                 transfer_ = false;
                 ready_ = true;
-                Io::write(pending, Edge::line);
+                Io::write(stm32f072::Exti::pr, Edge::line);
                 since_ = now - 8'000_us;
                 stage_ = Stage::idle;
             }
             break;
         case Stage::idle: {
-            const bool edge = (Io::read(pending) & Edge::line) != 0;
-            const bool asserted = (Io::read(interrupt) & Edge::line) == 0;
+            const bool edge = (Io::read(stm32f072::Exti::pr) & Edge::line) != 0;
+            const bool asserted = (Io::read(Registers::interrupt_idr) & Edge::line) == 0;
             if (!edge && !asserted && (sample_.contacts != 0) &&
                 ((now - sampled_at_) >= TouchNavigation::release_timeout_us)) {
                 sample_.contacts = 0;
@@ -269,34 +255,34 @@ class TouchState : TouchRegisters<Assignment> {
             } else if (edge ||
                        ((asserted || (sample_.contacts != 0)) && ((now - since_) >= 8'000_us))) {
                 // Lift need not pulse INT: poll known contacts, never an untouched idle panel.
-                Io::write(pending, Edge::line);
+                Io::write(stm32f072::Exti::pr, Edge::line);
                 start(now);
             }
             break;
         }
         case Stage::bus_wait:
             if ((flags & I2C_ISR_BUSY) == 0) {
-                Io::write(cr2, address | (1U << I2C_CR2_NBYTES_Pos) | I2C_CR2_START);
+                Io::write(Registers::cr2, address | (1U << I2C_CR2_NBYTES_Pos) | I2C_CR2_START);
                 stage_ = Stage::reg;
             }
             break;
         case Stage::reg:
             if ((flags & I2C_ISR_TXIS) != 0) {
-                Io::write(txdr, 0);
+                Io::write(Registers::txdr, 0);
                 stage_ = Stage::restart;
             }
             break;
         case Stage::restart:
             if ((flags & I2C_ISR_TC) != 0) {
                 position_ = 0;
-                Io::write(cr2, address | (7U << I2C_CR2_NBYTES_Pos) | I2C_CR2_START |
-                                   I2C_CR2_RD_WRN | I2C_CR2_AUTOEND);
+                Io::write(Registers::cr2, address | (7U << I2C_CR2_NBYTES_Pos) | I2C_CR2_START |
+                                              I2C_CR2_RD_WRN | I2C_CR2_AUTOEND);
                 stage_ = Stage::receive;
             }
             break;
         case Stage::receive:
             if ((flags & I2C_ISR_RXNE) != 0) {
-                bytes_[position_++] = static_cast<std::uint8_t>(Io::read(rxdr));
+                bytes_[position_++] = static_cast<std::uint8_t>(Io::read(Registers::rxdr));
                 received_byte = true;
                 if (position_ == bytes_.size())
                     stage_ = Stage::stop;
@@ -306,7 +292,7 @@ class TouchState : TouchRegisters<Assignment> {
             break;
         case Stage::stop:
             if ((flags & I2C_ISR_STOPF) != 0) {
-                Io::write(icr, I2C_ICR_STOPCF);
+                Io::write(Registers::icr, I2C_ICR_STOPCF);
                 transfer_ = false;
                 TouchSample decoded{};
                 if (!decode_touch(bytes_, decoded))
@@ -367,7 +353,7 @@ class TouchState : TouchRegisters<Assignment> {
     inline static constexpr std::uint32_t clear_flags =
         I2C_ICR_NACKCF | I2C_ICR_STOPCF | I2C_ICR_BERRCF | I2C_ICR_ARLOCF | I2C_ICR_OVRCF;
     constexpr void start(const TimestampUs now) noexcept {
-        Io::write(icr, clear_flags);
+        Io::write(Registers::icr, clear_flags);
         since_ = now;
         transfer_ = true;
         stage_ = Stage::bus_wait;

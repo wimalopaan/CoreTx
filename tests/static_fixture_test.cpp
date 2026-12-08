@@ -10,9 +10,10 @@
 
 namespace {
 
+namespace chip = coretx::firmware::stm32f072;
+
 namespace fw = coretx::firmware;
 namespace touch = fw::i6s;
-namespace reg = fw::stm32f072::registers;
 
 struct Registers {
     std::uint32_t now{};
@@ -21,10 +22,10 @@ struct Registers {
     std::uint16_t *dma_destination{};
     unsigned barriers{};
 
-    inline static constexpr auto output_address = GPIOA_BASE + offsetof(GPIO_TypeDef, BSRR);
+    inline static constexpr auto output_address = chip::Gpio::bsrr(GPIOA_BASE);
 
     std::uint32_t read(const std::uintptr_t address) {
-        if (address == reg::tim2_cnt)
+        if (address == chip::TimerRegisters<TIM2_BASE>::cnt)
             return now;
         if (address == output_address)
             return output;

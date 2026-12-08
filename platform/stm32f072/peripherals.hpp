@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "platform/stm32f072/gpio.hpp"
+#include <stm32f072xb.h>
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 namespace coretx::firmware {
+
+struct Pin {
+    std::uintptr_t port{};
+    std::uint8_t index{};
+};
 
 [[nodiscard]] constexpr bool same_pin(const Pin a, const Pin b) noexcept {
     return (a.port == b.port) && (a.index == b.index);
@@ -73,7 +80,117 @@ struct DigitalInput {
 
 namespace stm32f072 {
 
+struct Rcc {
+    static constexpr auto cr = RCC_BASE + offsetof(RCC_TypeDef, CR);
+    static constexpr auto cfgr = RCC_BASE + offsetof(RCC_TypeDef, CFGR);
+    static constexpr auto cir = RCC_BASE + offsetof(RCC_TypeDef, CIR);
+    static constexpr auto apb2rstr = RCC_BASE + offsetof(RCC_TypeDef, APB2RSTR);
+    static constexpr auto apb1rstr = RCC_BASE + offsetof(RCC_TypeDef, APB1RSTR);
+    static constexpr auto ahbenr = RCC_BASE + offsetof(RCC_TypeDef, AHBENR);
+    static constexpr auto apb2enr = RCC_BASE + offsetof(RCC_TypeDef, APB2ENR);
+    static constexpr auto apb1enr = RCC_BASE + offsetof(RCC_TypeDef, APB1ENR);
+    static constexpr auto csr = RCC_BASE + offsetof(RCC_TypeDef, CSR);
+    static constexpr auto ahbrstr = RCC_BASE + offsetof(RCC_TypeDef, AHBRSTR);
+    static constexpr auto cfgr2 = RCC_BASE + offsetof(RCC_TypeDef, CFGR2);
+    static constexpr auto cfgr3 = RCC_BASE + offsetof(RCC_TypeDef, CFGR3);
+};
+
+struct Flash {
+    static constexpr auto acr = FLASH_R_BASE + offsetof(FLASH_TypeDef, ACR);
+};
+
+struct DbgMcu {
+    static constexpr auto apb1fz = DBGMCU_BASE + offsetof(DBGMCU_TypeDef, APB1FZ);
+};
+
+struct Iwdg {
+    static constexpr auto kr = IWDG_BASE + offsetof(IWDG_TypeDef, KR);
+    static constexpr auto pr = IWDG_BASE + offsetof(IWDG_TypeDef, PR);
+    static constexpr auto rlr = IWDG_BASE + offsetof(IWDG_TypeDef, RLR);
+    static constexpr auto sr = IWDG_BASE + offsetof(IWDG_TypeDef, SR);
+    static constexpr auto winr = IWDG_BASE + offsetof(IWDG_TypeDef, WINR);
+};
+
+struct Pwr {
+    static constexpr auto cr = PWR_BASE + offsetof(PWR_TypeDef, CR);
+};
+
+struct Rtc {
+    static constexpr auto bkp0r = RTC_BASE + offsetof(RTC_TypeDef, BKP0R);
+    static constexpr auto bkp1r = RTC_BASE + offsetof(RTC_TypeDef, BKP1R);
+    static constexpr auto bkp2r = RTC_BASE + offsetof(RTC_TypeDef, BKP2R);
+    static constexpr auto bkp3r = RTC_BASE + offsetof(RTC_TypeDef, BKP3R);
+};
+
+struct Systick {
+    static constexpr auto ctrl = SysTick_BASE + offsetof(SysTick_Type, CTRL);
+    static constexpr auto load = SysTick_BASE + offsetof(SysTick_Type, LOAD);
+    static constexpr auto val = SysTick_BASE + offsetof(SysTick_Type, VAL);
+};
+
+struct Scb {
+    static constexpr auto icsr = SCB_BASE + offsetof(SCB_Type, ICSR);
+};
+
+struct Uid {
+    [[nodiscard]] static constexpr std::uintptr_t word(const std::size_t index) noexcept {
+        return UID_BASE + index * sizeof(std::uint32_t);
+    }
+};
+
+struct Nvic {
+    static constexpr auto iser = NVIC_BASE + offsetof(NVIC_Type, ISER);
+    static constexpr auto icer = NVIC_BASE + offsetof(NVIC_Type, ICER);
+    static constexpr auto icpr = NVIC_BASE + offsetof(NVIC_Type, ICPR);
+    [[nodiscard]] static constexpr std::uintptr_t ip(const unsigned bank) noexcept {
+        return NVIC_BASE + offsetof(NVIC_Type, IP) + bank * sizeof(std::uint32_t);
+    }
+};
+
+struct Syscfg {
+    static constexpr auto cfgr1 = SYSCFG_BASE + offsetof(SYSCFG_TypeDef, CFGR1);
+    [[nodiscard]] static constexpr std::uintptr_t exticr(const unsigned bank) noexcept {
+        return SYSCFG_BASE + offsetof(SYSCFG_TypeDef, EXTICR) + bank * sizeof(std::uint32_t);
+    }
+};
+
+struct Gpio {
+    [[nodiscard]] static constexpr std::uintptr_t moder(const std::uintptr_t port) noexcept {
+        return port + offsetof(GPIO_TypeDef, MODER);
+    }
+    [[nodiscard]] static constexpr std::uintptr_t otyper(const std::uintptr_t port) noexcept {
+        return port + offsetof(GPIO_TypeDef, OTYPER);
+    }
+    [[nodiscard]] static constexpr std::uintptr_t ospeedr(const std::uintptr_t port) noexcept {
+        return port + offsetof(GPIO_TypeDef, OSPEEDR);
+    }
+    [[nodiscard]] static constexpr std::uintptr_t pupdr(const std::uintptr_t port) noexcept {
+        return port + offsetof(GPIO_TypeDef, PUPDR);
+    }
+    [[nodiscard]] static constexpr std::uintptr_t idr(const std::uintptr_t port) noexcept {
+        return port + offsetof(GPIO_TypeDef, IDR);
+    }
+    [[nodiscard]] static constexpr std::uintptr_t odr(const std::uintptr_t port) noexcept {
+        return port + offsetof(GPIO_TypeDef, ODR);
+    }
+    [[nodiscard]] static constexpr std::uintptr_t bsrr(const std::uintptr_t port) noexcept {
+        return port + offsetof(GPIO_TypeDef, BSRR);
+    }
+    [[nodiscard]] static constexpr std::uintptr_t afr(const std::uintptr_t port,
+                                                      const unsigned bank = 0) noexcept {
+        return port + offsetof(GPIO_TypeDef, AFR) + bank * sizeof(std::uint32_t);
+    }
+};
+
 inline constexpr std::uint8_t invalid_af = 0xFF;
+
+struct Exti {
+    static constexpr auto imr = EXTI_BASE + offsetof(EXTI_TypeDef, IMR);
+    static constexpr auto emr = EXTI_BASE + offsetof(EXTI_TypeDef, EMR);
+    static constexpr auto rtsr = EXTI_BASE + offsetof(EXTI_TypeDef, RTSR);
+    static constexpr auto ftsr = EXTI_BASE + offsetof(EXTI_TypeDef, FTSR);
+    static constexpr auto pr = EXTI_BASE + offsetof(EXTI_TypeDef, PR);
+};
 
 template <Pin Input> struct ExtiTraits {
     static_assert((Input.index < 16) && (gpio_clock(Input) != 0), "Invalid EXTI input");
@@ -81,8 +198,7 @@ template <Pin Input> struct ExtiTraits {
     static constexpr auto irq = Input.index < 2   ? EXTI0_1_IRQn
                                 : Input.index < 4 ? EXTI2_3_IRQn
                                                   : EXTI4_15_IRQn;
-    static constexpr auto route_register =
-        SYSCFG_BASE + offsetof(SYSCFG_TypeDef, EXTICR) + (Input.index / 4U) * sizeof(std::uint32_t);
+    static constexpr auto route_register = Syscfg::exticr(Input.index / 4U);
     static constexpr auto shift = (Input.index % 4U) * 4U;
     static constexpr auto route_mask = std::uint32_t{0xF} << shift;
     static constexpr std::uint32_t port = Input.port == GPIOA_BASE   ? 0
@@ -94,28 +210,43 @@ template <Pin Input> struct ExtiTraits {
     static constexpr auto route = port << shift;
 };
 
-template <unsigned Number> struct TimerTraits {
+template <std::uintptr_t Base> struct TimerRegisters {
+    static constexpr auto base = Base;
+    static constexpr auto cr1 = base + offsetof(TIM_TypeDef, CR1);
+    static constexpr auto dier = base + offsetof(TIM_TypeDef, DIER);
+    static constexpr auto sr = base + offsetof(TIM_TypeDef, SR);
+    static constexpr auto egr = base + offsetof(TIM_TypeDef, EGR);
+    static constexpr auto ccmr1 = base + offsetof(TIM_TypeDef, CCMR1);
+    static constexpr auto ccer = base + offsetof(TIM_TypeDef, CCER);
+    static constexpr auto cnt = base + offsetof(TIM_TypeDef, CNT);
+    static constexpr auto psc = base + offsetof(TIM_TypeDef, PSC);
+    static constexpr auto arr = base + offsetof(TIM_TypeDef, ARR);
+    static constexpr auto ccr1 = base + offsetof(TIM_TypeDef, CCR1);
+    static constexpr auto ccr2 = base + offsetof(TIM_TypeDef, CCR2);
+    static constexpr auto bdtr = base + offsetof(TIM_TypeDef, BDTR);
+};
+
+template <unsigned Number>
+struct TimerTraits : TimerRegisters<Number == 1    ? TIM1_BASE
+                                    : Number == 2  ? TIM2_BASE
+                                    : Number == 3  ? TIM3_BASE
+                                    : Number == 6  ? TIM6_BASE
+                                    : Number == 7  ? TIM7_BASE
+                                    : Number == 14 ? TIM14_BASE
+                                    : Number == 15 ? TIM15_BASE
+                                    : Number == 16 ? TIM16_BASE
+                                    : Number == 17 ? TIM17_BASE
+                                                   : 0> {
     static constexpr bool supported = (Number == 1) || (Number == 2) || (Number == 3) ||
                                       (Number == 6) || (Number == 7) || (Number == 14) ||
                                       (Number == 15) || (Number == 16) || (Number == 17);
     static constexpr bool channel1 = supported && (Number != 6) && (Number != 7);
     static constexpr bool main_output =
         (Number == 1) || (Number == 15) || (Number == 16) || (Number == 17);
-    static constexpr std::uintptr_t base = Number == 1    ? TIM1_BASE
-                                           : Number == 2  ? TIM2_BASE
-                                           : Number == 3  ? TIM3_BASE
-                                           : Number == 6  ? TIM6_BASE
-                                           : Number == 7  ? TIM7_BASE
-                                           : Number == 14 ? TIM14_BASE
-                                           : Number == 15 ? TIM15_BASE
-                                           : Number == 16 ? TIM16_BASE
-                                           : Number == 17 ? TIM17_BASE
-                                                          : 0;
     static constexpr auto enable_register =
-        (Number == 1) || (Number >= 15) ? registers::rcc_apb2enr : registers::rcc_apb1enr;
-    static constexpr auto reset_register = (Number == 1) || (Number >= 15)
-                                               ? RCC_BASE + offsetof(RCC_TypeDef, APB2RSTR)
-                                               : registers::rcc_apb1rstr;
+        (Number == 1) || (Number >= 15) ? Rcc::apb2enr : Rcc::apb1enr;
+    static constexpr auto reset_register =
+        (Number == 1) || (Number >= 15) ? Rcc::apb2rstr : Rcc::apb1rstr;
     static constexpr std::uint32_t enable_mask = Number == 1    ? RCC_APB2ENR_TIM1EN
                                                  : Number == 2  ? RCC_APB1ENR_TIM2EN
                                                  : Number == 3  ? RCC_APB1ENR_TIM3EN
@@ -197,8 +328,8 @@ template <unsigned Number> struct DmaTraits {
 template <unsigned Number> struct I2cTraits {
     static_assert((Number == 1) || (Number == 2));
     static constexpr auto base = Number == 1 ? I2C1_BASE : I2C2_BASE;
-    static constexpr auto enable_register = registers::rcc_apb1enr;
-    static constexpr auto reset_register = registers::rcc_apb1rstr;
+    static constexpr auto enable_register = Rcc::apb1enr;
+    static constexpr auto reset_register = Rcc::apb1rstr;
     static constexpr std::uint32_t enable_mask =
         Number == 1 ? RCC_APB1ENR_I2C1EN : RCC_APB1ENR_I2C2EN;
     static constexpr std::uint32_t reset_mask =
@@ -224,13 +355,23 @@ template <unsigned Number> struct I2cTraits {
     }
 };
 
-template <unsigned Number> struct UartTraits {
+template <std::uintptr_t Base> struct UartRegisters {
+    static constexpr auto base = Base;
+    static constexpr auto cr1 = base + offsetof(USART_TypeDef, CR1);
+    static constexpr auto cr2 = base + offsetof(USART_TypeDef, CR2);
+    static constexpr auto cr3 = base + offsetof(USART_TypeDef, CR3);
+    static constexpr auto brr = base + offsetof(USART_TypeDef, BRR);
+    static constexpr auto isr = base + offsetof(USART_TypeDef, ISR);
+    static constexpr auto icr = base + offsetof(USART_TypeDef, ICR);
+    static constexpr auto rdr = base + offsetof(USART_TypeDef, RDR);
+    static constexpr auto tdr = base + offsetof(USART_TypeDef, TDR);
+};
+
+template <unsigned Number>
+struct UartTraits : UartRegisters<Number == 1 ? USART1_BASE : USART2_BASE> {
     static_assert((Number == 1) || (Number == 2));
-    static constexpr auto base = Number == 1 ? USART1_BASE : USART2_BASE;
-    static constexpr auto enable_register =
-        Number == 1 ? registers::rcc_apb2enr : registers::rcc_apb1enr;
-    static constexpr auto reset_register =
-        Number == 1 ? RCC_BASE + offsetof(RCC_TypeDef, APB2RSTR) : registers::rcc_apb1rstr;
+    static constexpr auto enable_register = Number == 1 ? Rcc::apb2enr : Rcc::apb1enr;
+    static constexpr auto reset_register = Number == 1 ? Rcc::apb2rstr : Rcc::apb1rstr;
     static constexpr std::uint32_t enable_mask =
         Number == 1 ? RCC_APB2ENR_USART1EN : RCC_APB1ENR_USART2EN;
     static constexpr std::uint32_t reset_mask =
@@ -262,14 +403,14 @@ template <unsigned Number> struct UartTraits {
 template <unsigned Number> struct SpiTraits {
     static_assert(Number == 1);
     static constexpr auto base = SPI1_BASE;
-    static constexpr auto enable_register = registers::rcc_apb2enr;
-    static constexpr auto reset_register = RCC_BASE + offsetof(RCC_TypeDef, APB2RSTR);
+    static constexpr auto enable_register = Rcc::apb2enr;
+    static constexpr auto reset_register = Rcc::apb2rstr;
     static constexpr std::uint32_t enable_mask = RCC_APB2ENR_SPI1EN;
     static constexpr std::uint32_t reset_mask = RCC_APB2RSTR_SPI1RST;
-    static constexpr auto control1 = base + offsetof(SPI_TypeDef, CR1);
-    static constexpr auto control2 = base + offsetof(SPI_TypeDef, CR2);
-    static constexpr auto status = base + offsetof(SPI_TypeDef, SR);
-    static constexpr auto data = base + offsetof(SPI_TypeDef, DR);
+    static constexpr auto cr1 = base + offsetof(SPI_TypeDef, CR1);
+    static constexpr auto cr2 = base + offsetof(SPI_TypeDef, CR2);
+    static constexpr auto sr = base + offsetof(SPI_TypeDef, SR);
+    static constexpr auto dr = base + offsetof(SPI_TypeDef, DR);
     [[nodiscard]] static constexpr std::uint8_t alternate(const Pin pin,
                                                           const unsigned signal) noexcept {
         if (same_pin(pin, {GPIOE_BASE, static_cast<std::uint8_t>(13U + signal)}))
@@ -284,6 +425,8 @@ template <unsigned Number> struct SpiTraits {
 template <unsigned Number> struct AdcTraits {
     static_assert(Number == 1);
     static constexpr auto base = ADC1_BASE;
+    static constexpr auto enable_register = Rcc::apb2enr;
+    static constexpr auto reset_register = Rcc::apb2rstr;
     static constexpr auto cr = base + offsetof(ADC_TypeDef, CR);
     static constexpr auto isr = base + offsetof(ADC_TypeDef, ISR);
     static constexpr auto dr = base + offsetof(ADC_TypeDef, DR);
@@ -291,7 +434,6 @@ template <unsigned Number> struct AdcTraits {
     static constexpr auto cfgr2 = base + offsetof(ADC_TypeDef, CFGR2);
     static constexpr auto smpr = base + offsetof(ADC_TypeDef, SMPR);
     static constexpr auto chselr = base + offsetof(ADC_TypeDef, CHSELR);
-    static constexpr auto reset = RCC_BASE + offsetof(RCC_TypeDef, APB2RSTR);
     static constexpr std::uint32_t enable_mask = RCC_APB2ENR_ADCEN;
     static constexpr std::uint32_t reset_mask = RCC_APB2RSTR_ADCRST;
     static constexpr unsigned dma = 1;

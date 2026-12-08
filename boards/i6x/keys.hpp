@@ -28,17 +28,18 @@ template <typename Io, typename Assignment = Hardware> class KeysState {
   public:
     constexpr void initialize(const TimestampUs now = Io::now_us()) noexcept {
         *this = {};
-        using namespace stm32f072::registers;
-        Io::write(rcc_ahbenr, Io::read(rcc_ahbenr) | gpio_clocks(Assignment::key_columns) |
-                                  gpio_clock({Assignment::key_rows_port, 0}));
-        (void)Io::read(rcc_ahbenr);
+        Io::write(stm32f072::Rcc::ahbenr, Io::read(stm32f072::Rcc::ahbenr) |
+                                              gpio_clocks(Assignment::key_columns) |
+                                              gpio_clock({Assignment::key_rows_port, 0}));
+        (void)Io::read(stm32f072::Rcc::ahbenr);
         for (std::uint8_t i = first_column.index; i < (first_column.index + 3U); ++i) {
             const Pin column{first_column.port, i};
             drive<Io>(column, true);
             configure<Io>(column, false);
             // Released columns must not short a selected column through multiple keys.
-            const auto otyper = column.port + offsetof(GPIO_TypeDef, OTYPER);
-            Io::write(otyper, Io::read(otyper) | (std::uint32_t{GPIO_OTYPER_OT_0} << column.index));
+            Io::write(stm32f072::Gpio::otyper(column.port),
+                      Io::read(stm32f072::Gpio::otyper(column.port)) |
+                          (std::uint32_t{GPIO_OTYPER_OT_0} << column.index));
         }
         for (std::uint8_t i = 0; i < 4; ++i) {
             configure_input<Io>({Assignment::key_rows_port,
@@ -52,7 +53,7 @@ template <typename Io, typename Assignment = Hardware> class KeysState {
         if ((now - selected_at_) < 1'000_us) {
             return Key::none;
         }
-        const auto rows = (~Io::read(Assignment::key_rows_port + offsetof(GPIO_TypeDef, IDR)) >>
+        const auto rows = (~Io::read(stm32f072::Gpio::idr(Assignment::key_rows_port)) >>
                            Assignment::key_rows_first) &
                           0xFU;
         pending_ |= static_cast<std::uint16_t>(rows << (column_ * 4U));

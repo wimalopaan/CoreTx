@@ -40,14 +40,14 @@ template <typename Assignment> struct CrsfRegisters {
                       (Assignment::crsf_tx_dma == Uart::tx_dma),
                   "Invalid UART DMA channels");
     static constexpr auto uart_base = Uart::base;
-    static constexpr auto cr1 = uart_base + offsetof(USART_TypeDef, CR1);
-    static constexpr auto cr2 = uart_base + offsetof(USART_TypeDef, CR2);
-    static constexpr auto cr3 = uart_base + offsetof(USART_TypeDef, CR3);
-    static constexpr auto brr = uart_base + offsetof(USART_TypeDef, BRR);
-    static constexpr auto isr = uart_base + offsetof(USART_TypeDef, ISR);
-    static constexpr auto icr = uart_base + offsetof(USART_TypeDef, ICR);
-    static constexpr auto rdr = uart_base + offsetof(USART_TypeDef, RDR);
-    static constexpr auto tdr = uart_base + offsetof(USART_TypeDef, TDR);
+    static constexpr auto cr1 = Uart::cr1;
+    static constexpr auto cr2 = Uart::cr2;
+    static constexpr auto cr3 = Uart::cr3;
+    static constexpr auto brr = Uart::brr;
+    static constexpr auto isr = Uart::isr;
+    static constexpr auto icr = Uart::icr;
+    static constexpr auto rdr = Uart::rdr;
+    static constexpr auto tdr = Uart::tdr;
     static constexpr auto dma_isr = Rx::isr;
     static constexpr auto dma_ifcr = Rx::ifcr;
     static constexpr auto rx_dma_base = Rx::base;
@@ -77,32 +77,8 @@ template <typename Io, typename Assignment, typename Client>
 class CrsfState : CrsfRegisters<Assignment> {
     using Registers = CrsfRegisters<Assignment>;
     using Uart = typename Registers::Uart;
-    using Registers::brr;
-    using Registers::clear_rx;
-    using Registers::clear_rx_boundaries;
-    using Registers::clear_tx;
-    using Registers::cr1;
-    using Registers::cr2;
-    using Registers::cr3;
-    using Registers::dma_ifcr;
-    using Registers::dma_isr;
-    using Registers::icr;
-    using Registers::isr;
-    using Registers::rdr;
-    using Registers::rx_ccr;
-    using Registers::rx_cmar;
-    using Registers::rx_cndtr;
-    using Registers::rx_complete;
-    using Registers::rx_cpar;
-    using Registers::rx_error;
-    using Registers::rx_half;
-    using Registers::tdr;
-    using Registers::tx_ccr;
-    using Registers::tx_cmar;
-    using Registers::tx_cndtr;
-    using Registers::tx_complete;
-    using Registers::tx_cpar;
-    using Registers::tx_error;
+    using Rx = typename Registers::Rx;
+    using Tx = typename Registers::Tx;
     static constexpr auto tx = Assignment::crsf.tx;
     static constexpr auto rx = Assignment::crsf.rx;
     static_assert((Uart::alternate(tx, true) != stm32f072::invalid_af) &&
@@ -144,19 +120,17 @@ class CrsfState : CrsfRegisters<Assignment> {
         last_aux_multiswitch_ = false;
         transmit_size_ = 0;
         error_window_started_ = now;
-        namespace reg = stm32f072::registers;
-        Io::write(reg::rcc_ahbenr,
-                  Io::read(reg::rcc_ahbenr) | gpio_clock(tx) | gpio_clock(rx) | RCC_AHBENR_DMA1EN);
-        (void)Io::read(reg::rcc_ahbenr);
+        Io::write(stm32f072::Rcc::ahbenr, Io::read(stm32f072::Rcc::ahbenr) | gpio_clock(tx) |
+                                              gpio_clock(rx) | RCC_AHBENR_DMA1EN);
+        (void)Io::read(stm32f072::Rcc::ahbenr);
         Io::write(Uart::enable_register, Io::read(Uart::enable_register) | Uart::enable_mask);
         (void)Io::read(Uart::enable_register);
-        Io::write(reg::rcc_apb2enr, Io::read(reg::rcc_apb2enr) | RCC_APB2ENR_SYSCFGEN);
-        (void)Io::read(reg::rcc_apb2enr);
-        constexpr auto mapping = SYSCFG_BASE + offsetof(SYSCFG_TypeDef, CFGR1);
-        const auto dma_mapping = Io::read(mapping);
-        Io::write(mapping, (dma_mapping & ~Uart::dma_clear) | Uart::dma_set);
-        constexpr auto clock = RCC_BASE + offsetof(RCC_TypeDef, CFGR3);
-        Io::write(clock, Io::read(clock) & ~Uart::clock_mask);
+        Io::write(stm32f072::Rcc::apb2enr,
+                  Io::read(stm32f072::Rcc::apb2enr) | RCC_APB2ENR_SYSCFGEN);
+        (void)Io::read(stm32f072::Rcc::apb2enr);
+        const auto dma_mapping = Io::read(stm32f072::Syscfg::cfgr1);
+        Io::write(stm32f072::Syscfg::cfgr1, (dma_mapping & ~Uart::dma_clear) | Uart::dma_set);
+        Io::write(stm32f072::Rcc::cfgr3, Io::read(stm32f072::Rcc::cfgr3) & ~Uart::clock_mask);
         configure_alternate<Io>(tx, Uart::alternate(tx, true), true);
         configure_alternate<Io>(rx, Uart::alternate(rx, false), true);
         initialized_ = true;
@@ -198,9 +172,9 @@ class CrsfState : CrsfRegisters<Assignment> {
         if (error_ != CrsfError::none) {
             return error_;
         }
-        const auto flags = Io::read(isr);
-        const auto dma_flags = Io::read(dma_isr);
-        if ((dma_flags & (rx_error | tx_error)) != 0) {
+        const auto flags = Io::read(Uart::isr);
+        const auto dma_flags = Io::read(Rx::isr);
+        if ((dma_flags & (Rx::error | Tx::error)) != 0) {
             return fail(CrsfError::dma);
         }
         const auto rx_error = acknowledge_receive_errors(flags);
@@ -262,18 +236,18 @@ class CrsfState : CrsfRegisters<Assignment> {
                                  const TimestampUs sampled_at,
                                  coretx::multiswitch::Pages *const multiswitch) noexcept {
         if (busy_) {
-            const auto remaining = Io::read(tx_cndtr);
+            const auto remaining = Io::read(Tx::cndtr);
             if (remaining > transmit_size_) {
                 return fail(CrsfError::sequence);
             }
             // DMA completion alone does not mean the last stop bit has left the UART.
-            if ((remaining != 0) || ((Io::read(dma_isr) & tx_complete) == 0) ||
-                ((Io::read(isr) & USART_ISR_TC) == 0)) {
+            if ((remaining != 0) || ((Io::read(Rx::isr) & Tx::complete) == 0) ||
+                ((Io::read(Uart::isr) & USART_ISR_TC) == 0)) {
                 return (now - started_) >= timeout_us ? fail(CrsfError::timeout) : error_;
             }
-            Io::write(tx_ccr, 0);
-            Io::write(dma_ifcr, clear_tx);
-            Io::write(icr, USART_ICR_TCCF);
+            Io::write(Tx::ccr, 0);
+            Io::write(Rx::ifcr, Tx::clear);
+            Io::write(Uart::icr, USART_ICR_TCCF);
             busy_ = false;
             if (!configuration_frame_)
                 ++frames_;
@@ -327,11 +301,11 @@ class CrsfState : CrsfRegisters<Assignment> {
                 prepare_channels(now + preparation, channels);
             }
         }
-        Io::write(dma_ifcr, clear_tx);
-        Io::write(icr, USART_ICR_TCCF);
-        Io::write(tx_cndtr, transmit_size_);
+        Io::write(Rx::ifcr, Tx::clear);
+        Io::write(Uart::icr, USART_ICR_TCCF);
+        Io::write(Tx::cndtr, transmit_size_);
         Io::barrier();
-        Io::write(tx_ccr, DMA_CCR_MINC | DMA_CCR_DIR | DMA_CCR_EN);
+        Io::write(Tx::ccr, DMA_CCR_MINC | DMA_CCR_DIR | DMA_CCR_EN);
         started_ = now;
         busy_ = true;
         if (configuration_frame_) {
@@ -350,8 +324,8 @@ class CrsfState : CrsfRegisters<Assignment> {
         sent_ = true;
     }
     constexpr CrsfError discard_receive() noexcept {
-        Io::write(dma_ifcr, clear_rx_boundaries);
-        const auto remaining = Io::read(rx_cndtr);
+        Io::write(Rx::ifcr, Registers::clear_rx_boundaries);
+        const auto remaining = Io::read(Rx::cndtr);
         if (remaining > receive_buffer_.size()) {
             return fail(CrsfError::sequence);
         }
@@ -363,13 +337,13 @@ class CrsfState : CrsfRegisters<Assignment> {
     }
     constexpr CrsfError receive(const TimestampUs now, const bool uart_error) noexcept {
         const auto copy_start = Io::now_us();
-        const auto flags = Io::read(dma_isr);
-        if ((flags & (rx_error | tx_error)) != 0) {
+        const auto flags = Io::read(Rx::isr);
+        if ((flags & (Rx::error | Tx::error)) != 0) {
             return fail(CrsfError::dma);
         }
-        constexpr std::uint32_t boundaries = rx_half | rx_complete;
-        Io::write(dma_ifcr, clear_rx_boundaries);
-        const auto remaining = Io::read(rx_cndtr);
+        constexpr std::uint32_t boundaries = Rx::half | Rx::complete;
+        Io::write(Rx::ifcr, Registers::clear_rx_boundaries);
+        const auto remaining = Io::read(Rx::cndtr);
         if (remaining > receive_buffer_.size()) {
             return fail(CrsfError::sequence);
         }
@@ -404,16 +378,16 @@ class CrsfState : CrsfRegisters<Assignment> {
             copy[i] =
                 Io::read8(receive_buffer_.data() + (receive_tail_ + i) % receive_buffer_.size());
         }
-        const auto after = Io::read(rx_cndtr);
-        const auto after_flags = Io::read(dma_isr);
+        const auto after = Io::read(Rx::cndtr);
+        const auto after_flags = Io::read(Rx::isr);
         const auto elapsed = Io::now_us() - copy_start;
-        if ((after_flags & (rx_error | tx_error)) != 0) {
+        if ((after_flags & (Rx::error | Tx::error)) != 0) {
             return fail(CrsfError::dma);
         }
         if (after > receive_buffer_.size()) {
             return fail(CrsfError::sequence);
         }
-        if (acknowledge_receive_errors(Io::read(isr))) {
+        if (acknowledge_receive_errors(Io::read(Uart::isr))) {
             return discard_receive();
         }
         const auto next_head =
@@ -440,10 +414,10 @@ class CrsfState : CrsfRegisters<Assignment> {
         return (stm32f072::cpu_hz + baud / 2U) / baud;
     }
     constexpr void stop() noexcept {
-        Io::write(tx_ccr, 0);
-        Io::write(rx_ccr, 0);
-        Io::write(cr1, 0);
-        Io::write(cr3, 0);
+        Io::write(Tx::ccr, 0);
+        Io::write(Rx::ccr, 0);
+        Io::write(Uart::cr1, 0);
+        Io::write(Uart::cr3, 0);
         busy_ = false;
         ready_ = false;
         telemetry_.invalidate();
@@ -457,22 +431,23 @@ class CrsfState : CrsfRegisters<Assignment> {
         const auto ticks = divider(crsf_baudrates[active_].rate);
         const bool over8 = ticks < crsf_uart::normal_oversampling;
         constexpr auto fraction = crsf_uart::over8_fraction_mask;
-        Io::write(brr, over8 ? ((ticks & ~fraction) << 1) | (ticks & fraction) : ticks);
-        Io::write(cr2, 0);
-        Io::write(cr3, USART_CR3_DMAR | USART_CR3_DMAT);
-        Io::write(icr, USART_ICR_TCCF | USART_ICR_PECF | USART_ICR_FECF | USART_ICR_NCF |
-                           USART_ICR_ORECF | USART_ICR_IDLECF);
-        Io::write(dma_ifcr, clear_rx | clear_tx);
-        Io::write(rx_cpar, rdr);
+        Io::write(Uart::brr, over8 ? ((ticks & ~fraction) << 1) | (ticks & fraction) : ticks);
+        Io::write(Uart::cr2, 0);
+        Io::write(Uart::cr3, USART_CR3_DMAR | USART_CR3_DMAT);
+        Io::write(Uart::icr, USART_ICR_TCCF | USART_ICR_PECF | USART_ICR_FECF | USART_ICR_NCF |
+                                 USART_ICR_ORECF | USART_ICR_IDLECF);
+        Io::write(Rx::ifcr, Rx::clear | Tx::clear);
+        Io::write(Rx::cpar, Uart::rdr);
         receive_tail_ = 0;
         receive_head_ = 0;
         receive_serviced_at_ = now;
-        Io::write_address(rx_cmar, receive_buffer_.data());
-        Io::write(rx_cndtr, static_cast<std::uint32_t>(receive_buffer_.size()));
-        Io::write(rx_ccr, DMA_CCR_MINC | DMA_CCR_CIRC | DMA_CCR_EN);
-        Io::write(tx_cpar, tdr);
-        Io::write_address(tx_cmar, frame_.data());
-        Io::write(cr1, USART_CR1_UE | USART_CR1_TE | USART_CR1_RE | (over8 ? USART_CR1_OVER8 : 0U));
+        Io::write_address(Rx::cmar, receive_buffer_.data());
+        Io::write(Rx::cndtr, static_cast<std::uint32_t>(receive_buffer_.size()));
+        Io::write(Rx::ccr, DMA_CCR_MINC | DMA_CCR_CIRC | DMA_CCR_EN);
+        Io::write(Tx::cpar, Uart::tdr);
+        Io::write_address(Tx::cmar, frame_.data());
+        Io::write(Uart::cr1,
+                  USART_CR1_UE | USART_CR1_TE | USART_CR1_RE | (over8 ? USART_CR1_OVER8 : 0U));
         started_ = now;
         sent_ = false;
         channels_valid_ = false;

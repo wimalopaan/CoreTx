@@ -95,9 +95,9 @@ template <typename Io, typename Assignment = Hardware> class SetupControls {
   public:
     constexpr void initialize() noexcept {
         navigation_ = {};
-        using namespace stm32f072::registers;
-        Io::write(rcc_ahbenr, Io::read(rcc_ahbenr) | gpio_clocks(Assignment::rear_buttons));
-        (void)Io::read(rcc_ahbenr);
+        Io::write(stm32f072::Rcc::ahbenr,
+                  Io::read(stm32f072::Rcc::ahbenr) | gpio_clocks(Assignment::rear_buttons));
+        (void)Io::read(stm32f072::Rcc::ahbenr);
         for (const auto pin : Assignment::rear_buttons)
             configure_input<Io>(pin);
         initialize_power_leds<Io, Assignment>();
@@ -112,7 +112,7 @@ template <typename Io, typename Assignment = Hardware> class SetupControls {
         std::uint8_t pressed{};
         for (std::size_t i = 0; i < Assignment::rear_buttons.size(); ++i) {
             const auto pin = Assignment::rear_buttons[i];
-            if ((Io::read(pin.port + offsetof(GPIO_TypeDef, IDR)) & (1U << pin.index)) == 0)
+            if ((Io::read(stm32f072::Gpio::idr(pin.port)) & (1U << pin.index)) == 0)
                 pressed |= static_cast<std::uint8_t>(1U << i);
         }
         return pressed;

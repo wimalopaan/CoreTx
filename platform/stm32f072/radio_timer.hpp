@@ -22,17 +22,11 @@ class InterruptGuard {
 
 template <typename Io, typename Guard, typename Assignment> class RadioTimer {
     using Timer = stm32f072::TimerTraits<Assignment::clock_timer>;
-    using Exti = stm32f072::ExtiTraits<Assignment::radio.status>;
+    using Edge = stm32f072::ExtiTraits<Assignment::radio.status>;
     static_assert(Assignment::clock_timer == 2, "Radio compare shares the system TIM2 clock");
-    inline static constexpr auto compare = Timer::base + offsetof(TIM_TypeDef, CCR1);
-    inline static constexpr auto enable = NVIC_BASE + offsetof(NVIC_Type, ISER);
-    inline static constexpr auto disable = NVIC_BASE + offsetof(NVIC_Type, ICER);
-    inline static constexpr auto clear_pending = NVIC_BASE + offsetof(NVIC_Type, ICPR);
     inline static constexpr auto irq_mask =
-        (std::uint32_t{1} << Timer::irq) | (std::uint32_t{1} << Exti::irq);
-    inline static constexpr auto exti_mask = EXTI_BASE + offsetof(EXTI_TypeDef, IMR);
-    inline static constexpr auto exti_pending = EXTI_BASE + offsetof(EXTI_TypeDef, PR);
-    inline static constexpr auto gio2_line = Exti::line;
+        (std::uint32_t{1} << Timer::irq) | (std::uint32_t{1} << Edge::irq);
+    inline static constexpr auto gio2_line = Edge::line;
     using Handler = DurationUs (*)(void *, bool) noexcept;
 
   public:
@@ -48,54 +42,50 @@ template <typename Io, typename Guard, typename Assignment> class RadioTimer {
         stop();
         handler_ = handler;
         object_ = object;
-        for (const auto irq : {Timer::irq, Exti::irq}) {
-            const auto priority =
-                NVIC_BASE + offsetof(NVIC_Type, IP) + (static_cast<unsigned>(irq) / 4U) * 4U;
-            Io::write(priority, Io::read(priority) & ~(std::uint32_t{0xFF} << ((irq % 4) * 8)));
+        for (const auto irq : {Timer::irq, Edge::irq}) {
+            Io::write(stm32f072::Nvic::ip(static_cast<unsigned>(irq) / 4U),
+                      Io::read(stm32f072::Nvic::ip(static_cast<unsigned>(irq) / 4U)) &
+                          ~(std::uint32_t{0xFF} << ((irq % 4) * 8)));
         }
-        namespace reg = stm32f072::registers;
-        Io::write(reg::rcc_apb2enr, Io::read(reg::rcc_apb2enr) | RCC_APB2ENR_SYSCFGCOMPEN);
-        (void)Io::read(reg::rcc_apb2enr);
-        constexpr auto route = Exti::route_register;
-        Io::write(route, (Io::read(route) & ~Exti::route_mask) | Exti::route);
-        constexpr auto falling = EXTI_BASE + offsetof(EXTI_TypeDef, FTSR);
-        constexpr auto rising = EXTI_BASE + offsetof(EXTI_TypeDef, RTSR);
-        Io::write(falling, Io::read(falling) | gio2_line);
-        Io::write(rising, Io::read(rising) & ~gio2_line);
-        Io::write(exti_pending, gio2_line);
-        Io::write(exti_mask, Io::read(exti_mask) | gio2_line);
-        Io::write(compare, (now() + interval).count());
-        Io::write(stm32f072::registers::tim2_dier,
-                  Io::read(stm32f072::registers::tim2_dier) | TIM_DIER_CC1IE);
-        Io::write(enable, irq_mask);
+        Io::write(stm32f072::Rcc::apb2enr,
+                  Io::read(stm32f072::Rcc::apb2enr) | RCC_APB2ENR_SYSCFGCOMPEN);
+        (void)Io::read(stm32f072::Rcc::apb2enr);
+        Io::write(Edge::route_register,
+                  (Io::read(Edge::route_register) & ~Edge::route_mask) | Edge::route);
+        Io::write(stm32f072::Exti::ftsr, Io::read(stm32f072::Exti::ftsr) | gio2_line);
+        Io::write(stm32f072::Exti::rtsr, Io::read(stm32f072::Exti::rtsr) & ~gio2_line);
+        Io::write(stm32f072::Exti::pr, gio2_line);
+        Io::write(stm32f072::Exti::imr, Io::read(stm32f072::Exti::imr) | gio2_line);
+        Io::write(Timer::ccr1, (now() + interval).count());
+        Io::write(Timer::dier, Io::read(Timer::dier) | TIM_DIER_CC1IE);
+        Io::write(stm32f072::Nvic::iser, irq_mask);
     }
 
     static void stop() noexcept {
         const Guard guard{};
-        Io::write(disable, irq_mask);
-        Io::write(exti_mask, Io::read(exti_mask) & ~gio2_line);
-        Io::write(exti_pending, gio2_line);
-        Io::write(stm32f072::registers::tim2_dier,
-                  Io::read(stm32f072::registers::tim2_dier) & ~std::uint32_t{TIM_DIER_CC1IE});
-        Io::write(stm32f072::registers::tim2_sr, ~std::uint32_t{TIM_SR_CC1IF});
-        Io::write(clear_pending, irq_mask);
+        Io::write(stm32f072::Nvic::icer, irq_mask);
+        Io::write(stm32f072::Exti::imr, Io::read(stm32f072::Exti::imr) & ~gio2_line);
+        Io::write(stm32f072::Exti::pr, gio2_line);
+        Io::write(Timer::dier, Io::read(Timer::dier) & ~std::uint32_t{TIM_DIER_CC1IE});
+        Io::write(Timer::sr, ~std::uint32_t{TIM_SR_CC1IF});
+        Io::write(stm32f072::Nvic::icpr, irq_mask);
         handler_ = nullptr;
         object_ = nullptr;
     }
 
     static void interrupt() noexcept {
-        if ((Io::read(stm32f072::registers::tim2_sr) & TIM_SR_CC1IF) == 0)
+        if ((Io::read(Timer::sr) & TIM_SR_CC1IF) == 0)
             return;
-        Io::write(stm32f072::registers::tim2_sr, ~std::uint32_t{TIM_SR_CC1IF});
+        Io::write(Timer::sr, ~std::uint32_t{TIM_SR_CC1IF});
         if (handler_ == nullptr)
             return;
         dispatch(false);
     }
 
     static void gio2_interrupt() noexcept {
-        if ((Io::read(exti_pending) & gio2_line) == 0)
+        if ((Io::read(stm32f072::Exti::pr) & gio2_line) == 0)
             return;
-        Io::write(exti_pending, gio2_line);
+        Io::write(stm32f072::Exti::pr, gio2_line);
         if (handler_ != nullptr)
             dispatch(true);
     }
@@ -104,7 +94,7 @@ template <typename Io, typename Guard, typename Assignment> class RadioTimer {
     static void dispatch(const bool gio2) noexcept {
         const auto delay = handler_(object_, gio2);
         // Rearm from the live counter: a delayed interrupt must not miss a compare until wrap.
-        Io::write(compare, (now() + delay).count());
+        Io::write(Timer::ccr1, (now() + delay).count());
     }
     inline static Handler handler_{};
     inline static void *object_{};

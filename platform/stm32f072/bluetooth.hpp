@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "platform/stm32f072/gpio.hpp"
 #include "platform/stm32f072/peripherals.hpp"
 
 #include <span>
@@ -30,14 +31,6 @@ template <typename Io, typename Assignment> class BluetoothUart {
                   Assignment::bluetooth_tx_dma == Uart::tx_dma);
     static_assert(Uart::alternate(tx, true) != stm32f072::invalid_af &&
                   Uart::alternate(rx, false) != stm32f072::invalid_af);
-    static constexpr auto cr1 = Uart::base + offsetof(USART_TypeDef, CR1);
-    static constexpr auto cr2 = Uart::base + offsetof(USART_TypeDef, CR2);
-    static constexpr auto cr3 = Uart::base + offsetof(USART_TypeDef, CR3);
-    static constexpr auto brr = Uart::base + offsetof(USART_TypeDef, BRR);
-    static constexpr auto isr = Uart::base + offsetof(USART_TypeDef, ISR);
-    static constexpr auto icr = Uart::base + offsetof(USART_TypeDef, ICR);
-    static constexpr auto rdr = Uart::base + offsetof(USART_TypeDef, RDR);
-    static constexpr auto tdr = Uart::base + offsetof(USART_TypeDef, TDR);
     static constexpr auto boundaries = Rx::half | Rx::complete;
     static constexpr std::uint32_t uart_errors =
         USART_ISR_PE | USART_ISR_FE | USART_ISR_NE | USART_ISR_ORE;
@@ -62,38 +55,37 @@ template <typename Io, typename Assignment> class BluetoothUart {
         if (ticks < 16U || ticks > 65'535U)
             return fail(BluetoothError::invalid_baud);
         ticks_ = ticks;
-        namespace reg = stm32f072::registers;
-        Io::write(reg::rcc_ahbenr,
-                  Io::read(reg::rcc_ahbenr) | gpio_clock(tx) | gpio_clock(rx) | RCC_AHBENR_DMA1EN);
-        (void)Io::read(reg::rcc_ahbenr);
+        Io::write(stm32f072::Rcc::ahbenr, Io::read(stm32f072::Rcc::ahbenr) | gpio_clock(tx) |
+                                              gpio_clock(rx) | RCC_AHBENR_DMA1EN);
+        (void)Io::read(stm32f072::Rcc::ahbenr);
         Io::write(Uart::enable_register, Io::read(Uart::enable_register) | Uart::enable_mask);
         (void)Io::read(Uart::enable_register);
-        Io::write(reg::rcc_apb2enr, Io::read(reg::rcc_apb2enr) | RCC_APB2ENR_SYSCFGEN);
-        (void)Io::read(reg::rcc_apb2enr);
-        constexpr auto mapping = SYSCFG_BASE + offsetof(SYSCFG_TypeDef, CFGR1);
-        Io::write(mapping, (Io::read(mapping) & ~Uart::dma_clear) | Uart::dma_set);
-        constexpr auto clock = RCC_BASE + offsetof(RCC_TypeDef, CFGR3);
-        Io::write(clock, Io::read(clock) & ~Uart::clock_mask);
+        Io::write(stm32f072::Rcc::apb2enr,
+                  Io::read(stm32f072::Rcc::apb2enr) | RCC_APB2ENR_SYSCFGEN);
+        (void)Io::read(stm32f072::Rcc::apb2enr);
+        Io::write(stm32f072::Syscfg::cfgr1,
+                  (Io::read(stm32f072::Syscfg::cfgr1) & ~Uart::dma_clear) | Uart::dma_set);
+        Io::write(stm32f072::Rcc::cfgr3, Io::read(stm32f072::Rcc::cfgr3) & ~Uart::clock_mask);
         configure_alternate<Io>(tx, Uart::alternate(tx, true), true);
         configure_alternate<Io>(rx, Uart::alternate(rx, false), true);
         Io::write(Tx::ccr, 0);
         Io::write(Rx::ccr, 0);
-        Io::write(cr1, 0);
-        Io::write(cr3, 0);
+        Io::write(Uart::cr1, 0);
+        Io::write(Uart::cr3, 0);
         Io::write(Uart::reset_register, Io::read(Uart::reset_register) | Uart::reset_mask);
         Io::write(Uart::reset_register, Io::read(Uart::reset_register) & ~Uart::reset_mask);
-        Io::write(brr, ticks);
-        Io::write(cr2, 0);
-        Io::write(cr3, USART_CR3_DMAR | USART_CR3_DMAT);
-        Io::write(icr, uart_errors | USART_ICR_TCCF | USART_ICR_IDLECF);
+        Io::write(Uart::brr, ticks);
+        Io::write(Uart::cr2, 0);
+        Io::write(Uart::cr3, USART_CR3_DMAR | USART_CR3_DMAT);
+        Io::write(Uart::icr, uart_errors | USART_ICR_TCCF | USART_ICR_IDLECF);
         Io::write(Rx::ifcr, Rx::clear | Tx::clear);
-        Io::write(Rx::cpar, rdr);
+        Io::write(Rx::cpar, Uart::rdr);
         Io::write_address(Rx::cmar, receive_buffer_.data());
         Io::write(Rx::cndtr, static_cast<std::uint32_t>(receive_buffer_size));
-        Io::write(Tx::cpar, tdr);
+        Io::write(Tx::cpar, Uart::tdr);
         Io::barrier();
         Io::write(Rx::ccr, DMA_CCR_MINC | DMA_CCR_CIRC | DMA_CCR_EN);
-        Io::write(cr1, USART_CR1_UE | USART_CR1_TE | USART_CR1_RE);
+        Io::write(Uart::cr1, USART_CR1_UE | USART_CR1_TE | USART_CR1_RE);
         started_ = now;
         observed_ = now;
         initialized_ = true;
@@ -103,10 +95,10 @@ template <typename Io, typename Assignment> class BluetoothUart {
 
     constexpr void stop() noexcept {
         if (initialized_) {
-            Io::write(cr3, 0);
+            Io::write(Uart::cr3, 0);
             Io::write(Tx::ccr, 0);
             Io::write(Rx::ccr, 0);
-            Io::write(cr1, 0);
+            Io::write(Uart::cr1, 0);
             Io::write(Rx::ifcr, Rx::clear | Tx::clear);
             configure<Io>(tx, true);
             configure<Io>(rx, true);
@@ -129,7 +121,7 @@ template <typename Io, typename Assignment> class BluetoothUart {
             return false;
         if (!observe_receive(now))
             return false;
-        const auto flags = Io::read(isr);
+        const auto flags = Io::read(Uart::isr);
         constexpr auto acknowledged = USART_ISR_TEACK | USART_ISR_REACK;
         if ((flags & acknowledged) != acknowledged) {
             if (ready_ || now - started_ >= ready_timeout_us)
@@ -152,7 +144,7 @@ template <typename Io, typename Assignment> class BluetoothUart {
             const auto contiguous = transmit_buffer_size - transmit_tail_;
             active_size_ = transmit_size_ < contiguous ? transmit_size_ : contiguous;
             Io::write(Tx::ifcr, Tx::clear);
-            Io::write(icr, USART_ICR_TCCF);
+            Io::write(Uart::icr, USART_ICR_TCCF);
             Io::write_address(Tx::cmar, transmit_buffer_.data() + transmit_tail_);
             Io::write(Tx::cndtr, static_cast<std::uint32_t>(active_size_));
             Io::barrier();
@@ -194,9 +186,9 @@ template <typename Io, typename Assignment> class BluetoothUart {
 
   private:
     [[nodiscard]] constexpr bool observe_receive(const TimestampUs now) noexcept {
-        const auto uart = Io::read(isr) & uart_errors;
+        const auto uart = Io::read(Uart::isr) & uart_errors;
         if (uart != 0) {
-            Io::write(icr, uart);
+            Io::write(Uart::icr, uart);
             return fail(BluetoothError::uart);
         }
         std::uint32_t flags{}, remaining{};

@@ -114,19 +114,17 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
     constexpr void initialize(const TimestampUs now) noexcept {
         *this = {};
         internal_front_end_off<Io, Pins>();
-        namespace reg = stm32f072::registers;
-        Io::write(reg::rcc_ahbenr,
-                  Io::read(reg::rcc_ahbenr) |
+        Io::write(stm32f072::Rcc::ahbenr,
+                  Io::read(stm32f072::Rcc::ahbenr) |
                       (gpio_clocks(std::array{Pins.select, Pins.clock, Pins.input, Pins.output,
                                               Pins.antenna_a, Pins.antenna_b, Pins.status}) &
                        ~(gpio_clock(Pins.rx_enable) | gpio_clock(Pins.tx_enable))));
-        (void)Io::read(reg::rcc_ahbenr);
+        (void)Io::read(stm32f072::Rcc::ahbenr);
         Io::write(Spi::enable_register, Io::read(Spi::enable_register) | Spi::enable_mask);
-        (void)Io::read(reg::rcc_apb2enr);
-        constexpr auto reset = Spi::reset_register;
-        const auto previous = Io::read(reset);
-        Io::write(reset, previous | Spi::reset_mask);
-        Io::write(reset, previous & ~std::uint32_t{Spi::reset_mask});
+        (void)Io::read(stm32f072::Rcc::apb2enr);
+        const auto previous = Io::read(Spi::reset_register);
+        Io::write(Spi::reset_register, previous | Spi::reset_mask);
+        Io::write(Spi::reset_register, previous & ~std::uint32_t{Spi::reset_mask});
         drive<Io>(Pins.select, true);
         drive<Io>(Pins.antenna_a, true);
         drive<Io>(Pins.antenna_b, false);
@@ -143,9 +141,8 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
         }
         configure_input<Io>(Pins.status);
         // SPI mode 0, byte transfers, software NSS, PCLK / 8 = 6 MHz.
-        Io::write(Spi::control2, (7U << SPI_CR2_DS_Pos) | SPI_CR2_FRXTH);
-        Io::write(Spi::control1,
-                  SPI_CR1_MSTR | SPI_CR1_BR_1 | SPI_CR1_SSM | SPI_CR1_SSI | SPI_CR1_SPE);
+        Io::write(Spi::cr2, (7U << SPI_CR2_DS_Pos) | SPI_CR2_FRXTH);
+        Io::write(Spi::cr1, SPI_CR1_MSTR | SPI_CR1_BR_1 | SPI_CR1_SSM | SPI_CR1_SSI | SPI_CR1_SPE);
         info_ = {A7105State::starting, A7105Error::none};
         operation_ = Operation::power_settle;
         started_at_ = now;
@@ -153,7 +150,7 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
     constexpr void power_off() noexcept {
         internal_front_end_off<Io, Pins>();
         if (info_.state != A7105State::off) {
-            Io::write(Spi::control1, 0);
+            Io::write(Spi::cr1, 0);
         }
         drive<Io>(Pins.select, true);
         info_.state = A7105State::off;
@@ -334,9 +331,7 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
         return false;
     }
     [[nodiscard]] constexpr bool transfer(const TimestampUs now) noexcept {
-        constexpr auto status = Spi::status;
-        constexpr auto data = Spi::data;
-        const auto flags = Io::read(status);
+        const auto flags = Io::read(Spi::sr);
         if ((flags & (SPI_SR_OVR | SPI_SR_MODF | SPI_SR_FRE)) != 0) {
             fail(A7105Error::spi);
             return false;
@@ -344,7 +339,7 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
         switch (transfer_) {
         case Transfer::exchange:
             if ((position_ != written_) && ((flags & SPI_SR_RXNE) != 0)) {
-                received_ = Io::read8(data);
+                received_ = Io::read8(Spi::dr);
                 started_at_ = now;
                 if (position_ != 0)
                     incoming_[position_ - 1] = received_;
@@ -356,7 +351,7 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
             // Bound outstanding bytes by RX capacity, including the byte in the shifter.
             if ((written_ < length_) && ((written_ - position_) < a7105::spi_fifo_bytes) &&
                 ((flags & SPI_SR_TXE) != 0)) {
-                Io::write8(data, request_[written_++]);
+                Io::write8(Spi::dr, request_[written_++]);
                 started_at_ = now;
                 return false;
             }

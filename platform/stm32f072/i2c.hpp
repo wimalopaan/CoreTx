@@ -57,9 +57,6 @@ namespace detail {
 template <typename Io, typename Assignment>
 class ProbeState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
     using Registers = stm32f072::I2cTraits<Assignment::storage.peripheral>;
-    using Registers::cr2;
-    using Registers::icr;
-    using Registers::isr;
     static_assert((Registers::alternate(Assignment::storage.scl, true) != stm32f072::invalid_af) &&
                       (Registers::alternate(Assignment::storage.sda, false) !=
                        stm32f072::invalid_af),
@@ -83,37 +80,37 @@ class ProbeState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
     inline static constexpr std::uint32_t timing =
         features::i2c_fast_mode ? fast_timing : standard_timing;
     constexpr void initialize() noexcept {
-        namespace reg = stm32f072::registers;
-        Io::write(reg::rcc_ahbenr, Io::read(reg::rcc_ahbenr) | gpio_clock(Assignment::storage.scl) |
-                                       gpio_clock(Assignment::storage.sda));
-        (void)Io::read(reg::rcc_ahbenr);
+        Io::write(stm32f072::Rcc::ahbenr, Io::read(stm32f072::Rcc::ahbenr) |
+                                              gpio_clock(Assignment::storage.scl) |
+                                              gpio_clock(Assignment::storage.sda));
+        (void)Io::read(stm32f072::Rcc::ahbenr);
         for (const std::uint32_t index : std::array{std::uint32_t{Assignment::storage.scl.index},
                                                     std::uint32_t{Assignment::storage.sda.index}}) {
             const auto port = index == Assignment::storage.scl.index ? Assignment::storage.scl.port
                                                                      : Assignment::storage.sda.port;
-            const auto moder = port + offsetof(GPIO_TypeDef, MODER);
-            const auto otyper = port + offsetof(GPIO_TypeDef, OTYPER);
-            const auto pupdr = port + offsetof(GPIO_TypeDef, PUPDR);
-            const auto speed = port + offsetof(GPIO_TypeDef, OSPEEDR);
             constexpr bool common_bank =
                 (Assignment::storage.scl.index / 8U) == (Assignment::storage.sda.index / 8U);
             const auto bank = common_bank ? Assignment::storage.scl.index / 8U : index / 8U;
-            const auto afr = port + offsetof(GPIO_TypeDef, AFR) + bank * sizeof(std::uint32_t);
             const auto shift = index * 2U;
             const auto af_shift = (index - bank * 8U) * 4U;
-            Io::write(moder, (Io::read(moder) & ~(3U << shift)) | (2U << shift));
-            Io::write(otyper, Io::read(otyper) | (1U << index));
-            Io::write(pupdr, (Io::read(pupdr) & ~(3U << shift)) | (1U << shift));
-            Io::write(speed, (Io::read(speed) & ~(3U << shift)) | (3U << shift));
+            Io::write(stm32f072::Gpio::moder(port),
+                      (Io::read(stm32f072::Gpio::moder(port)) & ~(3U << shift)) | (2U << shift));
+            Io::write(stm32f072::Gpio::otyper(port),
+                      Io::read(stm32f072::Gpio::otyper(port)) | (1U << index));
+            Io::write(stm32f072::Gpio::pupdr(port),
+                      (Io::read(stm32f072::Gpio::pupdr(port)) & ~(3U << shift)) | (1U << shift));
+            Io::write(stm32f072::Gpio::ospeedr(port),
+                      (Io::read(stm32f072::Gpio::ospeedr(port)) & ~(3U << shift)) | (3U << shift));
             const auto alternate = index == Assignment::storage.scl.index
                                        ? Registers::alternate(Assignment::storage.scl, true)
                                        : Registers::alternate(Assignment::storage.sda, false);
-            Io::write(afr, (Io::read(afr) & ~(15U << af_shift)) |
-                               (std::uint32_t{alternate} << af_shift));
+            Io::write(stm32f072::Gpio::afr(port, bank),
+                      (Io::read(stm32f072::Gpio::afr(port, bank)) & ~(15U << af_shift)) |
+                          (std::uint32_t{alternate} << af_shift));
         }
         Io::write(Registers::enable_register,
                   Io::read(Registers::enable_register) | Registers::enable_mask);
-        (void)Io::read(reg::rcc_apb1enr);
+        (void)Io::read(stm32f072::Rcc::apb1enr);
         reset();
         state_ = StorageProbeState::scanning;
         error_ = I2cError::none;
@@ -127,7 +124,7 @@ class ProbeState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
         if (state_ != StorageProbeState::scanning) {
             return;
         }
-        const auto status = Io::read(isr);
+        const auto status = Io::read(Registers::isr);
         if ((status & (I2C_ISR_BERR | I2C_ISR_ARLO | I2C_ISR_OVR)) != 0) {
             fail((status & I2C_ISR_BERR) != 0   ? I2cError::bus
                  : (status & I2C_ISR_ARLO) != 0 ? I2cError::arbitration
@@ -141,9 +138,10 @@ class ProbeState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
                 }
                 return;
             }
-            Io::write(icr, I2C_ICR_NACKCF | I2C_ICR_STOPCF);
+            Io::write(Registers::icr, I2C_ICR_NACKCF | I2C_ICR_STOPCF);
             // Address-only write: no memory address or payload, so stored contents stay untouched.
-            Io::write(cr2, (std::uint32_t{address_} << 1U) | I2C_CR2_AUTOEND | I2C_CR2_START);
+            Io::write(Registers::cr2,
+                      (std::uint32_t{address_} << 1U) | I2C_CR2_AUTOEND | I2C_CR2_START);
             active_ = true;
             nack_ = false;
             started_ = now;
@@ -151,7 +149,7 @@ class ProbeState : stm32f072::I2cTraits<Assignment::storage.peripheral> {
         }
         nack_ = nack_ || ((status & I2C_ISR_NACKF) != 0);
         if ((status & I2C_ISR_STOPF) != 0) {
-            Io::write(icr, I2C_ICR_NACKCF | I2C_ICR_STOPCF);
+            Io::write(Registers::icr, I2C_ICR_NACKCF | I2C_ICR_STOPCF);
             if (!nack_) {
                 acknowledged_ |= static_cast<std::uint8_t>(1U << (address_ - first_address));
             }

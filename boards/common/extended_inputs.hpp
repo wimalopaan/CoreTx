@@ -29,15 +29,14 @@ template <typename Io, typename Assignment> class ExtendedInputs {
         if constexpr (features::extended_inputs) {
             if (enabled == enabled_)
                 return;
-            using namespace stm32f072::registers;
             constexpr auto clocks = [] {
                 std::uint32_t result{};
                 for (const auto input : Assignment::digital_inputs)
                     result |= gpio_clock(input.pin());
                 return result;
             }();
-            Io::write(rcc_ahbenr, Io::read(rcc_ahbenr) | clocks);
-            (void)Io::read(rcc_ahbenr);
+            Io::write(stm32f072::Rcc::ahbenr, Io::read(stm32f072::Rcc::ahbenr) | clocks);
+            (void)Io::read(stm32f072::Rcc::ahbenr);
             for (std::size_t i = 0; i < Assignment::digital_inputs.size(); ++i) {
                 if (((enabled ^ enabled_) & (1U << i)) == 0)
                     continue;
@@ -49,10 +48,11 @@ template <typename Io, typename Assignment> class ExtendedInputs {
                     if (input.released != DigitalInput::Released::analog) {
                         configure_alternate<Io>(pin, 0, true);
                         if (input.released == DigitalInput::Released::swclk) {
-                            const auto address = pin.port + offsetof(GPIO_TypeDef, PUPDR);
                             const auto shift = 2U * pin.index;
-                            Io::write(address,
-                                      (Io::read(address) & ~(3U << shift)) | (2U << shift));
+                            Io::write(
+                                stm32f072::Gpio::pupdr(pin.port),
+                                (Io::read(stm32f072::Gpio::pupdr(pin.port)) & ~(3U << shift)) |
+                                    (2U << shift));
                         }
                     } else
                         coretx::firmware::configure<Io>(pin, true);
@@ -71,8 +71,7 @@ template <typename Io, typename Assignment> class ExtendedInputs {
                 for (std::size_t i = 0; i < Assignment::digital_inputs.size(); ++i) {
                     const auto pin = Assignment::digital_inputs[i].pin();
                     if (((enabled_ & (1U << i)) != 0) &&
-                        ((Io::read(pin.port + offsetof(GPIO_TypeDef, IDR)) & (1U << pin.index)) ==
-                         0))
+                        ((Io::read(stm32f072::Gpio::idr(pin.port)) & (1U << pin.index)) == 0))
                         result |= static_cast<std::uint8_t>(1U << i);
                 }
         }

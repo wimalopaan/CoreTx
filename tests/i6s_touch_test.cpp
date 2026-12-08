@@ -12,10 +12,12 @@
 
 namespace {
 
+namespace chip = coretx::firmware::stm32f072;
+
 namespace hw = coretx::firmware::i6s;
 using reg = hw::touch_registers;
 using coretx::firmware::Key;
-constexpr auto exti_pending = EXTI_BASE + offsetof(EXTI_TypeDef, PR);
+constexpr auto exti_pending = chip::Exti::pr;
 constexpr auto touch_line = std::uint32_t{1} << 12;
 
 struct Registers {
@@ -111,8 +113,8 @@ struct Registers {
             }
         } else {
             for (const auto port : {GPIOA_BASE, GPIOD_BASE}) {
-                if (address == (port + offsetof(GPIO_TypeDef, BSRR))) {
-                    auto &odr = cell(port + offsetof(GPIO_TypeDef, ODR));
+                if (address == (chip::Gpio::bsrr(port))) {
+                    auto &odr = cell(chip::Gpio::odr(port));
                     odr = (odr & ~(value >> 16)) | (value & 65535U);
                 }
             }
@@ -146,15 +148,15 @@ template <typename Driver> bool start(Registers &io, std::uint32_t base = 0) {
     const auto written = io.writes;
     base -= boot_shift;
     io.clock = base;
-    io.cell(reg::interrupt) = 1U << 12;
+    io.cell(reg::interrupt_idr) = 1U << 12;
     Driver::initialize();
     if (Driver::ready() ||
         (Driver::service(coretx::TimestampUs{base + 20'000U}) != hw::TouchEvent::none) ||
-        ((io.cell(GPIOA_BASE + offsetof(GPIO_TypeDef, ODR)) & (1U << 15)) != 0))
+        ((io.cell(chip::Gpio::odr(GPIOA_BASE)) & (1U << 15)) != 0))
         return false;
     io.clock = base + 20'001U;
     (void)Driver::service(coretx::TimestampUs{io.clock});
-    if ((io.cell(GPIOA_BASE + offsetof(GPIO_TypeDef, ODR)) & (1U << 15)) == 0)
+    if ((io.cell(chip::Gpio::odr(GPIOA_BASE)) & (1U << 15)) == 0)
         return false;
     for (std::uint32_t i = 80'002 + boot_shift; i < 80'050 + boot_shift; ++i) {
         (void)Driver::service(coretx::TimestampUs{base + i});
@@ -387,14 +389,14 @@ bool hardware() {
     for (const std::uint32_t base : {0U, 0xFFFFF000U}) {
         Test::reset_registers();
         auto &io = Test::registers;
-        io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, MODER)) = 1U << 30;
-        io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, ODR)) = 1U << 15;
+        io.cell(chip::Gpio::moder(GPIOB_BASE)) = 1U << 30;
+        io.cell(chip::Gpio::odr(GPIOB_BASE)) = 1U << 15;
         if (!start<Driver>(io, base))
             return false;
-        const auto mode = io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, MODER));
-        const auto af = io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, AFR) + sizeof(std::uint32_t));
+        const auto mode = io.cell(chip::Gpio::moder(GPIOB_BASE));
+        const auto af = io.cell(chip::Gpio::afr(GPIOB_BASE, 1));
         if ((((mode >> 16) & 15U) != 10U) || ((af & 255U) != 0x11U) || ((mode >> 30) != 1U) ||
-            (io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, ODR)) != (1U << 15)))
+            (io.cell(chip::Gpio::odr(GPIOB_BASE)) != (1U << 15)))
             return false;
         hw::TouchNavigation nav{};
         hw::TouchSample released{};
@@ -406,7 +408,7 @@ bool hardware() {
                 return false;
         if ((io.writes != initial_writes) || Driver::received())
             return false;
-        io.cell(reg::interrupt) = 0;
+        io.cell(reg::interrupt_idr) = 0;
         std::uint32_t actions{};
         for (std::uint32_t i = 80'052; i < 80'100; ++i) {
             const auto event = Driver::service(coretx::TimestampUs{base + i});
@@ -418,12 +420,12 @@ bool hardware() {
         }
         if ((Driver::frames() != 1) || (Driver::sample().x != 96) || (actions != 0))
             return false;
-        io.cell(reg::interrupt) = 1U << 12;
+        io.cell(reg::interrupt_idr) = 1U << 12;
         for (std::uint32_t i = 80'100; i < 88'052; i += 1000)
             if ((Driver::service(coretx::TimestampUs{base + i}) != hw::TouchEvent::none) ||
                 (Driver::sample().contacts != 1))
                 return false;
-        io.cell(reg::interrupt) = 0;
+        io.cell(reg::interrupt_idr) = 0;
         io.packet[6] = 32;
         for (std::uint32_t i = 88'052; i < 88'100; ++i) {
             const auto event = Driver::service(coretx::TimestampUs{base + i});
@@ -438,12 +440,12 @@ bool hardware() {
         }
         if ((Driver::frames() != 2) || (actions != 1))
             return false;
-        io.cell(reg::interrupt) = 1U << 12;
+        io.cell(reg::interrupt_idr) = 1U << 12;
         if ((Driver::service(coretx::TimestampUs{base + 88'101U}) != hw::TouchEvent::none) ||
             (Driver::sample().contacts != 1))
             return false;
         io.packet[2] = 0;
-        io.cell(reg::interrupt) = 0;
+        io.cell(reg::interrupt_idr) = 0;
         for (std::uint32_t i = 96'052; i < 96'100; ++i) {
             const auto event = Driver::service(coretx::TimestampUs{base + i});
             (void)nav.service(coretx::TimestampUs{base + i},
@@ -455,7 +457,7 @@ bool hardware() {
         bool long_press{};
         coretx::TimestampUs last_sample{};
         for (std::uint32_t batch = 0; batch < 43; ++batch) {
-            io.cell(reg::interrupt) = 0;
+            io.cell(reg::interrupt_idr) = 0;
             for (std::uint32_t step = 0; step < 48; ++step) {
                 const auto now = coretx::TimestampUs{base + 104'052U + batch * 20'000U + step};
                 const auto event = Driver::service(now);
@@ -470,7 +472,7 @@ bool hardware() {
                 } else if (key != Key::none)
                     return false;
             }
-            io.cell(reg::interrupt) = 1U << 12;
+            io.cell(reg::interrupt_idr) = 1U << 12;
             const auto now = coretx::TimestampUs{base + 104'052U + batch * 20'000U + 10'000U};
             const auto event = Driver::service(now);
             if ((event != hw::TouchEvent::sample) || (Driver::sample().contacts != 1) ||
@@ -487,7 +489,7 @@ bool hardware() {
         (void)nav.service(released_at, &Driver::sample(), true);
         if (Driver::service(released_at + coretx::DurationUs{1000}) != hw::TouchEvent::none)
             return false;
-        io.cell(reg::interrupt) = 0;
+        io.cell(reg::interrupt_idr) = 0;
         io.packet[6] = 64;
         for (unsigned step = 0; step < 48; ++step) {
             const auto now = released_at + coretx::DurationUs{1000U + step};
@@ -526,7 +528,7 @@ bool delayed_reports() {
         unsigned long_presses{};
         coretx::TimestampUs last_sample{};
         for (std::uint32_t batch = 0; batch < 27; ++batch) {
-            io.cell(reg::interrupt) = 0;
+            io.cell(reg::interrupt_idr) = 0;
             bool received{};
             for (std::uint32_t step = 0; step < 12; ++step) {
                 const auto now =
@@ -547,7 +549,7 @@ bool delayed_reports() {
             }
             if (!received || (Driver::error() != hw::TouchError::none))
                 return false;
-            io.cell(reg::interrupt) = 1U << 12;
+            io.cell(reg::interrupt_idr) = 1U << 12;
             const auto now = coretx::TimestampUs{base + 132'000U + batch * 33'000U};
             if ((Driver::service(now) != hw::TouchEvent::sample) ||
                 (Driver::sample().contacts != 1))
@@ -572,9 +574,9 @@ bool latched_interrupt() {
     using Test = Fixture<LatchedInterrupt>;
     using Driver = hw::Touch<Test::Io>;
     using Edge = coretx::firmware::stm32f072::ExtiTraits<hw::Hardware::touch_interrupt>;
-    constexpr auto mask = EXTI_BASE + offsetof(EXTI_TypeDef, IMR);
-    constexpr auto falling = EXTI_BASE + offsetof(EXTI_TypeDef, FTSR);
-    constexpr auto rising = EXTI_BASE + offsetof(EXTI_TypeDef, RTSR);
+    constexpr auto mask = chip::Exti::imr;
+    constexpr auto falling = chip::Exti::ftsr;
+    constexpr auto rising = chip::Exti::rtsr;
     for (const std::uint32_t base : {0U, 0xFFFFF000U}) {
         Test::reset_registers();
         auto &io = Test::registers;
@@ -656,13 +658,13 @@ bool trace_gaps() {
     coretx::firmware::TouchInput<Driver> input{};
     constexpr auto timeout = hw::TouchNavigation::release_timeout_us.count();
     for (const std::uint32_t started : {100'000U, 150'000U + timeout}) {
-        io.cell(reg::interrupt) = 0;
+        io.cell(reg::interrupt_idr) = 0;
         for (std::uint32_t step = 0; step < 48; ++step)
             (void)input.service(coretx::TimestampUs{started + step}, true);
         if (Driver::sample().contacts != 1)
             return false;
         if (started == 100'000U) {
-            io.cell(reg::interrupt) = touch_line;
+            io.cell(reg::interrupt_idr) = touch_line;
             (void)input.service(coretx::TimestampUs{100'011U + timeout}, true);
             if (Driver::sample().contacts != 0)
                 return false;
@@ -693,7 +695,7 @@ bool sparse_reports() {
         std::uint32_t frames{};
         coretx::TimestampUs last_sample{};
         for (std::uint32_t elapsed = 0; elapsed <= 1'100'000; elapsed += 500) {
-            io.cell(reg::interrupt) = elapsed % 242'000 < 2000 ? 0 : touch_line;
+            io.cell(reg::interrupt_idr) = elapsed % 242'000 < 2000 ? 0 : touch_line;
             const auto now = coretx::TimestampUs{base + 100'000U + elapsed};
             const auto key = input.service(now, true, {false, 0, true});
             if (Driver::frames() != frames) {
@@ -742,7 +744,7 @@ bool inferred_taps() {
             io.packet = {0, 0, 1, 0, 32, 0, 248};
             auto now = 100'000U;
             for (std::uint32_t tap = 0; tap < 3; ++tap) {
-                io.cell(reg::interrupt) = 0;
+                io.cell(reg::interrupt_idr) = 0;
                 bool received{};
                 for (unsigned step = 0; step < 48; ++step, ++now) {
                     if (service(now) != Key::none)
@@ -755,7 +757,7 @@ bool inferred_taps() {
                 if (!received || (Driver::sample().contacts != 1) ||
                     ((mode == 2) && (input.held_switch() != 0)))
                     return false;
-                io.cell(reg::interrupt) = touch_line;
+                io.cell(reg::interrupt_idr) = touch_line;
                 constexpr auto timeout = hw::TouchNavigation::release_timeout_us.count();
                 if ((service(now + 1000U) != Key::none) || input.tapped_switch())
                     return false;
@@ -851,7 +853,7 @@ bool cooperative_reports() {
                 return false;
             io.poll_cost = 1;
             io.byte_delay = delay;
-            io.cell(reg::interrupt) = 0;
+            io.cell(reg::interrupt_idr) = 0;
             std::uint32_t completed_at{};
             for (std::uint32_t step = 0; step < 64 && !Driver::received(); ++step) {
                 io.clock = base + 100'000U + step * 2000U + (step >= 5 ? 20'000U : 0U);
@@ -864,7 +866,7 @@ bool cooperative_reports() {
             }
             if (!Driver::received() || (Driver::frames() != 1) || (Driver::sample().contacts != 1))
                 return false;
-            io.cell(reg::interrupt) = touch_line;
+            io.cell(reg::interrupt_idr) = touch_line;
             const auto released_at =
                 coretx::TimestampUs{completed_at} + hw::TouchNavigation::release_timeout_us;
             if ((Driver::service(released_at) != hw::TouchEvent::sample) ||
@@ -872,7 +874,7 @@ bool cooperative_reports() {
                 return false;
             io.clock = released_at.count() + 1000U;
             io.poll_cost = 0;
-            io.cell(reg::interrupt) = 0;
+            io.cell(reg::interrupt_idr) = 0;
             io.cell(reg::isr) = I2C_ISR_BUSY;
             (void)Driver::service(coretx::TimestampUs{io.clock});
             if ((Driver::service(coretx::TimestampUs{io.clock + 9999U}) != hw::TouchEvent::none) ||
@@ -1006,7 +1008,7 @@ bool recovering_reports() {
             return input.service(coretx::TimestampUs{io.clock}, true, {false, 0, true});
         };
         (void)service(90'000);
-        io.cell(reg::interrupt) = 0;
+        io.cell(reg::interrupt_idr) = 0;
         for (std::uint32_t now = 100'000; now < 100'050; ++now)
             if (service(now) != Key::none)
                 return false;
@@ -1049,11 +1051,11 @@ bool recovering_reports() {
         }
         if (actions != 1)
             return false;
-        io.cell(reg::interrupt) = touch_line;
+        io.cell(reg::interrupt_idr) = touch_line;
         for (std::uint32_t now = 500'000 + boot_shift; now < 503'000 + boot_shift; now += 100)
             if (service(now) != Key::none)
                 return false;
-        io.cell(reg::interrupt) = 0;
+        io.cell(reg::interrupt_idr) = 0;
         io.cell(reg::isr) = I2C_ISR_BUSY;
         (void)service(510'000 + boot_shift);
         for (std::uint32_t now = 520'000 + boot_shift; now < 1'520'000 + boot_shift; now += 1000) {
@@ -1084,7 +1086,7 @@ bool failures() {
             auto &registers = PartialTest::registers;
             if (!start<Partial>(registers))
                 return false;
-            registers.cell(reg::interrupt) = 0;
+            registers.cell(reg::interrupt_idr) = 0;
             registers.nack_at = 3;
             if ((Partial::service(coretx::TimestampUs{80'052}) != hw::TouchEvent::failed) ||
                 (Partial::error() != hw::TouchError::nack) || Partial::received() ||
@@ -1096,7 +1098,7 @@ bool failures() {
         if (!start<Transfer>(io))
             return false;
         const auto configured = io.writes;
-        io.cell(reg::interrupt) = 0;
+        io.cell(reg::interrupt_idr) = 0;
         io.cell(reg::isr) = I2C_ISR_BUSY;
         (void)Transfer::service(coretx::TimestampUs{80'052});
         io.cell(reg::isr) = masks[i];
@@ -1113,7 +1115,7 @@ bool failures() {
     if (!start<Packet>(io))
         return false;
     io.packet[2] = 3;
-    io.cell(reg::interrupt) = 0;
+    io.cell(reg::interrupt_idr) = 0;
     for (std::uint32_t i = 80'052; i < 80'100; ++i)
         (void)Packet::service(coretx::TimestampUs{i});
     if ((Packet::error() != hw::TouchError::packet) || Packet::received() ||
@@ -1237,10 +1239,10 @@ bool setup_gpio() {
     using Test = Fixture<SetupGpio>;
     Test::reset_registers();
     auto &io = Test::registers;
-    constexpr auto a_mode = GPIOA_BASE + offsetof(GPIO_TypeDef, MODER);
-    constexpr auto d_mode = GPIOD_BASE + offsetof(GPIO_TypeDef, MODER);
-    constexpr auto d_output = GPIOD_BASE + offsetof(GPIO_TypeDef, ODR);
-    constexpr auto a_input = GPIOA_BASE + offsetof(GPIO_TypeDef, IDR);
+    constexpr auto a_mode = chip::Gpio::moder(GPIOA_BASE);
+    constexpr auto d_mode = chip::Gpio::moder(GPIOD_BASE);
+    constexpr auto d_output = chip::Gpio::odr(GPIOD_BASE);
+    constexpr auto a_input = chip::Gpio::idr(GPIOA_BASE);
     constexpr auto led_mask = (1U << 10) | (1U << 11);
     io.cell(a_mode) = 3;
     io.cell(d_mode) = 1U << 8;
@@ -1251,7 +1253,7 @@ bool setup_gpio() {
     if ((io.cell(a_mode) != 3) || (io.cell(d_mode) != ((1U << 8) | (5U << 20))) ||
         (io.cell(d_output) != ((1U << 4) | led_mask)))
         return false;
-    const auto pull = io.cell(GPIOA_BASE + offsetof(GPIO_TypeDef, PUPDR));
+    const auto pull = io.cell(chip::Gpio::pupdr(GPIOA_BASE));
     if (((pull >> 18) & 15U) != 5U)
         return false;
     controls.set_mode(coretx::TimestampUs{0}, true);

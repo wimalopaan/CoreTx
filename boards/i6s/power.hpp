@@ -15,7 +15,6 @@ using stm32f072::HardwareError;
 using stm32f072::ready_timeout;
 using stm32f072::timer_hz;
 using stm32f072::wait_for;
-namespace registers = stm32f072::registers;
 
 // After a 1.5 s hold the radio shuts down: a falling three-tone signal plays and the screen
 // collapses like a CRT (to a line, then to a dot) before the supply latch is released.
@@ -105,18 +104,16 @@ class PowerButton {
 
 template <typename Io, typename Assignment = Hardware>
 constexpr void initialize_power_button() noexcept {
-    using namespace registers;
     constexpr auto pin = Assignment::power_button;
-    Io::write(rcc_ahbenr, Io::read(rcc_ahbenr) | gpio_clock(pin));
-    (void)Io::read(rcc_ahbenr);
+    Io::write(stm32f072::Rcc::ahbenr, Io::read(stm32f072::Rcc::ahbenr) | gpio_clock(pin));
+    (void)Io::read(stm32f072::Rcc::ahbenr);
     configure_input<Io>(pin);
 }
 
 template <typename Io, typename Assignment = Hardware>
 [[nodiscard]] constexpr bool power_button_pressed() noexcept {
     constexpr auto pin = Assignment::power_button;
-    return (Io::read(pin.port + offsetof(GPIO_TypeDef, IDR)) & (std::uint32_t{1} << pin.index)) ==
-           0;
+    return (Io::read(stm32f072::Gpio::idr(pin.port)) & (std::uint32_t{1} << pin.index)) == 0;
 }
 
 template <typename Io, typename Assignment = Hardware>
@@ -127,9 +124,9 @@ constexpr void set_power_leds(const bool on) noexcept {
 
 template <typename Io, typename Assignment = Hardware>
 constexpr void initialize_power_leds() noexcept {
-    using namespace registers;
-    Io::write(rcc_ahbenr, Io::read(rcc_ahbenr) | gpio_clocks(Assignment::power_leds));
-    (void)Io::read(rcc_ahbenr);
+    Io::write(stm32f072::Rcc::ahbenr,
+              Io::read(stm32f072::Rcc::ahbenr) | gpio_clocks(Assignment::power_leds));
+    (void)Io::read(stm32f072::Rcc::ahbenr);
     set_power_leds<Io, Assignment>(true);
     for (const auto pin : Assignment::power_leds)
         configure<Io>(pin, false);
@@ -142,17 +139,18 @@ template <typename Io, typename Assignment = Hardware> constexpr void release_po
 
 template <typename Io, typename Assignment = Hardware>
 constexpr void hold_power(const bool enabled = true) noexcept {
-    using namespace registers;
     constexpr auto pin = Assignment::hold_power;
-    Io::write(rcc_ahbenr, Io::read(rcc_ahbenr) | gpio_clock(pin));
-    (void)Io::read(rcc_ahbenr);
+    Io::write(stm32f072::Rcc::ahbenr, Io::read(stm32f072::Rcc::ahbenr) | gpio_clock(pin));
+    (void)Io::read(stm32f072::Rcc::ahbenr);
     // Load the latch level before enabling its output driver.
     drive<Io>(pin, enabled);
-    constexpr auto otyper = pin.port + offsetof(GPIO_TypeDef, OTYPER);
-    constexpr auto moder = pin.port + offsetof(GPIO_TypeDef, MODER);
-    Io::write(otyper, Io::read(otyper) & ~(std::uint32_t{GPIO_OTYPER_OT_0} << pin.index));
-    Io::write(moder, (Io::read(moder) & ~(std::uint32_t{GPIO_MODER_MODER0} << (2U * pin.index))) |
-                         (std::uint32_t{GPIO_MODER_MODER0_0} << (2U * pin.index)));
+    Io::write(stm32f072::Gpio::otyper(pin.port),
+              Io::read(stm32f072::Gpio::otyper(pin.port)) &
+                  ~(std::uint32_t{GPIO_OTYPER_OT_0} << pin.index));
+    Io::write(stm32f072::Gpio::moder(pin.port),
+              (Io::read(stm32f072::Gpio::moder(pin.port)) &
+               ~(std::uint32_t{GPIO_MODER_MODER0} << (2U * pin.index))) |
+                  (std::uint32_t{GPIO_MODER_MODER0_0} << (2U * pin.index)));
 }
 
 template <typename Io>

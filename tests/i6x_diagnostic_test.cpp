@@ -21,7 +21,6 @@ using adc_reg = chip::AdcTraits<hw::Hardware::adc>;
 struct adc_dma_registers : chip::DmaTraits<hw::Hardware::adc_dma> {
     static constexpr auto configuration = hw::adc_dma_configuration;
 };
-namespace reg = chip::registers;
 struct MetadataIo;
 using CoherentAdc = hw::Adc<MetadataIo, coretx::firmware::Hardware, hw::gimbal_inputs, true>;
 using StockAdc = hw::Adc<MetadataIo, coretx::firmware::Hardware, hw::stock_inputs>;
@@ -88,10 +87,10 @@ struct FakeRegisters {
     std::uint16_t matrix_keys{};
 
     constexpr FakeRegisters() {
-        (void)cell(reg::tim2_cnt);
-        cell(reg::rcc_cr) = RCC_CR_HSION | RCC_CR_HSIRDY;
-        cell(GPIOA_BASE + offsetof(GPIO_TypeDef, MODER)) = 0xAAAAAAAAU;
-        cell(GPIOB_BASE + offsetof(GPIO_TypeDef, MODER)) = 0xAAAAAAAAU;
+        (void)cell(chip::TimerRegisters<TIM2_BASE>::cnt);
+        cell(chip::Rcc::cr) = RCC_CR_HSION | RCC_CR_HSIRDY;
+        cell(chip::Gpio::moder(GPIOA_BASE)) = 0xAAAAAAAAU;
+        cell(chip::Gpio::moder(GPIOB_BASE)) = 0xAAAAAAAAU;
         input[0] = 0;
         input[1] = 1000;
         input[2] = 2048;
@@ -114,9 +113,9 @@ struct FakeRegisters {
     }
 
     constexpr std::uint32_t read(const std::uintptr_t address) {
-        if (address == (GPIOD_BASE + offsetof(GPIO_TypeDef, IDR))) {
+        if (address == (chip::Gpio::idr(GPIOD_BASE))) {
             std::uint32_t pressed{};
-            const auto columns = cell(GPIOC_BASE + offsetof(GPIO_TypeDef, ODR));
+            const auto columns = cell(chip::Gpio::odr(GPIOC_BASE));
             for (std::uint32_t i = 0; i < 3; ++i) {
                 if ((columns & (std::uint32_t{1} << (6U + i))) == 0) {
                     pressed |= (std::uint32_t{matrix_keys} >> (i * 4U)) & 0xFU;
@@ -124,7 +123,7 @@ struct FakeRegisters {
             }
             return (~pressed & 0xFU) << 12;
         }
-        if ((address == reg::tim2_cnt) && !timer_stopped) {
+        if ((address == chip::TimerRegisters<TIM2_BASE>::cnt) && !timer_stopped) {
             ++cell(address);
         } else if ((address == adc_reg::isr) && !paused &&
                    ((cell(adc_reg::cr) & ADC_CR_ADSTART) != 0)) {
@@ -141,7 +140,9 @@ struct FakeRegisters {
         return cell(address);
     }
 
-    [[nodiscard]] constexpr std::uint32_t now_us() { return read(reg::tim2_cnt); }
+    [[nodiscard]] constexpr std::uint32_t now_us() {
+        return read(chip::TimerRegisters<TIM2_BASE>::cnt);
+    }
     constexpr void barrier() { barrier_called = true; }
 
     constexpr void write(const std::uintptr_t address, const std::uint32_t value) {
@@ -157,7 +158,7 @@ struct FakeRegisters {
             return;
         }
 
-        if ((address == adc_reg::reset) && ((value & RCC_APB2RSTR_ADCRST) != 0)) {
+        if ((address == adc_reg::reset_register) && ((value & RCC_APB2RSTR_ADCRST) != 0)) {
             cell(adc_reg::cr) = 0;
             cell(adc_reg::isr) = 0;
         }
@@ -173,7 +174,7 @@ struct FakeRegisters {
         if (address == adc_dma_registers::cndtr) {
             dma_length = value;
         }
-        if (address == reg::rcc_cr) {
+        if (address == chip::Rcc::cr) {
             if ((value & RCC_CR_HSION) != 0)
                 cell(address) |= RCC_CR_HSIRDY;
             if ((value & RCC_CR_HSEON) != 0)
@@ -184,7 +185,7 @@ struct FakeRegisters {
                 cell(address) &= ~std::uint32_t{RCC_CR_PLLRDY};
             if ((value & RCC_CR_HSEON) == 0)
                 cell(address) &= ~std::uint32_t{RCC_CR_HSERDY};
-        } else if (address == reg::rcc_cfgr) {
+        } else if (address == chip::Rcc::cfgr) {
             cell(address) = (value & ~std::uint32_t{RCC_CFGR_SWS}) |
                             ((value & std::uint32_t{RCC_CFGR_SW}) << RCC_CFGR_SWS_Pos);
         } else if (address == adc_reg::cr) {
@@ -200,17 +201,17 @@ struct FakeRegisters {
         }
         for (const auto port :
              {GPIOA_BASE, GPIOB_BASE, GPIOC_BASE, GPIOD_BASE, GPIOE_BASE, GPIOF_BASE}) {
-            if (address != (port + offsetof(GPIO_TypeDef, BSRR))) {
+            if (address != (chip::Gpio::bsrr(port))) {
                 continue;
             }
-            auto &odr = cell(port + offsetof(GPIO_TypeDef, ODR));
+            auto &odr = cell(chip::Gpio::odr(port));
             const auto previous = odr;
             odr = (odr & ~(value >> coretx::firmware::bsrr_reset_shift)) |
                   (value & (GPIO_BSRR_BR_0 - 1U));
-            const auto time = cell(reg::tim2_cnt);
+            const auto time = cell(chip::TimerRegisters<TIM2_BASE>::cnt);
             if (((port == GPIOE_BASE) && (((previous ^ odr) & 0xFFU) != 0)) ||
                 ((port == GPIOB_BASE) && (((previous ^ odr) & GPIO_ODR_3) != 0))) {
-                if (((cell(GPIOD_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_7) != 0) ||
+                if (((cell(chip::Gpio::odr(GPIOD_BASE)) & GPIO_ODR_7) != 0) ||
                     (lcd_has_fallen && ((time - lcd_fall) < 1U))) {
                     lcd_timing_error = true;
                 }
@@ -235,8 +236,8 @@ struct FakeRegisters {
                     std::abort();
                 }
                 lcd_bytes[lcd_count++] = {
-                    static_cast<std::uint8_t>(cell(GPIOE_BASE + offsetof(GPIO_TypeDef, ODR))),
-                    (cell(GPIOB_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_3) != 0, time};
+                    static_cast<std::uint8_t>(cell(chip::Gpio::odr(GPIOE_BASE))),
+                    (cell(chip::Gpio::odr(GPIOB_BASE)) & GPIO_ODR_3) != 0, time};
             }
         }
     }
@@ -283,7 +284,7 @@ struct FakeRegisters {
             advance_dma();
         }
         copy_advances = 0;
-        cell(reg::tim2_cnt) += copy_delay;
+        cell(chip::TimerRegisters<TIM2_BASE>::cnt) += copy_delay;
         copy_delay = 0;
         if (copy_error) {
             cell(adc_dma_registers::isr) |= DMA_ISR_TEIF1;
@@ -316,10 +317,10 @@ bool adc_scans() {
     // Reinitializing an enabled ADC must reset it before calibration.
     io.cell(adc_reg::cr) = ADC_CR_ADEN | ADC_CR_ADSTART;
     if ((initialize_adc<Adc>(io) != hw::AdcError::none) || io.calibration_while_enabled ||
-        ((io.cell(GPIOA_BASE + offsetof(GPIO_TypeDef, MODER)) & 0xFFFFFF00U) != 0xAAAAAA00U) ||
+        ((io.cell(chip::Gpio::moder(GPIOA_BASE)) & 0xFFFFFF00U) != 0xAAAAAA00U) ||
         (io.cell(adc_reg::cfgr1) != (ADC_CFGR1_DMAEN | ADC_CFGR1_DMACFG | ADC_CFGR1_CONT)) ||
         (io.cell(adc_dma_registers::cpar) != adc_reg::dr) ||
-        ((io.cell(reg::rcc_ahbenr) & RCC_AHBENR_DMA1EN) == 0) ||
+        ((io.cell(chip::Rcc::ahbenr) & RCC_AHBENR_DMA1EN) == 0) ||
         (io.cell(adc_dma_registers::ccr) != adc_dma_registers::configuration) || Adc::valid()) {
         return false;
     }
@@ -697,9 +698,9 @@ bool stock_scan() {
         io.input[i] = static_cast<std::uint16_t>(100U + i * 300U);
     }
     if ((initialize_adc<Adc>(io) != hw::AdcError::none) || (io.cell(adc_reg::chselr) != 0x3FFU) ||
-        ((io.cell(GPIOA_BASE + offsetof(GPIO_TypeDef, MODER)) & 0xFFFFU) != 0xFFFFU) ||
-        ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, MODER)) & 0xFU) != 0xFU) ||
-        ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, MODER)) & GPIO_MODER_MODER15) !=
+        ((io.cell(chip::Gpio::moder(GPIOA_BASE)) & 0xFFFFU) != 0xFFFFU) ||
+        ((io.cell(chip::Gpio::moder(GPIOB_BASE)) & 0xFU) != 0xFU) ||
+        ((io.cell(chip::Gpio::moder(GPIOB_BASE)) & GPIO_MODER_MODER15) !=
          (0xAAAAAAAAU & GPIO_MODER_MODER15))) {
         return false;
     }
@@ -732,7 +733,7 @@ bool sender_battery_scan() {
         io.input[i] = static_cast<std::uint16_t>(100U + i * 300U);
     io.input[hw::battery_index] = 2526;
     if ((initialize_adc<Adc>(io) != hw::AdcError::none) || (io.cell(adc_reg::chselr) != 0x7FFU) ||
-        ((io.cell(GPIOC_BASE + offsetof(GPIO_TypeDef, MODER)) & 3U) != 3U))
+        ((io.cell(chip::Gpio::moder(GPIOC_BASE)) & 3U) != 3U))
         return false;
     (void)Adc::service(coretx::TimestampUs{0});
     for (std::uint32_t i = 0; i <= hw::battery_index; ++i)
@@ -1072,14 +1073,14 @@ bool stock_keys() {
     using Keys = hw::i6x::Keys<Test::Io>;
     Test::reset_registers();
     auto &io = Test::registers;
-    io.cell(reg::tim2_cnt) = 0xFFFFF000U;
+    io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) = 0xFFFFF000U;
     Keys::initialize();
-    if (((io.cell(GPIOC_BASE + offsetof(GPIO_TypeDef, OTYPER)) & 0x1C0U) != 0x1C0U) ||
-        ((io.cell(GPIOD_BASE + offsetof(GPIO_TypeDef, PUPDR)) & 0xFF000000U) != 0x55000000U) ||
-        ((io.cell(GPIOC_BASE + offsetof(GPIO_TypeDef, MODER)) & GPIO_MODER_MODER9) != 0)) {
+    if (((io.cell(chip::Gpio::otyper(GPIOC_BASE)) & 0x1C0U) != 0x1C0U) ||
+        ((io.cell(chip::Gpio::pupdr(GPIOD_BASE)) & 0xFF000000U) != 0x55000000U) ||
+        ((io.cell(chip::Gpio::moder(GPIOC_BASE)) & GPIO_MODER_MODER9) != 0)) {
         return false;
     }
-    auto now = io.cell(reg::tim2_cnt);
+    auto now = io.cell(chip::TimerRegisters<TIM2_BASE>::cnt);
     // A short OK pulse must not advance the calibration wizard.
     for (std::size_t i = 0; i < 15; ++i) {
         io.matrix_keys = i < 6 ? std::uint16_t{1} << 10 : 0;
@@ -1667,8 +1668,8 @@ bool bootloader_message() {
     shared.compact();
     shared.clip_page(3);
     if (!Board::bootloader_message() || Board::Display::busy() || io.lcd_timing_error ||
-        (io.cell(reg::tim2_psc) != 7) ||
-        ((io.cell(reg::rcc_cr) & (RCC_CR_HSEON | RCC_CR_PLLON)) != 0))
+        (io.cell(chip::TimerRegisters<TIM2_BASE>::psc) != 7) ||
+        ((io.cell(chip::Rcc::cr) & (RCC_CR_HSEON | RCC_CR_PLLON)) != 0))
         return false;
     coretx::ui::Framebuffer expected{};
     expected.text(22, 28, "DFU-Bootloader");
@@ -1684,10 +1685,10 @@ bool bootloader_message() {
     io.cell(Board::Bootloader::address) = 0x20004000;
     io.cell(Board::Bootloader::address + 4U) = 0x1FFFC901;
     if (!Board::Bootloader::prepare() || !io.barrier_called ||
-        ((io.cell(GPIOF_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_3) == 0) ||
-        ((io.cell(GPIOC_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_9) == 0) ||
-        ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_4) == 0) ||
-        (io.cell(reg::rcc_apb1enr) != 0))
+        ((io.cell(chip::Gpio::odr(GPIOF_BASE)) & GPIO_ODR_3) == 0) ||
+        ((io.cell(chip::Gpio::odr(GPIOC_BASE)) & GPIO_ODR_9) == 0) ||
+        ((io.cell(chip::Gpio::odr(GPIOB_BASE)) & GPIO_ODR_4) == 0) ||
+        (io.cell(chip::Rcc::apb1enr) != 0))
         return false;
     Test::reset_registers();
     io.timer_stopped = true;
@@ -1700,29 +1701,30 @@ bool lcd_irregular_timing() {
     Test::reset_registers();
     auto &io = Test::registers;
     io.timer_stopped = true;
-    io.cell(reg::tim2_cnt) = 0xFFFFF000U;
+    io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) = 0xFFFFF000U;
     using Display = coretx::firmware::Lcd<Test::Io, coretx::firmware::Hardware>;
     if ((Display::service() != LcdError::not_initialized) ||
         (Display::initialize() != LcdError::none)) {
         return false;
     }
     Display::begin_frame(); // May be queued while reset/initialization is still in progress.
-    const auto start = io.cell(reg::tim2_cnt);
-    io.cell(reg::tim2_cnt) = start + 1'000U;
+    const auto start = io.cell(chip::TimerRegisters<TIM2_BASE>::cnt);
+    io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) = start + 1'000U;
     (void)Display::service();
-    if ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_4) != 0) {
+    if ((io.cell(chip::Gpio::odr(GPIOB_BASE)) & GPIO_ODR_4) != 0) {
         return false;
     }
-    io.cell(reg::tim2_cnt) = start + 1'001U;
+    io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) = start + 1'001U;
     (void)Display::service();
-    if ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_4) == 0) {
+    if ((io.cell(chip::Gpio::odr(GPIOB_BASE)) & GPIO_ODR_4) == 0) {
         return false;
     }
     constexpr std::array<std::uint32_t, 7> steps{0, 1, 0, 2, 17, 100, 1'000};
     for (std::size_t i = 0; Display::busy() && (i < 50'000); ++i) {
-        io.cell(reg::tim2_cnt) += steps[i % steps.size()];
-        const auto before = io.cell(reg::tim2_cnt);
-        if ((Display::service() != LcdError::none) || (io.cell(reg::tim2_cnt) != before)) {
+        io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) += steps[i % steps.size()];
+        const auto before = io.cell(chip::TimerRegisters<TIM2_BASE>::cnt);
+        if ((Display::service() != LcdError::none) ||
+            (io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) != before)) {
             return false;
         }
     }
@@ -1751,18 +1753,19 @@ bool lcd_bounded_transfer() {
     if (Display::initialize() != LcdError::none)
         return false;
     for (unsigned i = 0; Display::busy() && (i < 500); ++i) {
-        io.cell(reg::tim2_cnt) += 100;
+        io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) += 100;
         (void)Display::service();
     }
     if (Display::busy())
         return false;
     const auto initial_bytes = io.lcd_count;
     Display::begin_frame();
-    const auto stopped_at = io.cell(reg::tim2_cnt);
-    if ((Display::service() != LcdError::none) || (io.cell(reg::tim2_cnt) != stopped_at) ||
+    const auto stopped_at = io.cell(chip::TimerRegisters<TIM2_BASE>::cnt);
+    if ((Display::service() != LcdError::none) ||
+        (io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) != stopped_at) ||
         (io.lcd_count != initial_bytes))
         return false;
-    io.cell(reg::tim2_cnt) = 0xFFFFFF00U;
+    io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) = 0xFFFFFF00U;
     io.timer_stopped = false;
     for (unsigned calls = 0; Display::busy() && (calls < 150); ++calls) {
         const auto before = Test::Io::now_us();
@@ -1785,13 +1788,13 @@ bool lcd_bus_and_board() {
     Test::reset_registers();
     auto &io = Test::registers;
     if ((coretx::firmware::Clock<Test::Io>::initialize(4) != chip::HardwareError::none) ||
-        ((io.cell(reg::rcc_apb1enr) & RCC_APB1ENR_TIM2EN) == 0) ||
-        (io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, MODER)) != 0xAAAAAAAAU)) {
+        ((io.cell(chip::Rcc::apb1enr) & RCC_APB1ENR_TIM2EN) == 0) ||
+        (io.cell(chip::Gpio::moder(GPIOB_BASE)) != 0xAAAAAAAAU)) {
         return false;
     }
     using Display = coretx::firmware::Lcd<Test::Io, coretx::firmware::Hardware>;
     if ((Display::initialize() != LcdError::none) ||
-        ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, MODER)) & GPIO_MODER_MODER15) !=
+        ((io.cell(chip::Gpio::moder(GPIOB_BASE)) & GPIO_MODER_MODER15) !=
          (0xAAAAAAAAU & GPIO_MODER_MODER15)) ||
         (io.lcd_count != 0) || !Display::busy()) {
         return false;
@@ -1852,7 +1855,7 @@ bool lcd_bus_and_board() {
             return false;
         }
     }
-    return (io.cell(GPIOD_BASE + offsetof(GPIO_TypeDef, ODR)) & GPIO_ODR_7) == 0;
+    return (io.cell(chip::Gpio::odr(GPIOD_BASE)) & GPIO_ODR_7) == 0;
 }
 
 bool cooperative_adc_lcd() {
@@ -1893,7 +1896,7 @@ struct I2cRegisters : FakeRegisters {
             cell(i2c::isr) &= ~value;
             return;
         }
-        if ((address == reg::rcc_apb1rstr) && ((value & RCC_APB1RSTR_I2C2RST) != 0)) {
+        if ((address == chip::Rcc::apb1rstr) && ((value & RCC_APB1RSTR_I2C2RST) != 0)) {
             cell(i2c::isr) = 0;
             cell(i2c::cr2) = 0;
         }
@@ -1926,7 +1929,7 @@ bool storage_detection() {
         auto &io = Test::registers;
 
         io.responders = responders;
-        const auto initial_mode = io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, MODER));
+        const auto initial_mode = io.cell(chip::Gpio::moder(GPIOB_BASE));
         Probe::initialize();
         if ((Probe::state() != hw::StorageProbeState::scanning) ||
             (io.cell(i2c::cr1) != I2C_CR1_PE) || (io.cell(i2c::timingr) != StorageProbe::timing) ||
@@ -1934,12 +1937,11 @@ bool storage_detection() {
             return false;
         }
         constexpr auto pin_mask = (3U << 20) | (3U << 22);
-        if ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, MODER)) !=
+        if ((io.cell(chip::Gpio::moder(GPIOB_BASE)) !=
              ((initial_mode & (~pin_mask)) | (2U << 20) | (2U << 22))) ||
-            ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, OTYPER)) & (3U << 10)) != (3U << 10)) ||
-            ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, PUPDR)) & pin_mask) !=
-             ((1U << 20) | (1U << 22))) ||
-            ((io.cell(GPIOB_BASE + offsetof(GPIO_TypeDef, AFR) + 4U) & 0xFF00U) != 0x1100U)) {
+            ((io.cell(chip::Gpio::otyper(GPIOB_BASE)) & (3U << 10)) != (3U << 10)) ||
+            ((io.cell(chip::Gpio::pupdr(GPIOB_BASE)) & pin_mask) != ((1U << 20) | (1U << 22))) ||
+            ((io.cell(chip::Gpio::afr(GPIOB_BASE, 1)) & 0xFF00U) != 0x1100U)) {
             return false;
         }
         const auto start = io.now_us();
@@ -2022,7 +2024,7 @@ bool storage_errors() {
         Test::reset_registers();
         auto &io = Test::registers;
         io.timer_stopped = true;
-        io.cell(reg::tim2_cnt) = 0xFFFFFF00U;
+        io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) = 0xFFFFFF00U;
         io.stalled = true;
 
         Probe::initialize();
@@ -2106,7 +2108,7 @@ struct EepromRegisters : FakeRegisters {
             cell(i2c::isr) &= ~value;
             return;
         }
-        if ((address == reg::rcc_apb1rstr) && ((value & RCC_APB1RSTR_I2C2RST) != 0)) {
+        if ((address == chip::Rcc::apb1rstr) && ((value & RCC_APB1RSTR_I2C2RST) != 0)) {
             cell(i2c::isr) = 0;
             cell(i2c::cr2) = 0;
         }
@@ -2184,7 +2186,7 @@ constexpr std::size_t cal_end = cal::base_address + 2U * cal::record_size;
 template <typename Probe, typename Storage>
 bool run_persistence(EepromRegisters &io, Storage &storage, hw::Diagnostics &diagnostics) {
     for (std::size_t step = 0; step < 30'000; ++step) {
-        io.cell(reg::tim2_cnt) += 100;
+        io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) += 100;
         const auto now = io.now_us();
         Probe::service(coretx::TimestampUs{now});
         storage.service(coretx::TimestampUs{now}, Probe::result(), diagnostics);
@@ -2358,7 +2360,7 @@ bool persistence_recovery() {
         }
         apply_calibration(diagnostics, storage, 600);
         for (std::size_t step = 0; (io.payload_writes < cut) && (step < 30'000); ++step) {
-            io.cell(reg::tim2_cnt) += 100;
+            io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) += 100;
             storage.service(coretx::TimestampUs{io.now_us()}, Probe::result(), diagnostics);
         }
         struct RebootTestScenario {};
@@ -2610,7 +2612,7 @@ bool cooperative_persistence() {
     bool applied{};
     std::size_t scans{};
     for (std::size_t step = 0; step < 30'000; ++step) {
-        io.cell(reg::tim2_cnt) += 100;
+        io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) += 100;
         const auto now = io.now_us();
         Probe::service(coretx::TimestampUs{now});
         storage.service(coretx::TimestampUs{now}, Probe::result(), diagnostics);

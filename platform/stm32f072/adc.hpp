@@ -54,9 +54,8 @@ class AdcState {
     static constexpr DurationUs half_period_us{Inputs.size() * 21U};
     [[nodiscard]] constexpr AdcError
     initialize(const std::uint32_t attempts = stm32f072::ready_timeout) noexcept {
-        using namespace stm32f072::registers;
-        Io::write(rcc_ahbenr, Io::read(rcc_ahbenr) | RCC_AHBENR_DMA1EN);
-        (void)Io::read(rcc_ahbenr);
+        Io::write(stm32f072::Rcc::ahbenr, Io::read(stm32f072::Rcc::ahbenr) | RCC_AHBENR_DMA1EN);
+        (void)Io::read(stm32f072::Rcc::ahbenr);
         // Stop DMA before clearing or reusing its destination buffer.
         Io::write(Dma::ccr, 0);
         const bool extended = extended_;
@@ -69,12 +68,15 @@ class AdcState {
         Io::write(Dma::ccr, configuration);
         error_ = AdcError::none;
         // The reset guarantees ADEN=0, required before ADC calibration.
-        Io::write(rcc_ahbenr, Io::read(rcc_ahbenr) | gpio_clocks());
-        (void)Io::read(rcc_ahbenr);
-        Io::write(rcc_apb2enr, Io::read(rcc_apb2enr) | Registers::enable_mask);
-        (void)Io::read(rcc_apb2enr);
-        Io::write(Registers::reset, Io::read(Registers::reset) | Registers::reset_mask);
-        Io::write(Registers::reset, Io::read(Registers::reset) & ~Registers::reset_mask);
+        Io::write(stm32f072::Rcc::ahbenr, Io::read(stm32f072::Rcc::ahbenr) | gpio_clocks());
+        (void)Io::read(stm32f072::Rcc::ahbenr);
+        Io::write(Registers::enable_register,
+                  Io::read(Registers::enable_register) | Registers::enable_mask);
+        (void)Io::read(Registers::enable_register);
+        Io::write(Registers::reset_register,
+                  Io::read(Registers::reset_register) | Registers::reset_mask);
+        Io::write(Registers::reset_register,
+                  Io::read(Registers::reset_register) & ~Registers::reset_mask);
         for (std::size_t i = 0; i < scan_count_; ++i) {
             configure<Io>(Inputs[i].pin, true);
         }
@@ -94,8 +96,6 @@ class AdcState {
         return error_;
     }
     [[nodiscard]] constexpr ScanEvent service(const TimestampUs now) noexcept {
-        constexpr auto cr = Registers::cr;
-        constexpr auto isr = Registers::isr;
         if (!initialized_ || (error_ != AdcError::none)) {
             return ScanEvent::failed;
         }
@@ -105,25 +105,25 @@ class AdcState {
                 return ScanEvent::failed;
             }
             if (!enabled_ && ((now - started_) >= 2_us)) {
-                Io::write(cr, ADC_CR_ADEN);
+                Io::write(Registers::cr, ADC_CR_ADEN);
                 enabled_ = true;
             }
-            if (enabled_ && ((Io::read(isr) & ADC_ISR_ADRDY) != 0)) {
+            if (enabled_ && ((Io::read(Registers::isr) & ADC_ISR_ADRDY) != 0)) {
                 enabling_ = false;
             }
             return ScanEvent::pending;
         }
         if (!busy_) {
-            Io::write(isr, ADC_ISR_EOSEQ | ADC_ISR_OVR);
+            Io::write(Registers::isr, ADC_ISR_EOSEQ | ADC_ISR_OVR);
             Io::write(Dma::ifcr, Dma::clear);
             Io::write(Dma::cndtr, static_cast<std::uint32_t>(scan_count_ * (Coherent ? 2 : 1)));
             Io::write(Dma::ccr, configuration | DMA_CCR_EN);
-            Io::write(cr, Io::read(cr) | ADC_CR_ADSTART);
+            Io::write(Registers::cr, Io::read(Registers::cr) | ADC_CR_ADSTART);
             started_ = now;
             busy_ = true;
             return ScanEvent::pending;
         }
-        const auto flags = Io::read(isr);
+        const auto flags = Io::read(Registers::isr);
         const auto dma_flags = Io::read(Dma::isr);
         if ((dma_flags & Dma::error) != 0) {
             (void)fail(AdcError::dma);
@@ -142,7 +142,7 @@ class AdcState {
         }
         const auto remaining = Io::read(Dma::cndtr);
         if ((remaining > (scan_count_ * (Coherent ? 2 : 1))) ||
-            ((Io::read(cr) & ADC_CR_ADSTART) == 0)) {
+            ((Io::read(Registers::cr) & ADC_CR_ADSTART) == 0)) {
             (void)fail(AdcError::sequence);
             return ScanEvent::failed;
         }
@@ -180,7 +180,7 @@ class AdcState {
             (void)fail(AdcError::dma);
             return ScanEvent::failed;
         }
-        if ((Io::read(isr) & ADC_ISR_OVR) != 0) {
+        if ((Io::read(Registers::isr) & ADC_ISR_OVR) != 0) {
             (void)fail(AdcError::overrun);
             return ScanEvent::failed;
         }

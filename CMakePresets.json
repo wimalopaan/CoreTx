@@ -7,7 +7,6 @@
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "CORETX_SIMULATOR": "ON",
         "CORETX_SANITIZERS": "OFF"
       }
     },

@@ -145,7 +145,7 @@ void render(const coretx::TimestampUs now, const fw::Key key, const std::uint32_
     framebuffer.unsigned_number(127, 8, actions);
     framebuffer.text(0, 16, "IRQ");
     framebuffer.number(19, 16,
-                       (Io::read(fw::i6s::touch_registers::interrupt) &
+                       (Io::read(fw::i6s::touch_registers::interrupt_idr) &
                         (1U << Board::Hardware::touch_interrupt.index)) != 0);
     framebuffer.text(24, 16, "C");
     framebuffer.unsigned_number(35, 16, Touch::sample().contacts);

@@ -13,28 +13,26 @@ enum class BootloaderRequest : std::uint8_t { none, requested, error };
 template <typename Io> struct Bootloader {
     Bootloader() = delete;
     inline static constexpr std::uintptr_t address = 0x1FFFC800;
-    inline static constexpr auto systick_reload = SysTick_BASE + offsetof(SysTick_Type, LOAD);
-    inline static constexpr auto systick_current = SysTick_BASE + offsetof(SysTick_Type, VAL);
 
     [[nodiscard]] static bool cold_start() noexcept {
-        const auto flags = Io::read(RCC_BASE + offsetof(RCC_TypeDef, CSR));
+        const auto flags = Io::read(Rcc::csr);
         return ((flags & RCC_CSR_PORRSTF) != 0) &&
                ((flags & (RCC_CSR_IWDGRSTF | RCC_CSR_WWDGRSTF | RCC_CSR_SFTRSTF)) == 0);
     }
     static void start_sampling() noexcept {
-        Io::write(registers::systick_control, 0);
-        Io::write(systick_reload, 8'000U - 1U);
-        Io::write(systick_current, 0);
-        Io::write(registers::systick_control, SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_ENABLE_Msk);
+        Io::write(Systick::ctrl, 0);
+        Io::write(Systick::load, 8'000U - 1U);
+        Io::write(Systick::val, 0);
+        Io::write(Systick::ctrl, SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_ENABLE_Msk);
     }
     [[nodiscard]] static bool wait_tick() noexcept {
-        return wait_for<Io>(registers::systick_control, SysTick_CTRL_COUNTFLAG_Msk,
-                            SysTick_CTRL_COUNTFLAG_Msk, ready_timeout);
+        return wait_for<Io>(Systick::ctrl, SysTick_CTRL_COUNTFLAG_Msk, SysTick_CTRL_COUNTFLAG_Msk,
+                            ready_timeout);
     }
     static void stop_sampling() noexcept {
-        Io::write(registers::systick_control, 0);
-        Io::write(systick_current, 0);
-        Io::write(registers::scb_icsr, SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk);
+        Io::write(Systick::ctrl, 0);
+        Io::write(Systick::val, 0);
+        Io::write(Scb::icsr, SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk);
     }
     // Interrupts must be masked by the caller until the assembly handoff.
     [[nodiscard]] static bool prepare() noexcept {
@@ -44,32 +42,29 @@ template <typename Io> struct Bootloader {
             ((entry & 1U) == 0) || (entry < address) || (entry >= 0x1FFFF800U))
             return false;
         stop_sampling();
-        Io::write(registers::rcc_cr, Io::read(registers::rcc_cr) | RCC_CR_HSION);
-        if (!wait_for<Io>(registers::rcc_cr, RCC_CR_HSIRDY, RCC_CR_HSIRDY, ready_timeout))
+        Io::write(Rcc::cr, Io::read(Rcc::cr) | RCC_CR_HSION);
+        if (!wait_for<Io>(Rcc::cr, RCC_CR_HSIRDY, RCC_CR_HSIRDY, ready_timeout))
             return false;
-        Io::write(registers::rcc_cfgr, 0);
-        if (!wait_for<Io>(registers::rcc_cfgr, RCC_CFGR_SWS, RCC_CFGR_SWS_HSI, ready_timeout))
+        Io::write(Rcc::cfgr, 0);
+        if (!wait_for<Io>(Rcc::cfgr, RCC_CFGR_SWS, RCC_CFGR_SWS_HSI, ready_timeout))
             return false;
-        Io::write(registers::rcc_cr,
-                  Io::read(registers::rcc_cr) &
-                      ~std::uint32_t{RCC_CR_HSEON | RCC_CR_PLLON | RCC_CR_CSSON | RCC_CR_HSEBYP});
-        if (!wait_for<Io>(registers::rcc_cr, RCC_CR_HSERDY | RCC_CR_PLLRDY, 0, ready_timeout))
+        Io::write(Rcc::cr, Io::read(Rcc::cr) & ~std::uint32_t{RCC_CR_HSEON | RCC_CR_PLLON |
+                                                              RCC_CR_CSSON | RCC_CR_HSEBYP});
+        if (!wait_for<Io>(Rcc::cr, RCC_CR_HSERDY | RCC_CR_PLLRDY, 0, ready_timeout))
             return false;
-        Io::write(registers::flash_acr, 0);
-        Io::write(registers::rcc_cfgr2, 0);
-        Io::write(RCC_BASE + offsetof(RCC_TypeDef, CIR), 0);
-        Io::write(registers::rcc_apb1enr, 0);
-        Io::write(registers::rcc_apb2enr, RCC_APB2ENR_SYSCFGEN);
-        (void)Io::read(registers::rcc_apb2enr);
+        Io::write(Flash::acr, 0);
+        Io::write(Rcc::cfgr2, 0);
+        Io::write(Rcc::cir, 0);
+        Io::write(Rcc::apb1enr, 0);
+        Io::write(Rcc::apb2enr, RCC_APB2ENR_SYSCFGEN);
+        (void)Io::read(Rcc::apb2enr);
         // Reset USB pins without resetting GPIOB/PB15 or the RF power-off outputs.
-        constexpr auto reset = RCC_BASE + offsetof(RCC_TypeDef, AHBRSTR);
-        Io::write(reset, RCC_AHBRSTR_GPIOARST);
-        Io::write(reset, 0);
-        Io::write(NVIC_BASE + offsetof(NVIC_Type, ICER), 0xFFFFFFFFU);
-        Io::write(NVIC_BASE + offsetof(NVIC_Type, ICPR), 0xFFFFFFFFU);
-        constexpr auto remap = SYSCFG_BASE + offsetof(SYSCFG_TypeDef, CFGR1);
-        Io::write(remap, (Io::read(remap) & ~std::uint32_t{SYSCFG_CFGR1_MEM_MODE}) |
-                             SYSCFG_CFGR1_MEM_MODE_0);
+        Io::write(Rcc::ahbrstr, RCC_AHBRSTR_GPIOARST);
+        Io::write(Rcc::ahbrstr, 0);
+        Io::write(Nvic::icer, 0xFFFFFFFFU);
+        Io::write(Nvic::icpr, 0xFFFFFFFFU);
+        Io::write(Syscfg::cfgr1, (Io::read(Syscfg::cfgr1) & ~std::uint32_t{SYSCFG_CFGR1_MEM_MODE}) |
+                                     SYSCFG_CFGR1_MEM_MODE_0);
         Io::barrier();
         return true;
     }

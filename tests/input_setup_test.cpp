@@ -12,6 +12,8 @@
 #include <cstdlib>
 
 namespace {
+
+namespace chip = coretx::firmware::stm32f072;
 using namespace coretx;
 namespace fw = coretx::firmware;
 namespace features = fw::features;
@@ -444,25 +446,23 @@ void hardware() {
     Inputs::configure(features::i6s ? 31 : 3);
     if constexpr (features::extended_inputs) {
         const auto check_pin = [&](const fw::Pin pin) {
-            CHECK((registers.read(pin.port + offsetof(GPIO_TypeDef, MODER)) &
-                   (3U << (2U * pin.index))) == 0);
-            CHECK(((registers.read(pin.port + offsetof(GPIO_TypeDef, PUPDR)) >> (2U * pin.index)) &
-                   3U) == 1);
+            CHECK((registers.read(chip::Gpio::moder(pin.port)) & (3U << (2U * pin.index))) == 0);
+            CHECK(((registers.read(chip::Gpio::pupdr(pin.port)) >> (2U * pin.index)) & 3U) == 1);
         };
         for (const auto input : fw::Hardware::digital_inputs)
             check_pin(input.pin());
     }
     CHECK(Inputs::read() == (features::extended_inputs ? (features::i6s ? 31 : 3) : 0));
     Inputs::service(TimestampUs{100000}, true);
-    const auto control = TIM1_BASE + offsetof(TIM_TypeDef, CR1);
+    const auto control = chip::TimerRegisters<TIM1_BASE>::cr1;
     CHECK((registers.read(control) & TIM_CR1_CEN) != 0);
     Inputs::service(TimestampUs{109999}, false);
     CHECK((registers.read(control) & TIM_CR1_CEN) != 0);
     Inputs::service(TimestampUs{110000}, false);
     CHECK(registers.read(control) == 0);
     Inputs::service(TimestampUs{200000}, true, fw::ClickTone::multiswitch);
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, ARR)) == ((1'000'000U / 1100U) - 1U));
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, CCR1)) == ((1'000'000U / 1100U) / 2U));
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::arr) == ((1'000'000U / 1100U) - 1U));
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::ccr1) == ((1'000'000U / 1100U) / 2U));
     Inputs::service(TimestampUs{209999}, false);
     CHECK((registers.read(control) & TIM_CR1_CEN) != 0);
     Inputs::service(TimestampUs{210000}, false);
@@ -473,18 +473,16 @@ void hardware() {
         for (const auto input : fw::Hardware::digital_inputs) {
             const auto pin = input.pin();
             const auto shift = 2U * pin.index;
-            const auto mode =
-                (registers.read(pin.port + offsetof(GPIO_TypeDef, MODER)) >> shift) & 3U;
-            const auto pull =
-                (registers.read(pin.port + offsetof(GPIO_TypeDef, PUPDR)) >> shift) & 3U;
+            const auto mode = (registers.read(chip::Gpio::moder(pin.port)) >> shift) & 3U;
+            const auto pull = (registers.read(chip::Gpio::pupdr(pin.port)) >> shift) & 3U;
             CHECK(mode == (input.released == fw::DigitalInput::Released::analog ? 3U : 2U));
             CHECK(pull == (input.released == fw::DigitalInput::Released::analog  ? 0U
                            : input.released == fw::DigitalInput::Released::swdio ? 1U
                                                                                  : 2U));
         }
     if constexpr (features::extended_inputs && features::i6s) {
-        const auto uart_mode = GPIOB_BASE + offsetof(GPIO_TypeDef, MODER);
-        const auto uart_pulls = GPIOB_BASE + offsetof(GPIO_TypeDef, PUPDR);
+        const auto uart_mode = chip::Gpio::moder(GPIOB_BASE);
+        const auto uart_pulls = chip::Gpio::pupdr(GPIOB_BASE);
         registers.cell(uart_mode) = 2U << 12 | 2U << 14;
         registers.cell(uart_pulls) = 1U << 12;
         Inputs::configure(0x13);
@@ -513,27 +511,26 @@ void buzzer_lifecycle() {
     Other::initialize();
     auto &registers = FirstBuzzer::registers;
     auto &other = SecondBuzzer::registers;
-    const auto control = TIM1_BASE + offsetof(TIM_TypeDef, CR1);
-    const auto enable = TIM1_BASE + offsetof(TIM_TypeDef, CCER);
-    CHECK((registers.read(fw::stm32f072::registers::rcc_ahbenr) & RCC_AHBENR_GPIOAEN) != 0);
-    CHECK((registers.read(fw::stm32f072::registers::rcc_apb2enr) & RCC_APB2ENR_TIM1EN) != 0);
-    CHECK(((registers.read(GPIOA_BASE + offsetof(GPIO_TypeDef, MODER)) >> 16) & 3U) == 2);
-    CHECK(((registers.read(GPIOA_BASE + offsetof(GPIO_TypeDef, AFR) + sizeof(std::uint32_t))) &
-           15U) == 2);
-    CHECK(((registers.read(GPIOA_BASE + offsetof(GPIO_TypeDef, PUPDR)) >> 16) & 3U) == 0);
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, PSC)) == 47);
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, DIER)) == 0);
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, CCMR1)) ==
+    const auto control = chip::TimerRegisters<TIM1_BASE>::cr1;
+    const auto enable = chip::TimerRegisters<TIM1_BASE>::ccer;
+    CHECK((registers.read(chip::Rcc::ahbenr) & RCC_AHBENR_GPIOAEN) != 0);
+    CHECK((registers.read(chip::Rcc::apb2enr) & RCC_APB2ENR_TIM1EN) != 0);
+    CHECK(((registers.read(chip::Gpio::moder(GPIOA_BASE)) >> 16) & 3U) == 2);
+    CHECK(((registers.read(chip::Gpio::afr(GPIOA_BASE, 1))) & 15U) == 2);
+    CHECK(((registers.read(chip::Gpio::pupdr(GPIOA_BASE)) >> 16) & 3U) == 0);
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::psc) == 47);
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::dier) == 0);
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::ccmr1) ==
           (TIM_CCMR1_OC1M_1 | TIM_CCMR1_OC1M_2 | TIM_CCMR1_OC1PE));
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, BDTR)) == TIM_BDTR_MOE);
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::bdtr) == TIM_BDTR_MOE);
     CHECK((registers.read(control) == 0) && (registers.read(enable) == TIM_CCER_CC1P));
 
     const TimestampUs start{0xFFFF'F000U};
     Buzzer::click(start);
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, ARR)) == ((1'000'000U / 2200U) - 1U));
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, CCR1)) == ((1'000'000U / 2200U) / 2U));
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, CNT)) == 0);
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, EGR)) == TIM_EGR_UG);
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::arr) == ((1'000'000U / 2200U) - 1U));
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::ccr1) == ((1'000'000U / 2200U) / 2U));
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::cnt) == 0);
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::egr) == TIM_EGR_UG);
     CHECK(registers.read(control) == (TIM_CR1_ARPE | TIM_CR1_CEN));
     CHECK(registers.read(enable) == (TIM_CCER_CC1E | TIM_CCER_CC1P));
     Other::service(start + DurationUs{10000});
@@ -544,10 +541,10 @@ void buzzer_lifecycle() {
     Buzzer::service(start + DurationUs{10000});
     CHECK((registers.read(control) == 0) && (registers.read(enable) == TIM_CCER_CC1P));
     Buzzer::click(start + DurationUs{20000}, fw::ClickTone::multiswitch);
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, ARR)) == ((1'000'000U / 1100U) - 1U));
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, CCR1)) == ((1'000'000U / 1100U) / 2U));
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::arr) == ((1'000'000U / 1100U) - 1U));
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::ccr1) == ((1'000'000U / 1100U) / 2U));
     Buzzer::click(start + DurationUs{25000});
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, ARR)) == ((1'000'000U / 2200U) - 1U));
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::arr) == ((1'000'000U / 2200U) - 1U));
     Buzzer::service(start + DurationUs{34999});
     CHECK(registers.read(control) != 0);
     Buzzer::service(start + DurationUs{35000});
@@ -601,24 +598,22 @@ void remapped_buzzer() {
     Fixture::reset_registers();
     auto &registers = Fixture::registers;
     // Ordinary timers must never access their reserved BDTR offset.
-    constexpr auto bdtr = Base + offsetof(TIM_TypeDef, BDTR);
+    constexpr auto bdtr = chip::TimerRegisters<Base>::bdtr;
     registers.cell(bdtr) = 0x1234;
     registers.cell(ClockRegister) = 0x8000'0000U;
     Sound::initialize();
     CHECK(registers.read(ClockRegister) == (0x8000'0000U | ClockMask));
     CHECK(registers.read(bdtr) == (MainOutput ? TIM_BDTR_MOE : 0x1234));
-    const auto afr =
-        Output.port + offsetof(GPIO_TypeDef, AFR) + (Output.index / 8U) * sizeof(std::uint32_t);
+    const auto afr = chip::Gpio::afr(Output.port, Output.index / 8U);
     CHECK(((registers.read(afr) >> ((Output.index % 8U) * 4U)) & 15U) == Alternate);
-    CHECK(((registers.read(Output.port + offsetof(GPIO_TypeDef, MODER)) >> (Output.index * 2U)) &
-           3U) == 2);
-    CHECK(registers.read(Base + offsetof(TIM_TypeDef, PSC)) == 47);
+    CHECK(((registers.read(chip::Gpio::moder(Output.port)) >> (Output.index * 2U)) & 3U) == 2);
+    CHECK(registers.read(chip::TimerRegisters<Base>::psc) == 47);
     Sound::click(TimestampUs{0xFFFF'F000U});
-    CHECK(registers.read(Base + offsetof(TIM_TypeDef, CCR1)) == ((1'000'000U / 2200U) / 2U));
-    CHECK(registers.read(Base + offsetof(TIM_TypeDef, CR1)) == (TIM_CR1_CEN | TIM_CR1_ARPE));
+    CHECK(registers.read(chip::TimerRegisters<Base>::ccr1) == ((1'000'000U / 2200U) / 2U));
+    CHECK(registers.read(chip::TimerRegisters<Base>::cr1) == (TIM_CR1_CEN | TIM_CR1_ARPE));
     Sound::service(TimestampUs{0xFFFF'F000U} + DurationUs{10'000});
-    CHECK(registers.read(Base + offsetof(TIM_TypeDef, CR1)) == 0);
-    CHECK(registers.read(TIM1_BASE + offsetof(TIM_TypeDef, CR1)) == 0);
+    CHECK(registers.read(chip::TimerRegisters<Base>::cr1) == 0);
+    CHECK(registers.read(chip::TimerRegisters<TIM1_BASE>::cr1) == 0);
 }
 
 struct RemappedHardware : fw::i6x::Hardware {
@@ -636,27 +631,26 @@ void remapped_storage_and_display() {
     Fixture::reset_registers();
     auto &registers = Fixture::registers;
     Probe::initialize();
-    CHECK((registers.read(fw::stm32f072::registers::rcc_apb1enr) & RCC_APB1ENR_I2C1EN) != 0);
-    CHECK((registers.read(fw::stm32f072::registers::rcc_apb1enr) & RCC_APB1ENR_I2C2EN) == 0);
-    CHECK(((registers.read(GPIOB_BASE + offsetof(GPIO_TypeDef, AFR)) >> 24) & 0xFFU) == 0x11);
+    CHECK((registers.read(chip::Rcc::apb1enr) & RCC_APB1ENR_I2C1EN) != 0);
+    CHECK((registers.read(chip::Rcc::apb1enr) & RCC_APB1ENR_I2C2EN) == 0);
+    CHECK(((registers.read(chip::Gpio::afr(GPIOB_BASE)) >> 24) & 0xFFU) == 0x11);
     Probe::service(TimestampUs{0});
     const auto request = (0x50U << 1U) | I2C_CR2_AUTOEND | I2C_CR2_START;
-    CHECK(registers.read(I2C1_BASE + offsetof(I2C_TypeDef, CR2)) == request);
+    CHECK(registers.read(chip::I2cTraits<1>::cr2) == request);
     Probe::service(TimestampUs{10'000});
     CHECK(Probe::error() == fw::I2cError::timeout);
-    CHECK(registers.read(I2C1_BASE + offsetof(I2C_TypeDef, CR1)) == 0);
+    CHECK(registers.read(chip::I2cTraits<1>::cr1) == 0);
     Memory::select(0x50);
     std::array<std::uint8_t, 1> byte{0x42};
     CHECK(Memory::write(0x1234, byte));
     Memory::service(TimestampUs{20'000});
-    CHECK(registers.read(I2C1_BASE + offsetof(I2C_TypeDef, CR2)) ==
-          (request | (3U << I2C_CR2_NBYTES_Pos)));
-    CHECK(registers.read(I2C2_BASE + offsetof(I2C_TypeDef, CR2)) == 0);
+    CHECK(registers.read(chip::I2cTraits<1>::cr2) == (request | (3U << I2C_CR2_NBYTES_Pos)));
+    CHECK(registers.read(chip::I2cTraits<2>::cr2) == 0);
     CHECK(Display::initialize() == fw::LcdError::none);
-    CHECK((registers.read(fw::stm32f072::registers::rcc_ahbenr) & RCC_AHBENR_GPIOAEN) != 0);
-    CHECK((registers.read(fw::stm32f072::registers::rcc_ahbenr) & RCC_AHBENR_GPIOEEN) == 0);
-    CHECK((registers.read(GPIOA_BASE + offsetof(GPIO_TypeDef, MODER)) & 0xFFFFU) == 0x5555);
-    CHECK(registers.read(GPIOE_BASE + offsetof(GPIO_TypeDef, MODER)) == 0);
+    CHECK((registers.read(chip::Rcc::ahbenr) & RCC_AHBENR_GPIOAEN) != 0);
+    CHECK((registers.read(chip::Rcc::ahbenr) & RCC_AHBENR_GPIOEEN) == 0);
+    CHECK((registers.read(chip::Gpio::moder(GPIOA_BASE)) & 0xFFFFU) == 0x5555);
+    CHECK(registers.read(chip::Gpio::moder(GPIOE_BASE)) == 0);
 }
 void setup_rc_hold() {
     fw::Diagnostics diagnostics{true};
@@ -1079,18 +1073,18 @@ int main() {
     decoding();
     hardware();
     buzzer_lifecycle();
-    remapped_buzzer<GeneralTimerScenario, 3, fw::Pin{GPIOB_BASE, 4}, TIM3_BASE,
-                    fw::stm32f072::registers::rcc_apb1enr, RCC_APB1ENR_TIM3EN, 1, false>();
-    remapped_buzzer<SmallTimerScenario, 14, fw::Pin{GPIOA_BASE, 4}, TIM14_BASE,
-                    fw::stm32f072::registers::rcc_apb1enr, RCC_APB1ENR_TIM14EN, 4, false>();
+    remapped_buzzer<GeneralTimerScenario, 3, fw::Pin{GPIOB_BASE, 4}, TIM3_BASE, chip::Rcc::apb1enr,
+                    RCC_APB1ENR_TIM3EN, 1, false>();
+    remapped_buzzer<SmallTimerScenario, 14, fw::Pin{GPIOA_BASE, 4}, TIM14_BASE, chip::Rcc::apb1enr,
+                    RCC_APB1ENR_TIM14EN, 4, false>();
     remapped_buzzer<MainOutputTimerScenario, 16, fw::Pin{GPIOB_BASE, 8}, TIM16_BASE,
-                    fw::stm32f072::registers::rcc_apb2enr, RCC_APB2ENR_TIM16EN, 2, true>();
-    remapped_buzzer<CounterTimerScenario, 2, fw::Pin{GPIOA_BASE, 15}, TIM2_BASE,
-                    fw::stm32f072::registers::rcc_apb1enr, RCC_APB1ENR_TIM2EN, 2, false>();
-    remapped_buzzer<PairedTimerScenario, 15, fw::Pin{GPIOA_BASE, 2}, TIM15_BASE,
-                    fw::stm32f072::registers::rcc_apb2enr, RCC_APB2ENR_TIM15EN, 0, true>();
-    remapped_buzzer<LastTimerScenario, 17, fw::Pin{GPIOB_BASE, 9}, TIM17_BASE,
-                    fw::stm32f072::registers::rcc_apb2enr, RCC_APB2ENR_TIM17EN, 2, true>();
+                    chip::Rcc::apb2enr, RCC_APB2ENR_TIM16EN, 2, true>();
+    remapped_buzzer<CounterTimerScenario, 2, fw::Pin{GPIOA_BASE, 15}, TIM2_BASE, chip::Rcc::apb1enr,
+                    RCC_APB1ENR_TIM2EN, 2, false>();
+    remapped_buzzer<PairedTimerScenario, 15, fw::Pin{GPIOA_BASE, 2}, TIM15_BASE, chip::Rcc::apb2enr,
+                    RCC_APB2ENR_TIM15EN, 0, true>();
+    remapped_buzzer<LastTimerScenario, 17, fw::Pin{GPIOB_BASE, 9}, TIM17_BASE, chip::Rcc::apb2enr,
+                    RCC_APB2ENR_TIM17EN, 2, true>();
     remapped_storage_and_display();
     touch_hold();
 }

@@ -10,6 +10,8 @@
 
 namespace {
 
+namespace chip = coretx::firmware::stm32f072;
+
 namespace fw = coretx::firmware;
 using spi = fw::a7105_registers;
 constexpr auto pins = fw::i6x_radio_pins;
@@ -85,7 +87,7 @@ struct Registers {
         clock += access_cost;
         if ((address >= SPI1_BASE) && (address < (SPI1_BASE + sizeof(SPI_TypeDef))))
             ++spi_accesses;
-        if (address == spi::status)
+        if (address == spi::sr)
             return SPI_SR_TXE |
                    (pending && !block_receive &&
                             (!delayed_spi ||
@@ -98,36 +100,36 @@ struct Registers {
 
     constexpr void write(const std::uintptr_t address, const std::uint32_t value) {
         clock += access_cost;
-        if (address == spi::data)
+        if (address == spi::dr)
             std::abort(); // DR must be accessed as a byte, never a packed halfword/word.
         if ((address >= SPI1_BASE) && (address < (SPI1_BASE + sizeof(SPI_TypeDef))))
             ++spi_accesses;
         cell(address) = value;
         for (const auto port : {GPIOE_BASE, GPIOC_BASE, GPIOF_BASE}) {
-            if (address == (port + offsetof(GPIO_TypeDef, BSRR))) {
-                auto &odr = cell(port + offsetof(GPIO_TypeDef, ODR));
+            if (address == (chip::Gpio::bsrr(port))) {
+                auto &odr = cell(chip::Gpio::odr(port));
                 odr = (odr | (value & 0xFFFFU)) & ~(value >> 16);
             }
         }
-        if (address == (GPIOE_BASE + offsetof(GPIO_TypeDef, BSRR))) {
+        if (address == (chip::Gpio::bsrr(GPIOE_BASE))) {
             if ((value & (1U << 28)) != 0) {
                 selected = true;
                 byte = 0;
             }
             if ((value & (1U << 12)) != 0) {
                 if (selected) {
-                    if (pending && ((cell(spi::control1) & SPI_CR1_SPE) != 0))
+                    if (pending && ((cell(spi::cr1) & SPI_CR1_SPE) != 0))
                         std::abort();
                     ++transactions;
                 }
                 selected = false;
             }
         }
-        if (address == (GPIOE_BASE + offsetof(GPIO_TypeDef, MODER))) {
+        if (address == (chip::Gpio::moder(GPIOE_BASE))) {
             ++gpio_configurations;
             for (const unsigned pin : {8U, 9U}) {
                 if ((((value >> (pin * 2)) & 3U) == 1) &&
-                    ((cell(GPIOE_BASE + offsetof(GPIO_TypeDef, ODR)) & (1U << pin)) == 0))
+                    ((cell(chip::Gpio::odr(GPIOE_BASE)) & (1U << pin)) == 0))
                     glitch = true;
             }
         }
@@ -135,8 +137,8 @@ struct Registers {
 
     constexpr void write8(const std::uintptr_t address, const std::uint8_t value) {
         clock += access_cost;
-        if ((address != spi::data) || !selected || (pending == replies.size()) ||
-            ((cell(spi::control1) & SPI_CR1_SPE) == 0))
+        if ((address != spi::dr) || !selected || (pending == replies.size()) ||
+            ((cell(spi::cr1) & SPI_CR1_SPE) == 0))
             std::abort();
         ++spi_accesses;
         std::uint8_t response{};
@@ -212,7 +214,7 @@ struct Registers {
 
     constexpr std::uint8_t read8(const std::uintptr_t address) {
         clock += access_cost;
-        if ((address != spi::data) || !pending || block_receive ||
+        if ((address != spi::dr) || !pending || block_receive ||
             (delayed_spi && ((clock - replies[head].queued_at) < replies[head].delay)))
             std::abort();
         ++spi_accesses;
@@ -241,11 +243,11 @@ bool initialization() {
         Test::reset_registers();
         auto &io = Test::registers;
 
-        io.cell(GPIOE_BASE + offsetof(GPIO_TypeDef, MODER)) = 1;
+        io.cell(chip::Gpio::moder(GPIOE_BASE)) = 1;
         Driver::initialize(coretx::TimestampUs{base});
         if (io.glitch || (Driver::info().state != fw::A7105State::starting) ||
-            (io.cell(spi::control2) != 0x1700) ||
-            (io.cell(spi::control1) !=
+            (io.cell(spi::cr2) != 0x1700) ||
+            (io.cell(spi::cr1) !=
              (SPI_CR1_MSTR | SPI_CR1_BR_1 | SPI_CR1_SSM | SPI_CR1_SSI | SPI_CR1_SPE)))
             return false;
         Driver::service(coretx::TimestampUs{base + 999});
@@ -256,11 +258,11 @@ bool initialization() {
         if ((info.state != fw::A7105State::ready) || (info.error != fw::A7105Error::none) ||
             (info.signature != 0x9E) || (io.chip[0x0F] != 0x50) || (io.channel_writes != 2) ||
             !io.standby || io.rf_command || io.glitch || io.selected ||
-            ((io.cell(GPIOE_BASE + offsetof(GPIO_TypeDef, ODR)) & 0x300U) != 0x300U) ||
-            ((io.cell(GPIOE_BASE + offsetof(GPIO_TypeDef, MODER)) & 3U) != 1))
+            ((io.cell(chip::Gpio::odr(GPIOE_BASE)) & 0x300U) != 0x300U) ||
+            ((io.cell(chip::Gpio::moder(GPIOE_BASE)) & 3U) != 1))
             return false;
         Driver::power_off();
-        if ((Driver::info().state != fw::A7105State::off) || (io.cell(spi::control1) != 0))
+        if ((Driver::info().state != fw::A7105State::off) || (io.cell(spi::cr1) != 0))
             return false;
     }
     return true;
@@ -288,7 +290,7 @@ bool failures() {
         run<Driver>(io, 0);
         if ((Driver::info().state != fw::A7105State::failed) ||
             (Driver::info().error != errors[kind]) || io.rf_command || io.glitch ||
-            (io.cell(spi::control1) != 0) || io.selected)
+            (io.cell(spi::cr1) != 0) || io.selected)
             return false;
         const auto accesses = io.spi_accesses;
         Driver::service(coretx::TimestampUs{20'000});
@@ -307,10 +309,10 @@ bool disabled_safety() {
     fw::external_module_off<Test::Io, coretx::firmware::Hardware>();
     fw::internal_front_end_off<Test::Io, pins>();
     return (io.spi_accesses == 0) && !io.glitch &&
-           ((io.cell(GPIOE_BASE + offsetof(GPIO_TypeDef, ODR)) & 0x300U) == 0x300U) &&
-           (((io.cell(fw::external_module_power.port + offsetof(GPIO_TypeDef, ODR)) &
+           ((io.cell(chip::Gpio::odr(GPIOE_BASE)) & 0x300U) == 0x300U) &&
+           (((io.cell(chip::Gpio::odr(fw::external_module_power.port)) &
               (1U << fw::external_module_power.index)) != 0) != fw::external_module_active_high) &&
-           ((io.cell(fw::stm32f072::registers::rcc_apb2enr) & RCC_APB2ENR_SPI1EN) == 0);
+           ((io.cell(chip::Rcc::apb2enr) & RCC_APB2ENR_SPI1EN) == 0);
 }
 
 constexpr bool page_selection() {
@@ -409,7 +411,7 @@ bool fifo_transfers(const bool delayed = false) {
     for (const auto mode :
          {fw::A7105FrontEnd::transmit, fw::A7105FrontEnd::receive, fw::A7105FrontEnd::off}) {
         Driver::front_end(mode);
-        const auto enables = io.cell(GPIOE_BASE + offsetof(GPIO_TypeDef, ODR)) & 0x300U;
+        const auto enables = io.cell(chip::Gpio::odr(GPIOE_BASE)) & 0x300U;
         const auto expected = mode == fw::A7105FrontEnd::transmit  ? 0x100U
                               : mode == fw::A7105FrontEnd::receive ? 0x200U
                                                                    : 0x300U;
@@ -579,18 +581,18 @@ template <typename Test> struct InterruptBackend {
     inline static bool enabled{};
     [[nodiscard]] static bool is_enabled() noexcept { return enabled; }
     static std::uint32_t read(const std::uintptr_t address) {
-        if (address == fw::stm32f072::registers::tim2_cnt)
+        if (address == chip::TimerRegisters<TIM2_BASE>::cnt)
             return Test::registers.clock;
         return Test::registers.read(address);
     }
     static void write(const std::uintptr_t address, const std::uint32_t value) {
-        if (address == (NVIC_BASE + offsetof(NVIC_Type, ISER)))
+        if (address == (chip::Nvic::iser))
             enabled = true;
-        if (address == (NVIC_BASE + offsetof(NVIC_Type, ICER)))
+        if (address == (chip::Nvic::icer))
             enabled = false;
-        if (address == (EXTI_BASE + offsetof(EXTI_TypeDef, PR)))
+        if (address == (chip::Exti::pr))
             Test::registers.cell(address) &= ~value;
-        else if (address == fw::stm32f072::registers::tim2_sr)
+        else if (address == chip::TimerRegisters<TIM2_BASE>::sr)
             Test::registers.cell(address) &= value;
         else
             Test::registers.write(address, value);
@@ -624,7 +626,7 @@ bool timer_wrap_delay_and_stop() {
             return TestTimer::interval;
         },
         &calls);
-    constexpr auto compare = TIM2_BASE + offsetof(TIM_TypeDef, CCR1);
+    constexpr auto compare = chip::TimerRegisters<TIM2_BASE>::ccr1;
     if (!InterruptIo::is_enabled() || (io.cell(compare) != 34))
         return false;
     TestTimer::interrupt();
@@ -632,19 +634,19 @@ bool timer_wrap_delay_and_stop() {
         return false;
     for (const auto now : {34U, 1'271U}) {
         io.clock = now;
-        io.cell(fw::stm32f072::registers::tim2_sr) |= TIM_SR_CC1IF;
+        io.cell(chip::TimerRegisters<TIM2_BASE>::sr) |= TIM_SR_CC1IF;
         TestTimer::interrupt();
         if ((io.cell(compare) != (now + TestTimer::interval.count())) ||
-            ((io.cell(fw::stm32f072::registers::tim2_sr) & TIM_SR_CC1IF) != 0))
+            ((io.cell(chip::TimerRegisters<TIM2_BASE>::sr) & TIM_SR_CC1IF) != 0))
             return false;
     }
-    constexpr auto gpio_pending = EXTI_BASE + offsetof(EXTI_TypeDef, PR);
+    constexpr auto gpio_pending = chip::Exti::pr;
     io.cell(gpio_pending) = EXTI_PR_PR2 | EXTI_PR_PR3;
     TestTimer::gio2_interrupt();
     if ((calls[0] != 2) || (calls[1] != 1) || (io.cell(gpio_pending) != EXTI_PR_PR3))
         return false;
     TestTimer::stop();
-    io.cell(fw::stm32f072::registers::tim2_sr) |= TIM_SR_CC1IF;
+    io.cell(chip::TimerRegisters<TIM2_BASE>::sr) |= TIM_SR_CC1IF;
     TestTimer::interrupt();
     io.cell(gpio_pending) |= EXTI_PR_PR2;
     TestTimer::gio2_interrupt();
@@ -668,7 +670,7 @@ bool remapped_radio_interrupt() {
     Io::enabled = false;
     auto &registers = Test::registers;
     unsigned calls{};
-    constexpr auto route = SYSCFG_BASE + offsetof(SYSCFG_TypeDef, EXTICR);
+    constexpr auto route = chip::Syscfg::exticr(0);
     registers.cell(route) = 0xFFFF;
     Timer::start(
         [](void *const object, const bool gio2) noexcept {
@@ -677,10 +679,9 @@ bool remapped_radio_interrupt() {
             return Timer::interval;
         },
         &calls);
-    if ((registers.cell(route) != 0x2FFF) ||
-        ((registers.cell(EXTI_BASE + offsetof(EXTI_TypeDef, IMR)) & EXTI_PR_PR3) == 0))
+    if ((registers.cell(route) != 0x2FFF) || ((registers.cell(chip::Exti::imr) & EXTI_PR_PR3) == 0))
         return false;
-    constexpr auto pending = EXTI_BASE + offsetof(EXTI_TypeDef, PR);
+    constexpr auto pending = chip::Exti::pr;
     registers.cell(pending) = EXTI_PR_PR2;
     Timer::gio2_interrupt();
     if ((calls != 0) || (registers.cell(pending) != EXTI_PR_PR2))
@@ -737,11 +738,11 @@ bool interrupt_driven_radio() {
                 radio.deactivate();
                 stopped_count = io.tx_count;
             }
-            if (io.clock == io.cell(TIM2_BASE + offsetof(TIM_TypeDef, CCR1)))
-                io.cell(fw::stm32f072::registers::tim2_sr) |= TIM_SR_CC1IF;
+            if (io.clock == io.cell(chip::TimerRegisters<TIM2_BASE>::ccr1))
+                io.cell(chip::TimerRegisters<TIM2_BASE>::sr) |= TIM_SR_CC1IF;
             // Model a short masked handover, while the main loop itself can stall for 1500 us.
             if (InterruptIo::is_enabled() && !(((t % 1'000) >= 48) && ((t % 1'000) < 60)) &&
-                ((io.cell(fw::stm32f072::registers::tim2_sr) & TIM_SR_CC1IF) != 0)) {
+                ((io.cell(chip::TimerRegisters<TIM2_BASE>::sr) & TIM_SR_CC1IF) != 0)) {
                 TestTimer::interrupt();
                 if ((io.fifo[0] == 0x58) && ((io.fifo[9] | ((io.fifo[10] & 0x0F) << 8)) != 1564) &&
                     (io.byte >= 39))
@@ -800,17 +801,17 @@ bool interrupt_driven_binding(const std::uint32_t access_cost = 0,
         if (io.transmitting && ((io.clock - io.transmitted_at) >= io.tx_duration) &&
             (tx_interrupt != io.tx_count)) {
             tx_interrupt = io.tx_count;
-            io.cell(EXTI_BASE + offsetof(EXTI_TypeDef, PR)) |= EXTI_PR_PR2;
+            io.cell(chip::Exti::pr) |= EXTI_PR_PR2;
             TestTimer::gio2_interrupt();
         }
         if (io.receiving && io.rx_available &&
             ((io.clock - io.transmitted_at) >= io.receive_delay) && (rx_interrupt != io.tx_count)) {
             rx_interrupt = io.tx_count;
-            io.cell(EXTI_BASE + offsetof(EXTI_TypeDef, PR)) |= EXTI_PR_PR2;
+            io.cell(chip::Exti::pr) |= EXTI_PR_PR2;
             TestTimer::gio2_interrupt();
         }
-        if ((io.clock - io.cell(TIM2_BASE + offsetof(TIM_TypeDef, CCR1))) < 0x80000000U) {
-            io.cell(fw::stm32f072::registers::tim2_sr) |= TIM_SR_CC1IF;
+        if ((io.clock - io.cell(chip::TimerRegisters<TIM2_BASE>::ccr1)) < 0x80000000U) {
+            io.cell(chip::TimerRegisters<TIM2_BASE>::sr) |= TIM_SR_CC1IF;
             TestTimer::interrupt();
         }
         ++io.clock;
@@ -888,7 +889,7 @@ bool stalled_fifo_times_out() {
             return ((now - stalled_at) == 1'000) &&
                    (Driver::info().error == fw::A7105Error::timeout) &&
                    (Driver::info().front_end == fw::A7105FrontEnd::off) && !io.selected &&
-                   ((io.cell(GPIOE_BASE + offsetof(GPIO_TypeDef, ODR)) & 0x300U) == 0x300U);
+                   ((io.cell(chip::Gpio::odr(GPIOE_BASE)) & 0x300U) == 0x300U);
     }
     return false;
 }
