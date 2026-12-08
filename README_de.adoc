@@ -7,8 +7,8 @@ Originalfirmware und externes EEPROM getrennt sichern.
 Neutrale Kanalausgabe ist kein garantierter Motor-Aus-Failsafe.
 
 Experimentelle Firmware für *Flysky FS-i6X und FS-i6S* mit STM32F072,
-128 KiB Flash und 16 KiB RAM. Aktuelle Firmwareversion im Quellcode: *12*
-(`coretx/version.hpp`).
+128 KiB Flash und 16 KiB RAM. Die aktuelle Firmware ist auf der
+https://github.com/wimalopaan/CoreTx/releases[Releases-Seite] verfuegbar.
 
 == Ziele
 
