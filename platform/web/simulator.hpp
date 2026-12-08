@@ -22,6 +22,15 @@ std::uint8_t *sim_model_buffer();
 int sim_model_slot();
 int sim_model_export();
 int sim_model_import();
+// The editor stages changes independently of the live transmitter model.
+const char *sim_editor_state();
+const char *sim_editor_snapshot();
+const char *sim_editor_error();
+int sim_editor_begin();
+int sim_editor_set(std::uint32_t token, int section, int row, int field, double value);
+int sim_editor_action(std::uint32_t token, int section, int row, int action);
+int sim_editor_apply(std::uint32_t token);
+int sim_editor_discard(std::uint32_t token);
 std::uint32_t sim_revision();
 int sim_busy();
 int sim_status();

@@ -265,7 +265,8 @@ class Interface {
         return value(model, field);
     }
 #ifdef CORETX_WEB_INPUT_HELP
-    [[nodiscard]] ValueInput value_input(const Model &model) const;
+    [[nodiscard]] ValueInput value_input(const Model &model, bool include_readonly = false) const;
+    bool select_field(const Model &model, std::size_t row, std::uint8_t field);
     const char *submit_value(Model &model, std::int64_t value);
 #endif
     [[nodiscard]] constexpr const char *notice() const noexcept { return notice_; }

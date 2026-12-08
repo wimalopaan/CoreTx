@@ -908,6 +908,101 @@ try {
   assert.equal(await usbPage.evaluate(() => usbMock.closes), 4);
   assert.deepEqual(errors, []);
   await usbContext.close();
+  for (const profile of ["i6x", "i6s"]) {
+    const editorContext = await browser.newContext();
+    const editor = await editorContext.newPage();
+    editor.on("pageerror", error => errors.push(error.message));
+    editor.on("dialog", dialog => dialog.accept());
+    const ready = async () => {
+      await editor.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+      if (profile === "i6s") {
+        await editor.locator("#profile").selectOption(profile);
+        await editor.waitForFunction(() => document.querySelector("#profile").value === "i6s" &&
+          !document.querySelector("#profile").disabled &&
+          document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+      }
+      await editor.locator("#model-view").selectOption("both");
+      await editor.waitForFunction(() => !document.querySelector("#model-edit").disabled);
+    };
+    const field = async (id, value) => {
+      await editor.locator(id).fill(value);
+      await editor.locator(id).press("Tab");
+    };
+    const saved = () => editor.waitForFunction(() =>
+      document.querySelector("#storage-status").textContent === "Browser-Stand gesichert");
+    await editor.goto(url);
+    await ready();
+    assert.equal(await editor.locator(".model-table").count(), 4);
+    assert.equal(await editor.locator("#lcd").isVisible(), true);
+    assert.equal(await editor.locator("#model-field-0-0-1").isDisabled(), true);
+    await editor.locator("#model-edit").click();
+    await field("#model-field-0-0-1", "50.5");
+    assert.equal(await editor.locator("#model-field-0-0-1").getAttribute("aria-invalid"), "true");
+    assert.equal(await editor.locator("#model-apply").isDisabled(), true);
+    await field("#model-field-0-0-1", "50");
+    await editor.getByRole("button", { name: "Inputs Zeile 1 Duplizieren", exact: true }).click();
+    assert.equal(await editor.locator("#model-table-0 tbody tr").count(), 5);
+    await editor.locator("#model-discard").click();
+    assert.equal(await editor.locator("#model-field-0-0-1").inputValue(), "100");
+    assert.equal(await editor.locator("#model-table-0 tbody tr").count(), 4);
+    if (profile === "i6x") {
+      await editor.locator("#model-edit").click();
+      await field("#model-field-0-0-1", "50");
+      const trimButtons = editor.locator("#trims-right .trim-pair").first().locator("button");
+      const trim = async index => {
+        await trimButtons.nth(index).hover();
+        await editor.mouse.down();
+        await editor.waitForTimeout(120);
+        await editor.mouse.up();
+      };
+      await trim(0);
+      await editor.waitForFunction(() => document.querySelector("#model-editor-status").textContent.startsWith("Konflikt"));
+      assert.equal(await editor.locator("#model-apply").isDisabled(), true);
+      await editor.locator("#model-discard").click();
+      await trim(1);
+      await editor.waitForFunction(() => !document.querySelector("#model-edit").disabled);
+    }
+    const lcdHeader = () => editor.locator("#lcd").evaluate(canvas =>
+      Array.from(canvas.getContext("2d").getImageData(0, 0, 128, 12).data));
+    const header = await lcdHeader();
+    await editor.locator("#model-view").selectOption("editor");
+    assert.equal(await editor.locator("#lcd").isVisible(), false);
+    assert.equal(await editor.locator("#sticks").isVisible(), true);
+    await editor.locator("body").click({ position: { x: 2, y: 2 } });
+    await editor.keyboard.down("Enter");
+    await editor.waitForTimeout(950);
+    await editor.keyboard.up("Enter");
+    assert.deepEqual(await lcdHeader(), header, "Editor-only keyboard does not open the hidden LCD menu");
+    await editor.locator("#model-tab-0").focus();
+    await editor.keyboard.press("ArrowRight");
+    assert.equal(await editor.locator("#model-tab-1").getAttribute("aria-selected"), "true");
+    await editor.locator("#model-tab-3").click();
+    assert.equal(await editor.locator("#model-table-3 tbody tr").count(), 8);
+    await editor.locator("#model-tab-2").click();
+    assert.equal(await editor.locator("#model-table-2 tbody tr").count(), 16);
+    await editor.locator("#model-edit").click();
+    await field("#model-field-2-0-2", "10");
+    await editor.waitForFunction(() =>
+      document.querySelector('#model-table-2 [data-live-row="0"]').textContent === "10%");
+    assert.equal(await editor.locator(".channel-value").first().textContent(), "0%",
+      "Draft output preview does not replace committed-model channel bars");
+    assert.equal(await editor.locator("#model-apply").isEnabled(), true,
+      `${profile}: ${await editor.locator("#model-editor-status").textContent()} ${await editor.locator("#model-editor-error").textContent()}`);
+    await editor.locator("#model-apply").click();
+    await editor.waitForFunction(() => document.querySelector(".channel-value").textContent === "+10%");
+    await saved();
+    await editor.reload();
+    await ready();
+    await editor.locator("#model-tab-2").click();
+    assert.equal(await editor.locator("#model-field-2-0-2").inputValue(), "10",
+      "Table edits survive EEPROM persistence and a browser reload");
+    await editor.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await editor.evaluate(() =>
+      document.documentElement.scrollWidth <= window.innerWidth),
+      "On mobile the table scrolls within its panel instead of overflowing the page");
+    await editorContext.close();
+  }
+  assert.deepEqual(errors, []);
   console.log("Browser controls, LCD/touch, profiles, persistence, full-duplex Web Serial and gamepad inputs passed");
 } finally {
   if (browser) await browser.close();

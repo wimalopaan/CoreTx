@@ -391,6 +391,9 @@ function startBrowser() {
     "profile", "firmware-version", "expert-mode", "analog-panel", "storage-panel", "external-devices", "serial-panel", "gamepad-panel",
     "input-help", "text-help", "text-label", "text-value", "text-hint", "text-error", "text-apply", "text-cancel",
     "value-number", "value-choice", "value-toggle",
+    "model-view", "model-editor", "model-editor-heading", "model-editor-name", "model-editor-status",
+    "model-editor-error", "model-edit", "model-apply", "model-discard", "model-editor-tabs",
+    "model-editor-fields", "model-editor-tables",
     "native-controls", "analog-controls", "switches", "sticks", "stick-centering",
     "trims-left", "trims-right", "axes", "lcd", "lcd-frame", "lcd-controls", "lcd-hint",
     "navigation", "control-hint", "pots",
@@ -424,6 +427,21 @@ function startBrowser() {
   const dynamicReleases = new Set();
   let module = null;
   let textField = null;
+  let editorState = null;
+  let editorSnapshot = null;
+  let editorError = "";
+  let editorPollAt = 0;
+  let editorTab = 0;
+  const editorSelections = [0, 0];
+  const editorSections = [
+    { name: "Inputs", columns: [[7, "Ziel"], [0, "Quelle"], [1, "Gewicht %"], [2, "Expo %"],
+      [3, "Offset %"], [4, "Trimmung"], [5, "Seite"], [6, "Invertiert"], [8, "Bedingung"], [9, "Kurve"]] },
+    { name: "Mischer", columns: [[6, "Ziel"], [0, "Quelle"], [1, "Gewicht %"], [2, "Offset %"],
+      [3, "Verknuepfung"], [4, "Trimmung"], [5, "Invertiert"], [7, "Bedingung"], [8, "Kurve"]] },
+    { name: "Outputs", columns: [[0, "Minimum %"], [1, "Maximum %"], [2, "Subtrim %"], [3, "Umkehrung"]] },
+    { name: "Logische Schalter", columns: [[0, "Funktion"], [1, "Operand A"], [2, "Operand B"],
+      [3, "Schwelle %"], [4, "Invertiert"]] },
+  ];
   let initialized = false;
   let profile = "i6x";
   let analogCount = AXES.length;
@@ -874,6 +892,7 @@ function startBrowser() {
     elements["commit-import"].disabled = !active ||
       !(flags & STATUS.loaded) || Boolean(flags & (STATUS.recovery | STATUS.fatal | STATUS.off)) ||
       busy();
+    updateModelEditorEnabled();
   }
 
   function busy() {
@@ -881,7 +900,7 @@ function startBrowser() {
   }
 
   function isDirty() {
-    return initialized && (staged || module._sim_revision() !== savedRevision);
+    return initialized && (staged || module._sim_revision() !== savedRevision || Boolean(editorState?.dirty));
   }
 
   function readStored(nextProfile) {
@@ -959,6 +978,9 @@ function startBrowser() {
   }
 
   function startEEPROM(bytes, asStaged = false) {
+    editorState = editorSnapshot = null;
+    editorError = "";
+    editorPollAt = 0;
     stopGamepad("Simulator neu gestartet; Gamepad erneut aktivieren.");
     void stopSerial("Simulator neu gestartet; CRSF getrennt.");
     stopFrames();
@@ -1017,6 +1039,11 @@ function startBrowser() {
         "_sim_value_current", "_sim_value_minimum", "_sim_value_maximum", "_sim_value_step",
         "_sim_value_decimals", "_sim_value_option_count", "_sim_value_option_label",
         "_sim_value_option_value", "_sim_value_submit"]) {
+        if (typeof nextModule[name] !== "function") throw new Error(`WASM-Export fehlt: ${name}`);
+      }
+      for (const name of ["_sim_editor_state", "_sim_editor_snapshot", "_sim_editor_error",
+        "_sim_editor_begin", "_sim_editor_set", "_sim_editor_action", "_sim_editor_apply",
+        "_sim_editor_discard"]) {
         if (typeof nextModule[name] !== "function") throw new Error(`WASM-Export fehlt: ${name}`);
       }
       for (const name of ["_sim_crsf_buffer", "_sim_crsf_connect", "_sim_crsf_receive", "_sim_crsf_transmit",
@@ -1652,6 +1679,255 @@ function startBrowser() {
     });
   }
 
+  function updateModelEditorEnabled() {
+    const available = initialized && !changing && !failed && !usbBusy && editorState?.loaded;
+    const editing = available && editorState.active && editorState.ready && !editorState.conflict;
+    elements["model-view"].disabled = changing;
+    elements["model-editor-fields"].disabled = !editing;
+    elements["model-edit"].disabled = !available || !editorState.ready || Boolean(editorState.active);
+    elements["model-apply"].disabled = !editing || !editorState.dirty ||
+      Boolean(editorState.validation.message || editorError);
+    elements["model-discard"].disabled = !available || !editorState.active;
+    if (editorState?.dirty) {
+      elements["usb-read-model"].disabled = true;
+      elements["usb-write-model"].disabled = true;
+    }
+  }
+
+  function editorResult(result, prefix = "") {
+    editorError = result === 0 ? "" : prefix + module.UTF8ToString(module._sim_editor_error());
+    if (result === 0) renderModelEditor(true);
+    else {
+      elements["model-editor-error"].textContent = editorError;
+      elements["model-editor-error"].hidden = false;
+      updateModelEditorEnabled();
+    }
+  }
+
+  function editorAction(section, row, action) {
+    if (action === 2 && !window.confirm(`${editorSections[section].name}: Zeile ${row + 1} im Entwurf loeschen?`))
+      return;
+    nativeCall(() => editorResult(module._sim_editor_action(editorState.token, section, row, action)));
+  }
+
+  function buildModelTables(snapshot) {
+    const fragment = document.createDocumentFragment();
+    snapshot.sections.forEach((section, sectionIndex) => {
+      const description = editorSections[sectionIndex];
+      const panel = document.createElement("div");
+      panel.id = `model-table-${sectionIndex}`;
+      panel.setAttribute("role", "tabpanel");
+      panel.setAttribute("aria-labelledby", `model-tab-${sectionIndex}`);
+      panel.hidden = sectionIndex !== editorTab;
+      if (sectionIndex < 2) {
+        const toolbar = document.createElement("div");
+        toolbar.className = "section-heading";
+        const count = document.createElement("span");
+        count.className = "badge";
+        count.textContent = `${section.rows.length} / ${section.capacity} Zeilen`;
+        const add = document.createElement("button");
+        add.type = "button";
+        add.textContent = "Zeile hinzufuegen";
+        add.disabled = section.rows.length >= section.capacity;
+        add.addEventListener("click", () => editorAction(sectionIndex,
+          Math.min(editorSelections[sectionIndex], Math.max(0, section.rows.length - 1)), 0));
+        toolbar.append(count, add);
+        panel.append(toolbar);
+      }
+      const scroll = document.createElement("div");
+      scroll.className = "model-table-scroll";
+      const table = document.createElement("table");
+      table.className = "model-table";
+      table.setAttribute("aria-label", description.name);
+      const head = table.createTHead().insertRow();
+      for (const label of ["Zeile", "Live", ...description.columns.map(([, label]) => label),
+        ...(sectionIndex < 2 ? ["Aktionen"] : [])]) {
+        const cell = document.createElement("th");
+        cell.scope = "col";
+        cell.textContent = label;
+        head.append(cell);
+      }
+      const body = table.createTBody();
+      section.rows.forEach((row, rowIndex) => {
+        const line = body.insertRow();
+        line.dataset.section = sectionIndex;
+        line.dataset.row = rowIndex;
+        const rowLabel = sectionIndex === 2 ? `CH${rowIndex + 1}`
+          : sectionIndex === 3 ? `L${rowIndex + 1}` : String(rowIndex + 1);
+        const targetField = sectionIndex === 0 ? 7 : 6;
+        if (sectionIndex < 2 && (rowIndex === 0 ||
+          row.fields[targetField].value !== section.rows[rowIndex - 1].fields[targetField].value))
+          line.classList.add("group-start");
+        line.classList.toggle("invalid",
+          snapshot.validation.message !== "" && snapshot.validation.section === sectionIndex &&
+          snapshot.validation.row === rowIndex);
+        const label = document.createElement("th");
+        label.scope = "row";
+        label.textContent = row.managed ? `${rowLabel} · Kettenmischer` : rowLabel;
+        line.append(label);
+        const live = line.insertCell();
+        live.className = "model-live";
+        live.dataset.liveSection = sectionIndex;
+        live.dataset.liveRow = rowIndex;
+        line.addEventListener("click", () => {
+          if (sectionIndex < 2) editorSelections[sectionIndex] = rowIndex;
+        });
+        for (const [fieldIndex, fieldLabel] of description.columns) {
+          const field = row.fields[fieldIndex];
+          const cell = line.insertCell();
+          if (field.kind === 0) {
+            cell.textContent = "--";
+            continue;
+          }
+          const control = document.createElement(field.kind === 2 ? "select" : "input");
+          control.dataset.editorSection = sectionIndex;
+          control.dataset.editorRow = rowIndex;
+          control.dataset.editorField = fieldIndex;
+          control.id = `model-field-${sectionIndex}-${rowIndex}-${fieldIndex}`;
+          control.setAttribute("aria-label", `${description.name} ${rowLabel} ${fieldLabel}`);
+          control.disabled = Boolean(row.managed);
+          if (field.kind === 2) {
+            for (const [value, text] of field.options)
+              control.add(new Option(text, String(value)));
+            control.value = String(field.value);
+          } else if (field.kind === 3) {
+            control.type = "checkbox";
+            control.checked = Boolean(field.value);
+          } else {
+            control.type = "number";
+            control.min = field.minimum;
+            control.max = field.maximum;
+            control.step = field.step;
+            control.value = String(field.value);
+          }
+          control.addEventListener("change", () => {
+            if (!control.checkValidity() || (control.type === "number" && control.value.trim() === "")) {
+              editorError = `${description.name} ${rowLabel}: Bitte einen gueltigen ganzzahligen Wert eingeben.`;
+              control.setAttribute("aria-invalid", "true");
+              elements["model-editor-error"].textContent = editorError;
+              elements["model-editor-error"].hidden = false;
+              updateModelEditorEnabled();
+              return;
+            }
+            nativeCall(() => {
+              const value = field.kind === 3 ? Number(control.checked) : Number(control.value);
+              const result = module._sim_editor_set(snapshot.token, sectionIndex, rowIndex, fieldIndex, value);
+              control.setAttribute("aria-invalid", String(result !== 0));
+              editorResult(result, `${description.name} ${rowLabel}: `);
+            });
+          });
+          cell.append(control);
+        }
+        if (sectionIndex < 2) {
+          const actions = document.createElement("div");
+          actions.className = "row-actions";
+          for (const [action, text] of [[1, "Duplizieren"], [2, "Loeschen"], [3, "Hoch"], [4, "Runter"]]) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = text;
+            button.setAttribute("aria-label", `${description.name} Zeile ${rowIndex + 1} ${text}`);
+            const neighbor = section.rows[rowIndex + (action === 3 ? -1 : 1)];
+            button.disabled = Boolean(row.managed) || (action === 1 && section.rows.length >= section.capacity) ||
+              (action >= 3 && (!neighbor || neighbor.fields[targetField].value !== row.fields[targetField].value));
+            button.addEventListener("click", () => editorAction(sectionIndex, rowIndex, action));
+            actions.append(button);
+          }
+          line.insertCell().append(actions);
+        }
+      });
+      scroll.append(table);
+      panel.append(scroll);
+      fragment.append(panel);
+    });
+    const focused = document.activeElement?.id;
+    elements["model-editor-tables"].replaceChildren(fragment);
+    if (focused?.startsWith("model-field-")) document.getElementById(focused)?.focus({ preventScroll: true });
+  }
+
+  function renderModelEditor(force = false) {
+    if (!initialized || failed || changing || (elements["model-view"].value === "sender" && !editorState?.active))
+      return;
+    const now = performance.now();
+    if (!force && now < editorPollAt) return;
+    editorPollAt = now + 200;
+    const state = JSON.parse(module.UTF8ToString(module._sim_editor_state()));
+    if (force || !editorSnapshot || state.token !== editorSnapshot.token ||
+      (!state.active && state.stamp !== editorSnapshot.stamp)) {
+      editorSnapshot = JSON.parse(module.UTF8ToString(module._sim_editor_snapshot()));
+      buildModelTables(editorSnapshot);
+    }
+    editorState = state;
+    elements["model-editor-name"].textContent = `${profile.toUpperCase()} · Modell ${state.slot}: ${state.name.trimEnd()}`;
+    elements["model-editor-status"].textContent = state.conflict
+      ? "Konflikt: Modell oder Eingangssetup wurde ausserhalb des Editors geaendert. Entwurf verwerfen und neu laden."
+      : !state.loaded ? "Modell noch nicht bereit."
+      : state.output !== 0 ? "HF ist aktiv. Zum Bearbeiten und Uebernehmen HF ausschalten."
+      : state.saving ? "Modell wird gespeichert. Bitte warten."
+      : !state.ready ? "Offene LCD-Eingaben, Kalibrierung oder Speichervorgaenge zuerst abschliessen."
+      : state.active ? state.dirty ? "Entwurf geaendert / noch nicht uebernommen." : "Entwurf offen / unveraendert."
+      : "Gespeichertes Modell. Zum Aendern 'Modell bearbeiten' waehlen.";
+    const error = editorError || state.validation.message;
+    elements["model-editor-error"].textContent = error;
+    elements["model-editor-error"].hidden = !error;
+    for (const cell of elements["model-editor-tables"].querySelectorAll("[data-live-section]")) {
+      const section = Number(cell.dataset.liveSection);
+      const row = Number(cell.dataset.liveRow);
+      const active = section === 0 ? state.inputsActive[row] : section === 1 ? state.mixesActive[row]
+        : section === 3 ? (state.logicalActive & (1 << row)) !== 0 : false;
+      const available = section !== 3 || (state.logicalAvailable & (1 << row)) !== 0;
+      cell.textContent = !state.valid || !available ? "--"
+        : section === 2 ? `${state.channels[row]}%` : active ? "AN" : "AUS";
+      cell.parentElement.classList.toggle("is-active", Boolean(state.valid && active));
+    }
+    updateModelEditorEnabled();
+  }
+
+  elements["model-view"].addEventListener("change", () => {
+    releaseAll();
+    document.body.dataset.modelView = elements["model-view"].value;
+    elements["model-editor"].hidden = elements["model-view"].value === "sender";
+    nativeCall(() => renderModelEditor(true));
+    resizeLCD();
+  });
+  editorSections.forEach((section, index) => {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.id = `model-tab-${index}`;
+    tab.textContent = section.name;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", `model-table-${index}`);
+    tab.setAttribute("aria-selected", String(index === editorTab));
+    tab.tabIndex = index === editorTab ? 0 : -1;
+    tab.addEventListener("click", () => {
+      editorTab = index;
+      [...elements["model-editor-tabs"].children].forEach((button, i) => {
+        button.setAttribute("aria-selected", String(i === index));
+        button.tabIndex = i === index ? 0 : -1;
+      });
+      [...elements["model-editor-tables"].children].forEach((panel, i) => { panel.hidden = i !== index; });
+    });
+    tab.addEventListener("keydown", event => {
+      const target = event.key === "ArrowRight" ? (index + 1) % editorSections.length
+        : event.key === "ArrowLeft" ? (index + editorSections.length - 1) % editorSections.length
+        : event.key === "Home" ? 0 : event.key === "End" ? editorSections.length - 1 : null;
+      if (target === null) return;
+      event.preventDefault();
+      const button = elements["model-editor-tabs"].children[target];
+      button.click();
+      button.focus();
+    });
+    elements["model-editor-tabs"].append(tab);
+  });
+  elements["model-edit"].addEventListener("click", () =>
+    nativeCall(() => editorResult(module._sim_editor_begin())));
+  elements["model-apply"].addEventListener("click", () =>
+    nativeCall(() => editorResult(module._sim_editor_apply(editorState.token))));
+  elements["model-discard"].addEventListener("click", () => {
+    if (editorState?.dirty && !window.confirm("Modell-Entwurf verwerfen? Das gespeicherte Modell bleibt unveraendert."))
+      return;
+    nativeCall(() => editorResult(module._sim_editor_discard(editorState.token)));
+  });
+
   function render() {
     if (!initialized) return;
     flags = module._sim_status();
@@ -1670,6 +1946,7 @@ function startBrowser() {
     renderChannels();
     updateDigitalSwitches();
     renderTextHelp();
+    renderModelEditor();
     let state;
     if (flags & STATUS.fatal) state = "Fataler Firmware-Fehler";
     else if (flags & STATUS.off) state = "Sender ausgeschaltet";
@@ -1687,6 +1964,7 @@ function startBrowser() {
       : staged ? "Teststand / nicht im Browser uebernommen"
       : protectedStorage ? "Browser-Stand geschuetzt / keine Autosicherung"
       : persistentWarning ? "Speicherfehler / bitte Datei sichern"
+      : editorState?.dirty ? "Modell-Entwurf / noch nicht uebernommen"
       : dirty ? "Aenderungen / Sicherung ausstehend" : "Browser-Stand gesichert";
     if (flags & STATUS.recovery) storageState = "Wiederherstellung / Autosicherung gesperrt";
     elements["storage-status"].textContent = storageState;
@@ -1906,6 +2184,7 @@ function startBrowser() {
   }
 
   document.addEventListener("keydown", event => {
+    if (elements["model-view"].value === "editor") return;
     if (event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
       isFormEdit(event.target) || !initialized || failed || changing || usbBusy) return;
     const control = navigationKeys.get(event.key);

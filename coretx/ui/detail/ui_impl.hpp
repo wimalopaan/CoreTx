@@ -45,7 +45,7 @@ inline constexpr std::array<std::string_view, 11> tank_fields{
     "ENABLED", "DRIVE",     "STEERING",  "LEFT CH", "RIGHT CH", "STEER %",
     "HYST %",  "STEER REV", "3RD MOTOR", "3RD CH",  "3RD CURVE"};
 #endif
-inline constexpr std::array<std::string_view, 4> output_fields{"MIN 0.1%", "MAX 0.1%", "SUB 0.1%",
+inline constexpr std::array<std::string_view, 4> output_fields{"MIN %", "MAX %", "SUB %",
                                                                "REVERSE"};
 inline constexpr std::array<std::string_view, 3> monitor_fields{"INPUT", "MIX", "OUTPUT"};
 inline constexpr std::array<std::string_view, 5> action_names{"ADD", "DUPLICATE", "DELETE",
@@ -901,8 +901,17 @@ constexpr bool Interface::source_available(const Source &source,
 }
 
 #ifdef CORETX_WEB_INPUT_HELP
-inline ValueInput Interface::value_input(const Model &model) const {
-    if (dialog_ != Dialog::none || managed_mix(model) ||
+inline bool Interface::select_field(const Model &model, const std::size_t selected,
+                                    const std::uint8_t field) {
+    if (editing_ || selected >= row_count(model) || field >= detail::field_count(page_))
+        return false;
+    rows_[detail::page_index(page_)] = static_cast<std::uint8_t>(selected);
+    fields_[detail::page_index(page_)] = field;
+    return true;
+}
+
+inline ValueInput Interface::value_input(const Model &model, const bool include_readonly) const {
+    if (dialog_ != Dialog::none || (managed_mix(model) && !include_readonly) ||
         (page_ != Page::inputs && page_ != Page::mixes && page_ != Page::outputs
 #if CORETX_MODUL_TANKMIX
          && page_ != Page::tank

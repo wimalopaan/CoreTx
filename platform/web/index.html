@@ -30,6 +30,13 @@
       <label class="profile-label" for="profile"><span>Senderprofil</span>
         <select id="profile"><option value="i6x">FlySky FS-i6X</option><option value="i6s">FlySky FS-i6S</option></select>
       </label>
+      <label class="profile-label" for="model-view"><span>Ansicht</span>
+        <select id="model-view">
+          <option value="sender">Sender</option>
+          <option value="editor">Modell-Editor</option>
+          <option value="both">Beides</option>
+        </select>
+      </label>
       <label class="expert-toggle"><input id="expert-mode" type="checkbox" aria-controls="analog-panel storage-panel">Expertenmodus</label>
       <label class="expert-toggle"><input id="external-devices" type="checkbox" aria-controls="serial-panel gamepad-panel">Externe Geraete</label>
       <label class="expert-toggle"><input id="input-help" type="checkbox" aria-controls="text-help">Eingabehilfe</label>
@@ -103,6 +110,32 @@
       <div id="channels" class="channels" aria-label="Simulierte Kanalausgaenge"></div>
       <p class="hint">Skala bis +/-150%, Markierungen bei +/-100%. Zahlen zeigen auch Ueberweg.
         Ungueltige Ausgaenge werden nicht als letzter gueltiger Wert angezeigt.</p>
+    </section>
+
+    <section id="model-editor" class="panel model-editor" aria-labelledby="model-editor-heading" hidden>
+      <div class="section-heading">
+        <h2 id="model-editor-heading">Modell-Editor</h2>
+        <span id="model-editor-name" class="badge"></span>
+      </div>
+      <p class="hint">Bearbeiten nur bei HF AUS. Aenderungen bleiben ein Entwurf, bis sie bewusst uebernommen werden.
+        Live-Anzeigen in den Tabellen zeigen die native Entwurfsvorschau; die Kanalbalken daneben
+        zeigen weiterhin das gespeicherte Modell. Es werden keine Modelldaten hochgeladen.</p>
+      <div class="storage-actions">
+        <button id="model-edit" type="button">Modell bearbeiten</button>
+        <button id="model-apply" type="button" class="primary" disabled>Entwurf uebernehmen</button>
+        <button id="model-discard" type="button" disabled>Entwurf verwerfen</button>
+      </div>
+      <p id="model-editor-status" class="hint" role="status">Modell wird geladen.</p>
+      <p id="model-editor-error" class="hint" role="alert" hidden></p>
+      <div id="model-editor-tabs" class="model-editor-tabs" role="tablist" aria-label="Modelleinstellungen"></div>
+      <fieldset id="model-editor-fields" disabled>
+        <legend class="sr-only">Modell-Entwurf</legend>
+        <div id="model-editor-tables"></div>
+      </fieldset>
+      <p class="hint">Prozentwerte sind ganzzahlig; gespeicherte Zwischenwerte bleiben bis zur
+        tatsaechlichen Wertaenderung erhalten. Verschieben ist innerhalb desselben Ziels moeglich.
+        Kettenmischer-Zeilen sind schreibgeschuetzt. Uebernehmen schliesst offene LCD-Modellmenues.
+        Vor dem Verlassen oder Profilwechsel den Entwurf uebernehmen oder verwerfen.</p>
     </section>
 
     <section id="serial-panel" class="panel" aria-labelledby="serial-heading" hidden>

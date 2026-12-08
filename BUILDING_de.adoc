@@ -311,6 +311,26 @@ und Ausschalten der Hilfe verwerfen unbestaetigte Browser-Eingaben.
 Beim Bedienen der HTML-Felder werden keine Sendertasten ausgeloest.
 Die Eingabehilfe ist ausschliesslich im Web-Simulator enthalten.
 
+Die Auswahl *Ansicht* bietet alternativ *Modell-Editor* oder *Beides*.
+Vier Tabellen bearbeiten Inputs, Mischer, Outputs und logische Schalter direkt,
+ohne LCD-Tastensequenzen. Knueppel und Schalter bleiben auch ohne LCD sichtbar.
+*Modell bearbeiten* oeffnet bei HF AUS einen getrennten Entwurf. Input- und
+Mischerzeilen lassen sich hinzufuegen, duplizieren, loeschen und innerhalb
+desselben Ziels verschieben; ein neues Ziel sortiert die Zeile passend ein.
+Kettenmischer-Zeilen bleiben schreibgeschuetzt. Quellen, Schaltbedingungen,
+Wertebereiche und Modellpruefung stammen aus der nativen Anwendung.
+Die Live-Spalten zeigen die native Entwurfsvorschau, einschliesslich logischer
+Schalter und bedingter MultiSwitch-Zustaende; die normalen Kanalbalken zeigen
+weiterhin das laufende, noch unveraenderte Modell.
+*Entwurf uebernehmen* prueft und speichert ueber das native EEPROM-Journal und
+schliesst offene LCD-Modellmenues; bis zum Abschluss erscheint eine Speicheranzeige.
+*Entwurf verwerfen* laesst das laufende Modell unveraendert. Ungueltige Modelle
+und logische Zyklen sperren das Uebernehmen und markieren die betroffene Zeile.
+Aenderungen am Modell oder Eingangssetup ausserhalb des Editors erzeugen einen
+Konflikt statt den fremden Stand zu ueberschreiben. Bei aktiver HF oder offenen
+LCD-Eingaben bleibt der Entwurf erhalten, die Bearbeitung ist jedoch gesperrt.
+Kurvenpunkte, Mehrfachauswahl und Undo/Redo sind nicht Teil dieses Editors.
+
 Prozentwerte werden am Sender und im Simulator ohne Nachkommastellen angezeigt
 und eingegeben. Vergleichsschwellen logischer Schalter verwenden -100 bis +100 %;
 Ausgangswege und Subtrim werden ebenfalls in ganzen Prozentschritten eingestellt.

@@ -182,6 +182,20 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     [[nodiscard]] constexpr const telemetry::Pool &telemetry() const noexcept { return telemetry_; }
     [[nodiscard]] constexpr const Menu &menu() const noexcept { return menu_; }
 #ifdef CORETX_WEB_INPUT_HELP
+    [[nodiscard]] bool model_editor_ready() const noexcept {
+        return output_ == RadioOutput::off && state_ == ApplicationState::running &&
+               recovery_ == Recovery::none && !shutting_down() && !storage_pending() &&
+               storage_.models.editable() && !input_menu_.visible() &&
+               (!has_crsf_ui || !crsf_menu_visible()) &&
+               menu_.screen() != MenuScreen::logical_editor && menu_.screen() != MenuScreen::rename;
+    }
+    bool import_editor_model(const models::Record &record) noexcept {
+        if (!model_editor_ready() || !storage_.models.import_active(record))
+            return false;
+        menu_ = {};
+        drawn_at_ = Board::now_us() - redraw_interval;
+        return true;
+    }
     [[nodiscard]] std::uint32_t input_revision() const noexcept { return input_revision_; }
     [[nodiscard]] coretx::ui::ValueInput value_input() const {
         if (state_ != ApplicationState::running || recovery_ != Recovery::none || shutting_down())

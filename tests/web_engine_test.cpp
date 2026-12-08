@@ -8,6 +8,8 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
+#include <string>
 
 namespace {
 void require(bool condition, const char *description) {
@@ -47,6 +49,7 @@ void whole_percent_input_help() {
                     editor.field_value(model) == (input.value + 1) * 10 && editor.take_changed(),
                 "Output assistance converts edited percentages back to native permille");
     }
+
     auto model = ui::simulator_model();
     model.outputs[0].minimum_permille = TravelPermille::constant<-995>();
     model.outputs[0].maximum_permille = TravelPermille::constant<-991>();
@@ -56,6 +59,113 @@ void whole_percent_input_help() {
                 model.outputs[0].minimum_permille.value() == -995 &&
                 editor.submit_value(model, -100) == nullptr && !editor.take_changed(),
             "Whole-percent assistance preserves narrow fractional limits and rejects crossing");
+}
+
+std::uint32_t editor_token() {
+    const std::string state{sim_editor_state()};
+    const auto position = state.find("\"token\":");
+    require(position != std::string::npos, "Editor state contains a draft token");
+    return static_cast<std::uint32_t>(std::strtoul(state.c_str() + position + 8, nullptr, 10));
+}
+
+void model_editor_roundtrip() {
+    namespace fw = coretx::firmware;
+    auto memory = std::span{sim_eeprom(), fw::models::memory_size};
+    std::array<std::uint8_t, fw::models::memory_size> original{};
+    std::copy(memory.begin(), memory.end(), original.begin());
+    require(sim_model_export() == 0, "Export baseline model for editor fixture");
+    fw::models::Record record{};
+    std::copy_n(sim_model_buffer(), record.size(), record.begin());
+    fw::models::Data data{};
+    fw::models::Info info{};
+    require(fw::models::decode(record, 0, {0x12345678}, data, info) == 1,
+            "Decode baseline editor model");
+    data.model.outputs[0].minimum_permille = coretx::TravelPermille::constant<-995>();
+    data.model.logical_switches[0].function = coretx::LogicalFunction::greater;
+    data.model.logical_switches[0].threshold = 53;
+    data.model.multiswitch[0].address = 7;
+    require(
+        data.model.multiswitch[0].controls[0].set_condition(
+            {true, static_cast<std::uint8_t>(coretx::switch_count), coretx::SwitchPosition::up}),
+        "Configure a logical-switch-controlled MultiSwitch preview");
+    data.model.mixes[0].condition = {
+        true, static_cast<std::uint8_t>(coretx::switch_count + coretx::logical_switch_count),
+        coretx::SwitchPosition::up};
+    require(fw::models::encode(data, 0, true, 500, record),
+            "Encode legacy fractional editor values");
+    std::copy(record.begin(), record.end(), memory.begin() + fw::models::base);
+    sim_init();
+    settle();
+    std::array<std::uint8_t, fw::models::memory_size> before{};
+    std::copy(memory.begin(), memory.end(), before.begin());
+    require(sim_editor_begin() == 0, "Open independent native model draft");
+    require(sim_editor_set(editor_token(), 2, 0, 0, -100) == 0 &&
+                sim_editor_set(editor_token(), 3, 0, 3, 5) == 0 &&
+                sim_editor_apply(editor_token()) == 0 &&
+                std::equal(memory.begin(), memory.end(), before.begin()),
+            "Unchanged whole-percent fields preserve exact legacy values without EEPROM writes");
+    require(sim_editor_begin() == 0, "Reopen model draft");
+    const auto old_token = editor_token();
+    require(sim_editor_set(old_token, 0, 0, 1, 50) == 0,
+            "Change draft input weight through native UI metadata");
+    sim_set_analog(0, 0);
+    settle();
+    require(sim_channels()[0] == 1024 &&
+                std::string{sim_editor_state()}.find("\"channels\":[50,") != std::string::npos,
+            "Native draft preview differs from unchanged live channels");
+    require(sim_editor_set(editor_token(), 3, 0, 4, 1) == 0, "Invert a draft logical switch");
+    settle();
+    require(std::string{sim_editor_state()}.find("\"channels\":[0,") != std::string::npos &&
+                sim_channels()[0] == 1024 && sim_editor_set(editor_token(), 3, 0, 4, 0) == 0,
+            "Draft MultiSwitch conditions follow draft logic without changing live states");
+    require(sim_editor_apply(old_token) != 0 &&
+                sim_editor_set(editor_token(), 0, 0, 1, std::numeric_limits<double>::quiet_NaN()) !=
+                    0 &&
+                std::string{sim_editor_error()}.size() != 0,
+            "Stale draft operations and invalid numbers are rejected explicitly");
+    settle();
+    require(std::equal(memory.begin(), memory.end(), before.begin()),
+            "Editing a draft never writes or replaces the running model");
+    require(sim_editor_apply(editor_token()) == 0 && sim_busy(),
+            "Applying a valid draft starts native journaled storage");
+    settle();
+    require(sim_model_export() == 0, "Export committed editor model");
+    std::copy_n(sim_model_buffer(), record.size(), record.begin());
+    require(fw::models::decode(record, 0, {0x12345678}, data, info) == 1 &&
+                data.model.inputs[0].weight_percent.value() == 50 &&
+                data.model.outputs[0].minimum_permille.value() == -995 &&
+                data.model.logical_switches[0].threshold == 53,
+            "Editor commits its change while preserving unedited native precision");
+    require(sim_editor_begin() == 0 && sim_editor_set(editor_token(), 0, 0, 1, 25) == 0,
+            "Open another model draft");
+    data.model.inputs[0].weight_percent = coretx::InputWeight::constant<73>();
+    require(fw::models::encode(data, 0, true, 0, record), "Encode concurrent model change");
+    std::copy(record.begin(), record.end(), sim_model_buffer());
+    require(sim_model_import() == 0, "Model transfer can change the live model during a draft");
+    settle();
+    require(std::string{sim_editor_state()}.find("\"conflict\":1") != std::string::npos &&
+                sim_editor_apply(editor_token()) != 0 && sim_editor_discard(editor_token()) == 0,
+            "Concurrent model changes block draft overwrite until explicitly discarded");
+#if CORETX_MODUL_TANKMIX
+    data.model.mixes.clear();
+    auto tank = data.model.tank;
+    tank.enabled = true;
+    require(static_cast<bool>(coretx::configure_tank(data.model, tank)),
+            "Configure managed tank rows for the editor");
+    require(fw::models::encode(data, 0, true, 0, record), "Encode tank editor fixture");
+    std::copy(record.begin(), record.end(), sim_model_buffer());
+    require(sim_model_import() == 0, "Import tank editor fixture");
+    settle();
+    require(sim_editor_begin() == 0 && sim_editor_set(editor_token(), 1, 0, 1, 25) != 0 &&
+                sim_editor_action(editor_token(), 1, 0, 1) != 0 &&
+                sim_editor_action(editor_token(), 1, 0, 2) != 0 &&
+                sim_editor_discard(editor_token()) == 0,
+            "Managed tank rows cannot be edited, duplicated or deleted");
+#endif
+    std::copy(original.begin(), original.end(), memory.begin());
+    sim_init();
+    settle();
+    require(sim_editor_apply(old_token) != 0, "Restart invalidates previous model drafts");
 }
 } // namespace
 
@@ -70,6 +180,7 @@ int main() {
     require((sim_status() & 7) == 7, "Factory model, calibration and inputs load");
     require(!sim_busy(), "Native journals reach idle");
     require(sim_output() == 0, "New sender starts RF OFF");
+    model_editor_roundtrip();
     require(sim_model_slot() == 0 && sim_model_export() == 0,
             "Active model can be exported through the simulator bridge");
     fw::models::Record transfer{};

@@ -77,6 +77,31 @@ main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr)
 .text-help-row button { padding: 8px 10px; }
 .text-help-footer { margin-top: 8px; font-size: .8rem; }
 #text-error { color: var(--amber); }
+.model-editor { grid-column: 2; grid-row: 1 / span 2; }
+body[data-model-view="editor"] main, body[data-model-view="both"] main { grid-template-columns: minmax(300px, .75fr) minmax(0, 1.8fr); }
+body[data-model-view="editor"] .lcd-section, body[data-model-view="editor"] .navigation,
+body[data-model-view="editor"] .text-help, body[data-model-view="editor"] #control-hint { display: none; }
+.model-editor-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 12px; }
+.model-editor-tabs [aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
+.model-table-scroll { overflow-x: auto; }
+.model-table { border-collapse: collapse; width: 100%; font-size: .78rem; }
+.model-table th, .model-table td { border-bottom: 1px solid var(--line); padding: 6px; text-align: left; white-space: nowrap; }
+.model-table th { color: var(--muted); font-weight: 500; }
+.model-table input[type="number"] { min-width: 70px; padding: 7px; }
+.model-table select { max-width: 155px; min-width: 75px; padding: 6px; font-size: inherit; }
+.model-table input[type="checkbox"] { margin: 0; }
+.model-table .row-actions { display: flex; gap: 4px; }
+.model-table .row-actions button { padding: 4px 7px; min-height: 34px; font-size: .75rem; }
+.model-table tr.group-start > * { border-top: 2px solid var(--line); }
+.model-table tr.is-active > th { color: var(--accent); }
+.model-table tr.invalid > * { background: #492c32; }
+.model-table [aria-invalid="true"] { border-color: #ff9a9a; }
+.model-live { font-variant-numeric: tabular-nums; min-width: 45px; }
+#model-editor-error { color: var(--amber); overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  body[data-model-view="editor"] main, body[data-model-view="both"] main { grid-template-columns: 1fr; }
+  .model-editor { grid-column: 1; grid-row: auto; }
+}
 .sticks { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 12px; align-items: center; }
 .stick-control { min-width: 0; text-align: center; }
 .stick-label { font-weight: 650; font-size: .85rem; margin-bottom: 10px; }

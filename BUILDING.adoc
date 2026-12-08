@@ -291,6 +291,23 @@ profiles or disabling assistance discards unconfirmed browser drafts.
 Using the HTML controls does not trigger transmitter keys.
 This feature is compiled only into the web simulator.
 
+The *Ansicht* selector additionally offers *Modell-Editor* and *Beides*.
+Four tables edit inputs, mixers, outputs and logical switches without replaying
+LCD key sequences. Sticks and switches remain visible in editor-only view.
+With RF OFF, *Modell bearbeiten* opens an independent draft. Input and mixer
+rows support adding, duplicating, deleting and moving within the same target;
+changing a target re-sorts the row. Tank-managed mixer rows remain read-only.
+Sources, conditions, bounds and model validation come from the native application.
+Live columns show the native draft preview, including logical switches and
+conditional MultiSwitch states; the normal channel bars continue to show the
+unchanged running model. *Entwurf uebernehmen* validates and saves through the
+native EEPROM journal, closes LCD model menus and shows storage progress.
+*Entwurf verwerfen* leaves the running model unchanged. Invalid models and
+logical cycles block applying and highlight the affected row. Concurrent model
+or input-setup changes create a conflict instead of overwriting external edits.
+Enabling RF or opening an LCD input locks editing without discarding the draft.
+Curve points, multi-selection and undo/redo are outside this editor's scope.
+
 Percentages are displayed and entered without decimal places on the transmitter
 and in the simulator. Logical comparison thresholds use -100 to +100 %; output
 travel and subtrim also use whole-percent steps. Numeric CRSF parameters with

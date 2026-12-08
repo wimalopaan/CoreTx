@@ -144,6 +144,92 @@ for (const directory of process.argv.slice(2)) {
     module._sim_init();
     step(50);
   };
+  const editorState = () => JSON.parse(module.UTF8ToString(module._sim_editor_state()));
+  const editorSnapshot = () => JSON.parse(module.UTF8ToString(module._sim_editor_snapshot()));
+  const editorSet = (section, row, field, value) =>
+    module._sim_editor_set(editorState().token, section, row, field, value);
+  const editorAction = (section, row, action) =>
+    module._sim_editor_action(editorState().token, section, row, action);
+  reset();
+  assert.equal(module._sim_editor_begin(), 0);
+  assert.deepEqual(editorSnapshot().sections.map(section => section.capacity), [16, 24, 16, 8]);
+  const untouched = module.HEAPU8.slice(address, address + 16384);
+  module._sim_set_analog(0, 0);
+  step();
+  const staleEditorToken = editorState().token;
+  assert.equal(editorSet(0, 0, 1, 50), 0);
+  step();
+  assert.equal(editorState().channels[0], 50, "Draft runs through the native mixer engine");
+  assert.equal(module.HEAP16[module._sim_channels() / 2], 1024,
+    "Draft never changes the running transmitter output");
+  assert.equal(module._sim_editor_set(staleEditorToken, 0, 0, 1, 25), -1);
+  for (const value of [NaN, Infinity, 50.5, 10001])
+    assert.equal(editorSet(0, 0, 1, value), -1, "Invalid native editor numbers are rejected");
+  assert.equal(editorSet(0, 999, 1, 50), -1);
+  assert.equal(editorSet(0, 0, 99, 50), -1);
+  assert.equal(editorAction(0, 0, 1), 0, "Duplicate an input line");
+  assert.equal(editorSnapshot().sections[0].rows.length, 5);
+  assert.equal(editorAction(0, 1, 3), 0, "Move within a target");
+  assert.equal(editorAction(0, 0, 4), 0);
+  assert.equal(editorAction(0, 1, 2), 0);
+  assert.equal(editorAction(0, 0, 3), -1, "Cannot move outside a target group");
+  assert.equal(editorSet(0, 0, 7, 1), 0, "Retargeting re-sorts input groups");
+  const targets = editorSnapshot().sections[0].rows.map(row => row.fields[7].value);
+  assert.deepEqual(targets, [...targets].sort((a, b) => a - b));
+  while (editorSnapshot().sections[0].rows.length < 16)
+    assert.equal(editorAction(0, 0, 1), 0);
+  assert.equal(editorAction(0, 0, 1), -1, "Input capacity is enforced");
+  assert.deepEqual(module.HEAPU8.slice(address, address + 16384), untouched);
+  assert.equal(module._sim_editor_discard(editorState().token), 0);
+  assert.equal(module._sim_editor_begin(), 0);
+  assert.equal(editorSet(3, 0, 0, 7), 0); // L1 AND.
+  assert.equal(editorSet(3, 1, 0, 7), 0); // L2 AND.
+  const logicalChoice = (row, label) =>
+    editorSnapshot().sections[3].rows[row].fields[1].options.find(([, text]) => text === label)[0];
+  assert.equal(editorSet(3, 0, 1, logicalChoice(0, "L2")), 0,
+    "Sources include logical switches enabled in the draft, not just the saved model");
+  assert.equal(editorSet(3, 1, 1, logicalChoice(1, "L1")), 0);
+  assert.equal(editorState().valid, 0);
+  assert.equal(editorState().validation.section, 3);
+  assert.match(editorState().validation.message, /Zyklus/);
+  assert.equal(module._sim_editor_apply(editorState().token), -1, "Cycles block apply");
+  assert.equal(editorSet(3, 1, 1, logicalChoice(1, "SA^")), 0);
+  step();
+  assert.equal(editorState().valid, 1, "A cycle can be corrected without losing the draft");
+  assert.equal(editorSet(0, 0, 1, 50), 0);
+  assert.equal(module._sim_editor_apply(editorState().token), 0);
+  step(50);
+  module._sim_init();
+  step(50);
+  assert.equal(editorSnapshot().sections[0].rows[0].fields[1].value, 50,
+    "Applying uses persistent native storage");
+  assert.equal(module._sim_editor_set(staleEditorToken, 0, 0, 1, 25), -1,
+    "Restart invalidates stale model editor callbacks");
+  reset();
+  assert.equal(module._sim_editor_begin(), 0);
+  press(5, true);
+  press(2);
+  press(5); // Model setup.
+  for (let i = 0; i < 3; ++i) press(2);
+  press(5); // RF setup, output selected.
+  assert.equal(submitValue(1), 0);
+  step(50);
+  assert.equal(module._sim_output(), 1);
+  assert.equal(editorSet(0, 0, 1, 25), -1, "Enabling RF locks an already open draft");
+  assert.equal(module._sim_editor_apply(editorState().token), -1);
+  assert.equal(module._sim_editor_discard(editorState().token), 0);
+  assert.equal(module._sim_editor_begin(), -1, "RF must be off to begin");
+  reset();
+  assert.equal(module._sim_editor_begin(), 0);
+  press(5, true);
+  press(2);
+  press(2);
+  press(5); // Transmitter setup.
+  for (let i = 0; i < 3; ++i) press(2); // Trim beep.
+  assert.equal(submitValue(1 - scalar()), 0);
+  step(50);
+  assert.equal(editorState().conflict, 1, "Global input-setup changes also invalidate a draft");
+  assert.equal(module._sim_editor_apply(editorState().token), -1);
   reset();
   press(5, true);
   press(2);

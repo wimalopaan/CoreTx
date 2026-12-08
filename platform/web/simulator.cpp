@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "platform/web/simulator.hpp"
+#include "platform/web/model_editor.hpp"
 
 #include "boards/common/application.hpp"
 #include "boards/i6s/setup_controls.hpp"
@@ -333,6 +334,7 @@ struct Board {
 
 using Application = fw::Application<Board, Board::Input>;
 Application app{};
+coretx::web::ModelEditor model_editor{};
 std::array<std::int16_t, 16> channels{};
 struct TextBridge {
     std::uint32_t token{}, id{}, input_revision{};
@@ -396,8 +398,23 @@ bool defaults() {
 
 extern "C" {
 int sim_version() { return coretx::firmware_version; }
+const char *sim_editor_state() { return model_editor.state(app); }
+const char *sim_editor_snapshot() { return model_editor.snapshot(app); }
+const char *sim_editor_error() { return model_editor.error(); }
+int sim_editor_begin() { return model_editor.begin(app); }
+int sim_editor_set(const std::uint32_t token, const int section, const int row, const int field,
+                   const double value) {
+    return model_editor.set(app, token, section, row, field, value);
+}
+int sim_editor_action(const std::uint32_t token, const int section, const int row,
+                      const int action) {
+    return model_editor.action(app, token, section, row, action);
+}
+int sim_editor_apply(const std::uint32_t token) { return model_editor.apply(app, token); }
+int sim_editor_discard(const std::uint32_t token) { return model_editor.discard(token); }
 
 void sim_init() {
+    model_editor.reset();
     io.serial_baud = 0;
     External::power_off();
     io.adc.fill(2048);
@@ -444,6 +461,7 @@ int sim_step(int elapsed_ms) {
         for (int ms = 0; ms < std::clamp(elapsed_ms, 0, 100); ++ms) {
             io.now += 1000;
             (void)app.service(TimestampUs{io.now});
+            model_editor.service(app);
             refresh_text();
         }
         if ((sim_status() & 4) != 0)
