@@ -1,0 +1,176 @@
+= CoreTX-Modell-Templates
+
+Templates sind vollstaendige Modellkonfigurationen im lesbaren ASCII-JSON-Format
+mit der Endung `.coretx.json`. Es gibt keine Teilimporte und keine stillen
+Standardwerte fuer fehlende Abschnitte. Am einfachsten entsteht ein Template
+ueber *Modell-Editor -> Komplette Modell-Templates -> Template exportieren*.
+`grundmodell.coretx.json` ist ein komplettes Vierkanal-Beispiel fuer i6X und i6S.
+
+== Laden und Exportieren
+
+* *Template aus Datei laden* liest eine lokale Datei.
+* *GitHub-Katalog laden* liest `index.json` aus dem Verzeichnis `templates/` im
+  Branch `main` von `wimalopaan/CoreTx`. Anschliessend das gewuenschte Template
+  auswaehlen und *Ausgewaehltes Template laden* verwenden. Hierfuer ist Internetzugang
+  erforderlich.
+* *Template exportieren* speichert den gueltigen offenen Entwurf, andernfalls
+  das laufende Modell. Lokaler Import und Export funktionieren ohne Netzwerk,
+  sobald der Simulator geladen ist.
+
+Ein bestaetigter Import ersetzt bei HF AUS den gesamten Entwurf, nicht sofort
+das laufende Modell. Erst *Entwurf uebernehmen* speichert ihn im nativen
+EEPROM-Journal. Vorhandene Fehler, unpassende Quellen/Schalter, nicht verfuegbare
+Module und zwischenzeitliche Modell- oder Eingangssetup-Aenderungen verhindern
+den Import, ohne den bisherigen Entwurf zu veraendern.
+
+Modellplatzname, HF-Protokoll und -Identitaet, Senderkalibrierung sowie
+Eingangssetup bleiben unveraendert. `name` und `description` beschreiben nur
+das Template; sie benennen den Modellplatz nicht um.
+
+== Drei-Jet-Boot
+
+`drei-jet-boot.coretx.json` setzt das Beispiel mit drei Jets um und ist fuer
+i6X und i6S geeignet. Gas liegt auf LV (-100 % rueckwaerts, 0 % Stopp,
++100 % vorwaerts), Ruder auf RH (negativ links, positiv rechts).
+I1 uebernimmt Gas und I2 Ruder, jeweils ohne Trimmung.
+
+[cols="1,3",options="header"]
+|===
+|Kanal |Funktion
+|CH1 / CH2 |Aussenmotor links / rechts
+|CH3 |Mitteljet
+|CH4 / CH5 |Ruderduese links / rechts
+|CH6 / CH7 |Umkehrklappe links / rechts
+|===
+
+C1 bildet das Rueckwaertsgas auf maximal 20 % Gasvorgabe ab.
+C2 laesst den Mitteljet bis 40 % Vorwaertsgas und bei Rueckwaertsfahrt aus;
+von 40 bis 100 % steigt seine Gasvorgabe linear von 0 bis 100 %.
+Die Motorregler erwarten -100 % Kanalsignal fuer AUS und +100 % fuer Vollgas.
+Die Umkehrklappen erwarten +100 % fuer Vorwaerts und -100 % fuer Rueckwaerts.
+
+Alle acht logischen Schalter und elf Mischerzeilen werden verwendet.
+L1/L2 pruefen LV > -25 % und LV < +5 %, L3 verknuepft beide.
+L4/L5 erkennen mindestens 99 % Ruderausschlag links/rechts.
+L6 erkennt Rueckwaertsfahrt; L7/L8 verbinden wenig Gas mit dem Ruderausschlag.
+Bei wenig Gas wird so nur die innere Klappe gegenueber der normalen
+Fahrtrichtung umgekehrt, auch bei Rueckwaertsfahrt. Der Kettenmischer ist aus.
+
+Die 5-%-Schwelle bezieht sich auf die berechnete Gasvorgabe der Aussenmotoren,
+nicht auf gemessene Drehzahl. Rueckwaerts entspricht das 25 % Geberweg.
+Gasvorgabe ist nicht gleich physikalischer Schub. Eine Hysterese ist nicht
+enthalten. Vor dem Betrieb Reglerzuordnung, Servorichtung und Servowege
+bei abgeklemmten Motoren pruefen.
+
+== Formatversion 1
+
+Jede Datei benoetigt alle folgenden Wurzelfelder. Unbekannte Felder werden als
+Fehler gemeldet. Die Formatversion ist unabhaengig von Firmware- und
+EEPROM-Version.
+
+[cols="1,3",options="header"]
+|===
+|Feld |Inhalt
+|`format` |Genau `"coretx-template"`
+|`version` |Ganzzahl `1`
+|`name` |Nicht leer, maximal 80 Zeichen
+|`description` |Text, maximal 2048 Zeichen
+|`inputs` |0 bis 16 Inputzeilen
+|`mixers` |0 bis 24 manuelle Mischerzeilen, nach Kanal gruppiert
+|`outputs` |Genau 16 Ausgangseinstellungen fuer CH1 bis CH16
+|`logical_switches` |Genau 8 Eintraege fuer L1 bis L8, auch deaktivierte
+|`curves` |Genau 4 Kurven fuer C1 bis C4
+|`dashboard` |8 Kanalzuordnungen und CRSF-Dashboard-Schalter
+|`multiswitch` |4 vollstaendige Seiten mit jeweils 8 Tasten sowie Tonschalter
+|`trims` |4 Trimmschritte und 4 Trimmschalter-Zustaende
+|`tank` |Vollstaendige Kettenmischer-Parameter, auch bei deaktiviertem Modul
+|===
+
+Alle Zeilen und Unterobjekte muessen die im Beispiel gezeigten Felder enthalten.
+Inputzeilen werden nach Inputziel gruppiert. Leere Listen sind nur fuer Inputs
+und manuelle Mischer erlaubt. Deaktivierte logische Schalter und Module bleiben
+mit ihren Einstellungen enthalten.
+
+Dateien duerfen maximal 256 KiB gross sein. Nicht-ASCII-Zeichen in Metadaten
+werden als JSON-Escape geschrieben, zum Beispiel `\u00e4`; der Export erledigt
+dies automatisch. MultiSwitch-Beschriftungen bestehen aus maximal sechs
+ASCII-Zeichen.
+
+=== Symbolische Quellen und Schalter
+
+Quellen verwenden `kind`, `name` und `inverted`, zum Beispiel:
+
+[source,json]
+----
+{"kind":"analog","name":"RH","inverted":false}
+{"kind":"input","name":"I1","inverted":false}
+{"kind":"switch","name":"SA","inverted":false}
+{"kind":"maximum","name":"MAX","inverted":false}
+----
+
+Bedingungen enthalten immer `enabled`, `switch`, `position` und `inverted`.
+Schalter heissen beispielsweise `SA`, `L1` oder `M11` (MultiSwitch-Seite 1,
+Taste 1). Positionen sind `up`, `middle`, `down` oder `pos1` bis `pos6`;
+fuer aktive logische Schalter wird `down` verwendet.
+Vergleichsoperanden logischer Schalter verwenden Analogquellennamen oder
+`switch:SA`; boolesche Operanden verwenden die Schalternamen ohne Praefix.
+`raw:N` erhaelt ungenutzte interne Operanden deaktivierter Funktionen.
+
+Namen werden fuer das ausgewaehlte Senderprofil aufgeloest, nicht blind nach
+Hardwareindex uebernommen. Ein Template kann nur geladen werden, wenn seine
+aktiven Quellen und Schalterpositionen im aktuellen Eingangssetup verfuegbar
+sind. Es aendert dieses Setup nicht. Trimmschalter werden nur auf i6X unterstuetzt.
+
+=== Prozentwerte und Genauigkeit
+
+Sichtbare Prozentfelder sind Ganzzahlen: beispielsweise `weight_percent`,
+`offset_percent`, `threshold_percent` und `subtrim_percent`.
+Kurven enthalten drei innere X-Punkte und fuenf Y-Punkte in ganzen Prozentwerten.
+Trimmungen werden als Trimmschritte gespeichert, nicht als Prozentwerte.
+
+Fuer bestehende Zwischenwerte kann der Export zusaetzlich
+`minimum_permille`, `maximum_permille`, `subtrim_permille` oder `threshold_raw`
+ausgeben. Diese optionalen Ganzzahlen erhalten die volle native Genauigkeit;
+`threshold_raw` verwendet die Signalaufloesung von -1024 bis +1024.
+Ihr gerundeter Prozentwert muss zum zugehoerigen Prozentfeld passen.
+Beim manuellen Aendern auf einen ganzen Prozentwert das zugehoerige
+Praezisionsfeld entfernen oder konsistent mit aendern.
+
+=== Modellmodule
+
+`tank` enthaelt die Kettenmischer-Einstellungen, nicht die erzeugten
+schreibgeschuetzten Mischerzeilen. Beim Import erzeugt die native Anwendung
+sechs Modulzeilen, mit drittem Motor sieben. Zusammen mit manuellen Zeilen
+gilt weiterhin die Grenze von 24 Mischern. Konflikte mit manuell belegten
+Modulkanalen werden abgewiesen. Mitgelieferte Modellkurven bleiben erhalten.
+
+MultiSwitch-Seiten enthalten Adresse, Layout, Tastmodus sowie je Taste
+Bedingung, Ausgang, optionale eigene Adresse und Beschriftung.
+Deaktivierte Seiten verwenden die Adresse `-1`.
+Ein Template aktiviert keine im Simulator-Build fehlenden Module.
+
+== GitHub-Katalog erweitern
+
+Die komplette Template-Datei unter einem Namen wie `mein-modell.coretx.json`
+in dieses Verzeichnis legen und in `index.json` eintragen:
+
+[source,json]
+----
+{
+  "format": "coretx-template-index",
+  "version": 1,
+  "templates": [
+    {
+      "file": "mein-modell.coretx.json",
+      "name": "Mein Modell",
+      "description": "Quellen, Kanalbelegung und benoetigte Module beschreiben."
+    }
+  ]
+}
+----
+
+Der Katalog erlaubt maximal 64 eindeutige Dateinamen. Erlaubt sind
+Kleinbuchstaben, Ziffern und Bindestriche vor `.coretx.json`; der Name muss mit
+einem Buchstaben oder einer Ziffer beginnen. Unterverzeichnisse und fremde URLs
+sind nicht erlaubt. Neue Eintraege sind im GitHub-Katalog erst nach dem Push
+nach `main` verfuegbar.

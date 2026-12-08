@@ -383,6 +383,285 @@ const GAMEPAD_NAV_KEYS = ["ArrowUp", "ArrowDown", "Enter", "Escape"];
 const GAMEPAD_BUTTON_NAMES = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Start",
   "L-Stick", "R-Stick", "D-Pad hoch", "D-Pad runter", "D-Pad links", "D-Pad rechts", "Xbox"];
 
+const TEMPLATE_LIMIT = 256 * 1024;
+const TEMPLATE_REPOSITORY = "https://raw.githubusercontent.com/wimalopaan/CoreTx/main/templates/";
+const TEMPLATE_ANALOGS = ["RH", "RV", "LV", "LH", "VRA", "VRB", "SA", "SB", "SC", "SD",
+  "VRC", "VRD", "VRE", "VRF", "VRG", "A16", "VRH", "VRI", "VRJ", "VRK", "VRL", "VRM"];
+const TEMPLATE_SWITCHES = {
+  i6x: ["SA", "SB", "SC", "SD", "VRA", "VRB", "VRC", "VRD", "VRE", "VRF", "VRG",
+    "SE", "SF", "SG", "SH", "SI", "TRH", "TRV", "TLV", "TLH"],
+  i6s: ["SA", "SB", "SC", "SD", "VRA", "VRB", "SWI", "SWJ", "SWK", "SWL", "SWM",
+    "SG", "SH", "SN", "SO", "SP", "SE", "SF", "T3", "T4"],
+};
+const TEMPLATE_POSITIONS = ["up", "middle", "down", "pos1", "pos2", "pos3", "pos4", "pos5", "pos6"];
+const TEMPLATE_FUNCTIONS = ["disabled", "greater", "less", "equal", "not_equal",
+  "greater_equal", "less_equal", "and", "or", "xor", "srff"];
+const templateNames = (prefix, count) => Array.from({ length: count }, (_, i) => prefix + (i + 1));
+const templateRound = value => Math.sign(value) * Math.floor(Math.abs(value) + .5);
+
+function templateObject(value, required, optional = [], path = "Template") {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error(`${path}: Objekt erwartet.`);
+  for (const key of required)
+    if (!Object.hasOwn(value, key)) throw new Error(`${path}.${key}: Pflichtfeld fehlt.`);
+  for (const key of Object.keys(value))
+    if (!required.includes(key) && !optional.includes(key))
+      throw new Error(`${path}.${key}: Unbekanntes Feld.`);
+  return value;
+}
+
+function templateArray(value, count, path) {
+  if (!Array.isArray(value) || value.length !== count)
+    throw new Error(`${path}: Genau ${count} Eintraege erwartet.`);
+  return value;
+}
+
+function templateInteger(value, minimum, maximum, path) {
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum)
+    throw new Error(`${path}: Ganze Zahl von ${minimum} bis ${maximum} erwartet.`);
+  return value;
+}
+
+export function parseModelTemplate(text) {
+  if (typeof text !== "string" || text.length > TEMPLATE_LIMIT || /[^\x00-\x7f]/.test(text))
+    throw new Error("Template muss ASCII-JSON mit hoechstens 256 KiB sein; Unicode als JSON-Escape schreiben.");
+  try { return JSON.parse(text); }
+  catch (error) { throw new Error(`Template ist kein gueltiges JSON: ${error.message}`); }
+}
+
+// Both directions share one field traversal. Native code owns model validation and module creation.
+function templateCodec(native, document, profile) {
+  const reading = native !== null;
+  const switches = TEMPLATE_SWITCHES[profile];
+  if (!switches) throw new Error("Unbekanntes Senderprofil.");
+  const conditions = [...switches, ...templateNames("L", 8),
+    ...Array.from({ length: 32 }, (_, i) => `M${Math.floor(i / 8) + 1}${i % 8 + 1}`)];
+  const analogSources = [...TEMPLATE_ANALOGS, ...switches.map(name => `switch:${name}`)];
+  const result = [];
+  let position = 0;
+  const word = (value, min, max, path) => {
+    const number = templateInteger(reading ? native[position++] : value, min, max, path);
+    if (!reading) result.push(number);
+    return number;
+  };
+  const object = (parent, key, required, optional = []) => {
+    if (reading) parent[key] = {};
+    return reading ? parent[key] : templateObject(parent[key], required, optional, key);
+  };
+  const list = (parent, key, count) => {
+    if (reading) parent[key] = Array.from({ length: count }, () => ({}));
+    return templateArray(parent[key], count, key);
+  };
+  const enumeration = names => ({
+    decode: index => names[index],
+    encode: (value, path) => {
+      const index = names.indexOf(value);
+      if (index < 0) throw new Error(`${path}: Unbekannte Auswahl '${String(value)}'.`);
+      return index;
+    },
+  });
+  const boolean = {
+    decode: value => Boolean(value),
+    encode: (value, path) => {
+      if (typeof value !== "boolean") throw new Error(`${path}: true oder false erwartet.`);
+      return Number(value);
+    },
+  };
+  const field = (parent, key, min, max, type = null, path = key) => {
+    const value = word(reading ? 0 : type ? type.encode(parent[key], path) : parent[key], min, max, path);
+    if (reading) parent[key] = type ? type.decode(value) : value;
+    return value;
+  };
+  const flag = (parent, key) => field(parent, key, 0, 1, boolean);
+  const choice = (parent, key, names) => field(parent, key, 0, names.length - 1, enumeration(names));
+  const masks = count => ({
+    decode: mask => Array.from({ length: count }, (_, i) => Boolean(mask & (1 << i))),
+    encode: (value, path) => templateArray(value, count, path)
+      .reduce((mask, on, i) => mask | (boolean.encode(on, `${path}[${i}]`) << i), 0),
+  });
+  const percent = (parent, key, rawKey, scale, maximum) => {
+    let value;
+    if (!reading) {
+      templateInteger(parent[key], -maximum, maximum, key);
+      value = Object.hasOwn(parent, rawKey) ? parent[rawKey] : templateRound(parent[key] * scale);
+      templateInteger(value, -templateRound(maximum * scale), templateRound(maximum * scale), rawKey);
+      if (templateRound(value / scale) !== parent[key])
+        throw new Error(`${rawKey}: Praezisionswert passt nicht zu ${key}.`);
+    }
+    value = word(value, -templateRound(maximum * scale), templateRound(maximum * scale), rawKey);
+    if (reading) {
+      parent[key] = templateRound(value / scale);
+      if (templateRound(parent[key] * scale) !== value) parent[rawKey] = value;
+    }
+  };
+  const condition = (parent, key) => {
+    const value = object(parent, key, ["enabled", "switch", "position", "inverted"]);
+    flag(value, "enabled");
+    choice(value, "switch", conditions);
+    field(value, "position", -1, 7, {
+      decode: index => TEMPLATE_POSITIONS[index + 1],
+      encode: (name, path) => enumeration(TEMPLATE_POSITIONS).encode(name, path) - 1,
+    });
+    flag(value, "inverted");
+  };
+  const source = parent => {
+    const value = object(parent, "source", ["kind", "name", "inverted"]);
+    const kind = choice(value, "kind", ["analog", "input", "switch", "maximum"]);
+    choice(value, "name", kind === 0 ? TEMPLATE_ANALOGS : kind === 1 ? templateNames("I", 8)
+      : kind === 2 ? conditions : ["MAX"]);
+    flag(value, "inverted");
+  };
+  const rootKeys = ["format", "version", "name", "description", "inputs", "mixers", "outputs",
+    "logical_switches", "curves", "dashboard", "multiswitch", "trims", "tank"];
+  if (!reading) templateObject(document, rootKeys);
+  if (document.format !== "coretx-template" || document.version !== 1)
+    throw new Error("Unbekanntes Template-Format oder nicht unterstuetzte Formatversion.");
+  for (const [key, maximum] of [["name", 80], ["description", 2048]]) {
+    if (typeof document[key] !== "string" || document[key].length > maximum || (key === "name" && !document[key].trim()))
+      throw new Error(`${key}: Gueltigen Text mit hoechstens ${maximum} Zeichen angeben.`);
+  }
+  word(1, 1, 1, "transport.version");
+  for (const [section, maximum] of [["inputs", 16], ["mixers", 24]]) {
+    if (!reading && (!Array.isArray(document[section]) || document[section].length > maximum))
+      throw new Error(`${section}: Hoechstens ${maximum} Zeilen erlaubt.`);
+    const count = word(reading ? 0 : document[section].length, 0, maximum, section);
+    list(document, section, count).forEach((line, index) => {
+      const input = section === "inputs";
+      const common = ["target", "source", "condition", "weight_percent", "offset_percent", "curve"];
+      if (!reading) templateObject(line, [...common, ...(input ? ["side", "trim", "expo_percent"]
+        : ["multiplex", "carry_trim"])], [], `${section}[${index + 1}]`);
+      choice(line, "target", templateNames(input ? "I" : "CH", input ? 8 : 16));
+      source(line);
+      condition(line, "condition");
+      if (input) {
+        choice(line, "side", ["both", "negative", "positive"]);
+        choice(line, "trim", ["auto", "none", "RH", "RV", "LV", "LH"]);
+      } else {
+        choice(line, "multiplex", ["add", "multiply", "replace"]);
+        flag(line, "carry_trim");
+      }
+      field(line, "weight_percent", input ? -100 : -500, input ? 100 : 500);
+      field(line, "offset_percent", input ? -100 : -500, input ? 100 : 500);
+      if (input) field(line, "expo_percent", -100, 100);
+      choice(line, "curve", ["none", ...templateNames("C", 4)]);
+    });
+  }
+  list(document, "outputs", 16).forEach((line, index) => {
+    if (!reading) templateObject(line, ["minimum_percent", "maximum_percent", "subtrim_percent", "reversed"],
+      ["minimum_permille", "maximum_permille", "subtrim_permille"], `outputs[${index + 1}]`);
+    percent(line, "minimum_percent", "minimum_permille", 10, 150);
+    percent(line, "maximum_percent", "maximum_permille", 10, 150);
+    percent(line, "subtrim_percent", "subtrim_permille", 10, 100);
+    flag(line, "reversed");
+  });
+  list(document, "logical_switches", 8).forEach((line, index) => {
+    if (!reading) templateObject(line, ["function", "a", "b", "position_a", "position_b",
+      "threshold_percent", "inverted_a", "inverted_b", "inverted"],
+      ["threshold_raw"], `logical_switches[${index + 1}]`);
+    const fn = choice(line, "function", TEMPLATE_FUNCTIONS);
+    for (const key of ["a", "b"]) {
+      const names = fn >= 7 ? conditions : analogSources;
+      const unused = fn === 0 || (fn < 7 && key === "b");
+      field(line, key, 0, 255, {
+        decode: value => names[value] ?? (unused ? `raw:${value}` : undefined),
+        encode: (value, path) => unused && typeof value === "string" && /^raw:\d+$/.test(value)
+          ? Number(value.slice(4)) : enumeration(names).encode(value, path),
+      });
+    }
+    for (const key of ["position_a", "position_b"])
+      field(line, key, -1, 7, {
+        decode: value => TEMPLATE_POSITIONS[value + 1],
+        encode: (value, path) => enumeration(TEMPLATE_POSITIONS).encode(value, path) - 1,
+      });
+    percent(line, "threshold_percent", "threshold_raw", 1024 / 100, 100);
+    for (const key of ["inverted_a", "inverted_b", "inverted"]) flag(line, key);
+  });
+  list(document, "curves", 4).forEach((curve, index) => {
+    if (!reading) templateObject(curve, ["x", "y"], [], `curves[${index + 1}]`);
+    for (const [key, count, maximum] of [["x", 3, 99], ["y", 5, 100]]) {
+      const values = list(curve, key, count);
+      for (let i = 0; i < count; ++i) values[i] = word(values[i], -maximum, maximum, `curves[${index + 1}].${key}[${i}]`);
+    }
+  });
+  const dashboard = object(document, "dashboard", ["channels", "crsf"]);
+  const channels = list(dashboard, "channels", 8);
+  const channelNames = ["none", ...templateNames("CH", 16)];
+  for (let i = 0; i < 8; ++i) field(channels, i, 0, 16, enumeration(channelNames), `dashboard.channels[${i}]`);
+  const multiswitch = object(document, "multiswitch", ["pages", "beep"]);
+  list(multiswitch, "pages", 4).forEach((page, index) => {
+    if (!reading) templateObject(page, ["address", "momentary", "layout", "buttons"], [], `multiswitch.pages[${index + 1}]`);
+    field(page, "address", -1, 255);
+    field(page, "momentary", 0, 255, masks(8));
+    choice(page, "layout", ["2x4", "2x2", "1x2"]);
+    list(page, "buttons", 8).forEach((button, buttonIndex) => {
+      if (!reading) templateObject(button, ["condition", "output", "address", "label"], [], `multiswitch.pages[${index + 1}].buttons[${buttonIndex + 1}]`);
+      condition(button, "condition");
+      field(button, "output", 0, 7, { decode: value => value + 1,
+        encode: (value, path) => templateInteger(value, 1, 8, path) - 1 });
+      field(button, "address", -1, 255);
+      if (!reading && (typeof button.label !== "string" || button.label.length > 6 || /[^\x00-\x7e]/.test(button.label)))
+        throw new Error(`multiswitch.pages[${index + 1}].buttons[${buttonIndex + 1}].label: Hoechstens sechs ASCII-Zeichen erlaubt.`);
+      let label = "";
+      for (let i = 0; i < 6; ++i)
+        label += String.fromCharCode(word(reading ? 0 : button.label.charCodeAt(i) || 0, 0, 126, "label"));
+      if (reading) button.label = label.replace(/\0+$/, "");
+    });
+  });
+  flag(dashboard, "crsf");
+  flag(multiswitch, "beep");
+  const trims = object(document, "trims", ["steps", "switches"]);
+  const steps = list(trims, "steps", 4);
+  for (let i = 0; i < 4; ++i) steps[i] = word(steps[i], -127, 127, `trims.steps[${i}]`);
+  field(trims, "switches", 0, 15, masks(4));
+  const tank = object(document, "tank", ["enabled", "drive_input", "steering_input",
+    "left_channel", "right_channel", "steering_percent", "hysteresis_percent",
+    "reverse_steering", "third_motor", "third_channel", "third_curve"]);
+  flag(tank, "enabled");
+  for (const key of ["drive_input", "steering_input"]) choice(tank, key, templateNames("I", 8));
+  for (const key of ["left_channel", "right_channel"]) choice(tank, key, templateNames("CH", 16));
+  field(tank, "steering_percent", 0, 100);
+  field(tank, "hysteresis_percent", 0, 100);
+  flag(tank, "reverse_steering");
+  flag(tank, "third_motor");
+  choice(tank, "third_channel", templateNames("CH", 16));
+  choice(tank, "third_curve", ["none", ...templateNames("C", 4)]);
+  if (reading && position !== native.length) throw new Error("Unerwartete native Template-Felder.");
+  return reading ? document : Int32Array.from(result);
+}
+
+export function decodeModelTemplate(values, profile, name = "CoreTX Modell") {
+  return templateCodec(values, { format: "coretx-template", version: 1, name,
+    description: "Vollstaendige Modellkonfiguration; keine Funk- oder Sendereinstellungen." }, profile);
+}
+
+export function encodeModelTemplate(document, profile) {
+  return templateCodec(null, document, profile);
+}
+
+export function stringifyModelTemplate(document) {
+  return JSON.stringify(document, null, 2).replace(/[\u007f-\uffff]/g,
+    character => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0")) + "\n";
+}
+
+export function validateTemplateCatalog(value) {
+  templateObject(value, ["format", "version", "templates"]);
+  if (value.format !== "coretx-template-index" || value.version !== 1)
+    throw new Error("Unbekanntes Format des Template-Katalogs.");
+  if (!Array.isArray(value.templates) || value.templates.length > 64)
+    throw new Error("Template-Katalog darf hoechstens 64 Eintraege enthalten.");
+  const files = new Set();
+  for (const entry of value.templates) {
+    templateObject(entry, ["file", "name", "description"]);
+    if (typeof entry.file !== "string" || !/^[a-z0-9][a-z0-9-]*\.coretx\.json$/.test(entry.file) ||
+      files.has(entry.file)) throw new Error("Ungueltiger oder doppelter Dateiname im Template-Katalog.");
+    files.add(entry.file);
+    if (typeof entry.name !== "string" || !entry.name.trim() || entry.name.length > 80 ||
+      typeof entry.description !== "string" || entry.description.length > 2048)
+      throw new Error("Template-Katalog enthaelt ungueltige Beschreibungstexte.");
+  }
+  return value.templates;
+}
+
 if (typeof document !== "undefined") startBrowser();
 
 function startBrowser() {
@@ -394,6 +673,8 @@ function startBrowser() {
     "model-view", "model-editor", "model-editor-heading", "model-editor-name", "model-editor-status",
     "model-editor-error", "model-edit", "model-apply", "model-discard", "model-editor-tabs",
     "model-editor-fields", "model-editor-tables",
+    "template-local", "template-file", "template-export", "template-catalog", "template-choice",
+    "template-load", "template-repository", "template-description", "template-status",
     "native-controls", "analog-controls", "switches", "sticks", "stick-centering",
     "trims-left", "trims-right", "axes", "lcd", "lcd-frame", "lcd-controls", "lcd-hint",
     "navigation", "control-hint", "pots",
@@ -432,6 +713,11 @@ function startBrowser() {
   let editorError = "";
   let editorPollAt = 0;
   let editorTab = 0;
+  let templateBusy = false;
+  let templateGeneration = 0;
+  let templateController = null;
+  let templateEntries = [];
+  let templateMetadata = null;
   const editorSelections = [0, 0];
   const editorSections = [
     { name: "Inputs", columns: [[7, "Ziel"], [0, "Quelle"], [1, "Gewicht %"], [2, "Expo %"],
@@ -978,6 +1264,12 @@ function startBrowser() {
   }
 
   function startEEPROM(bytes, asStaged = false) {
+    ++templateGeneration;
+    templateController?.abort();
+    templateController = null;
+    templateBusy = false;
+    templateMetadata = null;
+    elements["template-status"].textContent = "";
     editorState = editorSnapshot = null;
     editorError = "";
     editorPollAt = 0;
@@ -1043,7 +1335,8 @@ function startBrowser() {
       }
       for (const name of ["_sim_editor_state", "_sim_editor_snapshot", "_sim_editor_error",
         "_sim_editor_begin", "_sim_editor_set", "_sim_editor_action", "_sim_editor_apply",
-        "_sim_editor_discard"]) {
+        "_sim_editor_discard", "_sim_template_buffer", "_sim_template_capacity",
+        "_sim_template_export", "_sim_template_load"]) {
         if (typeof nextModule[name] !== "function") throw new Error(`WASM-Export fehlt: ${name}`);
       }
       for (const name of ["_sim_crsf_buffer", "_sim_crsf_connect", "_sim_crsf_receive", "_sim_crsf_transmit",
@@ -1681,18 +1974,157 @@ function startBrowser() {
 
   function updateModelEditorEnabled() {
     const available = initialized && !changing && !failed && !usbBusy && editorState?.loaded;
-    const editing = available && editorState.active && editorState.ready && !editorState.conflict;
+    const editing = available && editorState.active && editorState.ready && !editorState.conflict && !templateBusy;
     elements["model-view"].disabled = changing;
     elements["model-editor-fields"].disabled = !editing;
-    elements["model-edit"].disabled = !available || !editorState.ready || Boolean(editorState.active);
+    elements["model-edit"].disabled = !available || !editorState.ready || Boolean(editorState.active) || templateBusy;
     elements["model-apply"].disabled = !editing || !editorState.dirty ||
       Boolean(editorState.validation.message || editorError);
-    elements["model-discard"].disabled = !available || !editorState.active;
+    elements["model-discard"].disabled = !available || !editorState.active || templateBusy;
+    const canLoad = available && editorState.ready && !editorState.conflict && !templateBusy;
+    elements["template-local"].disabled = !canLoad;
+    elements["template-file"].disabled = !canLoad;
+    elements["template-load"].disabled = !canLoad || templateEntries.length === 0;
+    elements["template-choice"].disabled = templateBusy;
+    elements["template-export"].disabled = !available || templateBusy ||
+      Boolean(editorState.validation.message || editorError);
+    elements["template-catalog"].disabled = !available || templateBusy;
     if (editorState?.dirty) {
       elements["usb-read-model"].disabled = true;
       elements["usb-write-model"].disabled = true;
     }
   }
+
+  function templateMessage(message, warning = false) {
+    elements["template-status"].textContent = message;
+    elements["template-status"].dataset.warning = String(warning);
+  }
+
+  async function templateTask(operation) {
+    if (templateBusy || !initialized || changing || failed || usbBusy) return;
+    const owner = module;
+    const ownerProfile = profile;
+    const generation = ++templateGeneration;
+    const controller = new AbortController();
+    templateController = controller;
+    templateBusy = true;
+    updateModelEditorEnabled();
+    const current = () => {
+      if (generation !== templateGeneration || owner !== module || ownerProfile !== profile || changing)
+        throw new Error("Senderprofil oder Simulator wurde waehrend des Ladens gewechselt.");
+    };
+    const timeout = window.setTimeout(() => controller.abort(new Error("Zeitlimit beim Laden erreicht.")), 15000);
+    try {
+      await operation({ current, signal: controller.signal, profile: ownerProfile });
+    } catch (error) {
+      if (generation === templateGeneration && owner === module && ownerProfile === profile) {
+        if (error instanceof WebAssembly.RuntimeError) fatal(error);
+        templateMessage(`Template: ${error.message}`, true);
+      }
+    } finally {
+      window.clearTimeout(timeout);
+      if (generation === templateGeneration) {
+        templateBusy = false;
+        templateController = null;
+        updateModelEditorEnabled();
+      }
+    }
+  }
+
+  async function templateFetch(file, signal) {
+    const response = await fetch(TEMPLATE_REPOSITORY + file, {
+      signal, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
+    });
+    if (!response.ok) throw new Error(`GitHub-Datei ${file} konnte nicht geladen werden (HTTP ${response.status}).`);
+    if (Number(response.headers.get("content-length")) > TEMPLATE_LIMIT)
+      throw new Error("GitHub-Datei ist groesser als 256 KiB.");
+    const text = await response.text();
+    return parseModelTemplate(text);
+  }
+
+  async function loadTemplate(read) {
+    await templateTask(async operation => {
+      const before = JSON.parse(module.UTF8ToString(module._sim_editor_state()));
+      if (!before.ready || before.conflict)
+        throw new Error("HF ausschalten, Konflikte verwerfen und offene LCD-Eingaben abschliessen.");
+      templateMessage("Template wird gelesen und geprueft ...");
+      const document = await read(operation.signal);
+      operation.current();
+      const data = encodeModelTemplate(document, operation.profile);
+      if (data.length > module._sim_template_capacity()) throw new Error("Template ist zu gross.");
+      const state = JSON.parse(module.UTF8ToString(module._sim_editor_state()));
+      if (state.token !== before.token || state.stamp !== before.stamp || !state.ready || state.conflict)
+        throw new Error("Modell, Eingangssetup oder Entwurf wurde inzwischen geaendert. Erneut laden.");
+      const modules = [document.tank.enabled ? "Kettenmischer" : "",
+        document.multiswitch.pages.some(page => page.address >= 0) ? "MultiSwitch" : ""].filter(Boolean);
+      if (!window.confirm(`Komplettes Template "${document.name}" als Entwurf laden?\n\n` +
+        `${document.inputs.length} Inputs, ${document.mixers.length} manuelle Mischer, 16 Outputs, ` +
+        "8 logische Schalter, 4 Kurven sowie Dashboard, Trimmungen und Module.\n" +
+        `Aktive Module: ${modules.join(", ") || "keine"}.\n\n` +
+        `Der gesamte ${before.active ? "offene Entwurf" : "Modellinhalt im neuen Entwurf"} wird ersetzt. ` +
+        "Funkdaten und Senderkalibrierung bleiben erhalten. Gespeichert wird erst mit 'Entwurf uebernehmen'.")) {
+        templateMessage("Laden abgebrochen. Modell und Entwurf bleiben unveraendert.");
+        return;
+      }
+      new Int32Array(module.HEAPU8.buffer, module._sim_template_buffer(), data.length).set(data);
+      const result = module._sim_template_load(before.token, before.stamp, data.length);
+      if (result !== 0) throw new Error(module.UTF8ToString(module._sim_editor_error()));
+      templateMetadata = { name: document.name, description: document.description };
+      renderModelEditor(true);
+      templateMessage(`Template "${document.name}" als Entwurf geladen; noch nicht uebernommen.`);
+    });
+  }
+
+  elements["template-local"].addEventListener("click", () => elements["template-file"].click());
+  elements["template-file"].addEventListener("change", () => {
+    const file = elements["template-file"].files[0];
+    elements["template-file"].value = "";
+    if (!file) return;
+    void loadTemplate(async () => {
+      if (file.size > TEMPLATE_LIMIT) throw new Error("Lokale Datei ist groesser als 256 KiB.");
+      return parseModelTemplate(await file.text());
+    });
+  });
+  elements["template-catalog"].addEventListener("click", () => {
+    void templateTask(async operation => {
+      templateMessage("GitHub-Katalog wird geladen ...");
+      const entries = validateTemplateCatalog(await templateFetch("index.json", operation.signal));
+      operation.current();
+      templateEntries = entries;
+      elements["template-choice"].replaceChildren(...entries.map(entry => new Option(entry.name, entry.file)));
+      elements["template-repository"].hidden = entries.length === 0;
+      elements["template-description"].textContent = entries[0]?.description || "";
+      templateMessage(entries.length ? `${entries.length} Templates aus wimalopaan/CoreTx (main).`
+        : "Der GitHub-Katalog enthaelt keine Templates.");
+    });
+  });
+  elements["template-choice"].addEventListener("change", () => {
+    elements["template-description"].textContent =
+      templateEntries.find(entry => entry.file === elements["template-choice"].value)?.description || "";
+  });
+  elements["template-load"].addEventListener("click", () => {
+    const entry = templateEntries.find(entry => entry.file === elements["template-choice"].value);
+    if (entry) void loadTemplate(signal => templateFetch(entry.file, signal));
+  });
+  elements["template-export"].addEventListener("click", () => {
+    void templateTask(async operation => {
+      const length = module._sim_template_export();
+      if (length <= 0) throw new Error(module.UTF8ToString(module._sim_editor_error()));
+      const words = new Int32Array(module.HEAPU8.buffer, module._sim_template_buffer(), length).slice();
+      const document = decodeModelTemplate(words, operation.profile,
+        templateMetadata?.name || editorState.name.trimEnd());
+      if (templateMetadata) document.description = templateMetadata.description;
+      const url = URL.createObjectURL(new Blob([stringifyModelTemplate(document)],
+        { type: "application/json;charset=us-ascii" }));
+      const link = window.document.createElement("a");
+      link.href = url;
+      link.download = (document.name.replace(/[^a-z0-9_-]+/gi, "-").replace(/^-|-$/g, "") || "coretx-model") + ".coretx.json";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      templateMessage(editorState.active ? "Vollstaendiger Entwurf lokal exportiert; nicht im Modell gespeichert."
+        : "Vollstaendige Modellkonfiguration lokal exportiert.");
+    });
+  });
 
   function editorResult(result, prefix = "") {
     editorError = result === 0 ? "" : prefix + module.UTF8ToString(module._sim_editor_error());
@@ -1857,6 +2289,7 @@ function startBrowser() {
       buildModelTables(editorSnapshot);
     }
     editorState = state;
+    if (!state.active) templateMetadata = null;
     elements["model-editor-name"].textContent = `${profile.toUpperCase()} · Modell ${state.slot}: ${state.name.trimEnd()}`;
     elements["model-editor-status"].textContent = state.conflict
       ? "Konflikt: Modell oder Eingangssetup wurde ausserhalb des Editors geaendert. Entwurf verwerfen und neu laden."

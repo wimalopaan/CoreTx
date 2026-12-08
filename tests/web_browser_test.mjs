@@ -909,10 +909,11 @@ try {
   assert.deepEqual(errors, []);
   await usbContext.close();
   for (const profile of ["i6x", "i6s"]) {
-    const editorContext = await browser.newContext();
+    const editorContext = await browser.newContext({ acceptDownloads: true });
     const editor = await editorContext.newPage();
     editor.on("pageerror", error => errors.push(error.message));
-    editor.on("dialog", dialog => dialog.accept());
+    let acceptEditorDialog = true;
+    editor.on("dialog", dialog => acceptEditorDialog ? dialog.accept() : dialog.dismiss());
     const ready = async () => {
       await editor.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
       if (profile === "i6s") {
@@ -996,6 +997,106 @@ try {
     await editor.locator("#model-tab-2").click();
     assert.equal(await editor.locator("#model-field-2-0-2").inputValue(), "10",
       "Table edits survive EEPROM persistence and a browser reload");
+    await editor.locator(".model-templates summary").click();
+    const exportTemplate = async () => {
+      const download = editor.waitForEvent("download");
+      await editor.locator("#template-export").click();
+      const file = await download;
+      assert.ok(file.suggestedFilename().endsWith(".coretx.json"));
+      const chunks = [];
+      for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+      const text = Buffer.concat(chunks).toString("ascii");
+      assert.ok(!/[^\x00-\x7f]/.test(Buffer.concat(chunks).toString("utf8")));
+      return JSON.parse(text);
+    };
+    const exportedTemplate = await exportTemplate();
+    assert.equal(exportedTemplate.outputs[0].subtrim_percent, 10);
+    assert.equal(exportedTemplate.outputs.length, 16);
+    assert.equal(exportedTemplate.curves.length, 4);
+    assert.equal(exportedTemplate.radio, undefined, "Portable templates contain no RF identity/settings");
+    const localTemplate = structuredClone(exportedTemplate);
+    localTemplate.name = "Lokales Testmodell";
+    localTemplate.inputs[0].weight_percent = 50;
+    localTemplate.outputs[0].subtrim_percent = 20;
+    const uploadTemplate = value => editor.locator("#template-file").setInputFiles({
+      name: "test.coretx.json", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(value)),
+    });
+    await uploadTemplate(localTemplate);
+    await editor.waitForFunction(() => document.querySelector("#template-status").textContent.includes("als Entwurf geladen"));
+    await editor.locator("#model-tab-0").click();
+    assert.equal(await editor.locator("#model-field-0-0-1").inputValue(), "50");
+    assert.equal(await editor.locator(".channel-value").first().textContent(), "+10%",
+      "Local template only replaces the draft, not running outputs");
+    acceptEditorDialog = false;
+    await uploadTemplate({ ...localTemplate, name: "Nicht uebernehmen" });
+    await editor.waitForFunction(() => document.querySelector("#template-status").textContent.includes("abgebrochen"));
+    acceptEditorDialog = true;
+    const partialTemplate = structuredClone(localTemplate);
+    partialTemplate.outputs.pop();
+    await uploadTemplate(partialTemplate);
+    await editor.waitForFunction(() => document.querySelector("#template-status").dataset.warning === "true");
+    assert.equal(await editor.locator("#model-field-0-0-1").inputValue(), "50",
+      "Rejected or cancelled templates leave the existing draft intact");
+    const repositoryURL = "https://raw.githubusercontent.com/wimalopaan/CoreTx/main/templates/";
+    let catalogFails = false;
+    let delayTemplate = false;
+    let templateRequested;
+    let releaseTemplate;
+    const requestStarted = new Promise(resolve => { templateRequested = resolve; });
+    const requestRelease = new Promise(resolve => { releaseTemplate = resolve; });
+    await editor.route(repositoryURL + "**", async route => {
+      const file = new URL(route.request().url()).pathname.split("/").pop();
+      if (catalogFails && file === "index.json")
+        return route.fulfill({ status: 404, body: "not found", headers: { "Access-Control-Allow-Origin": "*" } });
+      if (delayTemplate && file !== "index.json") {
+        templateRequested();
+        await requestRelease;
+      }
+      await route.fulfill({ status: 200, contentType: "application/json",
+        headers: { "Access-Control-Allow-Origin": "*" },
+        body: await readFile(new URL(`../templates/${file}`, import.meta.url), "utf8") });
+    });
+    await editor.locator("#template-catalog").click();
+    await editor.waitForFunction(() => [...document.querySelector("#template-choice").options]
+      .some(option => option.value === "drei-jet-boot.coretx.json"));
+    assert.match(await editor.locator("#template-description").textContent(), /i6X und i6S/);
+    await editor.locator("#template-load").click();
+    await editor.waitForFunction(() => document.querySelector("#template-status").textContent.includes('Template "Vierkanal-Grundmodell" als Entwurf'));
+    assert.equal(await editor.locator("#model-field-0-0-1").inputValue(), "100");
+    const githubTemplate = await exportTemplate();
+    assert.equal(githubTemplate.name, "Vierkanal-Grundmodell");
+    assert.equal(githubTemplate.outputs[0].subtrim_percent, 0,
+      "GitHub template replaces complete configuration, not just selected table rows");
+    await editor.locator("#template-choice").selectOption("drei-jet-boot.coretx.json");
+    await editor.locator("#template-load").click();
+    await editor.waitForFunction(() => document.querySelector("#template-status").textContent.includes('Template "Drei-Jet-Boot" als Entwurf'));
+    const jetTemplate = await exportTemplate();
+    assert.equal(jetTemplate.name, "Drei-Jet-Boot");
+    assert.equal(jetTemplate.mixers.length, 11);
+    assert.equal(jetTemplate.logical_switches.filter(line => line.function !== "disabled").length, 8);
+    await editor.locator("#template-choice").selectOption("grundmodell.coretx.json");
+    await editor.locator("#template-load").click();
+    await editor.waitForFunction(() => document.querySelector("#template-status").textContent.includes('Template "Vierkanal-Grundmodell" als Entwurf'));
+    catalogFails = true;
+    await editor.locator("#template-catalog").click();
+    await editor.waitForFunction(() => document.querySelector("#template-status").textContent.includes("HTTP 404"));
+    assert.equal(await editor.locator("#model-field-0-0-1").inputValue(), "100");
+    if (profile === "i6x") {
+      delayTemplate = true;
+      await editor.locator("#template-load").click();
+      await requestStarted;
+      const trim = editor.locator("#trims-right .trim-pair").first().locator("button").first();
+      await trim.hover();
+      await editor.mouse.down();
+      await editor.waitForTimeout(120);
+      await editor.mouse.up();
+      releaseTemplate();
+      await editor.waitForFunction(() => document.querySelector("#template-status").textContent.includes("inzwischen geaendert"));
+      assert.equal(await editor.locator("#model-field-0-0-1").inputValue(), "100",
+        "Late GitHub responses cannot overwrite concurrent native model changes");
+    }
+    await editor.locator("#model-discard").click();
     await editor.setViewportSize({ width: 390, height: 844 });
     assert.ok(await editor.evaluate(() =>
       document.documentElement.scrollWidth <= window.innerWidth),

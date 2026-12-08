@@ -7,8 +7,71 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
 const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs, inputRawValue,
   modelCRC32, encodeUSBFrame, ModelSerial, receiveUSBModel, sendUSBModel,
-  gamepadAnalog, defaultGamepadSettings, validateGamepadSettings, GamepadInput } =
+  gamepadAnalog, defaultGamepadSettings, validateGamepadSettings, GamepadInput,
+  parseModelTemplate, encodeModelTemplate, decodeModelTemplate, stringifyModelTemplate, validateTemplateCatalog } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+
+const template = JSON.parse(await readFile(new URL("../templates/grundmodell.coretx.json", import.meta.url), "utf8"));
+
+test("complete ASCII templates round-trip precision, curves, module settings and Unicode metadata", () => {
+  const model = structuredClone(template);
+  model.name = "Pr\u00e4zision";
+  model.outputs[0].minimum_permille = -995;
+  model.outputs[0].maximum_percent = -99;
+  model.outputs[0].maximum_permille = -991;
+  model.logical_switches[0].function = "greater";
+  model.logical_switches[0].threshold_percent = 5;
+  model.logical_switches[0].threshold_raw = 53;
+  model.curves[0].y = [0, 0, 0, 50, 100];
+  model.multiswitch.pages[0].buttons[0].label = "LIGHT";
+  model.trims.steps[1] = -7;
+  for (const profile of ["i6x", "i6s"]) {
+    const words = encodeModelTemplate(model, profile);
+    const decoded = decodeModelTemplate(words, profile, model.name);
+    assert.equal(decoded.outputs[0].minimum_permille, -995);
+    assert.equal(decoded.outputs[0].maximum_permille, -991);
+    assert.equal(decoded.logical_switches[0].threshold_raw, 53);
+    assert.deepEqual(encodeModelTemplate(decoded, profile), words);
+    const text = stringifyModelTemplate(decoded);
+    assert.ok(!/[^\x00-\x7f]/.test(text));
+    assert.equal(parseModelTemplate(text).name, model.name);
+  }
+});
+
+test("templates reject partial models, unknown fields, invalid types and incompatible switch names", () => {
+  for (const change of [
+    model => { delete model.curves; },
+    model => { model.outputs.pop(); },
+    model => { model.outputs[0].minimum_permille = -500; },
+    model => { model.inputs[0].weight_percent = 50.5; },
+    model => { model.inputs[0].source.inverted = 1; },
+    model => { model.inputs[0].source.name = "UNKNOWN"; },
+    model => { model.radio = {}; },
+    model => { model.version = 2; },
+  ]) {
+    const model = structuredClone(template);
+    change(model);
+    assert.throws(() => encodeModelTemplate(model, "i6x"));
+  }
+  const model = structuredClone(template);
+  model.inputs[0].source = { kind: "switch", name: "VRC", inverted: false };
+  assert.throws(() => encodeModelTemplate(model, "i6s"), /Unbekannte Auswahl/);
+  assert.throws(() => parseModelTemplate("{"));
+  assert.throws(() => parseModelTemplate(" ".repeat(256 * 1024 + 1)));
+  assert.throws(() => parseModelTemplate('{"name":"\u00e4"}'), /ASCII/);
+});
+
+test("GitHub template catalog only accepts unique local JSON filenames and known format", async () => {
+  const catalog = JSON.parse(await readFile(new URL("../templates/index.json", import.meta.url), "utf8"));
+  assert.equal(validateTemplateCatalog(catalog)[0].file, "grundmodell.coretx.json");
+  for (const file of ["../other.json", "https://example.test/a.coretx.json", "a/b.coretx.json"]) {
+    const changed = structuredClone(catalog);
+    changed.templates[0].file = file;
+    assert.throws(() => validateTemplateCatalog(changed));
+  }
+  assert.throws(() => validateTemplateCatalog({ ...catalog, templates: [...catalog.templates, ...catalog.templates] }));
+  assert.throws(() => validateTemplateCatalog({ ...catalog, version: 2 }));
+});
 
 test("input assistance preserves scaled integers and rejects empty or imprecise numbers", () => {
   assert.equal(inputRawValue("-12.5", 1), -125);

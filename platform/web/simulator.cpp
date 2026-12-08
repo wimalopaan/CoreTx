@@ -335,6 +335,7 @@ struct Board {
 using Application = fw::Application<Board, Board::Input>;
 Application app{};
 coretx::web::ModelEditor model_editor{};
+std::array<std::int32_t, coretx::web::model_template::capacity> template_buffer{};
 std::array<std::int16_t, 16> channels{};
 struct TextBridge {
     std::uint32_t token{}, id{}, input_revision{};
@@ -412,6 +413,15 @@ int sim_editor_action(const std::uint32_t token, const int section, const int ro
 }
 int sim_editor_apply(const std::uint32_t token) { return model_editor.apply(app, token); }
 int sim_editor_discard(const std::uint32_t token) { return model_editor.discard(token); }
+std::int32_t *sim_template_buffer() { return template_buffer.data(); }
+int sim_template_capacity() { return static_cast<int>(template_buffer.size()); }
+int sim_template_export() { return model_editor.export_template(app, template_buffer); }
+int sim_template_load(const std::uint32_t token, const std::uint32_t stamp, const int length) {
+    if (length < 0 || static_cast<std::size_t>(length) > template_buffer.size())
+        return model_editor.load_template(app, token, stamp, {});
+    return model_editor.load_template(
+        app, token, stamp, std::span{template_buffer}.first(static_cast<std::size_t>(length)));
+}
 
 void sim_init() {
     model_editor.reset();

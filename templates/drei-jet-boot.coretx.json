@@ -1,0 +1,122 @@
+{
+  "format": "coretx-template",
+  "version": 1,
+  "name": "Drei-Jet-Boot",
+  "description": "Gas LV: -100 rueckwaerts, 0 Stopp, +100 vorwaerts. Ruder RH: negativ links. CH1/2 Aussenmotoren, CH3 Mitteljet erst oberhalb 40 Prozent, CH4/5 Ruder links/rechts, CH6/7 Umkehrklappen links/rechts. Rueckwaertsgas maximal 20 Prozent; Mitteljet rueckwaerts aus. Regler: -100 aus, +100 Vollgas. Klappen: +100 vorwaerts, -100 rueckwaerts. Unter 5 Prozent berechneter Aussenmotor-Gasvorgabe kehrt die innere Klappe bei mindestens 99 Prozent Ruderausschlag ihre Stellung um, auch rueckwaerts. Keine Drehzahlmessung und keine Hysterese; Gasvorgabe ist nicht physikalischer Schub. Servorichtung und Wege bei abgeklemmten Motoren pruefen.",
+  "inputs": [
+    {"target": "I1", "source": {"kind": "analog", "name": "LV", "inverted": false}, "condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "side": "both", "trim": "none", "weight_percent": 100, "offset_percent": 0, "expo_percent": 0, "curve": "none"},
+    {"target": "I2", "source": {"kind": "analog", "name": "RH", "inverted": false}, "condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "side": "both", "trim": "none", "weight_percent": 100, "offset_percent": 0, "expo_percent": 0, "curve": "none"}
+  ],
+  "mixers": [
+    {"target": "CH1", "source": {"kind": "input", "name": "I1", "inverted": false}, "condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "multiplex": "replace", "carry_trim": false, "weight_percent": 200, "offset_percent": -100, "curve": "C1"},
+    {"target": "CH2", "source": {"kind": "input", "name": "I1", "inverted": false}, "condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "multiplex": "replace", "carry_trim": false, "weight_percent": 200, "offset_percent": -100, "curve": "C1"},
+    {"target": "CH3", "source": {"kind": "input", "name": "I1", "inverted": false}, "condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "multiplex": "replace", "carry_trim": false, "weight_percent": 200, "offset_percent": -100, "curve": "C2"},
+    {"target": "CH4", "source": {"kind": "input", "name": "I2", "inverted": false}, "condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "multiplex": "replace", "carry_trim": false, "weight_percent": 100, "offset_percent": 0, "curve": "none"},
+    {"target": "CH5", "source": {"kind": "input", "name": "I2", "inverted": false}, "condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "multiplex": "replace", "carry_trim": false, "weight_percent": 100, "offset_percent": 0, "curve": "none"},
+    {"target": "CH6", "source": {"kind": "maximum", "name": "MAX", "inverted": false}, "condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "multiplex": "replace", "carry_trim": false, "weight_percent": 100, "offset_percent": 0, "curve": "none"},
+    {"target": "CH6", "source": {"kind": "maximum", "name": "MAX", "inverted": false}, "condition": {"enabled": true, "switch": "L6", "position": "down", "inverted": false}, "multiplex": "replace", "carry_trim": false, "weight_percent": -100, "offset_percent": 0, "curve": "none"},
+    {"target": "CH6", "source": {"kind": "maximum", "name": "MAX", "inverted": false}, "condition": {"enabled": true, "switch": "L7", "position": "down", "inverted": false}, "multiplex": "multiply", "carry_trim": false, "weight_percent": -100, "offset_percent": 0, "curve": "none"},
+    {"target": "CH7", "source": {"kind": "maximum", "name": "MAX", "inverted": false}, "condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "multiplex": "replace", "carry_trim": false, "weight_percent": 100, "offset_percent": 0, "curve": "none"},
+    {"target": "CH7", "source": {"kind": "maximum", "name": "MAX", "inverted": false}, "condition": {"enabled": true, "switch": "L6", "position": "down", "inverted": false}, "multiplex": "replace", "carry_trim": false, "weight_percent": -100, "offset_percent": 0, "curve": "none"},
+    {"target": "CH7", "source": {"kind": "maximum", "name": "MAX", "inverted": false}, "condition": {"enabled": true, "switch": "L8", "position": "down", "inverted": false}, "multiplex": "multiply", "carry_trim": false, "weight_percent": -100, "offset_percent": 0, "curve": "none"}
+  ],
+  "outputs": [
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false},
+    {"minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false}
+  ],
+  "logical_switches": [
+    {"function": "greater", "a": "LV", "b": "RH", "position_a": "up", "position_b": "up", "threshold_percent": -25, "inverted_a": false, "inverted_b": false, "inverted": false},
+    {"function": "less", "a": "LV", "b": "RH", "position_a": "up", "position_b": "up", "threshold_percent": 5, "inverted_a": false, "inverted_b": false, "inverted": false},
+    {"function": "and", "a": "L1", "b": "L2", "position_a": "down", "position_b": "down", "threshold_percent": 0, "inverted_a": false, "inverted_b": false, "inverted": false},
+    {"function": "less_equal", "a": "RH", "b": "RH", "position_a": "up", "position_b": "up", "threshold_percent": -99, "inverted_a": false, "inverted_b": false, "inverted": false},
+    {"function": "greater_equal", "a": "RH", "b": "RH", "position_a": "up", "position_b": "up", "threshold_percent": 99, "inverted_a": false, "inverted_b": false, "inverted": false},
+    {"function": "less", "a": "LV", "b": "RH", "position_a": "up", "position_b": "up", "threshold_percent": 0, "inverted_a": false, "inverted_b": false, "inverted": false},
+    {"function": "and", "a": "L3", "b": "L4", "position_a": "down", "position_b": "down", "threshold_percent": 0, "inverted_a": false, "inverted_b": false, "inverted": false},
+    {"function": "and", "a": "L3", "b": "L5", "position_a": "down", "position_b": "down", "threshold_percent": 0, "inverted_a": false, "inverted_b": false, "inverted": false}
+  ],
+  "curves": [
+    {"x": [-50, 0, 50], "y": [20, 10, 0, 50, 100]},
+    {"x": [0, 40, 70], "y": [0, 0, 0, 50, 100]},
+    {"x": [-50, 0, 50], "y": [-100, -50, 0, 50, 100]},
+    {"x": [-50, 0, 50], "y": [-100, -50, 0, 50, 100]}
+  ],
+  "dashboard": {"channels": ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "none"], "crsf": false},
+  "multiswitch": {
+    "pages": [
+      {
+        "address": -1, "momentary": [false, false, false, false, false, false, false, false], "layout": "2x4",
+        "buttons": [
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 1, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 2, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 3, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 4, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 5, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 6, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 7, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 8, "address": -1, "label": ""}
+        ]
+      },
+      {
+        "address": -1, "momentary": [false, false, false, false, false, false, false, false], "layout": "2x4",
+        "buttons": [
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 1, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 2, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 3, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 4, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 5, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 6, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 7, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 8, "address": -1, "label": ""}
+        ]
+      },
+      {
+        "address": -1, "momentary": [false, false, false, false, false, false, false, false], "layout": "2x4",
+        "buttons": [
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 1, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 2, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 3, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 4, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 5, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 6, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 7, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 8, "address": -1, "label": ""}
+        ]
+      },
+      {
+        "address": -1, "momentary": [false, false, false, false, false, false, false, false], "layout": "2x4",
+        "buttons": [
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 1, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 2, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 3, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 4, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 5, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 6, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 7, "address": -1, "label": ""},
+          {"condition": {"enabled": false, "switch": "SA", "position": "up", "inverted": false}, "output": 8, "address": -1, "label": ""}
+        ]
+      }
+    ],
+    "beep": true
+  },
+  "trims": {"steps": [0, 0, 0, 0], "switches": [false, false, false, false]},
+  "tank": {
+    "enabled": false, "drive_input": "I1", "steering_input": "I2",
+    "left_channel": "CH1", "right_channel": "CH2", "steering_percent": 100,
+    "hysteresis_percent": 3, "reverse_steering": true, "third_motor": false,
+    "third_channel": "CH3", "third_curve": "none"
+  }
+}

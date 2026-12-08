@@ -98,6 +98,9 @@ body[data-model-view="editor"] .text-help, body[data-model-view="editor"] #contr
 .model-table [aria-invalid="true"] { border-color: #ff9a9a; }
 .model-live { font-variant-numeric: tabular-nums; min-width: 45px; }
 #model-editor-error { color: var(--amber); overflow-wrap: anywhere; }
+.model-templates { margin-top: 16px; }
+.model-templates select { min-width: 0; max-width: 100%; }
+.model-templates [data-warning="true"] { color: var(--amber); }
 @media (max-width: 1100px) {
   body[data-model-view="editor"] main, body[data-model-view="both"] main { grid-template-columns: 1fr; }
   .model-editor { grid-column: 1; grid-row: auto; }

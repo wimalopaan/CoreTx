@@ -127,6 +127,25 @@
       </div>
       <p id="model-editor-status" class="hint" role="status">Modell wird geladen.</p>
       <p id="model-editor-error" class="hint" role="alert" hidden></p>
+      <details class="model-templates">
+        <summary>Komplette Modell-Templates</summary>
+        <p class="hint">Lesbares ASCII-JSON fuer die gesamte Modellkonfiguration, ohne Funkdaten
+          oder Senderkalibrierung. Laden ersetzt nach Bestaetigung nur den Entwurf;
+          gespeichert wird erst mit &bdquo;Entwurf uebernehmen&ldquo; bei HF AUS.</p>
+        <div class="storage-actions">
+          <button id="template-local" type="button" disabled>Template aus Datei laden</button>
+          <input id="template-file" type="file" accept=".json,application/json" hidden>
+          <button id="template-export" type="button" disabled>Template exportieren</button>
+          <button id="template-catalog" type="button" disabled>GitHub-Katalog laden</button>
+        </div>
+        <div id="template-repository" class="storage-actions" hidden>
+          <label for="template-choice">GitHub-Template</label>
+          <select id="template-choice"></select>
+          <button id="template-load" type="button" disabled>Ausgewaehltes Template laden</button>
+        </div>
+        <p id="template-description" class="hint"></p>
+        <p id="template-status" class="hint" role="status" aria-live="polite"></p>
+      </details>
       <div id="model-editor-tabs" class="model-editor-tabs" role="tablist" aria-label="Modelleinstellungen"></div>
       <fieldset id="model-editor-fields" disabled>
         <legend class="sr-only">Modell-Entwurf</legend>

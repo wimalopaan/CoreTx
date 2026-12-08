@@ -308,6 +308,21 @@ or input-setup changes create a conflict instead of overwriting external edits.
 Enabling RF or opening an LCD input locks editing without discarding the draft.
 Curve points, multi-selection and undo/redo are outside this editor's scope.
 
+The editor's *Komplette Modell-Templates* panel loads complete models from a local
+`.coretx.json` file or the GitHub catalogue in `templates/index.json`.
+*GitHub-Katalog laden* requires internet access and reads the repository's `main`
+branch; local import and export need no network connection once the simulator
+is loaded. *Template exportieren* downloads the valid draft, or the current
+model if no draft is open, as readable ASCII JSON.
+Loading requires RF OFF and confirmation, replaces only the draft and checks
+the entire model against the active transmitter profile and input setup.
+Apply it explicitly with *Entwurf uebernehmen*. Invalid files, cancelled loads
+and concurrent changes leave the previous draft intact.
+Templates include curves, trims, dashboards and model modules, but no model-slot
+name, RF identity/settings, calibration or transmitter input setup.
+See link:templates/README.adoc[the template format] and
+link:templates/grundmodell.coretx.json[the complete four-channel example].
+
 Percentages are displayed and entered without decimal places on the transmitter
 and in the simulator. Logical comparison thresholds use -100 to +100 %; output
 travel and subtrim also use whole-percent steps. Numeric CRSF parameters with

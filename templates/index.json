@@ -1,0 +1,16 @@
+{
+  "format": "coretx-template-index",
+  "version": 1,
+  "templates": [
+    {
+      "file": "grundmodell.coretx.json",
+      "name": "Vierkanal-Grundmodell",
+      "description": "RH, RV, LV und LH ueber I1-I4 auf CH1-CH4. Alle 16 Outputs mit Standardwegen, keine aktiven logischen Schalter oder Modellmodule. Fuer i6X und i6S."
+    },
+    {
+      "file": "drei-jet-boot.coretx.json",
+      "name": "Drei-Jet-Boot",
+      "description": "LV Gas, RH Ruder. CH1/2 Aussenmotoren, CH3 Mitteljet ab 40 Prozent, CH4/5 Ruder, CH6/7 Umkehrklappen. Rueckwaertsgas max. 20 Prozent, innere Klappe bei wenig Gas und vollem Ruder umgekehrt. Keine Drehzahlmessung. Fuer i6X und i6S."
+    }
+  ]
+}

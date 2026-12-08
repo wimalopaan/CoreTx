@@ -331,6 +331,22 @@ Konflikt statt den fremden Stand zu ueberschreiben. Bei aktiver HF oder offenen
 LCD-Eingaben bleibt der Entwurf erhalten, die Bearbeitung ist jedoch gesperrt.
 Kurvenpunkte, Mehrfachauswahl und Undo/Redo sind nicht Teil dieses Editors.
 
+Unter *Komplette Modell-Templates* lassen sich komplette Modelle aus einer lokalen
+`.coretx.json`-Datei oder dem GitHub-Katalog `templates/index.json` laden.
+*GitHub-Katalog laden* benoetigt Internetzugang und liest den Branch `main` des
+Repositorys; lokaler Import und Export funktionieren nach dem Laden des
+Simulators ohne Netzwerk. *Template exportieren* speichert den gueltigen
+Entwurf, andernfalls das aktuelle Modell, als lesbares ASCII-JSON.
+Laden erfordert HF AUS und eine Bestaetigung, ersetzt nur den Entwurf und
+prueft das gesamte Modell gegen Senderprofil und Eingangssetup.
+Erst *Entwurf uebernehmen* wendet es an. Ungueltige Dateien, abgebrochene
+Ladevorgaenge und zwischenzeitliche Aenderungen lassen den bisherigen Entwurf
+unveraendert. Enthalten sind auch Kurven, Trimmungen, Dashboards und Modellmodule,
+nicht jedoch Modellplatzname, HF-Identitaet/-Einstellungen, Kalibrierung oder
+Sender-Eingangssetup. Details stehen im
+link:templates/README.adoc[Template-Format]; ein komplettes
+link:templates/grundmodell.coretx.json[Vierkanal-Grundmodell] liegt bei.
+
 Prozentwerte werden am Sender und im Simulator ohne Nachkommastellen angezeigt
 und eingegeben. Vergleichsschwellen logischer Schalter verwenden -100 bis +100 %;
 Ausgangswege und Subtrim werden ebenfalls in ganzen Prozentschritten eingestellt.

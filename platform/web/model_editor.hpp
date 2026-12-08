@@ -4,6 +4,7 @@
 #include "boards/common/menu.hpp"
 #include "boards/common/model_codec.hpp"
 #include "coretx/radio/multiswitch.hpp"
+#include "platform/web/model_template.hpp"
 
 #include <cmath>
 #include <string>
@@ -49,6 +50,22 @@ inline const char *validation_message(const Status &status) {
         return "Ungueltige Mischereinstellungen.";
     case ErrorCode::line_order:
         return "Zeilen muessen nach ihrem Ziel gruppiert bleiben.";
+    case ErrorCode::destination:
+        return "Ungueltiges Ziel.";
+    case ErrorCode::curve_settings:
+        return "Ungueltige Kurvenpunkte.";
+    case ErrorCode::tank_settings:
+        return "Ungueltige Kettenmischer-Einstellungen.";
+    case ErrorCode::tank_conflict:
+        return "Kettenmischer-Kanal durch manuellen Mischer belegt.";
+    case ErrorCode::tank_unavailable:
+        return "Kettenmischer-Modul ist nicht verfuegbar.";
+    case ErrorCode::capacity:
+        return "Zu viele Mischerzeilen einschliesslich Modulzeilen.";
+    case ErrorCode::multiswitch_settings:
+        return "Ungueltige MultiSwitch-Einstellungen.";
+    case ErrorCode::multiswitch_duplicate:
+        return "MultiSwitch-Ausgang ist mehrfach belegt.";
     default:
         return error_message(status.code);
     }
@@ -61,6 +78,19 @@ inline int error_section(const Status &status) {
            : status.stage == Stage::mixes   ? 1
            : status.stage == Stage::outputs ? 2
                                             : -1;
+}
+inline ui::detail::SwitchChoices model_switch_choices(const firmware::Diagnostics &diagnostics,
+                                                      const Model &model) {
+    auto choices = firmware::menu_detail::switch_choices(
+        diagnostics, firmware::features::multiswitch ? multiswitch::available(model) : 0);
+    if constexpr (firmware::board::trim_buttons)
+        choices.switches = (choices.switches & ((1U << physical_switch_count) - 1U)) |
+                           (std::uint32_t{model.trim_switches} << physical_switch_count);
+    choices.logical = 0;
+    for (std::size_t i = 0; i < logical_switch_count; ++i)
+        if (model.logical_switches[i].function != LogicalFunction::disabled)
+            choices.logical |= static_cast<std::uint8_t>(1U << i);
+    return choices;
 }
 } // namespace editor_detail
 
@@ -172,11 +202,95 @@ class ModelEditor {
         return 0;
     }
 
+    template <typename App>
+    int export_template(const App &app, const std::span<std::int32_t> values) {
+        error_.clear();
+        if (!app.models().loaded())
+            return fail("Modell ist noch nicht geladen.");
+        const auto &model = active_ ? draft_ : app.models().data().model;
+        if (const auto status = validate(model); !status)
+            return fail(editor_detail::validation_message(status));
+        const auto size = model_template::encode(model, values);
+        return size ? static_cast<int>(size) : fail("Template konnte nicht exportiert werden.");
+    }
+
+    template <typename App>
+    int load_template(const App &app, const std::uint32_t token, const std::uint32_t stamp,
+                      const std::span<std::int32_t> values) {
+        error_.clear();
+        common(app);
+        if (token != token_ || stamp != stamp_)
+            return fail("Modell oder Entwurf wurde waehrend des Ladens geaendert. Erneut laden.");
+        if (active_) {
+            if (!editable(app, token))
+                return -1;
+        } else if (!app.model_editor_ready())
+            return fail(
+                "HF ausschalten und offene LCD-Eingaben oder Speichervorgaenge abschliessen.");
+        Model candidate{};
+        if (const auto error = model_template::decode(values, candidate))
+            return fail(error);
+        if (!coretx::detail::valid_tank(candidate.tank))
+            return fail("Ungueltige Kettenmischer-Einstellungen.");
+        Status status{};
+        if (candidate.tank.enabled) {
+#if CORETX_MODUL_TANKMIX
+            const auto tank = candidate.tank;
+            candidate.tank = {};
+            status = configure_tank(candidate, tank);
+#else
+            status = {ErrorCode::tank_unavailable, Stage::model, 0};
+#endif
+        }
+        if (status)
+            status = validate(candidate);
+        if (!status) {
+            error_ = editor_detail::validation_message(status);
+            const auto section = editor_detail::error_section(status);
+            constexpr std::array names{"Inputs", "Mischer", "Outputs", "Logische Schalter"};
+            error_ += " ";
+            error_ +=
+                section < 0 ? "Modelleinstellungen" : names[static_cast<std::size_t>(section)];
+            error_ += ", Zeile " + std::to_string(status.index + 1) + ".";
+            return -1;
+        }
+        if (const auto error = template_availability(app.diagnostics(), candidate);
+            !error.empty()) {
+            error_ = error;
+            return -1;
+        }
+        auto data = app.models().data();
+        data.model = candidate;
+        Record record{};
+        if (!firmware::models::encode(data, app.models().active(), true, 0, record))
+            return fail("Template passt nicht in das native Modellformat.");
+        if (!active_) {
+            if (!capture(app, baseline_))
+                return fail("Aktuelles Modell konnte nicht gelesen werden.");
+            input_setup_ = app.diagnostics().input_setup();
+        }
+        draft_ = candidate;
+        active_ = true;
+        changed();
+        service(app);
+        return 0;
+    }
+
     template <typename App> void service(const App &app) {
         if (!active_)
             return;
         if (status_ && app.diagnostics().output_valid()) {
             auto controls = app.diagnostics().prepared().controls;
+            controls.trims = draft_.trims;
+            if constexpr (firmware::board::trim_buttons) {
+                controls.active_switches =
+                    (controls.active_switches & ((1U << physical_switch_count) - 1U)) |
+                    (std::uint32_t{draft_.trim_switches} << physical_switch_count);
+                for (std::size_t i = 0; i < trim_count; ++i)
+                    if ((draft_.trim_switches &
+                         (1U << app.diagnostics().setup().mapping[i].physical_index)) != 0)
+                        controls.trims[i] = {};
+            }
             if constexpr (firmware::features::multiswitch) {
                 pages_.configure(draft_);
                 for (std::size_t page = 0; page < multiswitch_page_count; ++page)
@@ -264,6 +378,75 @@ class ModelEditor {
   private:
     using Record = firmware::models::Record;
 
+    static std::string template_availability(const firmware::Diagnostics &diagnostics,
+                                             const Model &model) {
+        const auto choices = editor_detail::model_switch_choices(diagnostics, model);
+        if constexpr (!firmware::board::trim_buttons)
+            if (model.trim_switches != 0)
+                return "Template verwendet Trimmschalter, die dieses Senderprofil nicht "
+                       "unterstuetzt.";
+        const auto condition_available = [&](Condition condition) {
+            if (!condition.enabled)
+                return true;
+            if (condition.index >= switch_count)
+                condition.position = SwitchPosition::down;
+            return ui::detail::condition_available(condition, choices);
+        };
+        const auto source_available = [&](const Source &source) {
+            if (source.kind == SourceKind::analog)
+                return (diagnostics.analog_mask() & (1U << source.index)) != 0;
+            if (source.kind == SourceKind::switch_position) {
+                if (source.index < switch_count)
+                    return (choices.switches & (1U << source.index)) != 0;
+                return multiswitch_index(source.index) &&
+                       (choices.multiswitch & (1U << (source.index - multiswitch_switch_base))) !=
+                           0;
+            }
+            return true;
+        };
+        const auto lines_available = [&](const auto &lines, const std::string_view name) {
+            for (std::size_t i = 0; i < lines.size(); ++i)
+                if (!source_available(lines[i].source) || !condition_available(lines[i].condition))
+                    return std::string{name} + ", Zeile " + std::to_string(i + 1) +
+                           ": Quelle oder Schalterposition ist im Eingangssetup nicht verfuegbar.";
+            return std::string{};
+        };
+        if (auto error = lines_available(model.inputs, "Inputs"); !error.empty())
+            return error;
+        if (auto error = lines_available(model.mixes, "Mischer"); !error.empty())
+            return error;
+        for (std::size_t i = 0; i < logical_switch_count; ++i) {
+            const auto &line = model.logical_switches[i];
+            if (line.function == LogicalFunction::disabled)
+                continue;
+            const auto operand = [&](const bool second) {
+                return condition_available(
+                    {true, second ? line.b : line.a, second ? line.position_b : line.position_a});
+            };
+            const bool available =
+                coretx::detail::boolean_function(line.function)
+                    ? operand(false) && operand(true)
+                    : source_available(line.a < analog_count ? Source{SourceKind::analog, line.a}
+                                                             : Source{SourceKind::switch_position,
+                                                                      static_cast<std::uint8_t>(
+                                                                          line.a - analog_count)});
+            if (!available)
+                return "Logischer Schalter L" + std::to_string(i + 1) +
+                       ": Operand ist im Eingangssetup nicht verfuegbar.";
+        }
+        if (!firmware::features::multiswitch && multiswitch::available(model) != 0)
+            return "Template benoetigt das MultiSwitch-Modul.";
+        if (!firmware::features::crsf && model.crsf_dashboard)
+            return "Template benoetigt CRSF fuer das Dashboard.";
+        for (std::size_t page = 0; page < multiswitch_page_count; ++page)
+            if (multiswitch::enabled(model.multiswitch[page]))
+                for (std::size_t button = 0; button < multiswitch_function_count; ++button)
+                    if (!condition_available(model.multiswitch[page].controls[button].condition()))
+                        return "MultiSwitch " + std::to_string(page + 1) + ", Taste " +
+                               std::to_string(button + 1) + ": Schalterposition nicht verfuegbar.";
+        return {};
+    }
+
     static std::size_t count(const Model &model, const int section) {
         return section == 0   ? model.inputs.size()
                : section == 1 ? model.mixes.size()
@@ -330,8 +513,7 @@ class ModelEditor {
         editor.open(section == 0   ? ui::Page::inputs
                     : section == 1 ? ui::Page::mixes
                                    : ui::Page::outputs);
-        const auto choices = firmware::menu_detail::switch_choices(
-            diagnostics, firmware::features::multiswitch ? multiswitch::available(model) : 0);
+        const auto choices = editor_detail::model_switch_choices(diagnostics, model);
         editor.set_sources(diagnostics.analog_mask(), choices.switches, choices.six_position,
                            choices.multiswitch, choices.middle);
         editor.set_switch_names(firmware::switch_names);
@@ -373,20 +555,14 @@ class ModelEditor {
             if (boolean) {
                 field.value = ui::detail::condition_choice(
                     {true, index, column == 1 ? line.position_a : line.position_b, inverted});
-                auto choices = firmware::menu_detail::switch_choices(
-                    diagnostics,
-                    firmware::features::multiswitch ? multiswitch::available(model) : 0);
-                choices.logical = 0;
-                for (std::size_t i = 0; i < logical_switch_count; ++i)
-                    if (i != static_cast<std::size_t>(row) &&
-                        model.logical_switches[i].function != LogicalFunction::disabled)
-                        choices.logical |= static_cast<std::uint8_t>(1U << i);
+                auto choices = editor_detail::model_switch_choices(diagnostics, model);
+                choices.logical &= static_cast<std::uint8_t>(~(1U << row));
                 ui::detail::condition_options(field, choices, condition_count,
                                               &firmware::switch_names, false);
             } else if (column == 1) {
                 field.value = (inverted ? -1 : 1) * (index + 1);
                 for (std::size_t i = 0; i < analog_count + switch_count; ++i) {
-                    const auto choices = firmware::menu_detail::switch_choices(diagnostics);
+                    const auto choices = editor_detail::model_switch_choices(diagnostics, model);
                     if (i < analog_count ? (diagnostics.analog_mask() & (1U << i)) == 0
                                          : (choices.switches & (1U << (i - analog_count))) == 0)
                         continue;

@@ -4,6 +4,12 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+const templateSource = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
+const { encodeModelTemplate, decodeModelTemplate, parseModelTemplate } =
+  await import(`data:text/javascript;base64,${Buffer.from(templateSource).toString("base64")}`);
+const basicTemplate = parseModelTemplate(await readFile(new URL("../templates/grundmodell.coretx.json", import.meta.url), "utf8"));
+const jetTemplate = parseModelTemplate(await readFile(new URL("../templates/drei-jet-boot.coretx.json", import.meta.url), "utf8"));
+
 for (const directory of process.argv.slice(2)) {
   const profile = directory.includes("i6s") ? "i6s" : "i6x";
   const cache = await readFile(resolve(directory, "CMakeCache.txt"), "utf8");
@@ -150,6 +156,115 @@ for (const directory of process.argv.slice(2)) {
     module._sim_editor_set(editorState().token, section, row, field, value);
   const editorAction = (section, row, action) =>
     module._sim_editor_action(editorState().token, section, row, action);
+  const templateWords = () => {
+    const length = module._sim_template_export();
+    assert.ok(length > 0, module.UTF8ToString(module._sim_editor_error()));
+    return new Int32Array(module.HEAPU8.buffer, module._sim_template_buffer(), length).slice();
+  };
+  const loadWords = (words, state = editorState()) => {
+    new Int32Array(module.HEAPU8.buffer, module._sim_template_buffer(), words.length).set(words);
+    return module._sim_template_load(state.token, state.stamp, words.length);
+  };
+  reset();
+  assert.deepEqual(templateWords(), encodeModelTemplate(basicTemplate, profile),
+    "Repository template describes the complete native factory model");
+  const originalTemplateEEPROM = module.HEAPU8.slice(address, address + 16384);
+  const changedTemplate = structuredClone(basicTemplate);
+  changedTemplate.inputs[0].weight_percent = 37;
+  changedTemplate.outputs[0].minimum_permille = -995;
+  changedTemplate.logical_switches[0].function = "greater";
+  changedTemplate.logical_switches[0].threshold_percent = 5;
+  changedTemplate.logical_switches[0].threshold_raw = 53;
+  changedTemplate.curves[0].y = [0, 0, 0, 50, 100];
+  changedTemplate.multiswitch.pages[0].address = 3;
+  changedTemplate.multiswitch.pages[0].buttons[0].condition =
+    { enabled: true, switch: "L1", position: "down", inverted: false };
+  changedTemplate.multiswitch.pages[0].buttons[0].label = "LIGHT";
+  changedTemplate.trims.steps[0] = 30;
+  const changedWords = encodeModelTemplate(changedTemplate, profile);
+  assert.equal(loadWords(changedWords), 0, module.UTF8ToString(module._sim_editor_error()));
+  step(50);
+  assert.equal(editorState().active, 1);
+  assert.deepEqual(templateWords(), changedWords, "Native draft retains the complete template and raw precision");
+  assert.deepEqual(module.HEAPU8.slice(address, address + 16384), originalTemplateEEPROM,
+    "Loading a complete template never writes EEPROM");
+  const wrong = structuredClone(changedTemplate);
+  wrong.inputs[0].source.name = "VRC";
+  assert.equal(loadWords(encodeModelTemplate(wrong, profile)), -1);
+  assert.match(module.UTF8ToString(module._sim_editor_error()), /nicht verfuegbar/);
+  assert.deepEqual(templateWords(), changedWords, "Failed source validation preserves the entire existing draft");
+  wrong.inputs[0].source.name = "RH";
+  wrong.logical_switches[0] = { function: "and", a: "L2", b: "SA",
+    position_a: "down", position_b: "up", threshold_percent: 0,
+    inverted_a: false, inverted_b: false, inverted: false };
+  wrong.logical_switches[1] = { ...wrong.logical_switches[0], a: "L1" };
+  assert.equal(loadWords(encodeModelTemplate(wrong, profile)), -1);
+  assert.match(module.UTF8ToString(module._sim_editor_error()), /Zyklus/);
+  assert.deepEqual(templateWords(), changedWords);
+  const staleTemplate = editorState();
+  assert.equal(editorSet(0, 0, 1, 38), 0);
+  assert.equal(loadWords(changedWords, staleTemplate), -1, "Late template responses cannot replace newer edits");
+  assert.equal(editorSet(0, 0, 1, 37), 0);
+  assert.equal(loadWords(changedWords.subarray(0, changedWords.length - 1)), -1);
+  assert.equal(module._sim_template_load(editorState().token, editorState().stamp, -1), -1);
+  assert.equal(module._sim_template_load(editorState().token, editorState().stamp,
+    module._sim_template_capacity() + 1), -1);
+  module._sim_set_analog(0, 0);
+  step();
+  const previewChannel = editorState().channels[0];
+  assert.equal(module.HEAP16[module._sim_channels() / 2], 1024);
+  assert.equal(module._sim_editor_apply(editorState().token), 0);
+  step(50);
+  assert.equal(Math.round(module.HEAP16[module._sim_channels() / 2] * 100 / 1024), previewChannel,
+    "Template trim preview matches actual native channels after apply");
+  module._sim_init();
+  step(50);
+  assert.deepEqual(templateWords(), changedWords, "Whole-model template survives native journal storage and restart");
+  assert.equal(decodeModelTemplate(templateWords(), profile).outputs[0].minimum_permille, -995);
+  reset();
+  const tankTemplate = structuredClone(basicTemplate);
+  tankTemplate.tank.enabled = true;
+  tankTemplate.mixers = tankTemplate.mixers.slice(2);
+  assert.equal(loadWords(encodeModelTemplate(tankTemplate, profile)), 0);
+  assert.equal(editorSnapshot().sections[1].rows.filter(row => row.managed).length, 6,
+    "Native tank module regenerates its six read-only mixer rows");
+  assert.deepEqual(templateWords(), encodeModelTemplate(tankTemplate, profile),
+    "Export serializes tank parameters, not editable copies of managed rows");
+  tankTemplate.tank.third_motor = true;
+  tankTemplate.tank.third_curve = "C2";
+  tankTemplate.mixers = tankTemplate.mixers.filter(line => line.target !== "CH3");
+  tankTemplate.curves[1] = { x: [-80, -10, 60], y: [0, 0, 20, 80, 100] };
+  assert.equal(loadWords(encodeModelTemplate(tankTemplate, profile)), 0);
+  assert.equal(editorSnapshot().sections[1].rows.filter(row => row.managed).length, 7);
+  assert.deepEqual(templateWords(), encodeModelTemplate(tankTemplate, profile),
+    "Third-motor tank templates retain their supplied custom curve instead of initializing defaults");
+  reset();
+  const jetWords = encodeModelTemplate(jetTemplate, profile);
+  assert.equal(loadWords(jetWords), 0, module.UTF8ToString(module._sim_editor_error()));
+  assert.equal(module._sim_editor_apply(editorState().token), 0);
+  step(50);
+  module._sim_init();
+  step(50);
+  assert.deepEqual(templateWords(), jetWords, "Three-jet template survives native storage and restart");
+  for (const throttle of [0, 4, 6, 40, 41, 70, 100, -10, -24, -26, -50, -100]) {
+    for (const rudder of [-100, -98, 0, 98, 100]) {
+      const adc = percent => 2048 + Math.round(percent * (percent < 0 ? 2048 : 2047) / 100);
+      module._sim_set_analog(2, adc(throttle));
+      module._sim_set_analog(0, adc(-rudder));
+      step(3);
+      const channels = Array.from(module.HEAP16.subarray(module._sim_channels() / 2,
+        module._sim_channels() / 2 + 7), value => value * 100 / 1024);
+      const outer = 2 * (throttle < 0 ? -throttle / 5 : throttle) - 100;
+      const center = 2 * Math.max(0, (throttle - 40) * 100 / 60) - 100;
+      const low = throttle > -25 && throttle < 5;
+      const direction = throttle < 0 ? -100 : 100;
+      const expected = [outer, outer, center, rudder, rudder,
+        low && rudder <= -99 ? -direction : direction,
+        low && rudder >= 99 ? -direction : direction];
+      channels.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) < 0.5,
+        `${profile}: three-jet CH${index + 1}, LV=${throttle}, RH=${rudder}: ${value} != ${expected[index]}`));
+    }
+  }
   reset();
   assert.equal(module._sim_editor_begin(), 0);
   assert.deepEqual(editorSnapshot().sections.map(section => section.capacity), [16, 24, 16, 8]);
@@ -215,6 +330,8 @@ for (const directory of process.argv.slice(2)) {
   assert.equal(submitValue(1), 0);
   step(50);
   assert.equal(module._sim_output(), 1);
+  assert.equal(loadWords(encodeModelTemplate(basicTemplate, profile)), -1,
+    "RF also blocks replacement of an existing draft by a complete template");
   assert.equal(editorSet(0, 0, 1, 25), -1, "Enabling RF locks an already open draft");
   assert.equal(module._sim_editor_apply(editorState().token), -1);
   assert.equal(module._sim_editor_discard(editorState().token), 0);

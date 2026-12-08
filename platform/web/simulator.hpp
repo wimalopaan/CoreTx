@@ -31,6 +31,10 @@ int sim_editor_set(std::uint32_t token, int section, int row, int field, double 
 int sim_editor_action(std::uint32_t token, int section, int row, int action);
 int sim_editor_apply(std::uint32_t token);
 int sim_editor_discard(std::uint32_t token);
+std::int32_t *sim_template_buffer();
+int sim_template_capacity();
+int sim_template_export();
+int sim_template_load(std::uint32_t token, std::uint32_t stamp, int length);
 std::uint32_t sim_revision();
 int sim_busy();
 int sim_status();
