@@ -2,9 +2,7 @@
 #pragma once
 
 #include "boards/common/model_codec.hpp"
-#if CORETX_STORAGE_CONVERTER
 #include "boards/common/model_converter.hpp"
-#endif
 #include "boards/common/model_migration.hpp"
 #include "boards/common/radio_settings.hpp"
 #include "boards/common/slot_transfer.hpp"
@@ -13,11 +11,15 @@
 
 #include <memory>
 #include <optional>
+#include <type_traits>
 
 namespace coretx::firmware {
 
 template <typename Memory> class ModelStorage {
     static_assert(Memory::page_size == 64);
+    struct ConversionAvailability {
+        bool value{};
+    };
 
   public:
     constexpr void initialize(const afhds2a::TxId transmitter) noexcept {
@@ -28,9 +30,8 @@ template <typename Memory> class ModelStorage {
         directory_valid_ = false;
         resettable_ = directory_damaged_ = slot_damaged_ = false;
         resetting_ = false;
-#if CORETX_STORAGE_CONVERTER
-        conversion_available_ = false;
-#endif
+        if constexpr (features::storage_converter)
+            conversion_available_.value = false;
         detected_version_.reset();
         expected_version_ = models::format_version;
         directory_empty_ = scan_empty_ = slot_empty_ = true;
@@ -55,24 +56,21 @@ template <typename Memory> class ModelStorage {
     [[nodiscard]] constexpr bool can_initialize() const noexcept { return resettable_; }
     [[nodiscard]] constexpr bool recovery_required() const noexcept { return resettable_; }
     [[nodiscard]] constexpr bool can_convert() const noexcept {
-#if CORETX_STORAGE_CONVERTER
-        return resettable_ && conversion_available_ && !busy();
-#else
+        if constexpr (features::storage_converter)
+            return resettable_ && conversion_available_.value && !busy();
         return false;
-#endif
     }
     bool convert_models() noexcept {
-#if CORETX_STORAGE_CONVERTER
-        if (!can_convert() || !conversion_.confirm())
-            return false;
-        conversion_available_ = resettable_ = loaded_ = writable_ = false;
-        dirty_ = trim_save_pending_ = false;
-        stage_ = Stage::converting;
-        message_ = coretx::ui::tr::models_converting;
-        return true;
-#else
+        if constexpr (features::storage_converter) {
+            if (!can_convert() || !conversion_.confirm())
+                return false;
+            conversion_available_.value = resettable_ = loaded_ = writable_ = false;
+            dirty_ = trim_save_pending_ = false;
+            stage_ = Stage::converting;
+            message_ = coretx::ui::tr::models_converting;
+            return true;
+        }
         return false;
-#endif
     }
     [[nodiscard]] constexpr std::optional<std::uint8_t> detected_version() const noexcept {
         return detected_version_;
@@ -88,9 +86,8 @@ template <typename Memory> class ModelStorage {
         data_.baud_index = static_cast<std::uint8_t>(crsf_default_baudrate_index);
         models::default_name(data_.name, 0);
         resettable_ = false;
-#if CORETX_STORAGE_CONVERTER
-        conversion_available_ = false;
-#endif
+        if constexpr (features::storage_converter)
+            conversion_available_.value = false;
         resetting_ = true;
         loaded_ = writable_ = changed_ = false;
         dirty_ = trim_save_pending_ = false;
@@ -249,22 +246,22 @@ template <typename Memory> class ModelStorage {
     }
     constexpr void service(const TimestampUs now, const StorageProbeResult probe,
                            const Model &initial, const RadioSettings radio) noexcept {
-#if CORETX_STORAGE_CONVERTER
-        if ((stage_ == Stage::conversion_check) || (stage_ == Stage::converting)) {
-            conversion_.service(now);
-            using State = ModelConversion<Memory>::State;
-            if (conversion_.state() == State::preview) {
-                conversion_available_ = resettable_ = true;
-                finish(coretx::ui::tr::models_version, false);
-            } else if (conversion_.state() == State::failed) {
-                conversion_available_ = false;
-                resettable_ = true;
-                finish(conversion_.error(), false);
-            } else if (conversion_.state() == State::complete)
-                initialize(transmitter_);
-            return;
+        if constexpr (features::storage_converter) {
+            if ((stage_ == Stage::conversion_check) || (stage_ == Stage::converting)) {
+                conversion_.service(now);
+                using State = ModelConversion<Memory>::State;
+                if (conversion_.state() == State::preview) {
+                    conversion_available_.value = resettable_ = true;
+                    finish(coretx::ui::tr::models_version, false);
+                } else if (conversion_.state() == State::failed) {
+                    conversion_available_.value = false;
+                    resettable_ = true;
+                    finish(conversion_.error(), false);
+                } else if (conversion_.state() == State::complete)
+                    initialize(transmitter_);
+                return;
+            }
         }
-#endif
         if (stage_ == Stage::wait) {
             const auto selection = select_memory<Memory>(probe);
             if (selection == ProbeSelection::wait)
@@ -318,10 +315,6 @@ template <typename Memory> class ModelStorage {
 
   private:
     enum class Stage : std::uint8_t {
-#if CORETX_STORAGE_CONVERTER
-        conversion_check,
-        converting,
-#endif
         wait,
         migration_load,
         directory_load,
@@ -336,7 +329,10 @@ template <typename Memory> class ModelStorage {
         reset,
         reset_complete,
         write,
-        directory
+        directory,
+        // Keep converter-free sender state values unchanged.
+        conversion_check,
+        converting
     };
     using Transfer = SlotTransfer<Memory>;
     [[nodiscard]] constexpr std::uint16_t record_address() const noexcept {
@@ -387,10 +383,8 @@ template <typename Memory> class ModelStorage {
         }
         case Stage::wait:
         case Stage::ready:
-#if CORETX_STORAGE_CONVERTER
         case Stage::conversion_check:
         case Stage::converting:
-#endif
             break;
         }
         return false;
@@ -401,21 +395,21 @@ template <typename Memory> class ModelStorage {
         case Stage::migration_load:
             if (!std::all_of(record_.begin(), record_.begin() + Memory::page_size,
                              [](const auto b) { return b == 0xFF; })) {
-#if CORETX_STORAGE_CONVERTER
-                model_migration::Record marker{};
-                std::copy_n(record_.begin(), marker.size(), marker.begin());
-                model_migration::Info info{};
-                const auto status = model_migration::decode(marker, info);
-                if ((status == model_migration::Status::invalid) ||
-                    ((status == model_migration::Status::valid) &&
-                     (info.kind == model_migration::Kind::conversion) &&
-                     (info.target == converter_target))) {
-                    stage_ = Stage::conversion_check;
-                    message_ = coretx::ui::tr::models_loading;
-                    conversion_.initialize(transmitter_);
-                    return false;
+                if constexpr (features::storage_converter) {
+                    model_migration::Record marker{};
+                    std::copy_n(record_.begin(), marker.size(), marker.begin());
+                    model_migration::Info info{};
+                    const auto status = model_migration::decode(marker, info);
+                    if ((status == model_migration::Status::invalid) ||
+                        ((status == model_migration::Status::valid) &&
+                         (info.kind == model_migration::Kind::conversion) &&
+                         (info.target == converter_target))) {
+                        stage_ = Stage::conversion_check;
+                        message_ = coretx::ui::tr::models_loading;
+                        conversion_.initialize(transmitter_);
+                        return false;
+                    }
                 }
-#endif
                 resettable_ = true;
                 finish(coretx::ui::tr::models_migration, false);
                 return false;
@@ -505,10 +499,8 @@ template <typename Memory> class ModelStorage {
             return false;
         case Stage::wait:
         case Stage::ready:
-#if CORETX_STORAGE_CONVERTER
         case Stage::conversion_check:
         case Stage::converting:
-#endif
             break;
         }
         return false;
@@ -631,15 +623,15 @@ template <typename Memory> class ModelStorage {
         const auto status = models::decode(record_, target_, transmitter_, scratch_, info);
         if (status == 3) {
             detected_version_ = record_[4];
-#if CORETX_STORAGE_CONVERTER
-            if ((record_[4] >= coretx::storage::oldest_format_version) &&
-                (record_[4] < models::format_version)) {
-                stage_ = Stage::conversion_check;
-                message_ = coretx::ui::tr::models_loading;
-                conversion_.initialize(transmitter_);
-                return false;
+            if constexpr (features::storage_converter) {
+                if ((record_[4] >= coretx::storage::oldest_format_version) &&
+                    (record_[4] < models::format_version)) {
+                    stage_ = Stage::conversion_check;
+                    message_ = coretx::ui::tr::models_loading;
+                    conversion_.initialize(transmitter_);
+                    return false;
+                }
             }
-#endif
             resettable_ = true;
             finish(coretx::ui::tr::models_version, false);
             return false;
@@ -715,9 +707,14 @@ template <typename Memory> class ModelStorage {
     models::Data scratch_{models::empty_model};
     models::Name pending_name_{};
     models::Record record_{};
-#if CORETX_STORAGE_CONVERTER
-    ModelConversion<Memory> conversion_{record_, scratch_};
-#endif
+    [[no_unique_address]]
+    std::conditional_t<features::storage_converter, ModelConversion<Memory>, DisabledFeature>
+        conversion_{[this] {
+            if constexpr (features::storage_converter)
+                return ModelConversion<Memory>{record_, scratch_};
+            else
+                return DisabledFeature{};
+        }()};
     std::array<models::Info, models::count> entries_{};
     Transfer transfer_{};
     afhds2a::TxId transmitter_{};
@@ -734,9 +731,9 @@ template <typename Memory> class ModelStorage {
     bool slot_empty_{true};
     bool resettable_{}, directory_damaged_{}, slot_damaged_{};
     bool resetting_{};
-#if CORETX_STORAGE_CONVERTER
-    bool conversion_available_{};
-#endif
+    [[no_unique_address]]
+    std::conditional_t<features::storage_converter, ConversionAvailability, DisabledFeature>
+        conversion_available_{};
     std::optional<std::uint8_t> detected_version_{};
     std::uint8_t expected_version_{models::format_version};
 };
