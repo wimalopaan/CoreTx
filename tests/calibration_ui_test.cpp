@@ -239,11 +239,36 @@ constexpr bool observed_samples_and_bad_mapping() {
            (ui.calibration_status().index == 3);
 }
 
+constexpr bool reopen_resets_calibration() {
+    auto model = coretx::ui::simulator_model();
+    auto setup = coretx::ui::simulator_setup();
+    const auto original = setup;
+    auto raw = coretx::ui::simulator_raw_controls();
+    Interface ui{};
+    press(ui, model, raw, setup, Key::menu);
+    press(ui, model, raw, setup, Key::enter);
+    if (!ui.calibrating() || !ui.editing())
+        return false;
+    ui.open(coretx::ui::Page::inputs);
+    if (ui.calibrating() || ui.editing() || (ui.page() != coretx::ui::Page::inputs) ||
+        !same_setup(setup, original))
+        return false;
+    ui.open(coretx::ui::Page::controls);
+    press(ui, model, raw, setup, Key::menu);
+    press(ui, model, raw, setup, Key::enter);
+    if (!ui.calibrating() || !ui.editing())
+        return false;
+    ui.open_curve(1);
+    return !ui.calibrating() && !ui.editing() && (ui.page() == coretx::ui::Page::curves) &&
+           (ui.selected_curve() == 1) && same_setup(setup, original);
+}
+
 static_assert(raw_controls());
 static_assert(mapping_transaction());
 static_assert(capture_and_validation());
 static_assert(touch_and_cancel());
 static_assert(observed_samples_and_bad_mapping());
+static_assert(reopen_resets_calibration());
 
 } // namespace
 
@@ -253,5 +278,6 @@ int main() {
     CHECK(capture_and_validation());
     CHECK(touch_and_cancel());
     CHECK(observed_samples_and_bad_mapping());
+    CHECK(reopen_resets_calibration());
     std::puts("Calibration UI tests passed");
 }

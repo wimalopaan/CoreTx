@@ -1847,7 +1847,7 @@ class Menu {
             }
         }
     }
-    coretx::ui::Interface editor_{};
+    coretx::ui::ModelEditor editor_{};
     models::Name name_{};
     LogicalSwitch logical_draft_{};
     LogicalSwitch logical_saved_field_{};

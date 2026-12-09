@@ -108,9 +108,9 @@ constexpr bool constant_editor() {
 
 static_assert(constant_editor());
 
-constexpr bool model_only_editor() {
+template <typename Editor> constexpr bool model_only_editor() {
     auto model = coretx::ui::simulator_model();
-    Interface ui{};
+    Editor ui{};
     ui.open(Page::inputs);
     ui.handle(Key::right, model);
     const auto weight = model.inputs[0].weight_percent.value();
@@ -127,7 +127,8 @@ constexpr bool model_only_editor() {
            static_cast<bool>(coretx::validate(model));
 }
 
-static_assert(model_only_editor());
+static_assert(model_only_editor<Interface>());
+static_assert(model_only_editor<coretx::ui::ModelEditor>());
 
 void framebuffer() {
     Framebuffer display{};

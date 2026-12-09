@@ -15,9 +15,9 @@ constexpr void adjust_raw(std::uint16_t &sample, const int direction, const bool
 } // namespace detail
 
 constexpr void Interface::observe(const RawControls &raw) noexcept {
-    if (calibrating_ && capturing_) {
-        const auto physical = calibration_draft_.mapping[calibration_analog_].physical_index;
-        auto &calibration = calibration_draft_.calibration[physical];
+    if (calibration_.active && calibration_.capturing) {
+        const auto physical = calibration_.draft.mapping[calibration_.analog].physical_index;
+        auto &calibration = calibration_.draft.calibration[physical];
         calibration.minimum = std::min(calibration.minimum, raw.analogs[physical]);
         calibration.maximum = std::max(calibration.maximum, raw.analogs[physical]);
     }
@@ -30,21 +30,21 @@ constexpr void Interface::handle_calibration(const Key &key, RawControls &raw, C
     }
     pointer_active_ = false;
     if ((key == Key::back) || (key == Key::next_page) || (key == Key::previous_page)) {
-        calibrating_ = false;
-        calibration_editing_ = false;
-        capturing_ = false;
+        calibration_.active = false;
+        calibration_.editing = false;
+        calibration_.capturing = false;
         return;
     }
-    auto &mapping = calibration_draft_.mapping[calibration_analog_];
-    auto &calibration = calibration_draft_.calibration[mapping.physical_index];
-    if (calibration_editing_) {
+    auto &mapping = calibration_.draft.mapping[calibration_.analog];
+    auto &calibration = calibration_.draft.calibration[mapping.physical_index];
+    if (calibration_.editing) {
         if (key == Key::enter) {
             observe(raw);
-            calibration_editing_ = false;
-            capturing_ = false;
+            calibration_.editing = false;
+            calibration_.capturing = false;
         } else if ((key == Key::left) || (key == Key::right)) {
             const int direction = key == Key::right ? 1 : -1;
-            if (calibration_field_ == 3) {
+            if (calibration_.field == 3) {
                 mapping.physical_index = static_cast<std::uint8_t>(
                     std::clamp(static_cast<int>(mapping.physical_index) + direction, 0,
                                static_cast<int>(calibration_count) - 1));
@@ -55,19 +55,19 @@ constexpr void Interface::handle_calibration(const Key &key, RawControls &raw, C
         }
         return;
     }
-    calibration_status_ = {};
-    if ((key == Key::up) && (calibration_analog_ > 0)) {
-        --calibration_analog_;
-    } else if ((key == Key::down) && ((calibration_analog_ + 1U) < calibration_count)) {
-        ++calibration_analog_;
+    calibration_.status = {};
+    if ((key == Key::up) && (calibration_.analog > 0)) {
+        --calibration_.analog;
+    } else if ((key == Key::down) && ((calibration_.analog + 1U) < calibration_count)) {
+        ++calibration_.analog;
     } else if ((key == Key::left) || (key == Key::right)) {
-        calibration_field_ = static_cast<std::uint8_t>(
-            (static_cast<int>(calibration_field_) + (key == Key::right ? 1 : 5)) % 6);
+        calibration_.field = static_cast<std::uint8_t>(
+            (static_cast<int>(calibration_.field) + (key == Key::right ? 1 : 5)) % 6);
     } else if (key == Key::enter) {
-        switch (calibration_field_) {
+        switch (calibration_.field) {
         case 0:
         case 3:
-            calibration_editing_ = true;
+            calibration_.editing = true;
             break;
         case 1:
             calibration.center = raw.analogs[mapping.physical_index];
@@ -75,17 +75,17 @@ constexpr void Interface::handle_calibration(const Key &key, RawControls &raw, C
         case 2:
             calibration.minimum = raw.analogs[mapping.physical_index];
             calibration.maximum = calibration.minimum;
-            capturing_ = true;
-            calibration_editing_ = true;
+            calibration_.capturing = true;
+            calibration_.editing = true;
             break;
         case 4:
             mapping.reversed = !mapping.reversed;
             break;
         case 5:
-            calibration_status_ = validate(calibration_draft_);
-            if (calibration_status_) {
-                setup = calibration_draft_;
-                calibrating_ = false;
+            calibration_.status = validate(calibration_.draft);
+            if (calibration_.status) {
+                setup = calibration_.draft;
+                calibration_.active = false;
             }
             break;
         }
@@ -96,7 +96,7 @@ constexpr void Interface::handle(const Key &key, Model &model, RawControls &raw,
                                  ControlSetup &setup, const bool coarse) noexcept {
     raw_controls_ = true;
     analog_sources_ &= (std::uint32_t{1} << calibration_count) - 1U;
-    if (calibrating_) {
+    if (calibration_.active) {
         handle_calibration(key, raw, setup, coarse);
         if ((key == Key::next_page) || (key == Key::previous_page)) {
             handle(key, model, raw, setup, coarse);
@@ -105,20 +105,20 @@ constexpr void Interface::handle(const Key &key, Model &model, RawControls &raw,
     }
     if ((key == Key::menu) && (page_ == Page::controls)) {
         pointer_active_ = false;
-        calibration_draft_ = setup;
-        calibration_status_ = validate(setup);
+        calibration_.draft = setup;
+        calibration_.status = validate(setup);
         // A bad external mapping must not become an unchecked array index in the editor.
         for (std::size_t i = 0; i < calibration_count; ++i) {
             if (setup.mapping[i].physical_index >= calibration_count) {
-                calibration_status_ = {PreparationError::mapping, i};
+                calibration_.status = {PreparationError::mapping, i};
                 return;
             }
         }
-        calibration_analog_ = 0;
-        calibration_field_ = 0;
-        calibration_editing_ = false;
-        capturing_ = false;
-        calibrating_ = true;
+        calibration_.analog = 0;
+        calibration_.field = 0;
+        calibration_.editing = false;
+        calibration_.capturing = false;
+        calibration_.active = true;
         return;
     }
     if ((key != Key::none) && (page_ == Page::controls) && (row(model) < calibration_count) &&
@@ -144,8 +144,8 @@ constexpr void Interface::handle(const PointerEvent &event, Model &model, RawCon
                                  ControlSetup &setup, const bool coarse) noexcept {
     raw_controls_ = true;
     analog_sources_ &= (std::uint32_t{1} << calibration_count) - 1U;
-    if (!calibrating_) {
-        handle_pointer(event, model, raw, coarse, setup);
+    if (!calibration_.active) {
+        handle_pointer(*this, event, model, raw, coarse, setup);
         return;
     }
     if ((event.kind == PointerKind::cancel) || (event.x < 0) || (event.y < 0) ||
@@ -188,10 +188,10 @@ constexpr void Interface::handle(const PointerEvent &event, Model &model, RawCon
     }
     const auto selected = zone(event.x, event.y);
     if (selected < 2) {
-        if (!calibration_editing_) {
+        if (!calibration_.editing) {
             if (selected == 0) {
-                calibration_analog_ =
-                    static_cast<std::uint8_t>((calibration_analog_ + 1) % calibration_count);
+                calibration_.analog =
+                    static_cast<std::uint8_t>((calibration_.analog + 1) % calibration_count);
             } else {
                 handle_calibration(Key::right, raw, setup, coarse);
             }
@@ -199,9 +199,9 @@ constexpr void Interface::handle(const PointerEvent &event, Model &model, RawCon
     } else if (selected < 6) {
         constexpr std::array keys{Key::back, Key::left, Key::right, Key::enter};
         handle_calibration(keys[static_cast<std::size_t>(selected - 2)], raw, setup, coarse);
-    } else if (!calibration_editing_) {
+    } else if (!calibration_.editing) {
         constexpr std::array<std::uint8_t, 5> fields{0, 2, 1, 4, 5};
-        calibration_field_ = fields[static_cast<std::size_t>(selected - 6)];
+        calibration_.field = fields[static_cast<std::size_t>(selected - 6)];
         handle_calibration(Key::enter, raw, setup, coarse);
     }
 }
@@ -211,20 +211,20 @@ constexpr void Interface::render_calibration(const RawControls &raw,
     display.clear();
     display.rectangle(0, 0, 128, detail::header_height);
     display.text(1, 4, "CAL", false);
-    display.text(25, 4, detail::analog_names[calibration_analog_], false);
-    display.text(58, 4, detail::calibration_fields[calibration_field_], false);
-    if (calibration_editing_) {
+    display.text(25, 4, detail::analog_names[calibration_.analog], false);
+    display.text(58, 4, detail::calibration_fields[calibration_.field], false);
+    if (calibration_.editing) {
         display.rectangle(120, 4, 5, 9, false);
     }
     display.compact();
-    const auto &mapping = calibration_draft_.mapping[calibration_analog_];
-    const auto &calibration = calibration_draft_.calibration[mapping.physical_index];
+    const auto &mapping = calibration_.draft.mapping[calibration_.analog];
+    const auto &calibration = calibration_.draft.calibration[mapping.physical_index];
     detail::indexed_label(display, 1, 17, "P", mapping.physical_index, true);
     display.number(62, 17, raw.analogs[mapping.physical_index]);
     display.text(70, 17, "N");
-    const auto preview = prepare_controls(calibration_draft_, raw);
+    const auto preview = prepare_controls(calibration_.draft, raw);
     if (preview) {
-        display.number(126, 17, preview.controls.analogs[calibration_analog_]);
+        display.number(126, 17, preview.controls.analogs[calibration_.analog]);
     } else {
         display.text(104, 17, "---");
     }
@@ -235,11 +235,11 @@ constexpr void Interface::render_calibration(const RawControls &raw,
     display.text(1, 33, "MID");
     display.number(62, 33, calibration.center);
     display.text(90, 33, mapping.reversed ? "REV" : "FWD");
-    if (capturing_) {
+    if (calibration_.capturing) {
         display.text(1, 41, "MOVE OK TO STOP");
-    } else if (!calibration_status_) {
+    } else if (!calibration_.status) {
         display.text(1, 41, "BAD CAL P");
-        display.number(66, 41, static_cast<std::int32_t>(calibration_status_.index + 1));
+        display.number(66, 41, static_cast<std::int32_t>(calibration_.status.index + 1));
     } else {
         display.text(1, 41, "APPLY DRAFT");
     }
@@ -248,7 +248,7 @@ constexpr void Interface::render_calibration(const RawControls &raw,
     display.text(4, 53, "BACK");
     display.text(45, 53, "-");
     display.text(77, 53, "+");
-    display.text(100, 53, calibration_field_ == 5 ? "SAVE" : "OK");
+    display.text(100, 53, calibration_.field == 5 ? "SAVE" : "OK");
     for (int x = 32; x < 128; x += 32) {
         display.rectangle(x, 48, 1, 16);
     }
@@ -257,7 +257,7 @@ constexpr void Interface::render_calibration(const RawControls &raw,
 constexpr void Interface::render(const Model &model, const RawControls &raw,
                                  const PreparedControls &prepared, const Evaluation &evaluation,
                                  Framebuffer &display) const noexcept {
-    if (calibrating_) {
+    if (calibration_.active) {
         render_calibration(raw, display);
         return;
     }

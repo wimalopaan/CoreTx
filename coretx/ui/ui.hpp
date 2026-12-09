@@ -226,7 +226,7 @@ struct PointerEvent {
     std::int16_t y{-1};
 };
 
-class Interface {
+class ModelEditor {
   public:
     constexpr void open(const Page page) noexcept {
         const auto names = switch_names_;
@@ -294,26 +294,13 @@ class Interface {
                           bool coarse = false) noexcept;
     constexpr void render(const Model &model, const Controls &controls,
                           const Evaluation &evaluation, Framebuffer &display) const noexcept;
-    constexpr void handle(const Key &key, Model &model, RawControls &raw, ControlSetup &setup,
-                          bool coarse = false) noexcept;
-    constexpr void handle(const PointerEvent &event, Model &model, RawControls &raw,
-                          ControlSetup &setup, bool coarse = false) noexcept;
-    constexpr void observe(const RawControls &raw) noexcept;
-    constexpr void render(const Model &model, const RawControls &raw,
-                          const PreparedControls &prepared, const Evaluation &evaluation,
-                          Framebuffer &display) const noexcept;
-
     [[nodiscard]] constexpr Page page() const noexcept { return page_; }
-    [[nodiscard]] constexpr bool editing() const noexcept {
-        return calibrating_ ? calibration_editing_ : editing_;
-    }
+    [[nodiscard]] constexpr bool editing() const noexcept { return editing_; }
     [[nodiscard]] constexpr Dialog dialog() const noexcept { return dialog_; }
-    [[nodiscard]] constexpr bool calibrating() const noexcept { return calibrating_; }
-    [[nodiscard]] constexpr PreparationStatus calibration_status() const noexcept {
-        return calibration_status_;
-    }
 
   private:
+    friend class Interface;
+
     constexpr void handle_key(const Key &key, Model &model, Controls *controls,
                               bool coarse) noexcept;
     [[nodiscard]] constexpr std::size_t row_count(const Model &model) const noexcept;
@@ -342,12 +329,9 @@ class Interface {
         return raw_controls_ ? calibration_count : analog_count;
     }
     constexpr void adjust_control(Controls &controls, int direction, bool coarse) noexcept;
-    template <typename State, typename... Context>
-    constexpr void handle_pointer(const PointerEvent &event, Model &model, State &state,
-                                  bool coarse, Context &...context) noexcept;
-    constexpr void handle_calibration(const Key &key, RawControls &raw, ControlSetup &setup,
-                                      bool coarse) noexcept;
-    constexpr void render_calibration(const RawControls &raw, Framebuffer &display) const noexcept;
+    template <typename Editor, typename State, typename... Context>
+    constexpr void handle_pointer(Editor &editor, const PointerEvent &event, Model &model,
+                                  State &state, bool coarse, Context &...context) noexcept;
 
     Page page_{Page::controls};
     std::array<std::uint8_t, page_count> rows_{};
@@ -365,26 +349,65 @@ class Interface {
     Dialog dialog_{};
     LineAction action_{};
     bool confirm_delete_{};
+    bool raw_controls_{};
     const char *notice_{};
     bool pointer_active_{};
     bool pointer_dragged_{};
     std::int16_t pointer_x_{};
     std::int16_t pointer_y_{};
     std::int16_t scroll_y_{};
-    ControlSetup calibration_draft_{};
-    PreparationStatus calibration_status_{};
-    std::uint8_t calibration_analog_{};
-    std::uint8_t calibration_field_{};
-    bool calibrating_{};
-    bool calibration_editing_{};
-    bool capturing_{};
-    bool raw_controls_{};
     std::uint32_t analog_sources_{all_analogs};
     std::uint32_t switch_sources_{(1U << switch_count) - 1U};
     std::uint16_t six_position_sources_{};
     std::uint32_t multiswitch_sources_{};
     std::uint32_t three_position_sources_{~0U};
     const SwitchNames *switch_names_{};
+};
+
+class Interface : public ModelEditor {
+  public:
+    using ModelEditor::handle;
+    using ModelEditor::render;
+
+    constexpr void open(const Page page) noexcept {
+        ModelEditor::open(page);
+        calibration_ = {};
+    }
+    constexpr void open_curve(const std::uint8_t curve) noexcept {
+        ModelEditor::open_curve(curve);
+        calibration_ = {};
+    }
+    constexpr void handle(const Key &key, Model &model, RawControls &raw, ControlSetup &setup,
+                          bool coarse = false) noexcept;
+    constexpr void handle(const PointerEvent &event, Model &model, RawControls &raw,
+                          ControlSetup &setup, bool coarse = false) noexcept;
+    constexpr void observe(const RawControls &raw) noexcept;
+    constexpr void render(const Model &model, const RawControls &raw,
+                          const PreparedControls &prepared, const Evaluation &evaluation,
+                          Framebuffer &display) const noexcept;
+    [[nodiscard]] constexpr bool editing() const noexcept {
+        return calibration_.active ? calibration_.editing : ModelEditor::editing();
+    }
+    [[nodiscard]] constexpr bool calibrating() const noexcept { return calibration_.active; }
+    [[nodiscard]] constexpr PreparationStatus calibration_status() const noexcept {
+        return calibration_.status;
+    }
+
+  private:
+    constexpr void handle_calibration(const Key &key, RawControls &raw, ControlSetup &setup,
+                                      bool coarse) noexcept;
+    constexpr void render_calibration(const RawControls &raw, Framebuffer &display) const noexcept;
+
+    struct CalibrationState {
+        ControlSetup draft{};
+        PreparationStatus status{};
+        std::uint8_t analog{};
+        std::uint8_t field{};
+        bool active{};
+        bool editing{};
+        bool capturing{};
+    };
+    CalibrationState calibration_{};
 };
 
 [[nodiscard]] constexpr Model simulator_model() noexcept;

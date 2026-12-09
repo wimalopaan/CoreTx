@@ -549,7 +549,7 @@ constexpr void Framebuffer::render_number(const int right, const int y, std::uin
     text(right - static_cast<int>(number.size()) * character_width(), y, number, ink);
 }
 
-constexpr std::size_t Interface::row_count(const Model &model) const noexcept {
+constexpr std::size_t ModelEditor::row_count(const Model &model) const noexcept {
     switch (page_) {
     case Page::controls:
         return control_analog_count() + switch_count + trim_count;
@@ -571,18 +571,18 @@ constexpr std::size_t Interface::row_count(const Model &model) const noexcept {
     return 0;
 }
 
-constexpr std::size_t Interface::row(const Model &model) const noexcept {
+constexpr std::size_t ModelEditor::row(const Model &model) const noexcept {
     const auto count = row_count(model);
     return count == 0 ? 0 : std::min<std::size_t>(rows_[detail::page_index(page_)], count - 1);
 }
 
-constexpr std::size_t Interface::first_row(const Model &model) const noexcept {
+constexpr std::size_t ModelEditor::first_row(const Model &model) const noexcept {
     const auto count = row_count(model);
     return std::min<std::size_t>(first_rows_[detail::page_index(page_)],
                                  count > detail::visible_rows ? count - detail::visible_rows : 0);
 }
 
-constexpr void Interface::reveal_row(const Model &model) noexcept {
+constexpr void ModelEditor::reveal_row(const Model &model) noexcept {
     auto first = first_row(model);
     const auto selected = row(model);
     if (selected < first) {
@@ -593,7 +593,7 @@ constexpr void Interface::reveal_row(const Model &model) noexcept {
     first_rows_[detail::page_index(page_)] = static_cast<std::uint8_t>(first);
 }
 
-constexpr int Interface::value(const Model &model, const std::uint8_t field) const noexcept {
+constexpr int ModelEditor::value(const Model &model, const std::uint8_t field) const noexcept {
     const auto selected = row(model);
 #if CORETX_MODUL_TANKMIX
     if (page_ == Page::tank)
@@ -672,7 +672,7 @@ constexpr int Interface::value(const Model &model, const std::uint8_t field) con
     return 0;
 }
 
-constexpr void Interface::set_value(Model &model, const int value) noexcept {
+constexpr void ModelEditor::set_value(Model &model, const int value) noexcept {
     const auto selected = row(model);
     if (managed_mix(model)) {
         notice_ = "TANK READ ONLY";
@@ -808,8 +808,8 @@ constexpr void Interface::set_value(Model &model, const int value) noexcept {
     }
 }
 
-constexpr Interface::FieldRange Interface::field_range(const Model &model,
-                                                       const bool coarse) const noexcept {
+constexpr ModelEditor::FieldRange ModelEditor::field_range(const Model &model,
+                                                           const bool coarse) const noexcept {
     const auto field = fields_[detail::page_index(page_)];
     int minimum{};
     int maximum{1};
@@ -887,8 +887,8 @@ constexpr Interface::FieldRange Interface::field_range(const Model &model,
     return {minimum, maximum, step};
 }
 
-constexpr bool Interface::source_available(const Source &source,
-                                           const Model &model) const noexcept {
+constexpr bool ModelEditor::source_available(const Source &source,
+                                             const Model &model) const noexcept {
     const auto choices = switch_choices(model);
     return source.kind == SourceKind::analog ? (analog_sources_ & (1U << source.index)) != 0
            : source.kind == SourceKind::switch_position
@@ -901,8 +901,8 @@ constexpr bool Interface::source_available(const Source &source,
 }
 
 #ifdef CORETX_WEB_INPUT_HELP
-inline bool Interface::select_field(const Model &model, const std::size_t selected,
-                                    const std::uint8_t field) {
+inline bool ModelEditor::select_field(const Model &model, const std::size_t selected,
+                                      const std::uint8_t field) {
     if (editing_ || selected >= row_count(model) || field >= detail::field_count(page_))
         return false;
     rows_[detail::page_index(page_)] = static_cast<std::uint8_t>(selected);
@@ -910,7 +910,7 @@ inline bool Interface::select_field(const Model &model, const std::size_t select
     return true;
 }
 
-inline ValueInput Interface::value_input(const Model &model, const bool include_readonly) const {
+inline ValueInput ModelEditor::value_input(const Model &model, const bool include_readonly) const {
     if (dialog_ != Dialog::none || (managed_mix(model) && !include_readonly) ||
         (page_ != Page::inputs && page_ != Page::mixes && page_ != Page::outputs
 #if CORETX_MODUL_TANKMIX
@@ -992,7 +992,7 @@ inline ValueInput Interface::value_input(const Model &model, const bool include_
     return result;
 }
 
-inline const char *Interface::submit_value(Model &model, const std::int64_t candidate) {
+inline const char *ModelEditor::submit_value(Model &model, const std::int64_t candidate) {
     if (!value_input(model).accepts(candidate))
         return "VALUE OUT OF RANGE";
     notice_ = nullptr;
@@ -1012,7 +1012,7 @@ inline const char *Interface::submit_value(Model &model, const std::int64_t cand
 }
 #endif
 
-constexpr void Interface::change(Model &model, const int direction, const bool coarse) noexcept {
+constexpr void ModelEditor::change(Model &model, const int direction, const bool coarse) noexcept {
     const auto field = selected_field();
     if (detail::extra_field(page_, field) == 1) {
         const auto current = value(model);
@@ -1048,7 +1048,7 @@ constexpr void Interface::change(Model &model, const int direction, const bool c
     set_value(model, next);
 }
 
-constexpr detail::SwitchChoices Interface::switch_choices(const Model &model) const noexcept {
+constexpr detail::SwitchChoices ModelEditor::switch_choices(const Model &model) const noexcept {
     detail::SwitchChoices choices{switch_sources_, six_position_sources_, three_position_sources_,
                                   multiswitch_sources_, 0};
     for (std::size_t i = 0; i < logical_switch_count; ++i)
@@ -1057,11 +1057,11 @@ constexpr detail::SwitchChoices Interface::switch_choices(const Model &model) co
     return choices;
 }
 
-constexpr bool Interface::line_page() const noexcept {
+constexpr bool ModelEditor::line_page() const noexcept {
     return (page_ == Page::inputs) || (page_ == Page::mixes);
 }
 
-constexpr void Interface::begin_edit(const Model &model) noexcept {
+constexpr void ModelEditor::begin_edit(const Model &model) noexcept {
 #if CORETX_MODUL_TANKMIX
     if ((page_ == Page::tank) && (row(model) == 10)) {
         if (model.tank.third_curve != 0)
@@ -1097,7 +1097,7 @@ constexpr void Interface::begin_edit(const Model &model) noexcept {
     editing_ = true;
 }
 
-constexpr void Interface::cancel_edit(Model &model) noexcept {
+constexpr void ModelEditor::cancel_edit(Model &model) noexcept {
 #if CORETX_MODUL_TANKMIX
     if (page_ == Page::tank) {
         editing_ = false;
@@ -1114,7 +1114,7 @@ constexpr void Interface::cancel_edit(Model &model) noexcept {
     editing_ = false;
 }
 
-constexpr void Interface::commit_edit(Model &model) noexcept {
+constexpr void ModelEditor::commit_edit(Model &model) noexcept {
 #if CORETX_MODUL_TANKMIX
     if (page_ == Page::tank) {
         const bool changed = tank_draft_ != model.tank;
@@ -1142,7 +1142,7 @@ constexpr void Interface::commit_edit(Model &model) noexcept {
     reveal_row(model);
 }
 
-constexpr void Interface::perform_action(Model &model) noexcept {
+constexpr void ModelEditor::perform_action(Model &model) noexcept {
     if (managed_mix(model) && (action_ != LineAction::add)) {
         notice_ = "TANK READ ONLY";
         return;
@@ -1172,8 +1172,8 @@ constexpr void Interface::perform_action(Model &model) noexcept {
     }
 }
 
-constexpr void Interface::adjust_control(Controls &controls, const int direction,
-                                         const bool coarse) noexcept {
+constexpr void ModelEditor::adjust_control(Controls &controls, const int direction,
+                                           const bool coarse) noexcept {
     const auto selected = static_cast<std::size_t>(rows_[0]);
     const auto analogs = control_analog_count();
     if (selected < analogs) {
@@ -1192,17 +1192,17 @@ constexpr void Interface::adjust_control(Controls &controls, const int direction
     }
 }
 
-constexpr void Interface::handle(const Key &key, Model &model, Controls &controls,
-                                 const bool coarse) noexcept {
+constexpr void ModelEditor::handle(const Key &key, Model &model, Controls &controls,
+                                   const bool coarse) noexcept {
     handle_key(key, model, &controls, coarse);
 }
 
-constexpr void Interface::handle(const Key &key, Model &model, const bool coarse) noexcept {
+constexpr void ModelEditor::handle(const Key &key, Model &model, const bool coarse) noexcept {
     handle_key(key, model, nullptr, coarse);
 }
 
-constexpr void Interface::handle_key(const Key &key, Model &model, Controls *const controls,
-                                     const bool coarse) noexcept {
+constexpr void ModelEditor::handle_key(const Key &key, Model &model, Controls *const controls,
+                                       const bool coarse) noexcept {
     if (key == Key::none) {
         return;
     }
@@ -1312,11 +1312,12 @@ constexpr void Interface::handle_key(const Key &key, Model &model, Controls *con
     reveal_row(model);
 }
 
-template <typename State, typename... Context>
-constexpr void Interface::handle_pointer(const PointerEvent &event, Model &model, State &controls,
-                                         const bool coarse, Context &...context) noexcept {
+template <typename Editor, typename State, typename... Context>
+constexpr void ModelEditor::handle_pointer(Editor &editor, const PointerEvent &event, Model &model,
+                                           State &controls, const bool coarse,
+                                           Context &...context) noexcept {
     const auto dispatch = [&](const Key &key, const bool large = false) constexpr {
-        handle(key, model, controls, context..., large);
+        editor.handle(key, model, controls, context..., large);
     };
     if ((event.kind == PointerKind::cancel) || (event.x < 0) || (event.y < 0) ||
         (event.x >= Framebuffer::width) || (event.y >= Framebuffer::height)) {
@@ -1440,13 +1441,13 @@ constexpr void Interface::handle_pointer(const PointerEvent &event, Model &model
     }
 }
 
-constexpr void Interface::handle(const PointerEvent &event, Model &model, Controls &controls,
-                                 const bool coarse) noexcept {
-    handle_pointer(event, model, controls, coarse);
+constexpr void ModelEditor::handle(const PointerEvent &event, Model &model, Controls &controls,
+                                   const bool coarse) noexcept {
+    handle_pointer(*this, event, model, controls, coarse);
 }
 
-constexpr void Interface::render_curve(const Model &model, Framebuffer &display, const int top,
-                                       const int height) const noexcept {
+constexpr void ModelEditor::render_curve(const Model &model, Framebuffer &display, const int top,
+                                         const int height) const noexcept {
     if (!validate(model)) {
         display.small_text(0, top, "INVALID MODEL");
         return;
@@ -1496,9 +1497,9 @@ constexpr void Interface::render_curve(const Model &model, Framebuffer &display,
     display.compact(compact);
 }
 
-constexpr void Interface::render(const Model &model, const Controls &controls,
-                                 const Evaluation &evaluation,
-                                 Framebuffer &display) const noexcept {
+constexpr void ModelEditor::render(const Model &model, const Controls &controls,
+                                   const Evaluation &evaluation,
+                                   Framebuffer &display) const noexcept {
     display.clear();
     display.rectangle(0, 0, 128, detail::header_height);
     const auto index = detail::page_index(page_);

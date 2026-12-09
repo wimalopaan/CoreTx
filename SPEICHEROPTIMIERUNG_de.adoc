@@ -1,5 +1,31 @@
 = Potenziale zur Speicheroptimierung
 
+== Schlanker Modell-Editor
+
+Nachmessung gegenüber `d784a35`: ARM GCC 16.2.0, `MinSizeRel`, Standard-USB-Builds,
+globales LTO, Bluetooth und integrierte Startkonvertierung ausgeschaltet.
+Der Sender verwendet jetzt `ui::ModelEditor` ohne den ungenutzten
+Geber-/Kalibrierzustand der allgemeinen `ui::Interface`. Der Editor belegt auf
+ARM 88 statt 168 Byte, das umgebende `Menu` 160 statt 240 Byte.
+Die Senderkalibrierung läuft unverändert über `Diagnostics`; EEPROM-Puffer,
+Speicherformat und asynchrone Transfers bleiben unberührt.
+
+Alle Angaben in Byte; Flash ist `.text + .data`, RAM ist `.data + .bss`.
+
+[cols="1,1,2,2,2,2",options="header"]
+|===
+|Board |Sprache |Flash vorher |Flash jetzt |RAM vorher |RAM jetzt
+|i6X |DE |111.668 |111.320 |12.148 |12.068
+|i6X |EN |111.492 |111.144 |12.148 |12.068
+|i6S |DE |117.472 |117.136 |12.240 |12.160
+|i6S |EN |117.276 |116.940 |12.240 |12.160
+|===
+
+Das spart auf i6X 348 Byte und auf i6S 336 Byte Flash sowie jeweils 80 Byte
+statisches RAM. Nach unveränderter 2.048-Byte-Stackreservierung bleiben
+rechnerisch 2.268 beziehungsweise 2.176 Byte RAM frei.
+Die separaten Konverter-Abbilder sind bytegleich zum Vergleichsstand.
+
 == Umgesetzte Optimierungen und erneute LTO-Messung
 
 Nachmessung gegenüber `e2b7fd3`: ARM GCC 16.2.0, `MinSizeRel`, USB eingeschaltet,

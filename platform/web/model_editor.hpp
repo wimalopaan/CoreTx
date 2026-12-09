@@ -551,9 +551,9 @@ class ModelEditor {
         return -1;
     }
 
-    static ui::Interface interface(const firmware::Diagnostics &diagnostics, const Model &model,
-                                   const int section, const int row, const int column) {
-        ui::Interface editor{};
+    static ui::ModelEditor interface(const firmware::Diagnostics &diagnostics, const Model &model,
+                                     const int section, const int row, const int column) {
+        ui::ModelEditor editor{};
         editor.open(section == 0   ? ui::Page::inputs
                     : section == 1 ? ui::Page::mixes
                                    : ui::Page::outputs);
