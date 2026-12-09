@@ -597,6 +597,112 @@ template <typename App> void bind_receiver(App &app, Context &c) {
     press_key(app, c, Key::ok);
 }
 
+template <template <typename> typename BoardPolicy> bool model_review_interlock() {
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
+    using App = fw::Application<typename Test::Board>;
+    Test::reset();
+    auto &c = Test::context;
+    c.probe_state = fw::StorageProbeState::found;
+    c.eeprom.fill(0xFF);
+    c.adc_event = fw::ScanEvent::complete;
+    c.samples.fill(2048);
+    c.samples[4] = 1024;
+    coretx::ControlSetup calibration{};
+    calibration.calibration.fill({0, 2048, 4095});
+    calibration.mapping[0].reversed = calibration.mapping[1].reversed = true;
+    const auto calibration_record = fw::calibration_storage::encode(calibration, 0);
+    std::copy(calibration_record.begin(), calibration_record.end(),
+              c.eeprom.begin() + fw::calibration_storage::base_address);
+    coretx::InputSetup inputs{Test::Board::sb_three_position};
+    inputs.modes[0] = coretx::InputMode::pot;
+    inputs.hardware_revision = 1;
+    const auto input_record = fw::input_storage::encode(inputs, 0);
+    std::copy(input_record.begin(), input_record.end(),
+              c.eeprom.begin() + fw::input_storage::base_address);
+    fw::models::Data data{};
+    fw::models::four_channel_model(data.model);
+    data.model.inputs[0].source = {coretx::SourceKind::switch_position, 0, false};
+    data.radio.transmitter = {0x12345678};
+    data.radio.output = fw::features::a7105 ? fw::RadioOutput::internal : fw::RadioOutput::external;
+    for (std::size_t slot = 0; slot < 2; ++slot) {
+        fw::models::default_name(data.name, slot);
+        fw::models::Record record{};
+        if (!fw::models::encode(data, slot, true, 0, record))
+            return false;
+        std::copy(record.begin(), record.end(),
+                  c.eeprom.begin() + fw::models::base + slot * 2 * fw::models::record_size);
+    }
+    App app{};
+    (void)app.initialize();
+    settle_menu(app, c);
+    if (!app.model_review_required() || !app.model_review_ready() ||
+        app.output() != fw::RadioOutput::off || c.powered || c.internal_active ||
+        !app.diagnostics().output_valid() ||
+        app.diagnostics().evaluation().frame.channels[0] != -512)
+        return false;
+    for (const auto output : {fw::RadioOutput::internal, fw::RadioOutput::external}) {
+        if ((output == fw::RadioOutput::internal && !fw::features::a7105) ||
+            (output == fw::RadioOutput::external && !fw::features::crsf))
+            continue;
+        set_output(app, c, output);
+        if (app.output() != fw::RadioOutput::off || c.powered || c.internal_active)
+            return false;
+    }
+    press_key(app, c, Key::ok_long);
+    press_key(app, c, Key::down);
+    press_key(app, c, Key::ok);
+    for (std::size_t i = 0; i < fw::menu_detail::review_row; ++i)
+        press_key(app, c, Key::down);
+    press_key(app, c, Key::ok);
+    if (app.menu().screen() != fw::MenuScreen::model_review)
+        return false;
+    press_key(app, c, Key::ok);
+    if (!app.model_review_required())
+        return false;
+    press_key(app, c, Key::ok);
+    press_key(app, c, Key::down);
+    press_key(app, c, Key::ok);
+    if (!app.model_review_required() || !app.models().busy())
+        return false;
+    settle_menu(app, c);
+    if (app.model_review_required() || app.models().data().hardware_revision != 1 ||
+        app.output() != fw::RadioOutput::off)
+        return false;
+    const auto select_second = [&](auto &sender) {
+        press_key(sender, c, Key::cancel_long);
+        press_key(sender, c, Key::ok_long);
+        press_key(sender, c, Key::ok);
+        press_key(sender, c, Key::down);
+        press_key(sender, c, Key::ok);
+        press_key(sender, c, Key::ok);
+        settle_menu(sender, c);
+        press_key(sender, c, Key::cancel_long);
+    };
+    const auto output = fw::features::a7105 ? fw::RadioOutput::internal : fw::RadioOutput::external;
+    if constexpr (fw::features::a7105 || fw::features::crsf) {
+        set_output(app, c, output);
+        if (app.output() != output)
+            return false;
+        set_output(app, c, fw::RadioOutput::off);
+    }
+    select_second(app);
+    if (app.models().active() != 1 || !app.model_review_required())
+        return false;
+    App reboot{};
+    (void)reboot.initialize();
+    settle_menu(reboot, c);
+    if (reboot.models().active() != 1 || !reboot.model_review_required() ||
+        reboot.output() != fw::RadioOutput::off)
+        return false;
+    c.memory_fail_writes = true;
+    if (reboot.confirm_model_review() != nullptr)
+        return false;
+    settle_menu(reboot, c);
+    return reboot.model_review_required() && !reboot.models().editable() &&
+           reboot.output() == fw::RadioOutput::off && !c.powered && !c.internal_active;
+}
+
 bool startup_framebuffer_reuse() {
     struct DirtyScenario {};
     struct CleanScenario {};
@@ -1164,6 +1270,17 @@ template <template <typename> typename BoardPolicy> bool input_setup_recovery() 
     const auto calibration = coretx::firmware::calibration_storage::encode(legacy, 0);
     std::copy(calibration.begin(), calibration.end(),
               c.eeprom.begin() + coretx::firmware::calibration_storage::base_address);
+    for (std::size_t slot = 0; slot < 2; ++slot) {
+        fw::models::Data model{};
+        model.radio.transmitter = {0x12345678};
+        model.hardware_revision = slot == 0 ? 3U : 7U;
+        fw::models::default_name(model.name, slot);
+        fw::models::Record record{};
+        if (!fw::models::encode(model, slot, true, 0, record))
+            return false;
+        std::copy(record.begin(), record.end(),
+                  c.eeprom.begin() + fw::models::base + slot * 2 * fw::models::record_size);
+    }
     fw::Application<Board> app{};
     (void)app.initialize();
     const auto press = [&](const Key key) {
@@ -1186,7 +1303,9 @@ template <template <typename> typename BoardPolicy> bool input_setup_recovery() 
     press(Key::ok);
     for (unsigned i = 0; i < 100; ++i)
         press(Key::none);
-    if ((app.diagnostics().input_setup() != coretx::InputSetup{Board::sb_three_position}) ||
+    coretx::InputSetup restored_inputs{Board::sb_three_position};
+    restored_inputs.hardware_revision = 8;
+    if ((app.diagnostics().input_setup() != restored_inputs) || !app.model_review_required() ||
         (app.diagnostics().setup().calibration[4].center != 1000) ||
         (app.output() != coretx::firmware::RadioOutput::off) ||
         !std::equal(c.eeprom.begin(), c.eeprom.begin() + base, before.begin()) ||
@@ -3160,7 +3279,8 @@ bool external_module_inputs() {
         press(Key::ok);
     };
     open_setting(app, c);
-    if (!app.diagnostics().input_setup().external_module || (c.extra_digital != 0x10) ||
+    if (!app.diagnostics().input_setup().external_module || !app.model_review_required() ||
+        (c.extra_digital != 0x10) ||
         (app.diagnostics().input_setup().digital_mode(2) !=
          coretx::DigitalInputMode::three_position))
         return false;
@@ -3173,14 +3293,22 @@ bool external_module_inputs() {
     auto &reboot = Reboot::context;
     reboot.eeprom = c.eeprom;
     reboot.probe_state = fw::StorageProbeState::found;
+    reboot.adc_event = fw::ScanEvent::complete;
+    reboot.samples.fill(2048);
     fw::Application<Reboot::Board> restored{};
     (void)restored.initialize();
     for (unsigned i = 0; i < 1000; ++i)
         (void)step(restored, reboot, reboot.now + 1000U);
     if (!restored.diagnostics().input_setup().external_module ||
-        (restored.output() != fw::RadioOutput::external) || !reboot.powered ||
-        (reboot.extra_digital != 0x10))
+        !restored.model_review_required() || (restored.output() != fw::RadioOutput::off) ||
+        reboot.powered || (reboot.extra_digital != 0x10))
         return false;
+    if (restored.confirm_model_review() != nullptr)
+        return false;
+    settle_menu(restored, reboot);
+    if (restored.model_review_required() || restored.output() != fw::RadioOutput::off)
+        return false;
+    set_output(restored, reboot, fw::RadioOutput::external);
     open_setting(restored, reboot);
     return restored.diagnostics().input_setup().external_module &&
            (restored.output() == fw::RadioOutput::external) && reboot.powered &&
@@ -3760,6 +3888,8 @@ int main() {
     RUN(usb_model_session());
     RUN(disabled_module_types());
     RUN(startup_framebuffer_reuse());
+    RUN(model_review_interlock<SenderBoard>());
+    RUN(model_review_interlock<TouchSenderBoard>());
     RUN(trim_controls());
     RUN(active_model_background_loading<SenderBoard>());
     RUN(active_model_background_loading<TouchSenderBoard>());

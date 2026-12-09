@@ -123,6 +123,14 @@ constexpr bool multiswitch_available(const std::uint8_t index, const Controls &c
     return (controls.multiswitch_available & (1U << (index - multiswitch_switch_base))) != 0;
 }
 
+constexpr bool physical_condition_available(const std::uint8_t index, const SwitchPosition position,
+                                            const Controls &controls) noexcept {
+    return (controls.active_switches & (1U << index)) != 0 ||
+           (index < auxiliary_count &&
+            (controls.active_analogs & (1U << auxiliary_analog_indices[index])) != 0 &&
+            (position >= SwitchPosition::up && position <= SwitchPosition::down));
+}
+
 constexpr bool matches(const Condition &condition, const Controls &controls,
                        const LogicalFrame &logical) noexcept {
     if (!condition.enabled()) {
@@ -141,7 +149,7 @@ constexpr bool matches(const Condition &condition, const Controls &controls,
         return (((logical.active & bit) != 0) == (condition.position() == SwitchPosition::down)) !=
                condition.inverted();
     }
-    if ((controls.active_switches & (1U << condition.index())) == 0)
+    if (!physical_condition_available(condition.index(), condition.position(), controls))
         return false;
     return (controls.switches[condition.index()] == condition.position()) != condition.inverted();
 }
@@ -248,13 +256,15 @@ constexpr LogicalFrame evaluate_logical(const Model &model, const Controls &cont
                 continue;
             bool value{};
             if (boolean_function(line.function)) {
-                const auto available = [&](const std::uint8_t index) constexpr {
-                    return index < switch_count ? ((controls.active_switches & (1U << index)) != 0)
+                const auto available = [&](const std::uint8_t index,
+                                           const SwitchPosition position) constexpr {
+                    return index < switch_count
+                               ? physical_condition_available(index, position, controls)
                            : multiswitch_index(index)
                                ? multiswitch_available(index, controls)
                                : ((result.available & (1U << (index - switch_count))) != 0);
                 };
-                if (!available(line.a) || !available(line.b))
+                if (!available(line.a, line.position_a) || !available(line.b, line.position_b))
                     continue;
                 const bool a =
                     matches({true, line.a, line.position_a, line.inverted_a}, controls, result);
@@ -282,12 +292,14 @@ constexpr LogicalFrame evaluate_logical(const Model &model, const Controls &cont
                 }
             } else {
                 std::int16_t source{};
-                if (line.a < analog_count) {
-                    if ((controls.active_analogs & (1U << line.a)) == 0)
+                const auto resolved = resolve_source(
+                    comparison_source(line.a), controls.active_analogs, controls.active_switches);
+                if (resolved.kind == SourceKind::analog) {
+                    if ((controls.active_analogs & (1U << resolved.index)) == 0)
                         continue;
-                    source = controls.analogs[line.a];
+                    source = controls.analogs[resolved.index];
                 } else {
-                    const auto index = line.a - analog_count;
+                    const auto index = resolved.index;
                     if ((controls.active_switches & (1U << index)) == 0)
                         continue;
                     source = switch_value(controls.switches[index]);
@@ -325,8 +337,9 @@ constexpr LogicalFrame evaluate_logical(const Model &model, const Controls &cont
     return result;
 }
 
-constexpr std::int32_t source_value(const Source &source, const Controls &controls,
+constexpr std::int32_t source_value(const Source &stored, const Controls &controls,
                                     const Frame &frame) noexcept {
+    const auto source = resolve_source(stored, controls.active_analogs, controls.active_switches);
     std::int32_t value{};
     switch (source.kind) {
     case SourceKind::analog:

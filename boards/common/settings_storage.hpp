@@ -64,6 +64,12 @@ template <typename Memory, typename Codec> class SettingsStorage {
         return true;
     }
     [[nodiscard]] constexpr SettingsStatus status() const noexcept { return status_; }
+    [[nodiscard]] constexpr bool recover(const Value &replacement) noexcept {
+        if (!can_recover() || !Codec::valid(replacement))
+            return false;
+        value_ = replacement;
+        return recover();
+    }
     [[nodiscard]] constexpr std::uint32_t generation() const noexcept { return generation_; }
     [[nodiscard]] constexpr const Value &value() const noexcept { return value_; }
     [[nodiscard]] constexpr bool save(const Value &value) noexcept {

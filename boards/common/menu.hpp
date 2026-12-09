@@ -25,7 +25,8 @@ enum class MenuCommand : std::uint8_t {
     external_module_polarity,
     bluetooth,
     bluetooth_baud,
-    initialize_models
+    initialize_models,
+    model_review
 };
 enum class MenuScreen : std::uint8_t {
     dashboard,
@@ -46,7 +47,8 @@ enum class MenuScreen : std::uint8_t {
     multiswitch_page,
     multiswitch_button,
     trims,
-    curves
+    curves,
+    model_review
 };
 
 namespace menu_detail {
@@ -62,6 +64,7 @@ inline constexpr std::size_t crsf_dashboard_row =
 inline constexpr std::size_t trim_row = crsf_dashboard_row + (features::crsf ? 1U : 0U);
 inline constexpr std::size_t curves_row = trim_row + 1;
 inline constexpr std::size_t tank_row = curves_row + 1;
+inline constexpr std::size_t review_row = tank_row + (features::tankmix ? 1U : 0U);
 namespace tr = coretx::ui::tr;
 inline constexpr std::string_view name_characters =
     " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -132,8 +135,9 @@ using coretx::ui::detail::select_condition;
 
 constexpr coretx::ui::detail::SwitchChoices
 switch_choices(const Diagnostics &diagnostics, const std::uint32_t multiswitch = 0) noexcept {
-    coretx::ui::detail::SwitchChoices choices{diagnostics.switch_mask(), diagnostics.six_mask(), 0,
-                                              multiswitch, 0};
+    coretx::ui::detail::SwitchChoices choices{
+        condition_switch_mask(diagnostics.analog_mask(), diagnostics.switch_mask()),
+        diagnostics.six_mask(), 0, multiswitch, 0};
     for (std::size_t i = 0; i < switch_count; ++i)
         if ((i >= physical_switch_count) || diagnostics.three_position(i))
             choices.middle |= 1U << i;
@@ -204,8 +208,8 @@ class Menu {
                                  const RadioOutput output) noexcept {
         const auto choices =
             menu_detail::switch_choices(diagnostics, multiswitch_mask(diagnostics.model()));
-        editor_.set_sources(diagnostics.analog_mask(), choices.switches, choices.six_position,
-                            choices.multiswitch, choices.middle);
+        editor_.set_sources(diagnostics.analog_mask(), diagnostics.switch_mask(),
+                            choices.six_position, choices.multiswitch, choices.middle);
         if constexpr (features::web_input_help)
             editor_.set_switch_names(switch_names);
         can_initialize_ = store.can_initialize();
@@ -261,7 +265,8 @@ class Menu {
                     : (screen_ == MenuScreen::rf) || (screen_ == MenuScreen::dashboard_channels) ||
                             (screen_ == MenuScreen::logical_switches) ||
                             (screen_ == MenuScreen::multiswitch) ||
-                            (screen_ == MenuScreen::trims) || (screen_ == MenuScreen::curves)
+                            (screen_ == MenuScreen::trims) || (screen_ == MenuScreen::curves) ||
+                            (screen_ == MenuScreen::model_review)
                         ? MenuScreen::setup
                         : MenuScreen::root;
                 selected_ = from_model_actions ? model_slot_ : 0;
@@ -505,7 +510,8 @@ class Menu {
                 if ((key == Key::up) || (key == Key::down))
                     change_logical(
                         key == Key::up ? 1 : -1,
-                        menu_detail::switch_choices(diagnostics, multiswitch_mask(model)));
+                        menu_detail::switch_choices(diagnostics, multiswitch_mask(model)),
+                        diagnostics);
             } else
                 move_selection(key, menu_detail::logical_fields.size());
             return {};
@@ -646,7 +652,15 @@ class Menu {
                 selected_ = 0;
                 break;
             case MenuScreen::setup:
-                if (features::tankmix && (selected_ == menu_detail::tank_row)) {
+                if (selected_ == menu_detail::review_row) {
+                    if (store.data().hardware_revision ==
+                        diagnostics.input_setup().hardware_revision)
+                        notice_ = coretx::ui::tr::model_review_done;
+                    else {
+                        screen_ = MenuScreen::model_review;
+                        selected_ = 0;
+                    }
+                } else if (features::tankmix && (selected_ == menu_detail::tank_row)) {
                     editor_.open(coretx::ui::Page::tank);
                     screen_ = MenuScreen::editor;
                     details_ = false;
@@ -803,6 +817,14 @@ class Menu {
                 screen_ = MenuScreen::model_actions;
                 selected_ = 0;
                 break;
+            case MenuScreen::model_review: {
+                const bool confirmed = selected_ == 1;
+                screen_ = MenuScreen::setup;
+                selected_ = menu_detail::review_row;
+                if (confirmed)
+                    return MenuCommand::model_review;
+                break;
+            }
             default:
                 break;
             }
@@ -866,7 +888,7 @@ class Menu {
                    (screen_ == MenuScreen::multiswitch_button)) {
             render_multiswitch_setup(store.data().model, display, first);
         } else if (screen_ == MenuScreen::editor) {
-            render_editor(store.data().model, diagnostics.evaluation().frame, display);
+            render_editor(store.data().model, diagnostics, display);
         } else if ((screen_ == MenuScreen::dashboard_channels) ||
                    (screen_ == MenuScreen::logical_switches) ||
                    (screen_ == MenuScreen::logical_editor)) {
@@ -896,7 +918,7 @@ class Menu {
                                      store.data().model.logical_switches[i].function)],
                                  ink);
                 } else
-                    render_logical_field(display, i, y, ink);
+                    render_logical_field(display, i, y, ink, diagnostics);
             }
         } else if (screen_ == MenuScreen::models) {
             for (std::size_t i = first;
@@ -926,9 +948,10 @@ class Menu {
                                                 tr::menu_outputs,     tr::menu_radio_config,
                                                 tr::menu_dashboard,   tr::menu_logical,
                                                 tr::menu_multiswitch, tr::menu_crsf_dashboard};
-                    label = features::tankmix && (i == menu_detail::tank_row) ? tr::menu_tank
-                            : i == menu_detail::curves_row                    ? tr::menu_curves
-                            : i == menu_detail::trim_row                      ? tr::menu_trims
+                    label = i == menu_detail::review_row                        ? tr::model_review
+                            : features::tankmix && (i == menu_detail::tank_row) ? tr::menu_tank
+                            : i == menu_detail::curves_row                      ? tr::menu_curves
+                            : i == menu_detail::trim_row                        ? tr::menu_trims
                             : (i == menu_detail::crsf_dashboard_row) && features::crsf
                                 ? tr::menu_crsf_dashboard
                                 : labels[i];
@@ -950,7 +973,8 @@ class Menu {
                                                 tr::menu_delete, tr::menu_initialize_models};
                     label = labels[i];
                 } else if ((screen_ == MenuScreen::delete_model) ||
-                           (screen_ == MenuScreen::initialize_models))
+                           (screen_ == MenuScreen::initialize_models) ||
+                           (screen_ == MenuScreen::model_review))
                     label = i == 0 ? tr::menu_no : tr::menu_yes;
                 else if (screen_ == MenuScreen::rf) {
                     constexpr std::array labels{tr::radio_output, tr::menu_format, tr::menu_bind,
@@ -961,6 +985,11 @@ class Menu {
                     display.small_text(0, 36, tr::menu_erase_models);
                 if (screen_ == MenuScreen::delete_model)
                     display.text(0, 36, store.entries()[model_slot_].name.data());
+                if (screen_ == MenuScreen::model_review) {
+                    display.small_text(0, 34, tr::model_review_question);
+                    display.small_text(0, 42, tr::model_review_controls);
+                    display.small_text(0, 50, tr::model_review_conditions);
+                }
                 row(display, i, selected_, first, label == nullptr ? "" : label);
                 const int y =
                     menu_detail::list_y + static_cast<int>(i - first) * menu_detail::row_height;
@@ -1000,6 +1029,14 @@ class Menu {
                     const std::string_view value =
                         store.data().model.crsf_dashboard ? tr::menu_yes : tr::menu_no;
                     display.text(127 - static_cast<int>(value.size()) * 6, y, value, ink);
+                }
+                if ((screen_ == MenuScreen::setup) && (i == menu_detail::review_row)) {
+                    const std::string_view status =
+                        store.data().hardware_revision ==
+                                diagnostics.input_setup().hardware_revision
+                            ? tr::model_review_done
+                            : tr::model_review_pending;
+                    display.text(127 - static_cast<int>(status.size()) * 6, y, status, ink);
                 }
                 if (screen_ == MenuScreen::rf) {
                     const auto field = rf_field(i);
@@ -1201,7 +1238,8 @@ class Menu {
         return 0;
     }
     constexpr void change_logical(const int direction,
-                                  const coretx::ui::detail::SwitchChoices &choices) noexcept {
+                                  const coretx::ui::detail::SwitchChoices &choices,
+                                  const Diagnostics &diagnostics) noexcept {
         auto &line = logical_draft_;
         const auto change = [direction](const int value, const int minimum,
                                         const int maximum) constexpr {
@@ -1232,10 +1270,24 @@ class Menu {
             } else if (selected_ == 1) {
                 // Comparison sources are signed: negative values select the inverted source.
                 constexpr int sources = static_cast<int>(analog_count + switch_count);
-                int choice = inverted ? -(index + 1) : index + 1;
-                choice = change(choice, -sources, sources);
-                if (choice == 0)
-                    choice = direction;
+                const auto resolved = resolve_source(
+                    comparison_source(index), diagnostics.analog_mask(), diagnostics.switch_mask());
+                const int current = comparison_source_index(resolved) + 1;
+                int choice = inverted ? -current : current;
+                for (;;) {
+                    const auto next = change(choice, -sources, sources);
+                    if (next == choice)
+                        return;
+                    choice = next;
+                    if (choice == 0)
+                        continue;
+                    const auto source = comparison_source(
+                        static_cast<std::size_t>((choice < 0 ? -choice : choice) - 1));
+                    if (source.kind == SourceKind::analog
+                            ? (diagnostics.analog_mask() & (1U << source.index)) != 0
+                            : (diagnostics.switch_mask() & (1U << source.index)) != 0)
+                        break;
+                }
                 inverted = choice < 0;
                 index = static_cast<std::uint8_t>((choice < 0 ? -choice : choice) - 1);
             }
@@ -1248,7 +1300,8 @@ class Menu {
             line.inverted = !line.inverted;
     }
     constexpr void render_logical_field(coretx::ui::Framebuffer &display, const std::size_t field,
-                                        const int y, const bool ink) const noexcept {
+                                        const int y, const bool ink,
+                                        const Diagnostics &diagnostics) const noexcept {
         const auto &line = logical_draft_;
         if (field == 0)
             display.text(64, y,
@@ -1265,12 +1318,11 @@ class Menu {
             else if (field == 1) {
                 if (line.inverted_a)
                     display.text(90, y, "-", ink);
-                coretx::ui::detail::draw_source(
-                    display, 96, y,
-                    {index < analog_count ? SourceKind::analog : SourceKind::switch_position,
-                     static_cast<std::uint8_t>(index < analog_count ? index : index - analog_count),
-                     false},
-                    ink, &switch_names);
+                coretx::ui::detail::draw_source(display, 96, y,
+                                                resolve_source(comparison_source(index),
+                                                               diagnostics.analog_mask(),
+                                                               diagnostics.switch_mask()),
+                                                ink, &switch_names);
             } else
                 display.text(111, y, "--", ink);
         } else {
@@ -1287,7 +1339,7 @@ class Menu {
                : screen_ == MenuScreen::radio
                    ? menu_detail::bluetooth_row + (features::bluetooth ? 2U : 0U)
                : screen_ == MenuScreen::models ? models::count
-               : screen_ == MenuScreen::setup  ? menu_detail::curves_row + 1 + features::tankmix
+               : screen_ == MenuScreen::setup  ? menu_detail::review_row + 1
                : screen_ == MenuScreen::curves ? curve_count
                : screen_ == MenuScreen::trims  ? board::trim_buttons ? (trim_count * 2) : trim_count
                : screen_ == MenuScreen::multiswitch        ? multiswitch_page_count + 1
@@ -1323,6 +1375,8 @@ class Menu {
             return tr::menu_delete;
         case MenuScreen::initialize_models:
             return tr::menu_initialize_title;
+        case MenuScreen::model_review:
+            return tr::model_review;
         case MenuScreen::editor:
             return editor_.page() == coretx::ui::Page::inputs   ? tr::menu_inputs
                    : editor_.page() == coretx::ui::Page::mixes  ? tr::menu_mixers
@@ -1347,10 +1401,13 @@ class Menu {
             return tr::menu_title;
         }
     }
-    constexpr void render_editor(const Model &model, const Frame &frame,
+    constexpr void render_editor(const Model &model, const Diagnostics &diagnostics,
                                  coretx::ui::Framebuffer &display) const noexcept {
         namespace tr = coretx::ui::tr;
         using menu_detail::row;
+        const auto &frame = diagnostics.evaluation().frame;
+        const auto analogs = diagnostics.analog_mask();
+        const auto switches = diagnostics.switch_mask();
         const auto page = editor_.page();
         if (features::tankmix && (page == coretx::ui::Page::tank)) {
             const auto selected = editor_.selected_row(model);
@@ -1435,7 +1492,9 @@ class Menu {
                     const auto source = page == coretx::ui::Page::inputs
                                             ? model.inputs[editor_.selected_row(model)].source
                                             : model.mixes[editor_.selected_row(model)].source;
-                    coretx::ui::detail::draw_source(display, 98, y, source, ink, &switch_names);
+                    coretx::ui::detail::draw_source(display, 98, y,
+                                                    resolve_source(source, analogs, switches), ink,
+                                                    &switch_names);
                 } else if ((page == coretx::ui::Page::mixes) && (i == 3))
                     display.text(116, y, value == 0 ? "+=" : value == 1 ? "*=" : ":=", ink);
                 else if ((page == coretx::ui::Page::inputs) && (i == 4)) {
@@ -1497,8 +1556,9 @@ class Menu {
                         coretx::ui::detail::indexed_label(
                             display, 6, y, page == coretx::ui::Page::inputs ? "I" : "CH",
                             line.destination, ink);
-                        coretx::ui::detail::draw_source(display, 30, y, line.source, ink,
-                                                        &switch_names);
+                        coretx::ui::detail::draw_source(
+                            display, 30, y, resolve_source(line.source, analogs, switches), ink,
+                            &switch_names);
                         display.number(92, y, line.weight_percent.value(), ink);
                         display.compact();
                         menu_detail::condition(display, 108, y + 2, line.condition, ink);

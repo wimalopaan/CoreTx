@@ -362,6 +362,7 @@ int main() {
         require(sim_crsf_connect(-1) == -1, "Reject invalid serial baudrate");
         require(sim_crsf_receive(65) == -1, "Reject oversized serial input");
         data.radio.output = fw::RadioOutput::external;
+        data.hardware_revision = 0;
         if constexpr (fw::features::multiswitch)
             data.model.multiswitch[0].address = 7;
         require(fw::models::encode(data, 0, true, 500, record), "Encode external CRSF model");

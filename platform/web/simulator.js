@@ -682,6 +682,15 @@ export function validateTemplateCatalog(value) {
 }
 
 const ENGLISH = {
+  "Poti": "Potentiometer",
+  "Poti mit Mittelrastung": "Potentiometer with center detent",
+  "2-Stufen-Schalter": "Two-position switch",
+  "3-Stufen-Schalter": "Three-position switch",
+  "6-Stufen-Schalter": "Six-position switch",
+  "Eingangskonfiguration geaendert. Bitte neu laden.": "Input configuration changed. Please reload.",
+  "HF ausschalten, Menues und Modell-Entwurf schliessen und Speichern abwarten.": "Turn RF off, close menus and model drafts, and wait for storage.",
+  "Umbau noch nicht angewendet.": "Modification not applied yet.",
+  "Aktuelle Senderkonfiguration.": "Current transmitter configuration.",
   "Ungueltiger Zahlenwert.": "Invalid numeric value.",
   "Ungueltiger Zahlenwert oder zu viele Nachkommastellen.": "Invalid numeric value or too many decimal places.",
   "Ungueltige EEPROM-Daten im Browser-Speicher.": "Invalid EEPROM data in browser storage.",
@@ -941,6 +950,8 @@ const ENGLISH = {
   "Entwurf geaendert / noch nicht uebernommen.": "Draft changed / not yet applied.",
   "Entwurf offen / unveraendert.": "Draft open / unchanged.",
   "Gespeichertes Modell. Zum Aendern 'Modell bearbeiten' waehlen.": "Saved model. Select 'Edit model' to make changes.",
+  "Pruefung erforderlich. HF bleibt gesperrt; Kanalanzeige und Bearbeitung bleiben verfuegbar.": "Review required. RF remains blocked; channel display and editing remain available.",
+  "Dieses Modell ist fuer die aktuelle Geberkonfiguration geprueft.": "This model has been reviewed for the current input configuration.",
   "AN": "ON",
   "AUS": "OFF",
   "Modell-Entwurf verwerfen? Das gespeicherte Modell bleibt unveraendert.": "Discard model draft? The saved model is unchanged.",
@@ -1054,12 +1065,17 @@ function startBrowser() {
     "value-number", "value-choice", "value-toggle",
     "model-view", "model-editor", "model-editor-heading", "model-editor-name", "model-editor-status",
     "model-editor-error", "model-edit", "model-apply", "model-discard", "model-editor-tabs",
+    "model-review-warning", "model-review-open", "model-review-status", "model-review-label",
+    "model-review-check", "model-review-confirm",
     "model-editor-fields", "model-editor-tables",
     "template-local", "template-file", "template-export", "template-catalog", "template-choice",
     "template-load", "template-repository", "template-description", "template-status",
     "native-controls", "analog-controls", "switches", "sticks", "stick-centering",
     "trims-left", "trims-right", "axes", "lcd", "lcd-frame", "lcd-controls", "lcd-hint",
     "navigation", "control-hint", "pots",
+    "extension-controls", "hardware-panel", "hardware-form", "hardware-fields",
+    "hardware-extra", "hardware-external", "hardware-analogs", "hardware-digitals",
+    "hardware-apply", "hardware-reload", "hardware-status", "hardware-error",
     "channels", "output-state", "run-status", "storage-status", "rf-status", "notice",
     "storage-warning", "fatal", "download", "import-file", "commit-import", "restore",
     "reset", "save-detail", "usb-transport", "usb-slot", "usb-read-model", "usb-write-model", "usb-model-status",
@@ -1108,6 +1124,12 @@ function startBrowser() {
   const stickViews = [];
   const potViews = [];
   const switchViews = new Map();
+  const auxiliaryRaw = new Uint16Array(4).fill(2048);
+  const auxiliaryViews = [];
+  let hardwareState = null;
+  let hardwareFormToken = 0;
+  let hardwareDirty = false;
+  let hardwarePollAt = 0;
   let digitalSwitches = null;
   let digitalModes = -1;
   let digitalPushes = [];
@@ -1572,6 +1594,10 @@ function startBrowser() {
       elements["text-help"].hidden = true;
     }
     elements["analog-controls"].disabled = !active;
+    elements["hardware-fields"].disabled = !active || !hardwareState?.ready;
+    elements["hardware-apply"].disabled = !active || !hardwareState?.ready || !hardwareDirty ||
+      hardwareFormToken !== hardwareState.token;
+    elements["hardware-reload"].disabled = !active;
     const serialTransition = serialOpening || serialClosing;
     elements.profile.disabled = changing || serialTransition || usbBusy;
     elements.language.disabled = changing || serialTransition || usbBusy || templateBusy;
@@ -1680,6 +1706,9 @@ function startBrowser() {
   }
 
   function startEEPROM(bytes, asStaged = false) {
+    hardwareState = null;
+    hardwareDirty = false;
+    hardwarePollAt = 0;
     ++templateGeneration;
     templateController?.abort();
     templateController = null;
@@ -1725,7 +1754,7 @@ function startBrowser() {
     let languageSnapshot = null;
     if (languageChange && initialized) {
       const currentEditor = JSON.parse(module.UTF8ToString(module._sim_editor_state()));
-      if (busy() || !currentEditor.ready || currentEditor.active || staged || protectedStorage || persistentWarning) {
+      if (busy() || !currentEditor.ready || currentEditor.active || hardwareDirty || staged || protectedStorage || persistentWarning) {
         notice(t("Vor dem Sprachwechsel HF ausschalten, LCD-Eingaben abschliessen, Modell-Entwurf uebernehmen oder verwerfen und Teststand oder Speicherwarnungen klaeren."), true);
         return;
       }
@@ -1766,6 +1795,7 @@ function startBrowser() {
         if (typeof nextModule[name] !== "function") throw new Error(t`WASM-Export fehlt: ${name}`);
       }
       for (const name of ["_sim_editor_state", "_sim_editor_snapshot", "_sim_editor_error",
+        "_sim_hardware_state", "_sim_hardware_buffer", "_sim_hardware_apply", "_sim_hardware_error", "_sim_set_auxiliary",
         "_sim_editor_begin", "_sim_editor_set", "_sim_editor_action", "_sim_editor_apply",
         "_sim_editor_discard", "_sim_template_buffer", "_sim_template_capacity",
         "_sim_template_export", "_sim_template_load"]) {
@@ -1780,6 +1810,9 @@ function startBrowser() {
       const stored = languageSnapshot || readStored(nextProfile);
       module = nextModule;
       profile = nextProfile;
+      hardwareState = null;
+      hardwareDirty = false;
+      hardwarePollAt = 0;
       try {
         localStorage.setItem(LANGUAGE_KEY, interfaceLanguage);
       } catch (error) {
@@ -1796,6 +1829,7 @@ function startBrowser() {
       if (!languageChange) {
         switches.fill(0);
         analogs.fill(2048);
+        auxiliaryRaw.fill(2048);
       }
       elements.profile.value = profile;
       elements["lcd-hint"].textContent = profile === "i6s"
@@ -1841,7 +1875,7 @@ function startBrowser() {
     const unsafe = busy();
     const dirty = isDirty();
     if (!unsafe && !staged && dirty && !protectedStorage) save(performance.now());
-    if (unsafe || staged || isDirty() || persistentWarning) {
+    if (unsafe || staged || isDirty() || hardwareDirty || persistentWarning) {
       return window.confirm(`${action}?\n\n` +
         (unsafe ? t("Die Firmware hat offene Menue-Aenderungen oder schreibt gerade. ") : "") +
         t("Nicht gespeicherte Aenderungen und ein nicht uebernommener Teststand gehen verloren. ") +
@@ -1865,11 +1899,195 @@ function startBrowser() {
   }
 
   function setSwitch(index, position, fromGamepad = false) {
+    if (index < 4 && hardwareState && ![3, 4].includes(hardwareState.aux[index].mode)) return;
     if (gamepadActive && !fromGamepad && gamepadSettings.buttons[index].source !== -1) return;
     switches[index] = position;
     switchViews.get(index)?.update(position);
     nativeCall(() => module._sim_set_switch(index, position));
   }
+
+  function setAuxiliary(index, value) {
+    if (!Number.isFinite(value)) return;
+    if (index >= 4) {
+      setAnalog(index, value);
+      return;
+    }
+    const raw = clamp(Math.round(value), 0, 4095);
+    auxiliaryRaw[index] = raw;
+    auxiliaryViews[index]?.update(raw);
+    nativeCall(() => {
+      if (module._sim_set_auxiliary(index, raw) !== 0)
+        throw new Error(module.UTF8ToString(module._sim_hardware_error()));
+    });
+  }
+
+  function frameAuxiliary(name, control, status) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "switch-control";
+    const caption = document.createElement("span");
+    caption.textContent = name;
+    const frame = document.createElement("div");
+    frame.className = "auxiliary-frame";
+    frame.append(control);
+    wrapper.append(caption, frame, status);
+    return wrapper;
+  }
+
+  function buildAuxiliary(index, slider = false) {
+    const input = hardwareState.aux[index];
+    if (!input.available || !input.enabled || input.mode === 0 || input.mode === 6) return null;
+    if (input.mode === 1 || input.mode === 2) {
+      const control = index < 4 ? buildAnalogPot(index, false, true) : buildPot(index, slider);
+      if (index === 4 || index === 5) return control;
+      const status = control.querySelector(".pot-label");
+      status.remove();
+      status.textContent = t(input.mode === 2 ? "Poti mit Mittelrastung" : "Poti");
+      return frameAuxiliary(input.name, control, status);
+    }
+    if (input.mode === 5) {
+      const range = document.createElement("input");
+      range.type = "range";
+      range.min = "0";
+      range.max = "5";
+      range.step = "1";
+      range.setAttribute("aria-label", `${input.name} ${t("6-Stufen-Schalter")}`);
+      const status = document.createElement("span");
+      const view = { update: raw => {
+        range.value = Math.round(raw * 5 / 4095);
+        status.textContent = `${Number(range.value) + 1} / 6`;
+      } };
+      if (index < 4) auxiliaryViews[index] = view;
+      else potViews[index] = view;
+      view.update(index < 4 ? auxiliaryRaw[index] : analogs[index]);
+      range.addEventListener("input", () => setAuxiliary(index, range.valueAsNumber * 4095 / 5));
+      return frameAuxiliary(input.name, range, status);
+    }
+    const threeWay = input.mode === 4;
+    const raw = index < 4 ? [0, 2048, 4095][switches[index]] : analogs[index];
+    const position = threeWay ? Math.round(raw * 2 / 4095) : raw >= 2048 ? 2 : 0;
+    const control = buildSwitch(input.name, index < 4 ? index : `aux-${index}`, threeWay,
+      position, next => index < 4 ? setSwitch(index, next) : setAuxiliary(index, [0, 2048, 4095][next]));
+    if (index >= 4) {
+      const view = switchViews.get(`aux-${index}`);
+      potViews[index] = { update: value => view.update(threeWay
+        ? Math.round(value * 2 / 4095) : value >= 2048 ? 2 : 0) };
+    }
+    return control;
+  }
+
+  function hardwareError(message = "") {
+    elements["hardware-error"].textContent = message;
+    elements["hardware-error"].hidden = !message;
+  }
+
+  function updateHardwareChoices() {
+    if (!hardwareState) return;
+    hardwareState.aux.forEach((input, index) => {
+      $(`hardware-aux-${index}`).disabled = !input.available ||
+        (index >= 6 && !elements["hardware-extra"].checked);
+    });
+    hardwareState.digital.forEach((input, index) => {
+      const select = $(`hardware-digital-${index}`);
+      if (!select) return;
+      const paired = index > 0 && $(`hardware-digital-${index - 1}`)?.value === "2";
+      select.disabled = !hardwareState.extended || paired ||
+        (elements["hardware-external"].checked && Boolean(hardwareState.module & (1 << index)));
+    });
+  }
+
+  function loadHardwareForm() {
+    hardwareDirty = false;
+    hardwareFormToken = hardwareState.token;
+    hardwareError();
+    elements["hardware-extra"].checked = Boolean(hardwareState.extra);
+    elements["hardware-extra"].disabled = !hardwareState.extended;
+    elements["hardware-external"].checked = Boolean(hardwareState.external);
+    elements["hardware-analogs"].replaceChildren();
+    elements["hardware-digitals"].replaceChildren();
+    const modes = ["Aus", "Poti", "Poti mit Mittelrastung", "2-Stufen-Schalter",
+      "3-Stufen-Schalter", "6-Stufen-Schalter", "Bluetooth"];
+    const field = (parent, id, name, choices, value) => {
+      const label = document.createElement("label");
+      label.textContent = name;
+      label.htmlFor = id;
+      const select = document.createElement("select");
+      select.id = id;
+      for (const [mode, text] of choices)
+        select.add(new Option(t(text), String(mode)));
+      select.value = String(value);
+      label.append(select);
+      parent.append(label);
+      return select;
+    };
+    hardwareState.aux.forEach((input, index) => {
+      field(elements["hardware-analogs"], `hardware-aux-${index}`, input.name,
+        input.choices.map(mode => [mode, modes[mode]]), input.mode);
+    });
+    hardwareState.digital.forEach((input, index) => {
+      if (!input.available) return;
+      const choices = [[0, "Aus"], [1, "2-Stufen-Schalter"]];
+      if (input.pair) choices.push([2, "3-Stufen-Schalter"]);
+      const select = field(elements["hardware-digitals"], `hardware-digital-${index}`,
+        input.name + (hardwareState.swd & (1 << index) ? " / SWD" : ""), choices, input.mode);
+      select.addEventListener("change", () => {
+        if (select.value === "2") $(`hardware-digital-${index + 1}`).value = "0";
+      });
+    });
+    updateHardwareChoices();
+    updateEnabled();
+  }
+
+  function renderHardware() {
+    const now = performance.now();
+    if (now < hardwarePollAt) return;
+    hardwarePollAt = now + 100;
+    const next = JSON.parse(module.UTF8ToString(module._sim_hardware_state()));
+    const changed = !hardwareState || next.token !== hardwareState.token;
+    hardwareState = next;
+    if (changed) {
+      endTouch(true);
+      buildPhysicalControls();
+      for (let i = 0; i < 4; ++i) {
+        if ([3, 4].includes(next.aux[i].mode)) setSwitch(i, switches[i]);
+        else setAuxiliary(i, auxiliaryRaw[i]);
+      }
+      if (!hardwareDirty) loadHardwareForm();
+      else hardwareError(t("Eingangskonfiguration geaendert. Bitte neu laden."));
+    }
+    elements["hardware-status"].textContent = !next.ready
+      ? t("HF ausschalten, Menues und Modell-Entwurf schliessen und Speichern abwarten.")
+      : hardwareDirty ? t("Umbau noch nicht angewendet.") : t("Aktuelle Senderkonfiguration.");
+  }
+
+  elements["hardware-form"].addEventListener("change", () => {
+    hardwareDirty = true;
+    updateHardwareChoices();
+    updateEnabled();
+  });
+  elements["hardware-reload"].addEventListener("click", () => {
+    hardwarePollAt = 0;
+    renderHardware();
+    loadHardwareForm();
+  });
+  elements["hardware-form"].addEventListener("submit", event => {
+    event.preventDefault();
+    if (elements["hardware-apply"].disabled) return;
+    nativeCall(() => {
+      const values = [Number(elements["hardware-extra"].checked), Number(elements["hardware-external"].checked),
+        ...hardwareState.aux.map((_, index) => Number($(`hardware-aux-${index}`).value)),
+        ...hardwareState.digital.map((input, index) => Number($(`hardware-digital-${index}`)?.value ?? input.mode))];
+      new Int32Array(module.HEAPU8.buffer, module._sim_hardware_buffer(), values.length).set(values);
+      if (module._sim_hardware_apply(hardwareFormToken, values.length) !== 0) {
+        hardwareError(module.UTF8ToString(module._sim_hardware_error()));
+        hardwarePollAt = 0;
+        return;
+      }
+      hardwareDirty = false;
+      hardwareState = null;
+      hardwarePollAt = 0;
+      renderHardware();
+    });
+  });
 
   function updateStickPositions() {
     for (const view of stickViews) {
@@ -2143,7 +2361,13 @@ function startBrowser() {
   // i6X: VRA/VRB are free-running rotary pots between the sticks; i6S: self-centering
   // side sliders next to the sticks.
   function buildPot(index, slider) {
-    const [name] = AXES[index];
+    return buildAnalogPot(index, slider, false);
+  }
+
+  function buildAnalogPot(index, slider, auxiliary) {
+    const name = auxiliary ? hardwareState.aux[index].name : AXES[index][0];
+    const current = () => auxiliary ? auxiliaryRaw[index] : analogs[index];
+    const set = value => auxiliary ? setAuxiliary(index, value) : setAnalog(index, value);
     const wrapper = document.createElement("div");
     wrapper.className = slider ? "pot-control slider" : "pot-control knob";
     const control = document.createElement("div");
@@ -2178,7 +2402,7 @@ function startBrowser() {
       if (pointer === null) return;
       pointer = null;
       control.classList.remove("held");
-      if (slider) setAnalog(index, 2048);
+      if (slider) set(2048);
     };
     pointerReleases.add(release);
     dynamicReleases.add(release);
@@ -2188,47 +2412,49 @@ function startBrowser() {
       control.focus({ preventScroll: true });
       pointer = event.pointerId;
       startY = event.clientY;
-      startValue = analogs[index];
+      startValue = current();
       control.setPointerCapture(pointer);
       control.classList.add("held");
-      if (slider) setAnalog(index, fromPointer(event));
+      if (slider) set(fromPointer(event));
     });
     control.addEventListener("pointermove", event => {
-      if (pointer === event.pointerId) setAnalog(index, fromPointer(event));
+      if (pointer === event.pointerId) set(fromPointer(event));
     });
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
       control.addEventListener(type, event => { if (pointer === event.pointerId) release(); });
     }
     control.addEventListener("keydown", event => {
       const step = event.shiftKey ? 512 : 64;
-      const value = { ArrowUp: analogs[index] + step, ArrowRight: analogs[index] + step,
-        ArrowDown: analogs[index] - step, ArrowLeft: analogs[index] - step,
-        PageUp: analogs[index] + 512, PageDown: analogs[index] - 512,
+      const value = { ArrowUp: current() + step, ArrowRight: current() + step,
+        ArrowDown: current() - step, ArrowLeft: current() - step,
+        PageUp: current() + 512, PageDown: current() - 512,
         Home: 0, End: 4095 }[event.key];
       if (value === undefined || !active()) return;
       event.preventDefault();
       event.stopPropagation();
-      setAnalog(index, value);
+      set(value);
     });
     if (slider) {
-      control.addEventListener("keyup", () => { if (pointer === null) setAnalog(index, 2048); });
-      control.addEventListener("blur", () => { if (pointer === null) setAnalog(index, 2048); });
+      control.addEventListener("keyup", () => { if (pointer === null) set(2048); });
+      control.addEventListener("blur", () => { if (pointer === null) set(2048); });
     } else {
       control.addEventListener("wheel", event => {
         if (!active() || event.deltaY === 0) return;
         event.preventDefault();
-        setAnalog(index, analogs[index] + (event.deltaY < 0 ? 64 : -64));
+        set(current() + (event.deltaY < 0 ? 64 : -64));
       }, { passive: false });
-      control.addEventListener("dblclick", () => { if (active()) setAnalog(index, 2048); });
+      control.addEventListener("dblclick", () => { if (active()) set(2048); });
     }
-    potViews[index] = {
+    const view = {
       update(value) {
         control.setAttribute("aria-valuenow", String(value));
         if (slider) thumb.style.top = `${(1 - value / 4095) * 100}%`;
         else thumb.style.transform = `rotate(${(value / 4095 - 0.5) * 270}deg)`;
       },
     };
-    potViews[index].update(analogs[index]);
+    if (auxiliary) auxiliaryViews[index] = view;
+    else potViews[index] = view;
+    view.update(current());
     return wrapper;
   }
 
@@ -2247,12 +2473,13 @@ function startBrowser() {
     });
     elements.sticks.prepend(edges[0].edge);
     elements.sticks.append(edges[1].edge);
-    const [vra, vrb] = [buildPot(4, slider), buildPot(5, slider)];
+    const [vra, vrb] = [4, 5].map(index => hardwareState
+      ? buildAuxiliary(index, slider) : buildPot(index, slider));
     if (slider) {
-      edges[0].edge.append(vra);
-      edges[1].edge.append(vrb);
+      if (vra) edges[0].edge.append(vra);
+      if (vrb) edges[1].edge.append(vrb);
     } else
-      elements.pots.append(vra, vrb);
+      elements.pots.append(...[vra, vrb].filter(Boolean));
   }
 
   function buildPushButton(name, id, text, setter) {
@@ -2277,7 +2504,9 @@ function startBrowser() {
     }
     dynamicReleases.clear();
     switchViews.clear();
+    auxiliaryViews.length = 0;
     elements.switches.replaceChildren();
+    elements["extension-controls"].replaceChildren();
     buildPots();
     axisViews.forEach((view, index) => { if (view) view.row.hidden = index >= analogCount; });
     elements["trims-left"].replaceChildren();
@@ -2329,10 +2558,18 @@ function startBrowser() {
       bindHold(button, id, setter, true);
       elements.navigation.append(button);
     }
-    ["SA", "SB", "SC", "SD"].forEach((name, index) => {
-      const threeWay = index === 2 || (index === 1 && profile === "i6s");
-      elements.switches.append(buildSwitch(name, index, threeWay, 0, position => setSwitch(index, position)));
-    });
+    if (hardwareState) {
+      for (let index = 0; index < 4; ++index) {
+        const control = buildAuxiliary(index);
+        if (control) elements.switches.append(control);
+      }
+      hardwareState.aux.slice(6).forEach((input, offset) => {
+        if (!input.available || !input.enabled) return;
+        const control = buildAuxiliary(offset + 6);
+        if (control) elements["extension-controls"].append(control);
+      });
+    }
+    elements["extension-controls"].hidden = !elements["extension-controls"].childElementCount;
     digitalSwitches = document.createElement("div");
     digitalSwitches.className = "digital-switches";
     elements.switches.append(digitalSwitches);
@@ -2423,6 +2660,9 @@ function startBrowser() {
     elements["model-apply"].disabled = !editing || !editorState.dirty ||
       Boolean(editorState.validation.message || editorError);
     elements["model-discard"].disabled = !available || !editorState.active || templateBusy;
+    elements["model-review-check"].disabled = !available || !editorState.reviewReady || templateBusy;
+    elements["model-review-confirm"].disabled = elements["model-review-check"].disabled ||
+      !elements["model-review-check"].checked;
     const canLoad = available && editorState.ready && !editorState.conflict && !templateBusy;
     elements["template-local"].disabled = !canLoad;
     elements["template-file"].disabled = !canLoad;
@@ -2730,7 +2970,16 @@ function startBrowser() {
       editorSnapshot = JSON.parse(module.UTF8ToString(module._sim_editor_snapshot()));
       buildModelTables(editorSnapshot);
     }
+    if (!state.reviewRequired || state.active || state.token !== editorState?.token ||
+      state.stamp !== editorState?.stamp)
+      elements["model-review-check"].checked = false;
     editorState = state;
+    elements["model-review-status"].textContent = !state.loaded ? t("Modell noch nicht bereit.")
+      : state.reviewRequired
+      ? t("Pruefung erforderlich. HF bleibt gesperrt; Kanalanzeige und Bearbeitung bleiben verfuegbar.")
+      : t("Dieses Modell ist fuer die aktuelle Geberkonfiguration geprueft.");
+    elements["model-review-label"].hidden = !state.reviewRequired;
+    elements["model-review-confirm"].hidden = !state.reviewRequired;
     if (!state.active) templateMetadata = null;
     elements["model-editor-name"].textContent = t`${profile.toUpperCase()} · Modell ${state.slot}: ${state.name.trimEnd()}`;
     elements["model-editor-status"].textContent = state.conflict
@@ -2802,6 +3051,15 @@ function startBrowser() {
       return;
     nativeCall(() => editorResult(module._sim_editor_discard(editorState.token)));
   });
+  elements["model-review-check"].addEventListener("change", updateModelEditorEnabled);
+  elements["model-review-confirm"].addEventListener("click", () =>
+    nativeCall(() => editorResult(module._sim_editor_review(editorState.token, editorState.stamp))));
+  elements["model-review-open"].addEventListener("click", () => {
+    elements["model-view"].value = "both";
+    elements["model-view"].dispatchEvent(new Event("change"));
+    elements["model-review-label"].scrollIntoView({ block: "center" });
+    elements["model-review-check"].focus({ preventScroll: true });
+  });
 
   function render() {
     if (!initialized) return;
@@ -2819,9 +3077,11 @@ function startBrowser() {
       context.putImageData(image, 0, 0);
     }
     renderChannels();
+    renderHardware();
     updateDigitalSwitches();
     renderTextHelp();
     renderModelEditor();
+    elements["model-review-warning"].hidden = !module._sim_model_review();
     let state;
     if (flags & STATUS.fatal) state = t("Fataler Firmware-Fehler");
     else if (flags & STATUS.off) state = t("Sender ausgeschaltet");
@@ -3357,7 +3617,7 @@ function startBrowser() {
   window.addEventListener("pageshow", startFrames);
   window.addEventListener("beforeunload", event => {
     if (initialized && !busy() && !staged && !protectedStorage) save(performance.now());
-    if ((initialized && (busy() || isDirty())) || persistentWarning) {
+    if ((initialized && (busy() || isDirty() || hardwareDirty)) || persistentWarning) {
       event.preventDefault();
       event.returnValue = "";
     }

@@ -8,7 +8,7 @@ namespace {
 namespace fw = coretx::firmware;
 namespace md = fw::models;
 constexpr coretx::afhds2a::TxId tx{0x12345678};
-constexpr auto fixture_versions = std::to_array<std::uint8_t>({6, 7, 8, 9, 10, 11, 12, 13});
+constexpr auto fixture_versions = std::to_array<std::uint8_t>({6, 7, 8, 9, 10, 11, 12, 13, 14});
 static_assert(fixture_versions.front() == coretx::storage::oldest_format_version);
 static_assert(fixture_versions.back() + 1 == fw::converter_target &&
                   fixture_versions.size() ==
@@ -638,7 +638,8 @@ void physical_stick_migration() {
                         record.size(), record.begin());
             md::Data actual{md::empty_model};
             md::Info info{};
-            CHECK(md::decode(record, slot, tx, actual, info) == 1 && record[4] == 14);
+            CHECK(md::decode(record, slot, tx, actual, info) == 1 &&
+                  record[4] == fw::converter_target);
             CHECK(actual.model.inputs[0].source.index == mapping[0]);
             CHECK(actual.model.inputs[0].trim ==
                   static_cast<coretx::TrimSource>(

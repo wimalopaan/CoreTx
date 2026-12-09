@@ -68,6 +68,7 @@
       <fieldset id="native-controls" disabled>
         <legend class="sr-only" data-en="Physical transmitter controls">Physische Senderbedienung</legend>
         <div id="switches" class="switches"></div>
+        <div id="extension-controls" class="switches extension-controls" hidden></div>
         <div id="sticks" class="sticks">
           <div class="stick-center">
             <div id="pots" class="pots" role="group" aria-label="Drehpotis VRA und VRB" data-en-aria-label="VRA and VRB rotary knobs"></div>
@@ -112,11 +113,40 @@
         <p id="text-error" class="hint" role="alert" hidden></p>
       </form>
       <p id="control-hint" class="hint"></p>
+      <details id="hardware-panel" class="hardware-panel">
+        <summary data-en="Transmitter modifications / extensions">Senderumbau / Erweiterungen</summary>
+        <p class="hint" data-en="Uses the transmitter's real input configuration, including EEPROM import and LCD changes. Apply with RF OFF and menus closed. Calibration remains in the transmitter menu.">Verwendet die echte Eingangskonfiguration des Senders, einschliesslich EEPROM-Import und LCD-Aenderungen. Anwenden bei HF AUS und geschlossenen Menues. Kalibrieren weiterhin im Sendermenue.</p>
+        <form id="hardware-form">
+          <fieldset id="hardware-fields" disabled>
+            <legend class="sr-only" data-en="Input hardware">Geber-Hardware</legend>
+            <div class="hardware-options">
+              <label class="expert-toggle"><input id="hardware-extra" type="checkbox"><span data-en="Enable additional analog inputs">Zusaetzliche Analogeingaenge aktivieren</span></label>
+              <label class="expert-toggle"><input id="hardware-external" type="checkbox"><span data-en="External RF module (reserves its pins)">Externes HF-Modul (reserviert seine Pins)</span></label>
+            </div>
+            <h3 data-en="Analog controls">Analoge Geber</h3>
+            <p class="hint" data-en="Existing model sources follow the configured control type without reselection. Potentiometer switch conditions use three virtual positions at -33% / +33%, with 5 percentage points of hysteresis.">Bestehende Modellquellen folgen dem eingestellten Gebertyp ohne erneute Auswahl. Poti-Schaltbedingungen verwenden drei virtuelle Positionen bei -33 % / +33 %, mit 5 Prozentpunkten Hysterese.</p>
+            <div id="hardware-analogs" class="hardware-grid"></div>
+            <h3 data-en="Additional digital inputs">Zusaetzliche digitale Eingaenge</h3>
+            <div id="hardware-digitals" class="hardware-grid"></div>
+            <p class="hint" data-en="A three-position switch uses two inputs; its second input is disabled automatically. SWD inputs disconnect the debugger on real hardware.">Ein Dreistufenschalter belegt zwei Eingaenge; der zweite wird automatisch deaktiviert. SWD-Eingaenge trennen am realen Sender den Debugger.</p>
+          </fieldset>
+          <div class="storage-actions">
+            <button id="hardware-apply" type="submit" class="primary" data-en="Apply modification" disabled>Umbau anwenden</button>
+            <button id="hardware-reload" type="button" data-en="Discard changes / reload" disabled>Aenderungen verwerfen / neu laden</button>
+          </div>
+          <p id="hardware-status" class="hint" role="status"></p>
+          <p id="hardware-error" class="hint" role="alert" hidden></p>
+        </form>
+      </details>
     </section>
 
     <section class="panel channels-panel" aria-labelledby="channels-heading">
       <div class="section-heading"><h2 id="channels-heading" data-en="Channel outputs">Kanalausgaenge</h2><span class="badge" data-en="16 channels">16 Kanaele</span></div>
       <p id="output-state" class="hint" data-en="No valid outputs yet.">Noch keine gueltigen Ausgaenge.</p>
+      <div id="model-review-warning" class="model-review-warning" role="status" hidden>
+        <p data-en="Input configuration changed or model not reviewed. Check all inputs, mixers and switch conditions of this model. RF remains blocked until you explicitly confirm the review.">Geberkonfiguration geaendert oder Modell noch nicht geprueft. Alle Geber, Mischer und Schaltbedingungen dieses Modells pruefen. HF bleibt bis zur ausdruecklichen Bestaetigung gesperrt.</p>
+        <button id="model-review-open" type="button" data-en="Open model review">Zur Modellpruefung</button>
+      </div>
       <div class="channel-scale" aria-hidden="true"><span>-100%</span><span>0</span><span>+100%</span></div>
       <div id="channels" class="channels" aria-label="Simulierte Kanalausgaenge" data-en-aria-label="Simulated channel outputs"></div>
       <p class="hint" data-en="Scale up to +/-150%, markers at +/-100%. Numbers also show overtravel. Invalid outputs are not displayed as the last valid value.">Skala bis +/-150%, Markierungen bei +/-100%. Zahlen zeigen auch Ueberweg.
@@ -138,6 +168,15 @@
       </div>
       <p id="model-editor-status" class="hint" role="status" data-en="Loading model.">Modell wird geladen.</p>
       <p id="model-editor-error" class="hint" role="alert" hidden></p>
+      <section class="model-review" aria-labelledby="model-review-heading">
+        <h3 id="model-review-heading" data-en="Model review after input changes">Modellpruefung nach Geberumbau</h3>
+        <p id="model-review-status" class="hint" role="status"></p>
+        <label id="model-review-label" class="model-review-check" hidden>
+          <input id="model-review-check" type="checkbox">
+          <span data-en="I have checked all inputs, mixers and switch conditions of this model.">Ich habe alle Geber, Mischer und Schaltbedingungen dieses Modells geprueft.</span>
+        </label>
+        <button id="model-review-confirm" type="button" disabled hidden data-en="Confirm model review">Modellpruefung bestaetigen</button>
+      </section>
       <details class="model-templates">
         <summary data-en="Complete model templates">Komplette Modell-Templates</summary>
         <p class="hint" data-en="Readable ASCII JSON for the complete model configuration, without radio data or transmitter calibration. After confirmation, loading replaces only the draft; saving requires &quot;Apply draft&quot; with RF OFF.">Lesbares ASCII-JSON fuer die gesamte Modellkonfiguration, ohne Funkdaten

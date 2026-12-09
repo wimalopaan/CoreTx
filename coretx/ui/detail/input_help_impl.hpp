@@ -29,6 +29,24 @@ inline std::string source_name(const Source &source, const SwitchNames *names) {
     return "?";
 }
 
+inline void comparison_options(ValueInput &field, const std::uint8_t index, const bool inverted,
+                               const std::uint32_t analogs, const std::uint32_t switches,
+                               const SwitchNames *names) {
+    field.value = (inverted ? -1 : 1) * (index + 1);
+    const auto resolved = resolve_source(comparison_source(index), analogs, switches);
+    for (std::size_t i = 0; i < analog_count + switch_count; ++i) {
+        const auto source = comparison_source(i);
+        if (source.kind == SourceKind::analog ? (analogs & (1U << source.index)) == 0
+                                              : (switches & (1U << source.index)) == 0)
+            continue;
+        const auto label = source_name(source, names);
+        const auto value = static_cast<std::int64_t>(
+            source.kind == resolved.kind && source.index == resolved.index ? index + 1 : i + 1);
+        field.options.push_back({value, label});
+        field.options.push_back({-value, "-" + label});
+    }
+}
+
 inline void condition_options(ValueInput &field, const SwitchChoices &choices,
                               const std::size_t count, const SwitchNames *names,
                               const bool allow_off = true) {
@@ -82,10 +100,15 @@ inline ValueInput ModelEditor::value_input(const Model &model, const bool includ
     if (extra == 1) {
         detail::condition_options(result, switch_choices(model), condition_count, switch_names_);
     } else if (line_page() && field == 0) {
+        const auto stored =
+            resolve_source(detail::select_source(static_cast<int>(result.value), false),
+                           analog_sources_, switch_sources_);
         for (int i = range.minimum; i <= range.maximum; ++i) {
             const auto source = detail::select_source(i, false);
             if (source_available(source, model))
-                result.options.push_back({i, detail::source_name(source, switch_names_)});
+                result.options.push_back(
+                    {source.kind == stored.kind && source.index == stored.index ? result.value : i,
+                     detail::source_name(source, switch_names_)});
         }
     } else if (extra == 0) {
         for (int i = range.minimum; i <= range.maximum; ++i)

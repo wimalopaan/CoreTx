@@ -18,14 +18,12 @@ enum class InputMode : std::uint8_t {
 };
 enum class DigitalInputMode : std::uint8_t { off, two_position, three_position };
 inline constexpr std::size_t digital_input_count = 5;
+inline constexpr std::uint32_t unchecked_hardware_revision = (1U << 25) - 1U;
 inline constexpr std::array<std::string_view, 3> digital_mode_names{"Off", "2pos", "3pos"};
-inline constexpr std::size_t auxiliary_count = 11;
 inline constexpr std::array<std::string_view, 7> input_mode_names{"Off",  "Pot",  "Pot-D", "2pos",
                                                                   "3pos", "6pos", "BT"};
 inline constexpr std::array<std::string_view, auxiliary_count> auxiliary_names{
     "SA", "SB", "SC", "SD", "VRA", "VRB", "VRC", "VRD", "VRE", "VRF", "VRG"};
-inline constexpr std::array<std::size_t, auxiliary_count> auxiliary_analog_indices{
-    6, 7, 8, 9, 4, 5, 10, 11, 12, 13, 14};
 inline constexpr std::array<std::uint32_t, 5> bluetooth_baudrates{9'600, 19'200, 38'400, 57'600,
                                                                   115'200};
 inline constexpr std::size_t virtual_analog_count = 6;
@@ -51,6 +49,7 @@ struct InputSetup {
     bool trim_beep{true};
     // Two bits per GPIO keep the sender-wide setup copies small on the F072.
     std::uint16_t digital_modes{};
+    std::uint32_t hardware_revision{};
     std::array<AnalogCalibration, auxiliary_count> calibration = [] {
         std::array<AnalogCalibration, auxiliary_count> values{};
         values.fill({0, 2048, 4095});
@@ -74,8 +73,15 @@ struct InputSetup {
 [[nodiscard]] constexpr bool is_pot(const InputMode mode) noexcept {
     return (mode == InputMode::pot) || (mode == InputMode::pot_detent);
 }
+[[nodiscard]] constexpr bool same_input_hardware(const InputSetup &a,
+                                                 const InputSetup &b) noexcept {
+    return a.modes == b.modes && a.extra_analog == b.extra_analog &&
+           a.digital_modes == b.digital_modes && a.external_module == b.external_module &&
+           a.bluetooth == b.bluetooth && a.bluetooth_virtual == b.bluetooth_virtual;
+}
 [[nodiscard]] constexpr bool valid_input_setup(const InputSetup &setup) noexcept {
-    if ((setup.bluetooth_baud >= bluetooth_baudrates.size()) ||
+    if ((setup.hardware_revision >= unchecked_hardware_revision) ||
+        (setup.bluetooth_baud >= bluetooth_baudrates.size()) ||
         (setup.bluetooth_virtual >= (1U << virtual_analog_count)))
         return false;
     if ((setup.digital_modes >> (2U * digital_input_count)) != 0)
@@ -107,6 +113,21 @@ decode_pot(const std::uint16_t raw, const AnalogCalibration axis, const bool det
     const auto magnitude = (distance * resolution + span / 2) / span;
     return static_cast<std::int16_t>(sample < center ? -magnitude : magnitude);
 }
+[[nodiscard]] constexpr SwitchPosition pot_switch_position(const std::int16_t value,
+                                                           const SwitchPosition previous) noexcept {
+    constexpr int enter = (33 * resolution + 50) / 100;
+    constexpr int release = (28 * resolution + 50) / 100;
+    if (value < -enter)
+        return SwitchPosition::up;
+    if (value > enter)
+        return SwitchPosition::down;
+    if (previous == SwitchPosition::up && value < -release)
+        return previous;
+    if (previous == SwitchPosition::down && value > release)
+        return previous;
+    return SwitchPosition::middle;
+}
+
 [[nodiscard]] constexpr SwitchPosition decode_input_switch(const std::uint16_t raw,
                                                            const InputMode mode,
                                                            const AnalogCalibration axis) noexcept {

@@ -188,6 +188,16 @@ bool codec() {
     for (std::size_t i = 0; i < data.model.mixes.size(); ++i)
         if (restored.model.mixes[i].curve != data.model.mixes[i].curve)
             return false;
+    for (const auto revision : {1U, 0x00AAAAAAU, 0x01555555U, md::review_required}) {
+        data.hardware_revision = revision;
+        if (!md::encode(data, 7, false, 0xFFFFFFFFU, record) ||
+            md::decode(record, 7, tx, restored, info) != 1 || info.present ||
+            restored.hardware_revision != revision || restored.baud_index != data.baud_index ||
+            restored.radio != data.radio ||
+            !md::encode(restored, 7, false, info.generation, again) || again != record)
+            return false;
+    }
+    data.hardware_revision = 0;
     if (!legacy_curve_record(data, 6, record))
         return false;
     if (md::decode<true>(record, 7, tx, restored, info) != 2)
@@ -2072,6 +2082,7 @@ bool tank_module_disabled() {
     press(Key::ok);
     for (unsigned i = 0; i < 30; ++i)
         press(Key::down);
+    press(Key::up);
     press(Key::ok);
     if (menu.screen() != fw::MenuScreen::curves)
         return false;

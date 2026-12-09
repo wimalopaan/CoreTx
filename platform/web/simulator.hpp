@@ -13,6 +13,11 @@ void sim_set_analog(int index, int raw);
 void sim_set_switch(int index, int position);
 // Two bits per digital extension input: 0 off, 1 two-position, 2 three-position.
 int sim_digital_inputs();
+const char *sim_hardware_state();
+std::int32_t *sim_hardware_buffer();
+int sim_hardware_apply(std::uint32_t token, int length);
+const char *sim_hardware_error();
+int sim_set_auxiliary(int index, int raw);
 void sim_key(int key, int down);
 void sim_trim(int button, int down);
 // down < 0 cancels a stroke without recognizing a tap or swipe.
@@ -27,6 +32,8 @@ const char *sim_editor_state();
 const char *sim_editor_snapshot();
 const char *sim_editor_error();
 int sim_editor_begin();
+int sim_model_review();
+int sim_editor_review(std::uint32_t token, std::uint32_t stamp);
 int sim_editor_set(std::uint32_t token, int section, int row, int field, double value);
 int sim_editor_action(std::uint32_t token, int section, int row, int action);
 int sim_editor_apply(std::uint32_t token);

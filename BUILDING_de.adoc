@@ -222,8 +222,8 @@ Fehlercodes: `1` nicht bereit/Slot nicht aktiv, `2` PUT, `3` DATA, `4` COMMIT,
 
 Vor der HF-Freigabe prüft die Hauptfirmware das Modellverzeichnis und beide Bänke
 aller acht Modellplätze. Die Hauptfirmware verlangt in jedem gültigen Modelldatensatz
-exakt das aktuelle Format 14, auch in inaktiven Plätzen und älteren Journalbänken.
-Der gemeinsame Konverter kann native Modellformate 6 bis 14 lesen.
+exakt das aktuelle Format 15, auch in inaktiven Plätzen und älteren Journalbänken.
+Der gemeinsame Konverter kann native Modellformate 6 bis 15 lesen.
 Jede abweichende Formatversion, nicht wiederherstellbare Modelldaten, ein fehlendes
 benötigtes Modul oder eine unvollständige Konvertierung/Initialisierung sperren
 Normalbetrieb und Modell-Schreibzugriffe. Das LCD zeigt den Grund und, soweit
@@ -262,13 +262,13 @@ Diese Abbilder sind keine Betriebsfirmware.
 * Das *externe EEPROM* sichern, nicht nur den internen Flash.
 * Den zum Sender passenden Konverter über <<dfu-update,ROM-DFU>> flashen.
 * Normal einschalten (i6S: beide vorderen Tasten 3 s halten). Quellversionen,
-  Zielformat 14 und Modellanzahl prüfen. Tasten zunächst loslassen, dann mit OK
+  Zielformat 15 und Modellanzahl prüfen. Tasten zunächst loslassen, dann mit OK
   (i6X) beziehungsweise der linken Rücktaste (i6S) bestätigen; Zurück/rechte
   Rücktaste bricht ab.
 * Versorgung bis zum Abschluss der Konvertierung und Rückleseprüfung stabil halten.
 * Ausschalten, erneut ROM-DFU starten und die passende normale Firmware flashen.
 
-Der Konverter hebt native CoreTX-Modellformate 6/7/8/9/10/11/12/13 auf 14 an, erhält Modellnamen,
+Der Konverter hebt native CoreTX-Modellformate 6/7/8/9/10/11/12/13/14 auf 15 an, erhält Modellnamen,
 Empfängereinstellungen und aktive Modellauswahl und setzt eine unterbrochene
 Konvertierung über Journal und Migrationsmarker fort. Er importiert keine
 Flysky-Werks-/EdgeTX-EEPROMs, repariert keine beliebig beschädigten Daten und
@@ -326,6 +326,53 @@ wie der reale Sender. Der interne HF-Ausgang bleibt simuliert; der externe
 CRSF-Ausgang kann optional ueber Web Serial mit echter Hardware verbunden werden.
 Die Rueckstelloptionen der Knueppel werden getrennt von Modelldaten pro Profil
 gespeichert; Geberstellungen starten bewusst neutral.
+
+=== Senderumbau und Erweiterungen
+
+Unter *Senderumbau / Erweiterungen* lassen sich SA-SD sowie VRA/VRB als Potis,
+Potis mit Mittelrastung oder Zwei-/Drei-/Sechsstufenschalter konfigurieren und
+abschalten. Zusaetzliche Analogeingaenge sind bei der i6X VRC-VRF, bei der i6S
+VRC-VRG. Aktivierte Geber erscheinen direkt am virtuellen Sender.
+Digitale Erweiterungen beachten die verfuegbaren Pins, die Paarbelegung von
+Dreistufenschaltern und die Pinreservierung des externen HF-Moduls.
+
+*Umbau anwenden* speichert ueber die native Eingangskonfiguration im simulierten
+EEPROM; HF muss ausgeschaltet sein, Menues und Modell-Entwuerfe muessen geschlossen
+sein. Modell und vorhandene Kalibrierwerte bleiben unveraendert. Kalibrieren ist
+weiterhin im Sendermenue moeglich. LCD-Aenderungen, EEPROM-Import und Neustart
+werden auch in der Browser-Darstellung beruecksichtigt.
+*Aenderungen verwerfen / neu laden* verwirft nur den noch nicht angewendeten Umbau.
+Bei einem importierten Teststand gilt weiterhin die separate bewusste Uebernahme
+in den Browser-Speicher.
+
+In Senderfirmware und Simulator bleiben Modellquellen an den physischen Geber
+gebunden: SA als Poti liefert nach dem Umbau ohne erneute Auswahl stufenlose Werte;
+VRA als Dreistufenschalter liefert entsprechend -100/0/+100 %. Das gilt auch fuer
+direkte Mischerquellen und numerische logische Vergleiche, ohne gespeicherte
+Modelldaten umzuschreiben. Ausgeschaltete oder nicht verfuegbare Geber bleiben
+inaktiv.
+
+Nach einer Aenderung der Geberart oder aktivierter Zusatz-/Digitaleingaenge muss
+jedes Modell einzeln geprueft werden. Bei der Auswahl eines ungeprueften Modells
+erscheint ein dauerhafter Hinweis. HF bleibt gesperrt; Kanalauswertung,
+Kanalanzeigen und Bearbeitung bleiben nutzbar. Nach Pruefung aller Geber, Mischer
+und Schaltbedingungen am Sender *Modellkonfig. -> Modellpruefung -> Ja* bestaetigen.
+Im Web-Modell-Editor gibt es dafuer eine ausdrueckliche Checkbox mit
+Bestaetigungsknopf; *Zur Modellpruefung* unter den Kanalausgaengen fuehrt direkt
+dorthin. Die Freigabe gilt nur fuer dieses Modell und den aktuellen Geberstand,
+uebersteht Neustarts und wird erst nach erfolgreichem EEPROM-Schreiben wirksam.
+Auch ein Rueckbau auf eine fruehere Geberart verlangt eine neue Pruefung.
+Kalibrierung, Trimmton und Baudratenaenderungen allein heben die Freigabe nicht auf.
+Neue, kopierte, uebertragene und konvertierte Modelle sind ebenfalls pruefpflichtig.
+Die Bestaetigung schaltet HF niemals selbst ein.
+Format 15 verwendet fuer den Pruefstand bisher ungenutzte Modell-Headerbits;
+Journalgroesse und Modellkapazitaet bleiben unveraendert.
+
+Fuer Schaltbedingungen bieten Potis virtuelle Positionen: oben unter -33 %,
+Mitte zwischen -33 und +33 %, unten ueber +33 %. Eine Hysterese von
+5 Prozentpunkten fuehrt erst bei -28 bzw. +28 % zurueck zur Mitte.
+Sechsstufen-Bedingungen bleiben beim Poti inaktiv, auch negierte.
+Individuelle Schwellen lassen sich weiterhin mit logischen Schaltern bilden.
 
 === Optionale Eingabehilfe
 

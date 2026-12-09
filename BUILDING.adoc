@@ -213,9 +213,9 @@ Error codes: `1` unavailable/inactive slot, `2` PUT, `3` DATA, `4` COMMIT,
 == Model storage recovery and converter
 
 Before enabling RF, the main firmware checks the model directory and both banks
-of all eight model slots. The main firmware requires exactly the current format 14
+of all eight model slots. The main firmware requires exactly the current format 15
 in every valid model record, including inactive slots and older journal banks.
-The shared converter can read native model formats 6 through 14.
+The shared converter can read native model formats 6 through 15.
 Any different format version, unrecoverable model data, a missing required module or an
 unfinished conversion/reset blocks normal operation and all model writes.
 The LCD shows the reason and, when available, the stored/required versions:
@@ -251,12 +251,12 @@ with matching HEX/ELF/resource-report files. These are not operating firmware.
 * Back up the *external EEPROM*, not only internal flash.
 * Flash the converter matching the transmitter through <<dfu-update,ROM DFU>>.
 * Start normally (hold both front power buttons for 3 s on i6S). Inspect source
-  versions, target format 14 and model count. Release the controls, then confirm
+  versions, target format 15 and model count. Release the controls, then confirm
   with OK (i6X) or the left rear button (i6S); Cancel/right rear cancels.
 * Keep power stable until conversion and read-back verification finish.
 * Switch off, enter ROM DFU again and flash the matching normal firmware.
 
-The converter upgrades native CoreTX model formats 6/7/8/9/10/11/12/13 to 14, preserves model
+The converter upgrades native CoreTX model formats 6/7/8/9/10/11/12/13/14 to 15, preserves model
 names, receiver settings and active-model selection, and resumes interrupted
 conversion using the journal and migration marker. It does not import Flysky
 factory/EdgeTX EEPROMs, repair arbitrary corrupt data or downgrade future formats.
@@ -308,6 +308,51 @@ follow the same profile-specific controls. The internal RF hardware is simulated
 the external CRSF output can optionally connect to real hardware through Web Serial.
 Stick centering preferences are saved separately per profile; control positions
 intentionally start neutral.
+
+=== Transmitter modifications and extensions
+
+*Transmitter modifications / extensions* configures SA-SD and VRA/VRB as
+potentiometers, potentiometers with center detents or two-/three-/six-position
+switches, or disables them. Additional analog inputs are VRC-VRF on i6X and
+VRC-VRG on i6S. Enabled controls appear on the virtual transmitter.
+Digital extensions respect board pins, paired inputs for three-position switches
+and pins reserved for the external RF module.
+
+*Apply modification* uses the native input configuration and simulated EEPROM.
+RF must be off and menus and model drafts must be closed. The model and existing
+calibration values remain unchanged; calibration is still available in the
+transmitter menu. LCD changes, EEPROM imports and restarts also update the browser
+controls. *Discard changes / reload* discards only unapplied modifications.
+Imported staged EEPROM data still requires separate explicit confirmation before
+replacing the saved browser data.
+
+In both sender firmware and simulator, model sources follow the physical control:
+changing SA to a potentiometer immediately provides continuous values without
+reselecting its source; changing VRA to a three-position switch provides
+-100/0/+100%. This also applies to direct mixer sources and numeric logical-switch
+comparisons, without rewriting stored models. Disabled or unavailable controls
+remain inactive.
+
+Changing a control type or enabling/disabling auxiliary or digital inputs requires
+every model to be reviewed individually. A persistent warning is shown when an
+unreviewed model is selected. RF stays off, while channel evaluation, channel
+displays and editing remain available. After checking all inputs, mixers and switch
+conditions, confirm *Model setup -> Model review -> Yes* on the transmitter.
+The Web model editor provides the equivalent explicit checkbox and confirmation;
+*Open model review* below the channel outputs opens it directly.
+Approval applies only to that model and input-configuration revision, survives
+restarts, and becomes effective only after a successful EEPROM write. Reverting
+to an earlier control type still requires another review. Calibration, trim-beep
+and baudrate changes alone do not invalidate approval. New, copied, transferred
+and converted models also require review. Confirmation never turns RF on.
+Format 15 stores the review revision in previously unused model-header bits;
+the journal size and model capacity are unchanged.
+
+For switch conditions, potentiometers provide virtual positions: up below -33%,
+middle between -33% and +33%, down above +33%. Five percentage points of hysteresis
+require returning to -28% or +28% before entering the middle again.
+Six-position conditions remain inactive for potentiometers, including inverted
+conditions. Use logical switches for custom thresholds.
 
 === Optional input assistance
 

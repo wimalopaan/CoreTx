@@ -12,7 +12,7 @@ namespace input_storage {
 
 inline constexpr std::uint16_t base_address = 14784;
 inline constexpr std::size_t record_size = 128;
-inline constexpr std::uint8_t format_version = 6;
+inline constexpr std::uint8_t format_version = 7;
 inline constexpr std::uint32_t magic = 0x31504E49; // Little-endian "INP1".
 using Record = std::array<std::uint8_t, record_size>;
 static_assert((base_address >= 14720) && ((base_address + (2 * record_size)) <= 16384));
@@ -47,6 +47,7 @@ struct Decoded {
     writer.field(setup.bluetooth_baud);
     writer.field(setup.bluetooth_virtual);
     writer.field(static_cast<std::uint8_t>(setup.external_module_inverted));
+    writer.word(setup.hardware_revision);
     coretx::storage::detail::Writer checksum{std::span{bytes}.last(4)};
     checksum.word(coretx::storage::crc32(std::span{bytes}.first(record_size - 4)));
     return bytes;
@@ -106,6 +107,8 @@ struct Decoded {
             return decoded;
         decoded.setup.external_module_inverted = inverted != 0;
     }
+    if (version >= 7)
+        reader.word(decoded.setup.hardware_revision);
     if ((version < 5) &&
         std::any_of(decoded.setup.modes.begin(), decoded.setup.modes.end(),
                     [](const auto mode) { return mode > InputMode::six_position; }))
@@ -164,6 +167,24 @@ class InputStorage : public SettingsStorage<Memory, input_storage::Codec> {
     constexpr explicit InputStorage(const bool sb_three_position = false) noexcept
         : Base(InputSetup{sb_three_position}) {}
     [[nodiscard]] constexpr const InputSetup &setup() const noexcept { return Base::value(); }
+    [[nodiscard]] constexpr bool recover(const std::uint32_t revision) noexcept {
+        auto setup = Base::value();
+        setup.hardware_revision = revision;
+        return revision != 0 && Base::recover(setup);
+    }
+    [[nodiscard]] constexpr bool save(InputSetup setup) noexcept {
+        if (!Base::writable())
+            return false;
+        setup.hardware_revision = Base::value().hardware_revision;
+        if (!same_input_hardware(setup, Base::value())) {
+            if (setup.hardware_revision == (unchecked_hardware_revision - 1U)) {
+                Base::reject();
+                return false;
+            }
+            ++setup.hardware_revision;
+        }
+        return Base::save(setup);
+    }
     [[nodiscard]] constexpr const char *message() const noexcept {
         namespace tr = coretx::ui::tr;
         switch (Base::status()) {

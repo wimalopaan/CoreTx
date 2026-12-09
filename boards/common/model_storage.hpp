@@ -38,6 +38,7 @@ template <typename Memory> class ModelStorage {
         active_ = target_ = copy_target_ = 0;
         bank_ = directory_bank_ = 0;
         directory_generation_ = 0;
+        greatest_hardware_revision_ = 0;
         entries_.fill({});
         message_ = coretx::ui::tr::models_loading;
         make_diagnostic_model(data_.model);
@@ -51,6 +52,9 @@ template <typename Memory> class ModelStorage {
     [[nodiscard]] constexpr const models::Data &data() const noexcept { return data_; }
     [[nodiscard]] constexpr const auto &entries() const noexcept { return entries_; }
     [[nodiscard]] constexpr std::size_t active() const noexcept { return active_; }
+    [[nodiscard]] constexpr std::uint32_t next_hardware_revision() const noexcept {
+        return greatest_hardware_revision_ + 1U;
+    }
     [[nodiscard]] constexpr bool loaded() const noexcept { return loaded_; }
     [[nodiscard]] constexpr bool editable() const noexcept { return loaded_ && writable_; }
     [[nodiscard]] constexpr bool can_initialize() const noexcept { return resettable_; }
@@ -82,6 +86,7 @@ template <typename Memory> class ModelStorage {
         if (!resettable_ || busy())
             return false;
         models::four_channel_model(data_.model);
+        data_.hardware_revision = models::review_required;
         data_.radio = {transmitter_, {}, RadioOutput::off, afhds2a::ChannelMode::extended16};
         data_.baud_index = static_cast<std::uint8_t>(crsf_default_baudrate_index);
         models::default_name(data_.name, 0);
@@ -138,7 +143,8 @@ template <typename Memory> class ModelStorage {
         return available() ? &record_ : nullptr;
     }
     // The caller must enforce RF-off and explicit sender-side confirmation.
-    constexpr bool import_active(const models::Record &record) noexcept {
+    constexpr bool import_active(const models::Record &record,
+                                 const bool preserve_review = false) noexcept {
         if (!available() || (record[4] != models::format_version) ||
             (record[5] >= models::count))
             return false;
@@ -154,6 +160,15 @@ template <typename Memory> class ModelStorage {
         scratch_.radio = data_.radio;
         scratch_.radio.output = RadioOutput::off;
         scratch_.baud_index = data_.baud_index;
+        scratch_.hardware_revision =
+            preserve_review ? data_.hardware_revision : models::review_required;
+        return begin_save(active_, true, true);
+    }
+    constexpr bool confirm_review(const std::uint32_t revision) noexcept {
+        if (!available() || (revision == models::review_required))
+            return false;
+        scratch_ = data_;
+        scratch_.hardware_revision = revision;
         return begin_save(active_, true, true);
     }
     constexpr bool select(const std::size_t index) noexcept {
@@ -204,6 +219,7 @@ template <typename Memory> class ModelStorage {
             scratch_.baud_index = 1;
         }
         models::default_name(scratch_.name, index);
+        scratch_.hardware_revision = models::review_required;
         return begin_save(index, true, true);
     }
     constexpr bool rename(const std::size_t index, const models::Name &name) noexcept {
@@ -455,6 +471,7 @@ template <typename Memory> class ModelStorage {
                 return false;
             }
             if (stage_ == Stage::copy) {
+                scratch_.hardware_revision = models::review_required;
                 models::default_name(scratch_.name, copy_target_);
                 return begin_save(copy_target_, true, true);
             }
@@ -472,6 +489,7 @@ template <typename Memory> class ModelStorage {
                 finish(coretx::ui::tr::models_error, false);
                 return false;
             }
+            observe_hardware_revision();
             info.bank = bank_;
             entries_[target_] = info;
             if (switch_after_) {
@@ -621,6 +639,8 @@ template <typename Memory> class ModelStorage {
     constexpr bool scan_record() noexcept {
         models::Info info{};
         const auto status = models::decode(record_, target_, transmitter_, scratch_, info);
+        if (status == 1)
+            observe_hardware_revision();
         if (status == 3) {
             detected_version_ = record_[4];
             if constexpr (features::storage_converter) {
@@ -720,6 +740,12 @@ template <typename Memory> class ModelStorage {
     afhds2a::TxId transmitter_{};
     const char *message_{coretx::ui::tr::models_loading};
     std::uint32_t directory_generation_{};
+    constexpr void observe_hardware_revision() noexcept {
+        if (scratch_.hardware_revision != models::review_required)
+            greatest_hardware_revision_ =
+                std::max(greatest_hardware_revision_, scratch_.hardware_revision);
+    }
+    std::uint32_t greatest_hardware_revision_{};
     std::size_t active_{}, target_{}, copy_target_{};
     std::size_t reset_index_{};
     std::uint8_t bank_{}, directory_bank_{};

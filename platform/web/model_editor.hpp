@@ -104,6 +104,7 @@ inline ui::detail::SwitchChoices model_switch_choices(const firmware::Diagnostic
 
 class ModelEditor {
   public:
+    [[nodiscard]] bool active() const noexcept { return active_; }
     void reset() {
         active_ = false;
         error_.clear();
@@ -125,6 +126,19 @@ class ModelEditor {
         active_ = true;
         changed();
         service(app);
+        return 0;
+    }
+
+    template <typename App>
+    int confirm_review(App &app, const std::uint32_t token, const std::uint32_t stamp) {
+        error_.clear();
+        common(app);
+        if (active_ || token != token_ || stamp != stamp_)
+            return fail(translate("Modell oder Geberkonfiguration wurde geaendert.",
+                                  "The model or input configuration changed."));
+        if (const auto error = app.confirm_model_review())
+            return fail(localize_error(error));
+        advance_token();
         return 0;
     }
 
@@ -422,12 +436,14 @@ class ModelEditor {
                 condition.set_position(SwitchPosition::down);
             return ui::detail::condition_available(condition, choices);
         };
-        const auto source_available = [&](const Source &source) {
+        const auto source_available = [&](const Source &stored) {
+            const auto source =
+                resolve_source(stored, diagnostics.analog_mask(), diagnostics.switch_mask());
             if (source.kind == SourceKind::analog)
                 return (diagnostics.analog_mask() & (1U << source.index)) != 0;
             if (source.kind == SourceKind::switch_position) {
                 if (source.index < switch_count)
-                    return (choices.switches & (1U << source.index)) != 0;
+                    return (diagnostics.switch_mask() & (1U << source.index)) != 0;
                 return multiswitch_index(source.index) &&
                        (choices.multiswitch & (1U << (source.index - multiswitch_switch_base))) !=
                            0;
@@ -559,8 +575,8 @@ class ModelEditor {
                     : section == 1 ? ui::Page::mixes
                                    : ui::Page::outputs);
         const auto choices = editor_detail::model_switch_choices(diagnostics, model);
-        editor.set_sources(diagnostics.analog_mask(), choices.switches, choices.six_position,
-                           choices.multiswitch, choices.middle);
+        editor.set_sources(diagnostics.analog_mask(), diagnostics.switch_mask(),
+                           choices.six_position, choices.multiswitch, choices.middle);
         editor.set_switch_names(firmware::switch_names);
         (void)editor.select_field(model, static_cast<std::size_t>(row),
                                   static_cast<std::uint8_t>(column));
@@ -606,20 +622,8 @@ class ModelEditor {
                 ui::detail::condition_options(field, choices, condition_count,
                                               &firmware::switch_names, false);
             } else if (column == 1) {
-                field.value = (inverted ? -1 : 1) * (index + 1);
-                for (std::size_t i = 0; i < analog_count + switch_count; ++i) {
-                    const auto choices = editor_detail::model_switch_choices(diagnostics, model);
-                    if (i < analog_count ? (diagnostics.analog_mask() & (1U << i)) == 0
-                                         : (choices.switches & (1U << (i - analog_count))) == 0)
-                        continue;
-                    const Source source{
-                        i < analog_count ? SourceKind::analog : SourceKind::switch_position,
-                        static_cast<std::uint8_t>(i < analog_count ? i : i - analog_count)};
-                    const auto label = ui::detail::source_name(source, &firmware::switch_names);
-                    const auto value = static_cast<std::int64_t>(i + 1);
-                    field.options.push_back({value, label});
-                    field.options.push_back({-value, "-" + label});
-                }
+                ui::detail::comparison_options(field, index, inverted, diagnostics.analog_mask(),
+                                               diagnostics.switch_mask(), &firmware::switch_names);
             } else
                 return {};
         } else if (column == 3) {
@@ -704,6 +708,8 @@ class ModelEditor {
                 ",\"conflict\":" + std::to_string(conflict(app)) +
                 ",\"saving\":" + std::to_string(app.models().busy()) +
                 ",\"ready\":" + std::to_string(app.model_editor_ready()) +
+                ",\"reviewRequired\":" + std::to_string(app.model_review_required()) +
+                ",\"reviewReady\":" + std::to_string(!active_ && app.model_review_ready()) +
                 ",\"loaded\":" + std::to_string(loaded) +
                 ",\"slot\":" + std::to_string(app.models().active() + 1) +
                 ",\"output\":" + std::to_string(static_cast<int>(app.output())) + ",\"name\":";

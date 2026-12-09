@@ -85,6 +85,7 @@ constexpr bool assigned_targets() {
         !coretx::validate(model))
         return false;
     coretx::Controls controls{};
+    controls.active_analogs = 0;
     controls.active_switches = 1;
     controls.switches[0] = coretx::SwitchPosition::down;
     coretx::LogicalFrame frame{};

@@ -20,6 +20,8 @@ static_assert((34 + 2 + (max_input_lines * coretx::storage::detail::packed_model
                (max_mix_lines + 3) / 4) <= (record_size - 4));
 using Record = std::array<std::uint8_t, record_size>;
 using Name = std::array<char, 12>;
+inline constexpr std::uint32_t review_required = unchecked_hardware_revision;
+static_assert(crsf_baudrates.size() <= 8);
 
 struct EmptyModel {};
 inline constexpr EmptyModel empty_model{};
@@ -33,6 +35,7 @@ struct Data {
     RadioSettings radio{};
     Name name{'M', 'o', 'd', 'e', 'l', ' ', '0', '1'};
     std::uint8_t baud_index{static_cast<std::uint8_t>(crsf_default_baudrate_index)};
+    std::uint32_t hardware_revision{};
 };
 
 struct Info {
@@ -73,7 +76,7 @@ constexpr bool valid_data(const Data &data, const afhds2a::TxId transmitter) noe
     if (!coretx::validate(data.model) || (data.radio.transmitter != transmitter) ||
         !afhds2a::valid_id(transmitter.value) || (data.radio.output > RadioOutput::external) ||
         (data.radio.channel_mode > afhds2a::ChannelMode::extended16) ||
-        (data.baud_index >= crsf_baudrates.size()) ||
+        (data.baud_index >= crsf_baudrates.size()) || (data.hardware_revision > review_required) ||
         ((data.radio.receiver.value != 0) && !afhds2a::valid_id(data.radio.receiver.value)) ||
         (data.name[0] == 0) || (data.name.back() != 0))
         return false;
@@ -121,13 +124,17 @@ constexpr bool encode(const Data &data, const std::size_t index, const bool pres
     out.word(magic);
     out.field(format_version);
     out.field(static_cast<std::uint8_t>(index));
-    out.field(present);
-    out.field(data.baud_index);
+    // Review revisions use the spare bits of four bounded header fields.
+    const auto revision = data.hardware_revision;
+    out.field(static_cast<std::uint8_t>(((revision & 0x7FU) << 1) | (present ? 1U : 0U)));
+    out.field(static_cast<std::uint8_t>(((revision >> 7 & 0x1FU) << 3) | data.baud_index));
     out.word(generation);
     out.word(data.radio.transmitter.value);
     out.word(data.radio.receiver.value);
-    out.field(data.radio.output);
-    out.field(data.radio.channel_mode);
+    out.field(static_cast<std::uint8_t>(((revision >> 12 & 0x3FU) << 2) |
+                                        static_cast<unsigned>(data.radio.output)));
+    out.field(static_cast<std::uint8_t>(((revision >> 18 & 0x7FU) << 1) |
+                                        static_cast<unsigned>(data.radio.channel_mode)));
     for (const auto ch : data.name)
         out.field(static_cast<std::uint8_t>(ch));
     if (!coretx::storage::detail::transfer_model_counts(out, data.model) ||
@@ -174,13 +181,33 @@ constexpr int decode(const Record &record, const std::size_t index, const afhds2
     const auto source_format = Historical ? version : format_version;
     if (slot != index)
         return 2;
-    in.field(info.present);
+    std::uint8_t present{};
+    in.field(present);
     in.field(data.baud_index);
+    data.hardware_revision = source_format >= 15
+                                 ? (static_cast<std::uint32_t>(present >> 1) |
+                                    (static_cast<std::uint32_t>(data.baud_index >> 3) << 7))
+                                 : review_required;
+    if (source_format >= 15) {
+        present &= 1U;
+        data.baud_index &= 7U;
+    } else if (present > 1)
+        return 2;
+    info.present = present != 0;
     in.word(info.generation);
     in.word(data.radio.transmitter.value);
     in.word(data.radio.receiver.value);
-    in.field(data.radio.output);
-    in.field(data.radio.channel_mode);
+    std::uint8_t output{}, channel_mode{};
+    in.field(output);
+    in.field(channel_mode);
+    if (source_format >= 15) {
+        data.hardware_revision |= (static_cast<std::uint32_t>(output >> 2) << 12) |
+                                  (static_cast<std::uint32_t>(channel_mode >> 1) << 18);
+        output &= 3U;
+        channel_mode &= 1U;
+    }
+    data.radio.output = static_cast<RadioOutput>(output);
+    data.radio.channel_mode = static_cast<afhds2a::ChannelMode>(channel_mode);
     for (auto &ch : data.name)
         ch = static_cast<char>(in.byte());
     if (!coretx::storage::detail::transfer_model_counts(in, data.model) ||
@@ -194,9 +221,10 @@ constexpr int decode(const Record &record, const std::size_t index, const afhds2
         !coretx::storage::detail::transfer_multiswitch_controls(in, data.model) ||
         !models::transfer_curves(in, data.model, source_format >= 8) ||
         !coretx::storage::detail::transfer_tank(in, data.model, source_format >= 9,
-                                                source_format >= 10) ||
-        !std::all_of(record.begin() + static_cast<std::ptrdiff_t>(in.position), record.end() - 4,
-                     [](auto b) { return b == 0xFF; }))
+                                                source_format >= 10))
+        return 2;
+    if (!in.good || !std::all_of(record.begin() + static_cast<std::ptrdiff_t>(in.position),
+                                 record.end() - 4, [](auto b) { return b == 0xFF; }))
         return 2;
     if (coretx::validate(data.model).code == ErrorCode::tank_unavailable)
         return 4;

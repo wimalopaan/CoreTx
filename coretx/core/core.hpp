@@ -18,6 +18,9 @@ namespace coretx {
 
 inline constexpr std::int16_t resolution = 1024;
 inline constexpr std::size_t analog_count = 22;
+inline constexpr std::size_t auxiliary_count = 11;
+inline constexpr std::array<std::size_t, auxiliary_count> auxiliary_analog_indices{
+    6, 7, 8, 9, 4, 5, 10, 11, 12, 13, 14};
 inline constexpr std::uint32_t all_analogs = (std::uint32_t{1} << analog_count) - 1U;
 inline constexpr std::size_t trim_count = 4;
 inline constexpr std::size_t physical_switch_count = 16;
@@ -82,6 +85,44 @@ struct Source {
     std::uint8_t index{};
     bool inverted{};
 };
+
+// Stored analog/switch IDs keep their physical binding after an input-mode change.
+[[nodiscard]] constexpr Source resolve_source(Source source, const std::uint32_t analogs,
+                                              const std::uint32_t switches) noexcept {
+    if (source.kind == SourceKind::analog && source.index < analog_count &&
+        (analogs & (1U << source.index)) == 0) {
+        for (std::size_t i = 0; i < auxiliary_count; ++i)
+            if (source.index == auxiliary_analog_indices[i] && (switches & (1U << i)) != 0) {
+                source.kind = SourceKind::switch_position;
+                source.index = static_cast<std::uint8_t>(i);
+                break;
+            }
+    } else if (source.kind == SourceKind::switch_position && source.index < auxiliary_count &&
+               (switches & (1U << source.index)) == 0 &&
+               (analogs & (1U << auxiliary_analog_indices[source.index])) != 0) {
+        source.index = static_cast<std::uint8_t>(auxiliary_analog_indices[source.index]);
+        source.kind = SourceKind::analog;
+    }
+    return source;
+}
+
+[[nodiscard]] constexpr Source comparison_source(const std::size_t index) noexcept {
+    return {index < analog_count ? SourceKind::analog : SourceKind::switch_position,
+            static_cast<std::uint8_t>(index < analog_count ? index : index - analog_count)};
+}
+
+[[nodiscard]] constexpr std::uint8_t comparison_source_index(const Source source) noexcept {
+    return static_cast<std::uint8_t>(source.index +
+                                     (source.kind == SourceKind::analog ? 0 : analog_count));
+}
+
+[[nodiscard]] constexpr std::uint32_t condition_switch_mask(const std::uint32_t analogs,
+                                                            std::uint32_t switches) noexcept {
+    for (std::size_t i = 0; i < auxiliary_count; ++i)
+        if ((analogs & (1U << auxiliary_analog_indices[i])) != 0)
+            switches |= 1U << i;
+    return switches;
+}
 
 enum class SwitchPosition : std::int8_t {
     up = -1,

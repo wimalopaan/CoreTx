@@ -51,6 +51,16 @@ main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr)
 .error { background: #492c32; border-color: #c97b85; color: #ffd1d6; }
 .switches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .switch-control { display: grid; gap: 5px; font-size: .8rem; color: var(--muted); text-align: center; }
+.switches .switch-control { grid-row: span 3; grid-template-rows: subgrid; overflow-wrap: anywhere; }
+.auxiliary-frame { display: grid; place-items: center; height: 76px; min-width: 0; padding: 0 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.auxiliary-frame:focus-within { border-color: var(--accent); }
+.auxiliary-frame input[type="range"] { margin: 0; }
+.model-review-warning { padding: 12px; margin-bottom: 14px; border: 1px solid var(--accent); border-radius: 8px; }
+.model-review-warning p { margin: 0 0 10px; }
+.model-review { margin: 18px 0; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.model-review h3 { margin-top: 0; }
+.model-review-check { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+.model-review-check input { flex: 0 0 16px; width: 16px; height: 16px; margin-top: 3px; }
 .switch-toggle { --lever-position: -17px; position: relative; width: 100%; height: 76px; padding: 0; }
 .switch-toggle[data-position="1"] { --lever-position: 0px; }
 .switch-toggle[data-position="2"] { --lever-position: 17px; }
@@ -58,6 +68,20 @@ main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr)
 .switch-toggle::after { content: ""; position: absolute; left: 50%; top: calc(50% + var(--lever-position) / 2); width: 9px; height: 24px; transform: translate(-50%, -50%); border-radius: 4px; background: linear-gradient(90deg, #596b75, #e6edf0, #7f929d); }
 .switch-lever { position: absolute; z-index: 1; left: 50%; top: calc(50% + var(--lever-position)); width: 23px; height: 23px; transform: translate(-50%, -50%); border: 2px solid #93a5ae; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #f3f7f9, #9cafb8 55%, #526977); box-shadow: 0 2px 4px #0008; }
 .digital-switches { display: contents; }
+.extension-controls { margin-top: 16px; }
+.hardware-panel { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+.hardware-panel > summary { font-weight: 650; }
+.hardware-panel .hint { max-width: 65ch; line-height: 1.65; }
+.hardware-panel form { margin-top: 20px; }
+.hardware-panel h3 { margin: 24px 0 12px; font-size: .95rem; }
+.hardware-options { display: grid; gap: 12px; padding: 14px; border-radius: 8px; background: var(--bg); }
+.hardware-options label { align-items: flex-start; font-size: .9rem; }
+.hardware-options input { flex-shrink: 0; margin: 3px 0 0; }
+.hardware-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 16px 20px; margin-top: 14px; }
+.hardware-grid label { display: flex; flex-direction: column; min-width: 0; gap: 7px; font-size: .9rem; font-weight: 600; }
+.hardware-grid select { width: 100%; min-width: 0; font-size: .9rem; font-weight: 400; }
+.hardware-panel .storage-actions { gap: 12px; margin-top: 24px; }
+.hardware-panel .storage-actions button { flex: 1 1 15rem; }
 .lcd-section { margin: 20px 0; text-align: center; }
 .lcd-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: center; }
 .lcd-controls.has-trims { grid-template-columns: auto minmax(0, 1fr) auto; }

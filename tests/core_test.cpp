@@ -423,6 +423,7 @@ constexpr bool logical_validation_and_latches() {
     if ((run().frame.channels[0] != resolution) || (state.latches != 1))
         return false;
     controls.active_switches = 1;
+    controls.active_analogs &= ~(1U << auxiliary_analog_indices[1]);
     line.inverted = true;
     if ((run().frame.logical.available != 0) || (state.latches != 1))
         return false;
@@ -479,6 +480,84 @@ constexpr bool logical_validation_and_latches() {
 
 static_assert(logical_predicates());
 static_assert(logical_validation_and_latches());
+
+constexpr bool physical_source_reconfiguration() {
+    using namespace coretx;
+    for (std::size_t i = 0; i < auxiliary_count; ++i) {
+        const auto axis = auxiliary_analog_indices[i];
+        auto model = direct_model();
+        model.mixes.resize<2>();
+        model.inputs[0].source = {SourceKind::switch_position, static_cast<std::uint8_t>(i)};
+        model.mixes[1].source = model.inputs[0].source;
+        model.mixes[1].destination = 1;
+        model.logical_switches[0].function = LogicalFunction::greater;
+        model.logical_switches[0].a = static_cast<std::uint8_t>(analog_count + i);
+        model.logical_switches[0].threshold = 800;
+        Controls controls{};
+        controls.active_analogs = 1U << axis;
+        controls.active_switches = 0;
+        controls.analogs[axis] = 513;
+        controls.switches[i] = SwitchPosition::down;
+        auto result = evaluate(model, controls);
+        if (!result || result.frame.channels[0] != 513 || result.frame.channels[1] != 513 ||
+            result.frame.logical.available != 1 || result.frame.logical.active != 0)
+            return false;
+        model.inputs[0].source.inverted = true;
+        model.logical_switches[0].inverted_a = true;
+        model.logical_switches[0].function = LogicalFunction::less;
+        model.logical_switches[0].threshold = 0;
+        result = evaluate(model, controls);
+        if (!result || result.frame.channels[0] != -513 || result.frame.logical.active != 1)
+            return false;
+        model.inputs[0].source = {SourceKind::analog, static_cast<std::uint8_t>(axis)};
+        model.mixes[1].source = model.inputs[0].source;
+        model.logical_switches[0].a = static_cast<std::uint8_t>(axis);
+        model.logical_switches[0].inverted_a = false;
+        model.logical_switches[0].function = LogicalFunction::equal;
+        model.logical_switches[0].threshold = resolution;
+        controls.active_analogs = 0;
+        controls.active_switches = 1U << i;
+        result = evaluate(model, controls);
+        if (!result || result.frame.channels[0] != resolution ||
+            result.frame.channels[1] != resolution || result.frame.logical.active != 1)
+            return false;
+        controls.active_switches = 0;
+        result = evaluate(model, controls);
+        if (!result || result.frame.channels[0] != 0 || result.frame.channels[1] != 0 ||
+            result.frame.logical.available != 0)
+            return false;
+    }
+    return true;
+}
+
+constexpr bool pot_condition_availability() {
+    using namespace coretx;
+    auto model = direct_model();
+    model.inputs[0].source.kind = SourceKind::maximum;
+    Controls controls{};
+    controls.active_switches = 0;
+    controls.active_analogs = 1U << auxiliary_analog_indices[0];
+    controls.switches[0] = SwitchPosition::up;
+    model.inputs[0].condition = {true, 0, SwitchPosition::up};
+    if (evaluate(model, controls).frame.channels[0] != resolution)
+        return false;
+    model.inputs[0].condition.set_inverted(true);
+    if (evaluate(model, controls).frame.channels[0] != 0)
+        return false;
+    for (const bool inverted : {false, true}) {
+        model.inputs[0].condition = {true, 0, SwitchPosition::pos6, inverted};
+        model.logical_switches[0].function = LogicalFunction::or_;
+        model.logical_switches[0].position_a = SwitchPosition::pos6;
+        model.logical_switches[0].inverted_a = inverted;
+        const auto result = evaluate(model, controls);
+        if (!result || result.frame.channels[0] != 0 || result.frame.logical.available != 0)
+            return false;
+    }
+    return true;
+}
+
+static_assert(physical_source_reconfiguration());
+static_assert(pot_condition_availability());
 
 constexpr bool multiswitch_switches() {
     using namespace coretx;

@@ -349,6 +349,31 @@ struct TextBridge {
 };
 TextBridge text{};
 
+struct HardwareBridge {
+    coretx::InputSetup observed{};
+    std::array<std::int32_t, 2 + coretx::auxiliary_count + coretx::digital_input_count> buffer{};
+    std::string json{};
+    const char *error{};
+    std::uint32_t token{};
+
+    void refresh() {
+        const auto &setup = app.diagnostics().input_setup();
+        if (token == 0 || observed != setup) {
+            observed = setup;
+            advance();
+        }
+    }
+    void advance() {
+        if (++token == 0)
+            ++token;
+    }
+    int fail(const char *message) {
+        error = message;
+        return -1;
+    }
+};
+HardwareBridge hardware{};
+
 void refresh_text() {
     const auto field = app.text_input();
     auto scalar = field.id == 0 ? app.value_input() : coretx::ui::ValueInput{};
@@ -401,10 +426,113 @@ bool defaults() {
 
 extern "C" {
 int sim_version() { return coretx::firmware_version; }
+const char *sim_hardware_state() {
+    hardware.refresh();
+    const auto &setup = app.diagnostics().input_setup();
+    auto &json = hardware.json;
+    json = "{\"token\":" + std::to_string(hardware.token) +
+           ",\"ready\":" + std::to_string(app.input_setup_ready() && !model_editor.active()) +
+           ",\"extra\":" + std::to_string(setup.extra_analog) +
+           ",\"extended\":" + std::to_string(fw::features::extended_inputs) +
+           ",\"external\":" + std::to_string(setup.external_module) +
+           ",\"swd\":" + std::to_string(fw::board::swd_digital_mask) +
+           ",\"module\":" + std::to_string(fw::board::external_module_digital_mask) + ",\"aux\":[";
+    for (std::size_t i = 0; i < coretx::auxiliary_count; ++i) {
+        if (i != 0)
+            json += ',';
+        json += "{\"name\":";
+        coretx::web::editor_detail::quote(json, coretx::auxiliary_names[i]);
+        json += ",\"mode\":" + std::to_string(static_cast<unsigned>(setup.modes[i])) +
+                ",\"available\":" + std::to_string(i < 6 + fw::extra_adc_count) +
+                ",\"enabled\":" + std::to_string(app.diagnostics().auxiliary_enabled(i)) +
+                ",\"choices\":[";
+        for (unsigned mode = 0; mode <= static_cast<unsigned>(coretx::InputMode::six_position);
+             ++mode) {
+            if (mode != 0)
+                json += ',';
+            json += std::to_string(mode);
+        }
+        if ((fw::features::bluetooth && i >= 6) || setup.modes[i] == coretx::InputMode::bluetooth)
+            json += ",6";
+        json += "]}";
+    }
+    json += "],\"digital\":[";
+    for (std::size_t i = 0; i < coretx::digital_input_count; ++i) {
+        if (i != 0)
+            json += ',';
+        json += "{\"name\":";
+        coretx::web::editor_detail::quote(json, fw::switch_names[coretx::auxiliary_count + i]);
+        json +=
+            ",\"available\":" + std::to_string(i < fw::board::digital_inputs) +
+            ",\"mode\":" + std::to_string(static_cast<unsigned>(setup.digital_mode(i))) +
+            ",\"pair\":" + std::to_string((i == 0 || i == 2) && i + 1 < fw::board::digital_inputs) +
+            "}";
+    }
+    json += "]}";
+    return json.c_str();
+}
+std::int32_t *sim_hardware_buffer() { return hardware.buffer.data(); }
+const char *sim_hardware_error() { return hardware.error != nullptr ? hardware.error : ""; }
+int sim_hardware_apply(const std::uint32_t token, const int length) {
+    hardware.error = nullptr;
+    hardware.refresh();
+    if (token != hardware.token)
+        return hardware.fail(translate("Eingangskonfiguration geaendert. Bitte neu laden.",
+                                       "Input configuration changed. Please reload."));
+    if (!app.input_setup_ready() || model_editor.active())
+        return hardware.fail(translate(
+            "HF ausschalten, Menues und Modell-Entwurf schliessen und Speichern abwarten.",
+            "Turn RF off, close menus and model drafts, and wait for storage."));
+    if (length != static_cast<int>(hardware.buffer.size()))
+        return hardware.fail(coretx::ui::tr::bad_request);
+    const auto &values = hardware.buffer;
+    auto setup = app.diagnostics().input_setup();
+    const auto original = setup;
+    if (values[0] < 0 || values[0] > 1 || values[1] < 0 || values[1] > 1 ||
+        (!fw::features::extended_inputs && values[0] != static_cast<int>(setup.extra_analog)))
+        return hardware.fail(coretx::ui::tr::bad_request);
+    setup.extra_analog = values[0] != 0;
+    setup.external_module = values[1] != 0;
+    for (std::size_t i = 0; i < coretx::auxiliary_count; ++i) {
+        const auto mode = values[2 + i];
+        if (mode < 0 || mode > static_cast<int>(coretx::InputMode::bluetooth) ||
+            (i >= 6 + fw::extra_adc_count && mode != static_cast<int>(setup.modes[i])) ||
+            (mode == static_cast<int>(coretx::InputMode::bluetooth) &&
+             (!fw::features::bluetooth || i < 6) && mode != static_cast<int>(setup.modes[i])))
+            return hardware.fail(coretx::ui::tr::bad_request);
+        setup.modes[i] = static_cast<coretx::InputMode>(mode);
+    }
+    for (std::size_t i = 0; i < coretx::digital_input_count; ++i) {
+        const auto mode = values[2 + coretx::auxiliary_count + i];
+        if (mode < 0 || mode > static_cast<int>(coretx::DigitalInputMode::three_position) ||
+            ((!fw::features::extended_inputs || i >= fw::board::digital_inputs ||
+              (setup.external_module && fw::board::external_module_input(i))) &&
+             mode != static_cast<int>(original.digital_mode(i))))
+            return hardware.fail(coretx::ui::tr::bad_request);
+        setup.set_digital_mode(i, static_cast<coretx::DigitalInputMode>(mode));
+    }
+    if (const auto error = app.apply_input_setup(setup))
+        return hardware.fail(error);
+    hardware.refresh();
+    return 0;
+}
+int sim_set_auxiliary(const int index, const int raw) {
+    if (index < 0 || index >= static_cast<int>(6 + fw::extra_adc_count) || raw < 0 || raw > 4095)
+        return hardware.fail(coretx::ui::tr::bad_request);
+    const auto i = static_cast<std::size_t>(index);
+    io.adc[i < 4   ? fw::switch_indices[i]
+           : i < 6 ? fw::analog_indices[i]
+                   : fw::battery_index + 1 + i - 6] = static_cast<std::uint16_t>(raw);
+    return 0;
+}
 const char *sim_editor_state() { return model_editor.state(app); }
 const char *sim_editor_snapshot() { return model_editor.snapshot(app); }
 const char *sim_editor_error() { return model_editor.error(); }
 int sim_editor_begin() { return model_editor.begin(app); }
+int sim_model_review() { return app.model_review_required() ? 1 : 0; }
+int sim_editor_review(const std::uint32_t token, const std::uint32_t stamp) {
+    return model_editor.confirm_review(app, token, stamp);
+}
 int sim_editor_set(const std::uint32_t token, const int section, const int row, const int field,
                    const double value) {
     return model_editor.set(app, token, section, row, field, value);
@@ -427,6 +555,8 @@ int sim_template_load(const std::uint32_t token, const std::uint32_t stamp, cons
 
 void sim_init() {
     model_editor.reset();
+    hardware.advance();
+    hardware.error = nullptr;
     io.serial_baud = 0;
     External::power_off();
     io.adc.fill(2048);

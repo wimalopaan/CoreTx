@@ -192,16 +192,8 @@ template <typename Store>
                 ui::detail::condition_options(field, available, condition_count, &switch_names,
                                               false);
             } else if (selected_ == 1) {
-                field.value = (inverted ? -1 : 1) * (index + 1);
-                for (std::size_t i = 0; i < analog_count + switch_count; ++i) {
-                    const Source source{
-                        i < analog_count ? SourceKind::analog : SourceKind::switch_position,
-                        static_cast<std::uint8_t>(i < analog_count ? i : i - analog_count)};
-                    const auto label = ui::detail::source_name(source, &switch_names);
-                    const auto value = static_cast<std::int64_t>(i + 1);
-                    field.options.push_back({value, label});
-                    field.options.push_back({-value, "-" + label});
-                }
+                ui::detail::comparison_options(field, index, inverted, diagnostics.analog_mask(),
+                                               diagnostics.switch_mask(), &switch_names);
             } else
                 return {};
         } else if (selected_ == 3) {
@@ -351,14 +343,15 @@ inline const char *Menu::prepare_value(const std::int64_t value, Store &store,
                     line.position_b = condition.position();
                     line.inverted_b = condition.inverted();
                 }
-            } else
-                change_logical(static_cast<int>(value - field.value),
-                               menu_detail::switch_choices(diagnostics));
+            } else if (selected_ == 1) {
+                logical_draft_.inverted_a = value < 0;
+                logical_draft_.a = static_cast<std::uint8_t>((value < 0 ? -value : value) - 1);
+            }
         } else if (selected_ == 4)
             logical_draft_.inverted = value != 0;
         else
             change_logical(static_cast<int>(value - field.value),
-                           menu_detail::switch_choices(diagnostics));
+                           menu_detail::switch_choices(diagnostics), diagnostics);
     } else
         draft_value_ = static_cast<int>(value);
     return nullptr;
@@ -382,10 +375,38 @@ template <typename Board, typename Input>
 }
 
 template <typename Board, typename Input>
+[[nodiscard]] inline bool Application<Board, Input>::input_setup_ready() const noexcept
+    requires(features::web_input_help)
+{
+    return transfer_ready(storage_.models.active()) && storage_.input.writable() &&
+           !model_transfer_active();
+}
+
+template <typename Board, typename Input>
+inline const char *Application<Board, Input>::apply_input_setup(const InputSetup &setup) noexcept
+    requires(features::web_input_help)
+{
+    if (output_ != RadioOutput::off)
+        return coretx::ui::tr::menu_rf_off;
+    if (!input_setup_ready() || !valid_input_setup(setup))
+        return coretx::ui::tr::bad_request;
+    if (!storage_.input.save(setup))
+        return storage_.input.message() != nullptr ? storage_.input.message()
+                                                   : coretx::ui::tr::bad_request;
+    if (!diagnostics_.set_input_setup(storage_.input.setup()))
+        return coretx::ui::tr::bad_request;
+    apply_inputs();
+    drawn_at_ = Board::now_us() - redraw_interval;
+    return state_ == ApplicationState::running ? nullptr
+           : radio_message_ != nullptr         ? radio_message_
+                                               : coretx::ui::tr::bad_request;
+}
+
+template <typename Board, typename Input>
 inline bool Application<Board, Input>::import_editor_model(const models::Record &record) noexcept
     requires(features::web_input_help)
 {
-    if (!model_editor_ready() || !storage_.models.import_active(record))
+    if (!model_editor_ready() || !storage_.models.import_active(record, true))
         return false;
     menu_ = {};
     drawn_at_ = Board::now_us() - redraw_interval;

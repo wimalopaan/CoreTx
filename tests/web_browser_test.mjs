@@ -519,6 +519,135 @@ try {
     }), "The UI bootstrap also bypasses stale JavaScript");
   }
   for (const profile of ["i6x", "i6s"]) {
+    const hardwareContext = await browser.newContext();
+    const hardwarePage = await hardwareContext.newPage();
+    hardwarePage.on("pageerror", error => errors.push(error.message));
+    hardwarePage.on("dialog", dialog => dialog.accept());
+    await hardwarePage.goto(url);
+    await hardwarePage.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+    if (profile !== "i6x") {
+      await hardwarePage.locator("#profile").selectOption(profile);
+      await hardwarePage.waitForFunction(() => document.querySelector("#lcd").classList.contains("touch"));
+    }
+    await hardwarePage.locator("#model-view").selectOption("both");
+    await hardwarePage.locator("#model-edit").click();
+    await hardwarePage.locator("#model-field-0-0-0").selectOption({ label: "SA" });
+    await hardwarePage.locator("#model-field-0-1-0").selectOption({ label: "VRA" });
+    await hardwarePage.locator("#model-apply").click();
+    await hardwarePage.locator("#model-view").selectOption("sender");
+    await hardwarePage.locator("#hardware-panel summary").click();
+    await hardwarePage.waitForFunction(() => !document.querySelector("#hardware-fields").disabled);
+    for (const width of [1440, 1024, 390]) {
+      await hardwarePage.setViewportSize({ width, height: 900 });
+      const layout = await hardwarePage.locator("#hardware-panel").evaluate(panel => {
+        const selects = [...panel.querySelectorAll("select")].map(select => select.getBoundingClientRect());
+        const available = panel.querySelector("#hardware-fields").clientWidth;
+        return {
+          overflow: panel.scrollWidth > panel.clientWidth,
+          wideFields: selects.every(rect => rect.width >= Math.min(285, available) - 1),
+          sameRow: selects[0].top === selects[1].top,
+          checkboxes: [...panel.querySelectorAll('input[type="checkbox"]')]
+            .every(input => input.getBoundingClientRect().width === 16),
+        };
+      });
+      assert.equal(layout.overflow, false, `${profile}: hardware form fits at ${width}px`);
+      assert.equal(layout.wideFields, true, `${profile}: hardware choices remain readable at ${width}px`);
+      assert.equal(layout.sameRow, width === 1440, `${profile}: hardware columns adapt at ${width}px`);
+      assert.equal(layout.checkboxes, true, `${profile}: hardware checkboxes do not shrink`);
+    }
+    await hardwarePage.setViewportSize({ width: 1280, height: 720 });
+    await hardwarePage.locator("#hardware-aux-0").selectOption("1");
+    await hardwarePage.locator("#hardware-aux-2").selectOption("5");
+    await hardwarePage.locator("#hardware-aux-4").selectOption("4");
+    await hardwarePage.locator("#hardware-aux-5").selectOption("0");
+    await hardwarePage.locator("#hardware-extra").check();
+    assert.equal(await hardwarePage.locator("#hardware-aux-10").isDisabled(), profile === "i6x");
+    await hardwarePage.locator("#hardware-aux-6").selectOption("1");
+    await hardwarePage.locator("#hardware-external").uncheck();
+    await hardwarePage.locator("#hardware-digital-0").selectOption("2");
+    assert.equal(await hardwarePage.locator("#hardware-digital-1").inputValue(), "0");
+    assert.equal(await hardwarePage.locator("#hardware-digital-1").isDisabled(), true);
+    assert.equal(await hardwarePage.getByRole("button", { name: "Schalter SA", exact: true }).count(), 1,
+      "Pending modifications do not change the virtual transmitter");
+    await hardwarePage.locator("#hardware-apply").click();
+    const sa = hardwarePage.getByRole("slider", { name: "SA Drehpoti", exact: true });
+    await sa.waitFor();
+    assert.equal(await hardwarePage.getByRole("button", { name: "Schalter SA", exact: true }).count(), 0);
+    assert.equal(await hardwarePage.getByRole("slider", { name: "SC 6-Stufen-Schalter", exact: true }).count(), 1);
+    assert.equal(await hardwarePage.getByRole("button", { name: "Schalter VRA", exact: true }).count(), 1);
+    assert.equal(await hardwarePage.locator("#pots .pot-label").count(), 0);
+    await hardwarePage.getByRole("slider", { name: "VRC Drehpoti", exact: true }).waitFor();
+    for (const width of [1280, 390]) {
+      await hardwarePage.setViewportSize({ width, height: 900 });
+      const faces = await hardwarePage.locator("#switches").evaluate(controls => {
+        const pot = controls.querySelector(".pot-knob").closest(".auxiliary-frame");
+        const toggle = controls.querySelector(".switch-toggle");
+        const six = controls.querySelector('input[type="range"]').closest(".auxiliary-frame");
+        const knob = pot.querySelector(".pot-knob").getBoundingClientRect();
+        return {
+          aligned: [pot, six].every(face =>
+            Math.abs(face.getBoundingClientRect().top - toggle.getBoundingClientRect().top) < 1 &&
+            face.getBoundingClientRect().height === toggle.getBoundingClientRect().height),
+          centered: Math.abs(knob.y + knob.height / 2 -
+            (pot.getBoundingClientRect().y + pot.getBoundingClientRect().height / 2)) < 1,
+          framed: Number.parseFloat(getComputedStyle(pot).borderTopWidth) > 0,
+        };
+      });
+      assert.deepEqual(faces, { aligned: true, centered: true, framed: true },
+        `${profile}: converted pots share the switch frames at ${width}px`);
+    }
+    await hardwarePage.setViewportSize({ width: 1280, height: 720 });
+    await sa.focus();
+    await sa.press("End");
+    assert.equal(await sa.getAttribute("aria-valuenow"), "4095");
+    await hardwarePage.waitForFunction(() =>
+      Number.parseInt(document.querySelector(".channel-value").textContent) === 100);
+    await sa.press("Home");
+    assert.equal(await sa.getAttribute("aria-valuenow"), "0");
+    await hardwarePage.waitForFunction(() =>
+      Number.parseInt(document.querySelector(".channel-value").textContent) === -100);
+    await hardwarePage.getByRole("button", { name: "Schalter VRA", exact: true }).click();
+    await hardwarePage.waitForFunction(() =>
+      Number.parseInt(document.querySelectorAll(".channel-value")[1].textContent) === 100);
+    await hardwarePage.waitForFunction(() => document.querySelector("#storage-status").textContent === "Browser-Stand gesichert");
+    await hardwarePage.locator("#model-review-warning").waitFor();
+    await hardwarePage.locator("#model-review-open").click();
+    await hardwarePage.waitForFunction(() =>
+      document.querySelector("#model-field-0-0-0 option:checked")?.textContent === "SA" &&
+      document.querySelector("#model-field-0-1-0 option:checked")?.textContent === "VRA");
+    assert.equal(await hardwarePage.locator("#model-field-0-0-0 option:checked").textContent(), "SA");
+    assert.equal(await hardwarePage.locator("#model-field-0-1-0 option:checked").textContent(), "VRA");
+    const reviewCheck = hardwarePage.locator("#model-review-check");
+    const reviewConfirm = hardwarePage.locator("#model-review-confirm");
+    assert.equal(await reviewConfirm.isDisabled(), true);
+    await reviewCheck.check();
+    await hardwarePage.locator("#model-edit").click();
+    assert.equal(await reviewCheck.isChecked(), false, "Opening a draft clears the review checkbox");
+    assert.equal(await reviewConfirm.isDisabled(), true);
+    await hardwarePage.locator("#model-discard").click();
+    await reviewCheck.check();
+    await reviewConfirm.click();
+    await hardwarePage.locator("#model-review-warning").waitFor({ state: "hidden" });
+    await hardwarePage.waitForFunction(() =>
+      document.querySelector("#model-review-status").textContent.includes("ist fuer die aktuelle"));
+    await hardwarePage.locator("#model-view").selectOption("sender");
+    await hardwarePage.reload();
+    await hardwarePage.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+    if (profile !== "i6x") await hardwarePage.locator("#profile").selectOption(profile);
+    await hardwarePage.getByRole("slider", { name: "SA Drehpoti", exact: true }).waitFor();
+    assert.equal(await hardwarePage.locator("#model-review-warning").isVisible(), false,
+      "Explicit model review survives browser reload");
+    await hardwarePage.locator("#hardware-panel summary").click();
+    assert.equal(await hardwarePage.locator("#hardware-aux-0").inputValue(), "1",
+      "Transmitter modifications survive browser reload through native EEPROM");
+    await hardwarePage.locator("#hardware-aux-0").selectOption("3");
+    await hardwarePage.locator("#hardware-reload").click();
+    assert.equal(await hardwarePage.locator("#hardware-aux-0").inputValue(), "1",
+      "Discard reads the native configuration instead of maintaining a second setup");
+    await hardwareContext.close();
+  }
+
+  for (const profile of ["i6x", "i6s"]) {
     const languageContext = await browser.newContext({ acceptDownloads: true });
     const translated = await languageContext.newPage();
     translated.on("pageerror", error => errors.push(error.message));

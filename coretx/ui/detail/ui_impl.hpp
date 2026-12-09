@@ -860,7 +860,7 @@ constexpr bool ModelEditor::source_available(const Source &source,
     const auto choices = switch_choices(model);
     return source.kind == SourceKind::analog ? (analog_sources_ & (1U << source.index)) != 0
            : source.kind == SourceKind::switch_position
-               ? (source.index < switch_count ? (choices.switches & (1U << source.index)) != 0
+               ? (source.index < switch_count ? (switch_sources_ & (1U << source.index)) != 0
                   : multiswitch_index(source.index)
                       ? (choices.multiswitch & (1U << (source.index - multiswitch_switch_base))) !=
                             0
@@ -891,7 +891,12 @@ constexpr void ModelEditor::change(Model &model, const int direction, const bool
             set_value(model, raw);
         return;
     }
-    int next = std::clamp(value(model) + direction * step, minimum, maximum);
+    auto current = value(model);
+    if (line_page() && field == 0)
+        current = detail::source_choice(
+            resolve_source(detail::select_source(current, false), analog_sources_, switch_sources_),
+            page_ == Page::mixes);
+    int next = std::clamp(current + direction * step, minimum, maximum);
     if (line_page() && (field == 0)) {
         for (;;) {
             const auto source = detail::select_source(next, false);
@@ -908,6 +913,9 @@ constexpr void ModelEditor::change(Model &model, const int direction, const bool
 constexpr detail::SwitchChoices ModelEditor::switch_choices(const Model &model) const noexcept {
     detail::SwitchChoices choices{switch_sources_, six_position_sources_, three_position_sources_,
                                   multiswitch_sources_, 0};
+    const auto virtual_switches = condition_switch_mask(analog_sources_, 0) & ~switch_sources_;
+    choices.switches |= virtual_switches;
+    choices.middle |= virtual_switches;
     for (std::size_t i = 0; i < logical_switch_count; ++i)
         if (model.logical_switches[i].function != LogicalFunction::disabled)
             choices.logical |= static_cast<std::uint8_t>(1U << i);
@@ -1505,7 +1513,9 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
             }
             const auto destination =
                 input ? model.inputs[line].destination : model.mixes[line].destination;
-            const auto source = input ? model.inputs[line].source : model.mixes[line].source;
+            const auto source =
+                resolve_source(input ? model.inputs[line].source : model.mixes[line].source,
+                               analog_sources_, switch_sources_);
             detail::indexed_label(display, 6, y, input ? "I" : "CH", destination, ink);
             detail::draw_source(display, 31, y, source, ink, switch_names_);
             const auto condition =

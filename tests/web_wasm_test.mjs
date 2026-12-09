@@ -184,6 +184,161 @@ for (const directory of process.argv.slice(2)) {
     new Int32Array(module.HEAPU8.buffer, module._sim_template_buffer(), words.length).set(words);
     return module._sim_template_load(state.token, state.stamp, words.length);
   };
+  const hardware = () => JSON.parse(module.UTF8ToString(module._sim_hardware_state()));
+  const hardwareValues = state => [state.extra, state.external,
+    ...state.aux.map(input => input.mode), ...state.digital.map(input => input.mode)];
+  const applyHardware = (values, token = hardware().token) => {
+    new Int32Array(module.HEAPU8.buffer, module._sim_hardware_buffer(), values.length).set(values);
+    return module._sim_hardware_apply(token, values.length);
+  };
+  reset();
+  const initialHardware = hardware();
+  const originalInputs = hardwareValues(initialHardware);
+  const originalModel = templateWords();
+  assert.equal(initialHardware.aux.filter(input => input.available).length, profile === "i6x" ? 10 : 11);
+  assert.equal(initialHardware.digital.filter(input => input.available).length, profile === "i6x" ? 2 : 5);
+  const modifiedInputs = originalInputs.slice();
+  modifiedInputs[0] = 1;
+  modifiedInputs[1] = 0;
+  modifiedInputs[2] = 1; // SA as potentiometer.
+  modifiedInputs[3] = 2; // SB with center detent.
+  modifiedInputs[4] = 5; // SC as six-position switch.
+  modifiedInputs[6] = 3; // VRA as two-position switch.
+  modifiedInputs[7] = 0; // VRB removed.
+  modifiedInputs[8] = 1; // Additional VRC potentiometer.
+  modifiedInputs[13] = 2; // First two GPIOs form one three-position switch.
+  assert.equal(applyHardware(modifiedInputs), 0, module.UTF8ToString(module._sim_hardware_error()));
+  step(50);
+  assert.deepEqual(hardwareValues(hardware()), modifiedInputs);
+  assert.deepEqual(templateWords(), originalModel, "Transmitter modifications do not alter model data");
+  assert.equal(module._sim_model_review(), 1, "A hardware change requires explicit model review");
+  assert.equal(module._sim_status() & 4, 4, "Unreviewed models still evaluate their channels");
+  const review = editorState();
+  assert.equal(review.reviewRequired, 1);
+  assert.equal(review.reviewReady, 1);
+  assert.equal(module._sim_editor_review(review.token + 1, review.stamp), -1);
+  assert.equal(module._sim_editor_review(review.token, review.stamp + 1), -1);
+  assert.equal(module._sim_editor_begin(), 0);
+  const draftReview = editorState();
+  assert.equal(module._sim_editor_review(draftReview.token, draftReview.stamp), -1,
+    "An open model draft cannot be approved");
+  assert.equal(module._sim_editor_discard(draftReview.token), 0);
+  const currentReview = editorState();
+  assert.equal(module._sim_editor_review(currentReview.token, currentReview.stamp), 0);
+  assert.equal(module._sim_model_review(), 1, "Approval waits for durable journal completion");
+  step(50);
+  assert.equal(module._sim_model_review(), 0);
+  assert.equal(module._sim_output(), 0, "Approval does not turn RF on");
+  module._sim_init();
+  step(50);
+  assert.equal(module._sim_model_review(), 0, "Model approval survives restart");
+  assert.equal(applyHardware(modifiedInputs), 0);
+  step(50);
+  assert.equal(module._sim_model_review(), 0, "Unchanged hardware preserves approval");
+  assert.equal(applyHardware(originalInputs), 0);
+  step(50);
+  assert.equal(module._sim_model_review(), 1, "Restoring an earlier hardware type still requires review");
+  assert.equal(applyHardware(modifiedInputs), 0);
+  step(50);
+  assert.equal(module._sim_editor_review(currentReview.token, currentReview.stamp), -1,
+    "A previous confirmation cannot approve later hardware changes");
+  assert.equal(module._sim_digital_inputs() & 15, 2, "A three-position extension consumes its paired GPIO");
+  const beforeRejection = module.HEAPU8.slice(address, address + 16384);
+  const invalidHardware = modifiedInputs.slice();
+  invalidHardware[14] = 1;
+  assert.equal(applyHardware(invalidHardware), -1, "An occupied paired digital input is rejected");
+  invalidHardware[14] = 0;
+  invalidHardware[2] = 99;
+  assert.equal(applyHardware(invalidHardware), -1);
+  assert.equal(applyHardware(originalInputs, initialHardware.token), -1, "Stale configuration callbacks are rejected");
+  assert.equal(module._sim_hardware_apply(hardware().token, 0), -1);
+  assert.equal(module._sim_set_auxiliary(0, -1), -1);
+  assert.equal(module._sim_set_auxiliary(0, 4096), -1);
+  assert.deepEqual(module.HEAPU8.slice(address, address + 16384), beforeRejection,
+    "Rejected modifications never write EEPROM");
+  if (profile === "i6x") {
+    invalidHardware.splice(0, invalidHardware.length, ...modifiedInputs);
+    invalidHardware[12] = 1;
+    assert.equal(applyHardware(invalidHardware), -1, "VRG is unavailable on i6X");
+  } else {
+    invalidHardware.splice(0, invalidHardware.length, ...modifiedInputs);
+    invalidHardware[1] = 1;
+    invalidHardware[15] = 1;
+    assert.equal(applyHardware(invalidHardware), -1, "The external module reserves its digital pins");
+  }
+  assert.equal(module._sim_editor_begin(), 0);
+  assert.equal(applyHardware(originalInputs), -1, "Open model drafts block transmitter modifications");
+  assert.equal(module._sim_editor_discard(editorState().token), 0);
+  const potentiometerModel = structuredClone(basicTemplate);
+  potentiometerModel.inputs[0].source.name = "SA";
+  assert.equal(loadWords(encodeModelTemplate(potentiometerModel, profile)), 0);
+  assert.equal(module._sim_editor_apply(editorState().token), 0);
+  step(50);
+  assert.equal(module._sim_set_auxiliary(0, 0), 0);
+  step();
+  assert.equal(module.HEAP16[module._sim_channels() / 2], -1024);
+  assert.equal(module._sim_set_auxiliary(0, 4095), 0);
+  step();
+  assert.equal(module.HEAP16[module._sim_channels() / 2], 1024, "SA uses the real analog pipeline");
+  module._sim_init();
+  step(50);
+  assert.deepEqual(hardwareValues(hardware()), modifiedInputs, "Input modifications survive EEPROM restart");
+  reset();
+  const aliasModel = structuredClone(basicTemplate);
+  aliasModel.inputs[0].source = { kind: "switch", name: "SA", inverted: false };
+  aliasModel.inputs[1].source.name = "VRA";
+  aliasModel.mixers[2].source = { kind: "switch", name: "SA", inverted: true };
+  aliasModel.logical_switches[0].function = "greater";
+  aliasModel.logical_switches[0].a = "switch:SA";
+  aliasModel.logical_switches[0].threshold_percent = 50;
+  aliasModel.logical_switches[1].function = "equal";
+  aliasModel.logical_switches[1].a = "VRA";
+  aliasModel.logical_switches[1].threshold_percent = 100;
+  const aliasWords = encodeModelTemplate(aliasModel, profile);
+  assert.equal(loadWords(aliasWords), 0);
+  assert.equal(module._sim_editor_apply(editorState().token), 0);
+  step(50);
+  const aliasSetup = hardwareValues(hardware());
+  aliasSetup[2] = 1;
+  aliasSetup[6] = 4;
+  assert.equal(applyHardware(aliasSetup), 0);
+  step(50);
+  assert.deepEqual(templateWords(), aliasWords, "A hardware type change never rewrites model sources");
+  const aliasSnapshot = editorSnapshot();
+  for (const [row, name] of [[0, "SA"], [1, "VRA"]]) {
+    const field = aliasSnapshot.sections[0].rows[row].fields[0];
+    assert.deepEqual(field.options.filter(([, label]) => label === name), [[field.value, name]],
+      `${name}: exactly one active physical source, preserving its stored ID`);
+  }
+  for (const [row, name] of [[0, "SA"], [1, "VRA"]]) {
+    const field = aliasSnapshot.sections[3].rows[row].fields[1];
+    assert.deepEqual(field.options.filter(([, label]) => label === name), [[field.value, name]],
+      `${name}: comparison sources follow the physical control too`);
+  }
+  assert.equal(module._sim_editor_begin(), 0);
+  assert.equal(editorSet(0, 0, 0, aliasSnapshot.sections[0].rows[0].fields[0].value), 0);
+  assert.equal(module._sim_editor_apply(editorState().token), 0);
+  assert.deepEqual(templateWords(), aliasWords, "Confirming an aliased source preserves its representation");
+  for (const [raw, analog, switched] of [
+    [0, -1024, -1024], [1024, -512, -1024], [2048, 1, 0],
+    [3072, 513, 1024], [4095, 1024, 1024],
+  ]) {
+    assert.equal(module._sim_set_auxiliary(0, raw), 0);
+    assert.equal(module._sim_set_auxiliary(4, raw), 0);
+    step();
+    assert.deepEqual(Array.from(module.HEAP16.slice(module._sim_channels() / 2,
+      module._sim_channels() / 2 + 3)), [analog, switched, -analog],
+    "Existing inputs and direct mixers follow the new type without reselection");
+  }
+  assert.equal(module._sim_set_auxiliary(0, 2700), 0);
+  step();
+  assert.equal(editorState().logicalActive & 1, 0,
+    "Numeric comparisons read the continuous pot, not its virtual switch position");
+  module._sim_init();
+  step(50);
+  assert.deepEqual(templateWords(), aliasWords, "Aliased model sources also survive EEPROM reload");
+  const reloadedField = editorSnapshot().sections[0].rows[0].fields[0];
+  assert.ok(reloadedField.options.some(([value, name]) => value === reloadedField.value && name === "SA"));
   reset();
   assert.deepEqual(templateWords(), encodeModelTemplate(basicTemplate, profile),
     "Repository template describes the complete native factory model");
@@ -359,6 +514,7 @@ for (const directory of process.argv.slice(2)) {
   assert.equal(submitValue(1), 0);
   step(50);
   assert.equal(module._sim_output(), 1);
+  assert.equal(applyHardware(hardwareValues(hardware())), -1, "RF ON blocks transmitter modifications");
   assert.equal(loadWords(encodeModelTemplate(basicTemplate, profile)), -1,
     "RF also blocks replacement of an existing draft by a complete template");
   assert.equal(editorSet(0, 0, 1, 25), -1, "Enabling RF locks an already open draft");
@@ -475,6 +631,7 @@ for (const directory of process.argv.slice(2)) {
   assert.equal(submitValue(1), 0);
   step(50);
   assert.equal(scalar(), 1, "Input settings commit through the input storage command");
+  assert.equal(hardware().extra, 1, "LCD changes are reflected in the hardware configuration API");
   press(2); // Input mode.
   assert.equal(module._sim_input_kind(), 3);
   assert.ok(options().some(([, label]) => label === "Pot"));
@@ -553,6 +710,7 @@ for (const directory of process.argv.slice(2)) {
   step(200);
   assert.equal(module._sim_status() & 7, 7,
     `Old EEPROM converts in the simulator: ${module.UTF8ToString(module._sim_error())}`);
-  assert.equal(module.HEAPU8[record + recordSize + 4], 14, "Converted model is format 14");
+  assert.equal(module.HEAPU8[record + recordSize + 4], 15, "Converted model is format 15");
+  assert.equal(module._sim_model_review(), 1, "Converted models require explicit review");
   console.log(`${profile}: WASM application, controls, LCD and native EEPROM passed`);
 }

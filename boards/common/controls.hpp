@@ -127,8 +127,13 @@ class Diagnostics {
                         (mode <= InputMode::six_position)
                     ? decode_input_switch(auxiliary_samples_[i], mode, input_setup_.calibration[i])
                     : SwitchPosition::middle;
-            if (!setup_frozen_ || ((i != 4) && (i != 5)))
-                debounce(i, position, now);
+            if (!setup_frozen_ || ((i != 4) && (i != 5))) {
+                if (is_pot(mode) || mode == InputMode::bluetooth) {
+                    if (!switches_initialized_)
+                        raw_.switches[i] = SwitchPosition::middle;
+                } else
+                    debounce(i, position, now);
+            }
             if (auxiliary_enabled(i) && (mode == InputMode::pot_detent) &&
                 (phase_ == CalibrationPhase::idle) && calibrated_) {
                 const auto value =
@@ -388,6 +393,9 @@ class Diagnostics {
         output_valid_ = false;
     }
     [[nodiscard]] constexpr const InputSetup &input_setup() const noexcept { return input_setup_; }
+    constexpr void set_hardware_revision(const std::uint32_t revision) noexcept {
+        input_setup_.hardware_revision = revision;
+    }
     constexpr void set_trim_beep(const bool enabled) noexcept { input_setup_.trim_beep = enabled; }
     [[nodiscard]] constexpr bool set_bluetooth(const bool enabled,
                                                const std::uint8_t baud) noexcept {
@@ -446,7 +454,9 @@ class Diagnostics {
         return result;
     }
     [[nodiscard]] constexpr bool three_position(const std::size_t index) const noexcept {
-        return index < auxiliary_count ? input_setup_.modes[index] == InputMode::three_position
+        return index < auxiliary_count ? (input_setup_.modes[index] == InputMode::three_position ||
+                                          is_pot(input_setup_.modes[index]) ||
+                                          input_setup_.modes[index] == InputMode::bluetooth)
                : index < physical_switch_count
                    ? input_setup_.digital_mode(index - auxiliary_count) ==
                          DigitalInputMode::three_position
@@ -620,6 +630,13 @@ class Diagnostics {
                     controls.analogs[source] = bluetooth_analogs_[i];
             }
         }
+        // Reuse switch state for analog conditions without changing the source-type masks.
+        for (std::size_t i = 0; i < auxiliary_count; ++i)
+            if ((controls.active_analogs & (1U << auxiliary_analog_indices[i])) != 0) {
+                raw_.switches[i] = pot_switch_position(
+                    controls.analogs[auxiliary_analog_indices[i]], raw_.switches[i]);
+                controls.switches[i] = raw_.switches[i];
+            }
         for (std::size_t i = 0; i < digital_input_count; ++i)
             if (digital_enabled(i))
                 controls.active_switches |= 1U << (auxiliary_count + i);

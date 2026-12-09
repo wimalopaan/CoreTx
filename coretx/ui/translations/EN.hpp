@@ -2,6 +2,13 @@
 #pragma once
 
 namespace coretx::ui::tr {
+inline constexpr auto model_review = text<21>("Model review");
+inline constexpr auto model_review_blocked = text<32>("Review model! RF blocked");
+inline constexpr auto model_review_question = text<21>("Everything checked?");
+inline constexpr auto model_review_controls = text<21>("Inputs, mixers and");
+inline constexpr auto model_review_conditions = text<21>("switch conditions");
+inline constexpr auto model_review_pending = text<7>("PENDING");
+inline constexpr auto model_review_done = text<7>("OK");
 inline constexpr auto system_info = text<21>("System info");
 inline constexpr auto eeprom_found = text<21>("Found");
 inline constexpr auto status_ok = text<3>("OK");
