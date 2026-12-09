@@ -122,11 +122,7 @@ template <typename Store>
     namespace tr = ui::tr;
     const auto &model = store.data().model;
     if (screen_ == MenuScreen::editor) {
-        if (!details_
-#if CORETX_MODUL_TANKMIX
-            && editor_.page() != ui::Page::tank
-#endif
-        )
+        if (!details_ && (!features::tankmix || editor_.page() != ui::Page::tank))
             return {};
         auto field = editor_.value_input(model);
         if (field.id == 0)
@@ -134,10 +130,8 @@ template <typename Store>
         const auto selected = editor_.selected_field();
         field.label = editor_.page() == ui::Page::inputs  ? menu_detail::input_fields[selected]
                       : editor_.page() == ui::Page::mixes ? menu_detail::mix_fields[selected]
-#if CORETX_MODUL_TANKMIX
-                      : editor_.page() == ui::Page::tank
+                      : features::tankmix && editor_.page() == ui::Page::tank
                           ? menu_detail::tank_fields[editor_.selected_row(model)]
-#endif
                           : menu_detail::output_fields[selected];
         return field;
     }

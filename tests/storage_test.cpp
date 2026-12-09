@@ -478,7 +478,6 @@ constexpr bool curve_storage() {
 }
 static_assert(curve_storage());
 
-#if CORETX_MODUL_TANKMIX
 constexpr bool tank_storage() {
     auto state = fixture();
     state.model.mixes.resize<17>();
@@ -586,8 +585,8 @@ constexpr bool tank_storage() {
     reseal(record);
     return store::decode(record, restored).status.code == store::Error::field;
 }
-static_assert(tank_storage());
-#else
+static_assert(!coretx::firmware::features::tankmix || tank_storage());
+
 constexpr bool tank_unavailable_storage() {
     auto state = fixture();
     state.model.tank.steering_percent = 73;
@@ -596,6 +595,14 @@ constexpr bool tank_unavailable_storage() {
     store::State restored{};
     if (!store::encode(state, 42, record) || !store::decode(record, restored) ||
         (restored.model.tank != state.model.tank))
+        return false;
+    auto requested = state.model.tank;
+    requested.enabled = true;
+    const auto status = coretx::configure_tank(state.model, requested);
+    store::Record unchanged{};
+    if (status.code != coretx::ErrorCode::tank_unavailable ||
+        status.stage != coretx::Stage::model || status.index != 0 ||
+        !store::encode(state, 42, unchanged) || unchanged != record)
         return false;
     const auto length = static_cast<std::size_t>(record[6] | (std::uint16_t{record[7]} << 8));
     const auto extension = store::header_size + length - 5 - (state.model.mixes.size() + 3) / 4;
@@ -609,8 +616,7 @@ constexpr bool tank_unavailable_storage() {
     return (unsupported.status.code == store::Error::module_unavailable) &&
            (selection.status.code == store::Error::module_unavailable);
 }
-static_assert(tank_unavailable_storage());
-#endif
+static_assert(coretx::firmware::features::tankmix || tank_unavailable_storage());
 
 void torn_writes() {
     auto old = fixture();
@@ -728,11 +734,11 @@ void source_formats() {
 int main() {
     CHECK(packed_field_boundaries());
     source_formats();
-#if CORETX_MODUL_TANKMIX
-    CHECK(tank_storage());
-#else
-    CHECK(tank_unavailable_storage());
-#endif
+    if constexpr (coretx::firmware::features::tankmix) {
+        CHECK(tank_storage());
+    } else {
+        CHECK(tank_unavailable_storage());
+    }
     CHECK(curve_storage());
     CHECK(snapshot_extensions());
     CHECK(obsolete_formats_are_rejected());

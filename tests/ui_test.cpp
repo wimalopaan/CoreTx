@@ -1037,7 +1037,6 @@ void curves() {
     check(model.mixes[0].curve == 0, "curve selection can be disabled");
 }
 
-#if CORETX_MODUL_TANKMIX
 void tank_mixer() {
     auto model = coretx::ui::simulator_model();
     auto controls = coretx::ui::simulator_controls();
@@ -1172,7 +1171,27 @@ void tank_mixer() {
           "reactivating third motor preserves its customized curve");
 }
 
-#endif
+void tank_module_disabled() {
+    auto model = coretx::ui::simulator_model();
+    const auto controls = coretx::ui::simulator_controls();
+    coretx::ui::ModelEditor editor{};
+    editor.open(Page::outputs);
+    const auto original = model.outputs[0].minimum_permille;
+    editor.handle(Key::enter, model);
+    editor.handle(Key::right, model);
+    const auto pending = model.outputs[0].minimum_permille;
+    editor.open(Page::tank);
+    check(editor.page() == Page::outputs && editor.editing() && editor.notice() != nullptr &&
+              std::string_view{editor.notice()} ==
+                  coretx::error_message(coretx::ErrorCode::tank_unavailable) &&
+              model.outputs[0].minimum_permille == pending,
+          "unavailable tank page preserves the current page and pending edit");
+    Framebuffer display{};
+    editor.render(model, controls, coretx::evaluate(model, controls), display);
+    editor.handle(Key::back, model);
+    check(!editor.editing() && model.outputs[0].minimum_permille == original,
+          "pending edit remains cancellable after rejecting the tank page");
+}
 } // namespace
 
 int main() {
@@ -1209,8 +1228,9 @@ int main() {
     rendering();
     line_activity_markers();
     curves();
-#if CORETX_MODUL_TANKMIX
-    tank_mixer();
-#endif
+    if constexpr (coretx::firmware::features::tankmix)
+        tank_mixer();
+    else
+        tank_module_disabled();
     return failures == 0 ? 0 : 1;
 }

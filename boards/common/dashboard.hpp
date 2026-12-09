@@ -268,10 +268,10 @@ enum class OverviewSection : std::uint8_t { all, header, channel, footer };
     for (const auto &mix : model.mixes) {
         if (mix.destination != channel)
             continue;
-#if CORETX_MODUL_TANKMIX
-        if (!tank_mix_active(mix.role, frame))
-            continue;
-#endif
+        if constexpr (features::tankmix) {
+            if (!tank_mix_active(mix.role, frame))
+                continue;
+        }
         if (!coretx::detail::matches(mix.condition, controls, frame.logical))
             continue;
         ++active_lines;

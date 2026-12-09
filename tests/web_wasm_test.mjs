@@ -14,6 +14,7 @@ for (const directory of process.argv.slice(2)) {
   const profile = directory.includes("i6s") ? "i6s" : "i6x";
   const cache = await readFile(resolve(directory, "CMakeCache.txt"), "utf8");
   const converterEnabled = /^CORETX_STORAGE_CONVERTER:BOOL=ON$/m.test(cache);
+  const tankmixEnabled = /^CORETX_MODUL_TANKMIX:BOOL=ON$/m.test(cache);
   const english = /^TRANSLATION:STRING=EN$/m.test(cache);
   const { default: create } = await import(pathToFileURL(resolve(directory, `coretx-${profile}${english ? "-en" : ""}.js`)));
   const module = await create();
@@ -243,19 +244,29 @@ for (const directory of process.argv.slice(2)) {
   const tankTemplate = structuredClone(basicTemplate);
   tankTemplate.tank.enabled = true;
   tankTemplate.mixers = tankTemplate.mixers.slice(2);
-  assert.equal(loadWords(encodeModelTemplate(tankTemplate, profile)), 0);
-  assert.equal(editorSnapshot().sections[1].rows.filter(row => row.managed).length, 6,
-    "Native tank module regenerates its six read-only mixer rows");
-  assert.deepEqual(templateWords(), encodeModelTemplate(tankTemplate, profile),
-    "Export serializes tank parameters, not editable copies of managed rows");
-  tankTemplate.tank.third_motor = true;
-  tankTemplate.tank.third_curve = "C2";
-  tankTemplate.mixers = tankTemplate.mixers.filter(line => line.target !== "CH3");
-  tankTemplate.curves[1] = { x: [-80, -10, 60], y: [0, 0, 20, 80, 100] };
-  assert.equal(loadWords(encodeModelTemplate(tankTemplate, profile)), 0);
-  assert.equal(editorSnapshot().sections[1].rows.filter(row => row.managed).length, 7);
-  assert.deepEqual(templateWords(), encodeModelTemplate(tankTemplate, profile),
-    "Third-motor tank templates retain their supplied custom curve instead of initializing defaults");
+  if (tankmixEnabled) {
+    assert.equal(loadWords(encodeModelTemplate(tankTemplate, profile)), 0);
+    assert.equal(editorSnapshot().sections[1].rows.filter(row => row.managed).length, 6,
+      "Native tank module regenerates its six read-only mixer rows");
+    assert.deepEqual(templateWords(), encodeModelTemplate(tankTemplate, profile),
+      "Export serializes tank parameters, not editable copies of managed rows");
+    tankTemplate.tank.third_motor = true;
+    tankTemplate.tank.third_curve = "C2";
+    tankTemplate.mixers = tankTemplate.mixers.filter(line => line.target !== "CH3");
+    tankTemplate.curves[1] = { x: [-80, -10, 60], y: [0, 0, 20, 80, 100] };
+    assert.equal(loadWords(encodeModelTemplate(tankTemplate, profile)), 0);
+    assert.equal(editorSnapshot().sections[1].rows.filter(row => row.managed).length, 7);
+    assert.deepEqual(templateWords(), encodeModelTemplate(tankTemplate, profile),
+      "Third-motor tank templates retain their supplied custom curve instead of initializing defaults");
+  } else {
+    const before = templateWords();
+    const eeprom = module.HEAPU8.slice(address, address + 16384);
+    assert.equal(loadWords(encodeModelTemplate(tankTemplate, profile)), -1);
+    assert.match(module.UTF8ToString(module._sim_editor_error()), /Kettenmischer-Modul.*nicht verfuegbar/);
+    assert.deepEqual(templateWords(), before, "Unavailable tank templates preserve the model");
+    assert.deepEqual(module.HEAPU8.slice(address, address + 16384), eeprom,
+      "Unavailable tank templates never write EEPROM");
+  }
   reset();
   const jetWords = encodeModelTemplate(jetTemplate, profile);
   assert.equal(loadWords(jetWords), 0, module.UTF8ToString(module._sim_editor_error()));

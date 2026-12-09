@@ -61,19 +61,14 @@ inline bool ModelEditor::select_field(const Model &model, const std::size_t sele
 
 inline ValueInput ModelEditor::value_input(const Model &model, const bool include_readonly) const {
     if (dialog_ != Dialog::none || (managed_mix(model) && !include_readonly) ||
-        (page_ != Page::inputs && page_ != Page::mixes && page_ != Page::outputs
-#if CORETX_MODUL_TANKMIX
-         && page_ != Page::tank
-#endif
-         ) ||
+        (page_ != Page::inputs && page_ != Page::mixes && page_ != Page::outputs &&
+         (!firmware::features::tankmix || page_ != Page::tank)) ||
         row_count(model) == 0)
         return {};
     const auto selected = row(model);
     const auto field = selected_field();
-#if CORETX_MODUL_TANKMIX
-    if (page_ == Page::tank && selected == 10)
+    if (firmware::features::tankmix && page_ == Page::tank && selected == 10)
         return {};
-#endif
     ValueInput result{};
     result.id = 0x200000U + (static_cast<std::uint32_t>(page_) << 12) +
                 static_cast<std::uint32_t>(selected) * 16U + field + (editing_ ? 0x10000U : 0U);
@@ -125,9 +120,7 @@ inline ValueInput ModelEditor::value_input(const Model &model, const bool includ
         result.options.push_back({0, "--"});
         for (int i = 1; i <= range.maximum; ++i)
             result.options.push_back({i, "C" + std::to_string(i)});
-    }
-#if CORETX_MODUL_TANKMIX
-    else if (page_ == Page::tank) {
+    } else if (firmware::features::tankmix && page_ == Page::tank) {
         if (selected == 0 || selected == 7 || selected == 8)
             result.kind = InputKind::toggle;
         else if (selected == 5 || selected == 6) {
@@ -137,7 +130,6 @@ inline ValueInput ModelEditor::value_input(const Model &model, const bool includ
             for (int i = range.minimum; i <= range.maximum; ++i)
                 result.options.push_back({i, (selected <= 2 ? "I" : "CH") + std::to_string(i + 1)});
     }
-#endif
     return result;
 }
 

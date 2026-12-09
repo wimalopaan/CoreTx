@@ -949,7 +949,6 @@ void validation_and_overflow() {
     expect(coretx::ErrorCode::arithmetic_overflow, coretx::Stage::mixes, 5);
 }
 
-#if CORETX_MODUL_TANKMIX
 constexpr bool tank_pipeline() {
     using namespace coretx;
     Model model{};
@@ -976,7 +975,7 @@ constexpr bool tank_pipeline() {
     controls.analogs[2] = 123;
     LogicalState state{};
     auto result = evaluate(model, controls, state);
-    if (!result || result.frame.tank_reverse || (result.frame.channels[3] != 500) ||
+    if (!result || tank_reversed(result.frame) || (result.frame.channels[3] != 500) ||
         (result.frame.channels[2] != 300) || (result.frame.channels[5] != -123) ||
         (result.frame.logical.available != 0xFF) || (result.frame.logical.active != 0xFF))
         return false;
@@ -985,7 +984,7 @@ constexpr bool tank_pipeline() {
             return false;
     controls.analogs[0] = -400;
     result = evaluate(model, controls, state);
-    if (!result || !result.frame.tank_reverse || (result.frame.channels[3] != -500) ||
+    if (!result || !tank_reversed(result.frame) || (result.frame.channels[3] != -500) ||
         (result.frame.channels[2] != -300) || (state.latches != 0))
         return false;
     for (std::size_t i = 0; i < model.mixes.size(); ++i)
@@ -995,30 +994,30 @@ constexpr bool tank_pipeline() {
     controls.trims[0] = TrimSteps::constant<127>();
     for (const auto drive : {-31, -30, 0, 30, 31}) {
         controls.analogs[0] = static_cast<std::int16_t>(drive);
-        if (!evaluate(model, controls, state).frame.tank_reverse)
+        if (!tank_reversed(evaluate(model, controls, state).frame))
             return false;
     }
     controls.analogs[0] = 32;
     result = evaluate(model, controls, state);
-    if (!result || result.frame.tank_reverse ||
+    if (!result || tank_reversed(result.frame) ||
         !tank_mix_active(MixRole::tank_forward, result.frame) ||
         tank_mix_active(MixRole::tank_reverse, result.frame))
         return false;
     for (const auto drive : {31, 0, -31}) {
         controls.analogs[0] = static_cast<std::int16_t>(drive);
-        if (evaluate(model, controls, state).frame.tank_reverse)
+        if (tank_reversed(evaluate(model, controls, state).frame))
             return false;
     }
     controls.analogs[0] = -32;
-    if (!evaluate(model, controls, state).frame.tank_reverse)
+    if (!tank_reversed(evaluate(model, controls, state).frame))
         return false;
     controls.analogs[0] = 0;
     LogicalState startup{};
-    if (evaluate(model, controls, startup).frame.tank_reverse)
+    if (tank_reversed(evaluate(model, controls, startup).frame))
         return false;
     // A failed evaluation must not commit direction or logical latch updates.
     controls.analogs[0] = 1025;
-    if (evaluate(model, controls, state) || !state.tank_reverse)
+    if (evaluate(model, controls, state) || !tank_reversed(state))
         return false;
     const auto normal = model;
     auto overflow = model.mixes[6];
@@ -1030,7 +1029,7 @@ constexpr bool tank_pipeline() {
         if (!model.mixes.try_push_back(overflow))
             return false;
     controls.analogs[0] = 400;
-    if (evaluate(model, controls, state) || !state.tank_reverse)
+    if (evaluate(model, controls, state) || !tank_reversed(state))
         return false;
     model = normal;
     controls.analogs[0] = 0;
@@ -1038,7 +1037,7 @@ constexpr bool tank_pipeline() {
     disabled.enabled = false;
     if (!configure_tank(model, disabled) || (model.tank != disabled) || (model.mixes.size() != 1) ||
         (model.mixes[0].destination != 5) || !evaluate(model, controls, state) ||
-        state.tank_reverse)
+        tank_reversed(state))
         return false;
     model.mixes[0].destination = 2;
     if (!validate(model))
@@ -1047,12 +1046,12 @@ constexpr bool tank_pipeline() {
     model.inputs[0].weight_percent = InputWeight::constant<-100>();
     controls.analogs[0] = 400;
     state = {};
-    if (!evaluate(model, controls, state).frame.tank_reverse)
+    if (!tank_reversed(evaluate(model, controls, state).frame))
         return false;
     model.inputs[0].offset_percent = InputOffset::constant<100>();
-    return !evaluate(model, controls, state).frame.tank_reverse;
+    return !tank_reversed(evaluate(model, controls, state).frame);
 }
-static_assert(tank_pipeline());
+static_assert(!coretx::firmware::features::tankmix || tank_pipeline());
 
 constexpr bool tank_reversal_option() {
     using namespace coretx;
@@ -1070,14 +1069,14 @@ constexpr bool tank_reversal_option() {
     if (!tank.reverse_steering || !configure_tank(model, tank))
         return false;
     auto result = evaluate(model, controls, state);
-    if (!result || !result.frame.tank_reverse || (result.frame.channels[0] != -500) ||
+    if (!result || !tank_reversed(result.frame) || (result.frame.channels[0] != -500) ||
         (result.frame.channels[1] != -300))
         return false;
     tank.reverse_steering = false;
     if (!configure_tank(model, tank))
         return false;
     result = evaluate(model, controls, state);
-    if (!result || result.frame.tank_reverse || state.tank_reverse ||
+    if (!result || tank_reversed(result.frame) || tank_reversed(state) ||
         (result.frame.channels[0] != -300) || (result.frame.channels[1] != -500))
         return false;
     controls.analogs[0] = 0;
@@ -1085,13 +1084,13 @@ constexpr bool tank_reversal_option() {
     if (!configure_tank(model, tank))
         return false;
     result = evaluate(model, controls, state);
-    if (!result || result.frame.tank_reverse || (result.frame.channels[0] != 100) ||
+    if (!result || tank_reversed(result.frame) || (result.frame.channels[0] != 100) ||
         (result.frame.channels[1] != -100))
         return false;
     controls.analogs[0] = -400;
-    return evaluate(model, controls, state).frame.tank_reverse;
+    return tank_reversed(evaluate(model, controls, state).frame);
 }
-static_assert(tank_reversal_option());
+static_assert(!coretx::firmware::features::tankmix || tank_reversal_option());
 
 constexpr bool tank_third_motor() {
     using namespace coretx;
@@ -1180,7 +1179,7 @@ constexpr bool tank_third_motor() {
     return (configure_tank(conflict, tank).code == ErrorCode::tank_conflict) &&
            (conflict.mixes.size() == 1) && (conflict.curves[0] == Curve{});
 }
-static_assert(tank_third_motor());
+static_assert(!coretx::firmware::features::tankmix || tank_third_motor());
 
 constexpr bool tank_configuration_validation() {
     using namespace coretx;
@@ -1267,8 +1266,8 @@ constexpr bool tank_configuration_validation() {
     return configure_tank(model, moved) && validate(model) && (model.mixes[0].destination == 14) &&
            (model.mixes[5].destination == 15);
 }
-static_assert(tank_configuration_validation());
-#else
+static_assert(!coretx::firmware::features::tankmix || tank_configuration_validation());
+
 constexpr bool tank_unavailable() {
     coretx::Model model{};
     coretx::Controls controls{};
@@ -1280,22 +1279,21 @@ constexpr bool tank_unavailable() {
     model.mixes[0].role = coretx::MixRole::tank_drive;
     return coretx::evaluate(model, controls).status.code == coretx::ErrorCode::tank_unavailable;
 }
-static_assert(tank_unavailable());
-#endif
+static_assert(coretx::firmware::features::tankmix || tank_unavailable());
 
 } // namespace
 
 int main() {
     CHECK(packed_condition_updates());
     CHECK(packed_condition_validation());
-#if CORETX_MODUL_TANKMIX
-    CHECK(tank_pipeline());
-    CHECK(tank_reversal_option());
-    CHECK(tank_third_motor());
-    CHECK(tank_configuration_validation());
-#else
-    CHECK(tank_unavailable());
-#endif
+    if constexpr (coretx::firmware::features::tankmix) {
+        CHECK(tank_pipeline());
+        CHECK(tank_reversal_option());
+        CHECK(tank_third_motor());
+        CHECK(tank_configuration_validation());
+    } else {
+        CHECK(tank_unavailable());
+    }
     CHECK(curve_interpolation());
     CHECK(line_activity());
     CHECK(curve_pipeline());

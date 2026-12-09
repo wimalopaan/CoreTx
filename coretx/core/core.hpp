@@ -3,6 +3,7 @@
 #pragma once
 
 #include "coretx/core/mix_value.hpp"
+#include "coretx/features.hpp"
 #include "coretx/utility/bounded_value.hpp"
 #include "coretx/utility/fixed_bitset.hpp"
 #include "coretx/utility/fixed_vector.hpp"
@@ -11,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <type_traits>
 
 namespace coretx {
 
@@ -178,9 +180,8 @@ struct LogicalSwitch {
 
 struct LogicalState {
     std::uint8_t latches{};
-#if CORETX_MODUL_TANKMIX
-    bool tank_reverse{};
-#endif
+    [[no_unique_address]]
+    std::conditional_t<firmware::features::tankmix, bool, firmware::DisabledFeature> tank_reverse{};
 };
 
 struct LogicalFrame {
@@ -390,10 +391,16 @@ struct Frame {
     LogicalFrame logical{};
     FixedBitset<max_input_lines> active_input_lines{};
     FixedBitset<max_mix_lines> active_mix_lines{};
-#if CORETX_MODUL_TANKMIX
-    bool tank_reverse{};
-#endif
+    [[no_unique_address]]
+    std::conditional_t<firmware::features::tankmix, bool, firmware::DisabledFeature> tank_reverse{};
 };
+
+template <typename State> [[nodiscard]] constexpr bool tank_reversed(const State &state) noexcept {
+    if constexpr (firmware::features::tankmix)
+        return state.tank_reverse;
+    else
+        return false;
+}
 
 enum class ErrorCode : std::uint8_t {
     none,
@@ -442,11 +449,9 @@ struct Evaluation {
 };
 
 [[nodiscard]] constexpr Status validate(const Model &model) noexcept;
-#if CORETX_MODUL_TANKMIX
 // Atomically replaces only module-owned lines; manual lines on enabled tank outputs conflict.
 [[nodiscard]] constexpr Status configure_tank(Model &model, const TankMixer &tank) noexcept;
 [[nodiscard]] constexpr bool tank_mix_active(MixRole role, const Frame &frame) noexcept;
-#endif
 // Percent coordinates are rounded to resolution units; values outside the endpoints saturate.
 [[nodiscard]] constexpr std::int32_t evaluate_curve(const Curve &curve,
                                                     std::int32_t input) noexcept;

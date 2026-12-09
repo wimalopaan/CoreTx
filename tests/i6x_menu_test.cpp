@@ -260,7 +260,6 @@ bool codec() {
     return !md::encode(data, 7, true, 1, record);
 }
 
-#if CORETX_MODUL_TANKMIX
 bool tank_codec() {
     md::Data data{};
     data.radio = legacy_radio;
@@ -307,7 +306,6 @@ bool tank_codec() {
     data.model.tank.enabled = false;
     return !md::encode(data, 7, true, 11, record);
 }
-#endif
 
 bool obsolete_models_can_be_recreated() {
     md::Data data{};
@@ -1885,7 +1883,6 @@ bool curves_menu_persistence() {
            (reboot.data().model.inputs[0].curve == 4) && (reboot.data().model.mixes[0].curve == 2);
 }
 
-#if CORETX_MODUL_TANKMIX
 bool tank_menu_persistence() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
@@ -2054,7 +2051,7 @@ bool tank_menu_persistence() {
            (disabled.data().model.tank.third_curve == third_curve) &&
            (disabled.data().model.curves[third_curve - 1].y[3] == 1);
 }
-#else
+
 bool tank_module_disabled() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
@@ -2109,7 +2106,6 @@ bool tank_module_disabled() {
     Store reboot{};
     return !boot(reboot) && !reboot.editable() && !reboot.save() && (Test::context.bytes == before);
 }
-#endif
 } // namespace
 
 int main() {
@@ -2124,9 +2120,8 @@ int main() {
     check(model_transfer(), "model transfer validates records and preserves local radio settings");
     check(usb_protocol_parser(), "bounded CRC-checked USB frame parsing");
     check(usb_upload(), "USB upload rejects incomplete, duplicated and corrupt chunks");
-#if CORETX_MODUL_TANKMIX
-    check(tank_codec(), "maximum-size firmware tank settings and module ownership roundtrip");
-#endif
+    if constexpr (fw::features::tankmix)
+        check(tank_codec(), "maximum-size firmware tank settings and module ownership roundtrip");
     check(active_first_loading(), "all model banks are checked before exposing the active model");
     check(background_loading_errors(), "errors in inactive models block startup and all writes");
     check(obsolete_models_can_be_recreated(), "obsolete models rejected, explicit reset allowed");
@@ -2158,10 +2153,9 @@ int main() {
     check(editor_activity_markers(),
           "input/mixer execution markers remain distinct from selection");
     check(curves_menu_persistence(), "curve point editor, X/Y selection, cancellation and reboot");
-#if CORETX_MODUL_TANKMIX
-    check(tank_menu_persistence(), "tank setup, owned read-only mixers, disable and reboot");
-#else
-    check(tank_module_disabled(), "tank-free menu and unsupported-model write protection");
-#endif
+    if constexpr (fw::features::tankmix)
+        check(tank_menu_persistence(), "tank setup, owned read-only mixers, disable and reboot");
+    else
+        check(tank_module_disabled(), "tank-free menu and unsupported-model write protection");
     return failed != 0;
 }

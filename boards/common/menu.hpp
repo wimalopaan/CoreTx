@@ -83,7 +83,6 @@ inline constexpr std::array output_fields{tr::menu_minimum, tr::menu_maximum, tr
                                           tr::menu_reverse};
 inline constexpr std::array actions{tr::menu_new, tr::menu_copy, tr::menu_delete, tr::menu_move_up,
                                     tr::menu_move_down};
-#if CORETX_MODUL_TANKMIX
 inline constexpr std::array tank_fields{
     tr::tank_enabled,     tr::tank_drive,         tr::tank_steering,   tr::tank_left,
     tr::tank_right,       tr::tank_gain,          tr::tank_hysteresis, tr::tank_reversal,
@@ -95,7 +94,6 @@ constexpr const char *tank_label(const MixRole role) noexcept {
            : role == MixRole::tank_third   ? tr::tank_third_line
                                            : tr::tank_reverse;
 }
-#endif
 inline constexpr std::array<std::string_view, 11> logical_functions{
     "--", "A > X", "A < X", "A = X", "A != X", "A >= X", "A <= X", "AND", "OR", "XOR", "SRFF"};
 inline constexpr std::array logical_fields{tr::menu_function, tr::menu_operand_a,
@@ -232,11 +230,9 @@ class Menu {
                 else if (editor_.page() == coretx::ui::Page::curves) {
                     screen_ = MenuScreen::curves;
                     selected_ = editor_.selected_curve();
-#if CORETX_MODUL_TANKMIX
-                } else if (editor_.page() == coretx::ui::Page::tank) {
+                } else if (features::tankmix && (editor_.page() == coretx::ui::Page::tank)) {
                     screen_ = MenuScreen::setup;
                     selected_ = menu_detail::tank_row;
-#endif
                 } else {
                     screen_ = MenuScreen::setup;
                     selected_ = static_cast<std::size_t>(editor_.page()) - 1;
@@ -520,11 +516,8 @@ class Menu {
                 notice_ = store.message();
                 return {};
             }
-            if ((editor_.page() == coretx::ui::Page::curves)
-#if CORETX_MODUL_TANKMIX
-                || (editor_.page() == coretx::ui::Page::tank)
-#endif
-            ) {
+            if ((editor_.page() == coretx::ui::Page::curves) ||
+                (features::tankmix && (editor_.page() == coretx::ui::Page::tank))) {
                 editor_.handle(
                     key == Key::up
                         ? (editor_.editing() ? coretx::ui::Key::right : coretx::ui::Key::up)
@@ -653,14 +646,11 @@ class Menu {
                 selected_ = 0;
                 break;
             case MenuScreen::setup:
-#if CORETX_MODUL_TANKMIX
-                if (selected_ == menu_detail::tank_row) {
+                if (features::tankmix && (selected_ == menu_detail::tank_row)) {
                     editor_.open(coretx::ui::Page::tank);
                     screen_ = MenuScreen::editor;
                     details_ = false;
-                } else
-#endif
-                    if (selected_ == menu_detail::curves_row) {
+                } else if (selected_ == menu_detail::curves_row) {
                     screen_ = MenuScreen::curves;
                     selected_ = 0;
                 } else if (selected_ == menu_detail::trim_row) {
@@ -835,10 +825,10 @@ class Menu {
             coretx::ui::detail::indexed_label(display, 74, 0, "C", editor_.selected_curve(), true);
             display.text(98, 0, editor_.selected_field() == 0 ? "X %" : "Y %");
         }
-#if CORETX_MODUL_TANKMIX
-        if ((screen_ == MenuScreen::editor) && (editor_.page() == coretx::ui::Page::tank))
-            display.small_text(100, 2, diagnostics.evaluation().frame.tank_reverse ? "REV" : "FWD");
-#endif
+        if (features::tankmix && (screen_ == MenuScreen::editor) &&
+            (editor_.page() == coretx::ui::Page::tank))
+            display.small_text(100, 2,
+                               tank_reversed(diagnostics.evaluation().frame) ? "REV" : "FWD");
         display.rectangle(0, 10, 128, 1);
         const auto first =
             selected_ >= menu_detail::visible_rows ? selected_ - menu_detail::visible_rows + 1 : 0;
@@ -936,15 +926,12 @@ class Menu {
                                                 tr::menu_outputs,     tr::menu_radio_config,
                                                 tr::menu_dashboard,   tr::menu_logical,
                                                 tr::menu_multiswitch, tr::menu_crsf_dashboard};
-                    label =
-#if CORETX_MODUL_TANKMIX
-                        i == menu_detail::tank_row ? tr::menu_tank :
-#endif
-                        i == menu_detail::curves_row ? tr::menu_curves
-                        : i == menu_detail::trim_row ? tr::menu_trims
-                        : (i == menu_detail::crsf_dashboard_row) && features::crsf
-                            ? tr::menu_crsf_dashboard
-                            : labels[i];
+                    label = features::tankmix && (i == menu_detail::tank_row) ? tr::menu_tank
+                            : i == menu_detail::curves_row                    ? tr::menu_curves
+                            : i == menu_detail::trim_row                      ? tr::menu_trims
+                            : (i == menu_detail::crsf_dashboard_row) && features::crsf
+                                ? tr::menu_crsf_dashboard
+                                : labels[i];
                 } else if (screen_ == MenuScreen::curves)
                     label = tr::menu_curve;
                 else if (screen_ == MenuScreen::radio)
@@ -1038,9 +1025,8 @@ class Menu {
                 }
             }
         }
-#if CORETX_MODUL_TANKMIX
-        const bool managed =
-            (screen_ == MenuScreen::editor) && editor_.managed_mix(store.data().model);
+        const bool managed = features::tankmix && (screen_ == MenuScreen::editor) &&
+                             editor_.managed_mix(store.data().model);
         if (managed) {
             const auto selected = editor_.selected_row(store.data().model);
             const auto &line = store.data().model.mixes[selected];
@@ -1048,7 +1034,6 @@ class Menu {
             display.small_text(
                 104, 52, diagnostics.evaluation().frame.active_mix_lines[selected] ? "ON" : "OFF");
         } else
-#endif
             display.small_text(0, 52,
                                (screen_ == MenuScreen::model_actions) ||
                                        (screen_ == MenuScreen::delete_model)
@@ -1069,11 +1054,10 @@ class Menu {
                 0, 58,
                 notice != nullptr                   ? notice
                 : store.busy() || !store.editable() ? store.message()
-#if CORETX_MODUL_TANKMIX
-                : managed ? tr::tank_readonly
-                : (screen_ == MenuScreen::editor) && (editor_.page() == coretx::ui::Page::tank)
+                : managed                           ? tr::tank_readonly
+                : features::tankmix && (screen_ == MenuScreen::editor) &&
+                        (editor_.page() == coretx::ui::Page::tank)
                     ? tr::tank_disable_help
-#endif
                 : screen_ == MenuScreen::rename ? tr::menu_name_help
                 : (screen_ == MenuScreen::multiswitch_button) && editing_ && (selected_ == 0)
                     ? tr::menu_name_help
@@ -1303,7 +1287,7 @@ class Menu {
                : screen_ == MenuScreen::radio
                    ? menu_detail::bluetooth_row + (features::bluetooth ? 2U : 0U)
                : screen_ == MenuScreen::models ? models::count
-               : screen_ == MenuScreen::setup  ? menu_detail::curves_row + 1 + CORETX_MODUL_TANKMIX
+               : screen_ == MenuScreen::setup  ? menu_detail::curves_row + 1 + features::tankmix
                : screen_ == MenuScreen::curves ? curve_count
                : screen_ == MenuScreen::trims  ? board::trim_buttons ? (trim_count * 2) : trim_count
                : screen_ == MenuScreen::multiswitch        ? multiswitch_page_count + 1
@@ -1343,10 +1327,9 @@ class Menu {
             return editor_.page() == coretx::ui::Page::inputs   ? tr::menu_inputs
                    : editor_.page() == coretx::ui::Page::mixes  ? tr::menu_mixers
                    : editor_.page() == coretx::ui::Page::curves ? tr::menu_curves
-#if CORETX_MODUL_TANKMIX
-                   : editor_.page() == coretx::ui::Page::tank ? tr::menu_tank
-#endif
-                                                              : tr::menu_outputs;
+                   : features::tankmix && (editor_.page() == coretx::ui::Page::tank)
+                       ? tr::menu_tank
+                       : tr::menu_outputs;
         case MenuScreen::curves:
             return tr::menu_curves;
         case MenuScreen::dashboard_channels:
@@ -1369,8 +1352,7 @@ class Menu {
         namespace tr = coretx::ui::tr;
         using menu_detail::row;
         const auto page = editor_.page();
-#if CORETX_MODUL_TANKMIX
-        if (page == coretx::ui::Page::tank) {
+        if (features::tankmix && (page == coretx::ui::Page::tank)) {
             const auto selected = editor_.selected_row(model);
             const auto first = selected >= menu_detail::visible_rows
                                    ? selected - menu_detail::visible_rows + 1
@@ -1402,7 +1384,6 @@ class Menu {
             }
             return;
         }
-#endif
         if (page == coretx::ui::Page::curves) {
             editor_.render_curve(model, display, menu_detail::list_y, 40);
             return;
@@ -1527,15 +1508,12 @@ class Menu {
                         draw(model.inputs[i]);
                     } else {
                         const auto &line = model.mixes[i];
-#if CORETX_MODUL_TANKMIX
-                        if (line.role != MixRole::manual) {
+                        if (features::tankmix && (line.role != MixRole::manual)) {
                             coretx::ui::detail::indexed_label(display, 6, y, "CH", line.destination,
                                                               ink);
                             display.small_text(30, y + 2, menu_detail::tank_label(line.role), ink);
                             display.small_text(104, y + 2, active ? "ON" : "OFF", ink);
-                        } else
-#endif
-                        {
+                        } else {
                             draw(line);
                             display.text(96, y,
                                          model.mixes[i].multiplex == Multiplex::add        ? "+="

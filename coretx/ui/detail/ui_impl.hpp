@@ -40,11 +40,9 @@ inline constexpr std::array<std::string_view, 9> mix_fields{
 inline constexpr std::uint8_t input_curve_field = 9;
 inline constexpr std::uint8_t mix_curve_field = 8;
 inline constexpr std::array<std::string_view, 2> curve_fields{"X %", "Y %"};
-#if CORETX_MODUL_TANKMIX
 inline constexpr std::array<std::string_view, 11> tank_fields{
     "ENABLED", "DRIVE",     "STEERING",  "LEFT CH", "RIGHT CH", "STEER %",
     "HYST %",  "STEER REV", "3RD MOTOR", "3RD CH",  "3RD CURVE"};
-#endif
 inline constexpr std::array<std::string_view, 4> output_fields{"MIN %", "MAX %", "SUB %",
                                                                "REVERSE"};
 inline constexpr std::array<std::string_view, 3> monitor_fields{"INPUT", "MIX", "OUTPUT"};
@@ -63,7 +61,6 @@ struct ActionResult {
     const char *error{};
 };
 
-#if CORETX_MODUL_TANKMIX
 constexpr const char *tank_error_message(const ErrorCode error) noexcept {
     switch (error) {
     case ErrorCode::tank_conflict:
@@ -112,13 +109,66 @@ constexpr int tank_value(const TankMixer &tank, const std::size_t row) noexcept 
         return tank.third_curve;
     }
 }
-#endif
+
+template <typename Draft>
+constexpr const TankMixer &tank_settings(const Draft &draft, const TankMixer &model,
+                                         const bool editing) noexcept {
+    if constexpr (firmware::features::tankmix) {
+        if (editing)
+            return draft;
+    }
+    return model;
+}
+
+template <typename Draft>
+constexpr void begin_tank_edit(Draft &draft, const TankMixer &model) noexcept {
+    if constexpr (firmware::features::tankmix)
+        draft = model;
+}
+
+template <typename Draft>
+constexpr void set_tank_value(Draft &draft, const std::size_t row, const int value) noexcept {
+    if constexpr (firmware::features::tankmix) {
+        switch (row) {
+        case 0:
+            draft.enabled = value != 0;
+            break;
+        case 1:
+            draft.drive_input = static_cast<std::uint8_t>(value);
+            break;
+        case 2:
+            draft.steering_input = static_cast<std::uint8_t>(value);
+            break;
+        case 3:
+            draft.left_channel = static_cast<std::uint8_t>(value);
+            break;
+        case 4:
+            draft.right_channel = static_cast<std::uint8_t>(value);
+            break;
+        case 5:
+            draft.steering_percent = static_cast<std::uint8_t>(value);
+            break;
+        case 6:
+            draft.hysteresis_percent = static_cast<std::uint8_t>(value);
+            break;
+        case 7:
+            draft.reverse_steering = value != 0;
+            break;
+        case 8:
+            draft.third_motor = value != 0;
+            break;
+        case 9:
+            draft.third_channel = static_cast<std::uint8_t>(value);
+            break;
+        }
+    }
+}
 
 template <typename Line, std::size_t Capacity>
 constexpr ActionResult retarget(FixedVector<Line, Capacity> &lines, const std::size_t selected,
                                 const int destination) noexcept {
     const auto count = lines.size();
-    if constexpr (CORETX_MODUL_TANKMIX && std::is_same_v<Line, MixLine>) {
+    if constexpr (firmware::features::tankmix && std::is_same_v<Line, MixLine>) {
         if (lines[selected].role != MixRole::manual)
             return {selected, "TANK READ ONLY"};
         for (const auto &line : lines)
@@ -148,7 +198,7 @@ template <typename Line, std::size_t Capacity>
 constexpr ActionResult edit_lines(FixedVector<Line, Capacity> &lines, const std::size_t selected,
                                   const LineAction &action) noexcept {
     const auto count = lines.size();
-    if constexpr (CORETX_MODUL_TANKMIX && std::is_same_v<Line, MixLine>) {
+    if constexpr (firmware::features::tankmix && std::is_same_v<Line, MixLine>) {
         if ((count != 0) && (lines[selected].role != MixRole::manual) &&
             (action != LineAction::add))
             return {selected, "TANK READ ONLY"};
@@ -171,7 +221,7 @@ constexpr ActionResult edit_lines(FixedVector<Line, Capacity> &lines, const std:
                 line.trim = TrimSource::none;
             }
             line.destination = count == 0 ? 0 : lines[selected].destination;
-            if constexpr (CORETX_MODUL_TANKMIX && std::is_same_v<Line, MixLine>) {
+            if constexpr (firmware::features::tankmix && std::is_same_v<Line, MixLine>) {
                 if ((count != 0) && (lines[selected].role != MixRole::manual)) {
                     std::size_t destination{};
                     for (; destination < channel_count; ++destination) {
@@ -236,10 +286,8 @@ constexpr int field_count(const Page &page) noexcept {
         return static_cast<int>(monitor_fields.size());
     case Page::curves:
         return static_cast<int>(curve_fields.size());
-#if CORETX_MODUL_TANKMIX
     case Page::tank:
-        return 1;
-#endif
+        return firmware::features::tankmix ? 1 : 0;
     case Page::controls:
         return 0;
     }
@@ -522,10 +570,8 @@ constexpr std::size_t ModelEditor::row_count(const Model &model) const noexcept 
         return fields_[4] == 0 ? input_count : channel_count;
     case Page::curves:
         return 5;
-#if CORETX_MODUL_TANKMIX
     case Page::tank:
-        return detail::tank_fields.size();
-#endif
+        return firmware::features::tankmix ? detail::tank_fields.size() : 0;
     }
     return 0;
 }
@@ -554,10 +600,9 @@ constexpr void ModelEditor::reveal_row(const Model &model) noexcept {
 
 constexpr int ModelEditor::value(const Model &model, const std::uint8_t field) const noexcept {
     const auto selected = row(model);
-#if CORETX_MODUL_TANKMIX
-    if (page_ == Page::tank)
-        return detail::tank_value(editing_ ? tank_draft_ : model.tank, selected);
-#endif
+    if (firmware::features::tankmix && (page_ == Page::tank))
+        return detail::tank_value(detail::tank_settings(tank_draft_, model.tank, editing_),
+                                  selected);
     const int extra = detail::extra_field(page_, field);
     if (extra >= 0) {
         const auto condition = page_ == Page::inputs ? model.inputs[selected].condition
@@ -637,43 +682,10 @@ constexpr void ModelEditor::set_value(Model &model, const int value) noexcept {
         notice_ = "TANK READ ONLY";
         return;
     }
-#if CORETX_MODUL_TANKMIX
-    if (page_ == Page::tank) {
-        switch (selected) {
-        case 0:
-            tank_draft_.enabled = value != 0;
-            break;
-        case 1:
-            tank_draft_.drive_input = static_cast<std::uint8_t>(value);
-            break;
-        case 2:
-            tank_draft_.steering_input = static_cast<std::uint8_t>(value);
-            break;
-        case 3:
-            tank_draft_.left_channel = static_cast<std::uint8_t>(value);
-            break;
-        case 4:
-            tank_draft_.right_channel = static_cast<std::uint8_t>(value);
-            break;
-        case 5:
-            tank_draft_.steering_percent = static_cast<std::uint8_t>(value);
-            break;
-        case 6:
-            tank_draft_.hysteresis_percent = static_cast<std::uint8_t>(value);
-            break;
-        case 7:
-            tank_draft_.reverse_steering = value != 0;
-            break;
-        case 8:
-            tank_draft_.third_motor = value != 0;
-            break;
-        case 9:
-            tank_draft_.third_channel = static_cast<std::uint8_t>(value);
-            break;
-        }
+    if (firmware::features::tankmix && (page_ == Page::tank)) {
+        detail::set_tank_value(tank_draft_, selected, value);
         return;
     }
-#endif
     const auto field = fields_[detail::page_index(page_)];
     const int extra = detail::extra_field(page_, field);
     if (extra >= 0) {
@@ -829,9 +841,7 @@ constexpr ModelEditor::FieldRange ModelEditor::field_range(const Model &model,
             minimum = point == 1 ? -99 : curve.x[point - 2] + 1;
             maximum = point == 3 ? 99 : curve.x[point] - 1;
         }
-    }
-#if CORETX_MODUL_TANKMIX
-    else if (page_ == Page::tank) {
+    } else if (firmware::features::tankmix && (page_ == Page::tank)) {
         const auto selected = row(model);
         maximum = (selected == 0) || (selected == 7) || (selected == 8) ? 1
                   : selected == 9 ? static_cast<int>(channel_count) - 1
@@ -842,7 +852,6 @@ constexpr ModelEditor::FieldRange ModelEditor::field_range(const Model &model,
         minimum = selected == 6 ? 1 : 0;
         step = coarse && (selected >= 5) ? 10 : 1;
     }
-#endif
     return {minimum, maximum, step};
 }
 
@@ -910,15 +919,13 @@ constexpr bool ModelEditor::line_page() const noexcept {
 }
 
 constexpr void ModelEditor::begin_edit(const Model &model) noexcept {
-#if CORETX_MODUL_TANKMIX
-    if ((page_ == Page::tank) && (row(model) == 10)) {
+    if (firmware::features::tankmix && (page_ == Page::tank) && (row(model) == 10)) {
         if (model.tank.third_curve != 0)
             open_curve(static_cast<std::uint8_t>(model.tank.third_curve - 1));
         else
             notice_ = "ENABLE 3RD MOTOR FIRST";
         return;
     }
-#endif
     if (managed_mix(model)) {
         notice_ = "TANK READ ONLY";
         return;
@@ -929,10 +936,8 @@ constexpr void ModelEditor::begin_edit(const Model &model) noexcept {
         notice_ = "INVALID MODEL";
         return;
     }
-#if CORETX_MODUL_TANKMIX
-    if (page_ == Page::tank)
-        tank_draft_ = model.tank;
-#endif
+    if (firmware::features::tankmix && (page_ == Page::tank))
+        detail::begin_tank_edit(tank_draft_, model.tank);
     if ((page_ == Page::curves) && (selected_field() == 0) &&
         ((row(model) == 0) || (row(model) == 4)))
         return;
@@ -946,13 +951,11 @@ constexpr void ModelEditor::begin_edit(const Model &model) noexcept {
 }
 
 constexpr void ModelEditor::cancel_edit(Model &model) noexcept {
-#if CORETX_MODUL_TANKMIX
-    if (page_ == Page::tank) {
+    if (firmware::features::tankmix && (page_ == Page::tank)) {
         editing_ = false;
         notice_ = nullptr;
         return;
     }
-#endif
     set_value(model, saved_value_);
     if (line_page()) {
         auto &condition = page_ == Page::inputs ? model.inputs[row(model)].condition
@@ -963,10 +966,10 @@ constexpr void ModelEditor::cancel_edit(Model &model) noexcept {
 }
 
 constexpr void ModelEditor::commit_edit(Model &model) noexcept {
-#if CORETX_MODUL_TANKMIX
-    if (page_ == Page::tank) {
-        const bool changed = tank_draft_ != model.tank;
-        const auto status = configure_tank(model, tank_draft_);
+    if (firmware::features::tankmix && (page_ == Page::tank)) {
+        const auto &tank = detail::tank_settings(tank_draft_, model.tank, true);
+        const bool changed = tank != model.tank;
+        const auto status = configure_tank(model, tank);
         notice_ = status ? nullptr : detail::tank_error_message(status.code);
         if (!status)
             return;
@@ -974,7 +977,6 @@ constexpr void ModelEditor::commit_edit(Model &model) noexcept {
         editing_ = false;
         return;
     }
-#endif
     if (detail::extra_field(page_, fields_[detail::page_index(page_)]) == 0) {
         const auto selected = row(model);
         const auto next = page_ == Page::inputs
@@ -1352,17 +1354,13 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
     display.rectangle(0, 0, 128, detail::header_height);
     const auto index = detail::page_index(page_);
     const auto field = fields_[index];
-    constexpr std::array<std::string_view, page_count> names{"CONTROLS",
-                                                             "INPUT",
-                                                             "MIXER",
-                                                             "OUTPUT",
-                                                             "MON",
-                                                             "CURVES"
-#if CORETX_MODUL_TANKMIX
-                                                             ,
-                                                             "TANK"
-#endif
-    };
+    constexpr auto names = [] {
+        std::array<std::string_view, page_count> result{"CONTROLS", "INPUT", "MIXER",
+                                                        "OUTPUT",   "MON",   "CURVES"};
+        if constexpr (firmware::features::tankmix)
+            result.back() = "TANK";
+        return result;
+    }();
     display.text(1, 4, names[index], false);
     display.rectangle(detail::header_split - 1, 0, 1, detail::header_height, false);
     constexpr int field_x = detail::header_split + 2;
@@ -1383,11 +1381,10 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
         detail::indexed_label(display, field_x, 4, "C", curve_slot_, false);
         display.text(80, 4, detail::curve_fields[field], false);
         break;
-#if CORETX_MODUL_TANKMIX
     case Page::tank:
-        display.text(field_x, 4, evaluation.frame.tank_reverse ? "REV" : "FWD", false);
+        if constexpr (firmware::features::tankmix)
+            display.text(field_x, 4, tank_reversed(evaluation.frame) ? "REV" : "FWD", false);
         break;
-#endif
     case Page::controls:
         break;
     }
@@ -1451,9 +1448,9 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
         if (!ink) {
             display.rectangle(0, y - 1, 128, detail::row_height);
         }
-#if CORETX_MODUL_TANKMIX
-        if (page_ == Page::tank) {
-            const auto &tank = editing_ && (line == selected) ? tank_draft_ : model.tank;
+        if (firmware::features::tankmix && (page_ == Page::tank)) {
+            const auto &tank =
+                detail::tank_settings(tank_draft_, model.tank, editing_ && (line == selected));
             const int current = detail::tank_value(tank, line);
             display.text(1, y, detail::tank_fields[line], ink);
             if ((line == 0) || (line == 7) || (line == 8))
@@ -1469,9 +1466,7 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
                     display.text(104, y, "---", ink);
             } else
                 display.number(126, y, current, ink);
-        } else
-#endif
-            if (page_ == Page::controls) {
+        } else if (page_ == Page::controls) {
             const auto analogs = control_analog_count();
             detail::control_label(display, y, line, ink, analogs, switch_names_);
             int current{};
@@ -1500,15 +1495,14 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
             const bool active = input ? evaluation.frame.active_input_lines[line]
                                       : evaluation.frame.active_mix_lines[line];
             detail::activity_marker(display, y, active, ink);
-#if CORETX_MODUL_TANKMIX
-            if (!input && (model.mixes[line].role != MixRole::manual)) {
+            if (firmware::features::tankmix && !input &&
+                (model.mixes[line].role != MixRole::manual)) {
                 const auto &mix = model.mixes[line];
                 detail::indexed_label(display, 6, y, "CH", mix.destination, ink);
                 display.small_text(31, y + 2, detail::tank_label(mix.role), ink);
                 display.text(104, y, active ? "ON" : "OFF", ink);
                 continue;
             }
-#endif
             const auto destination =
                 input ? model.inputs[line].destination : model.mixes[line].destination;
             const auto source = input ? model.inputs[line].source : model.mixes[line].source;

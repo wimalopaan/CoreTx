@@ -259,13 +259,13 @@ class ModelEditor {
                                   "Invalid tank mixer settings."));
         Status status{};
         if (candidate.tank.enabled) {
-#if CORETX_MODUL_TANKMIX
-            const auto tank = candidate.tank;
-            candidate.tank = {};
-            status = configure_tank(candidate, tank);
-#else
-            status = {ErrorCode::tank_unavailable, Stage::model, 0};
-#endif
+            if constexpr (firmware::features::tankmix) {
+                const auto tank = candidate.tank;
+                candidate.tank = {};
+                status = configure_tank(candidate, tank);
+            } else {
+                status = {ErrorCode::tank_unavailable, Stage::model, 0};
+            }
         }
         if (status)
             status = validate(candidate);

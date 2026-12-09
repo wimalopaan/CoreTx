@@ -108,7 +108,6 @@ inline constexpr auto menu_curves = text<18>("Kurven");
 inline constexpr auto menu_curve = text<24>("Kurve");
 inline constexpr auto menu_curve_help = text<32>("OK: Edit  Lang OK: X/Y");
 inline constexpr auto models_module_unavailable = text<32>("Modell braucht Kettenmischer");
-#if CORETX_MODUL_TANKMIX
 inline constexpr auto menu_tank = text<18>("Kettenmischer");
 inline constexpr auto tank_enabled = text<18>("Aktiv");
 inline constexpr auto tank_drive = text<18>("Fahrt");
@@ -131,7 +130,6 @@ inline constexpr auto tank_conflict = text<32>("Kanal durch Mischer belegt");
 inline constexpr auto tank_settings_invalid = text<32>("Ungueltige TANK-Einstellungen");
 inline constexpr auto tank_capacity = text<32>("Nicht genug freie Mischerzeilen");
 inline constexpr auto tank_curve_capacity = text<32>("Keine freie unveraenderte Kurve");
-#endif
 inline constexpr auto menu_offset = text<24>("Offset %");
 inline constexpr auto menu_trim = text<24>("Trim");
 inline constexpr auto menu_trims = text<24>("Trims");

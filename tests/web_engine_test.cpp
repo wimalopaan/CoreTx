@@ -147,22 +147,22 @@ void model_editor_roundtrip() {
     require(std::string{sim_editor_state()}.find("\"conflict\":1") != std::string::npos &&
                 sim_editor_apply(editor_token()) != 0 && sim_editor_discard(editor_token()) == 0,
             "Concurrent model changes block draft overwrite until explicitly discarded");
-#if CORETX_MODUL_TANKMIX
-    data.model.mixes.clear();
-    auto tank = data.model.tank;
-    tank.enabled = true;
-    require(static_cast<bool>(coretx::configure_tank(data.model, tank)),
-            "Configure managed tank rows for the editor");
-    require(fw::models::encode(data, 0, true, 0, record), "Encode tank editor fixture");
-    std::copy(record.begin(), record.end(), sim_model_buffer());
-    require(sim_model_import() == 0, "Import tank editor fixture");
-    settle();
-    require(sim_editor_begin() == 0 && sim_editor_set(editor_token(), 1, 0, 1, 25) != 0 &&
-                sim_editor_action(editor_token(), 1, 0, 1) != 0 &&
-                sim_editor_action(editor_token(), 1, 0, 2) != 0 &&
-                sim_editor_discard(editor_token()) == 0,
-            "Managed tank rows cannot be edited, duplicated or deleted");
-#endif
+    if constexpr (fw::features::tankmix) {
+        data.model.mixes.clear();
+        auto tank = data.model.tank;
+        tank.enabled = true;
+        require(static_cast<bool>(coretx::configure_tank(data.model, tank)),
+                "Configure managed tank rows for the editor");
+        require(fw::models::encode(data, 0, true, 0, record), "Encode tank editor fixture");
+        std::copy(record.begin(), record.end(), sim_model_buffer());
+        require(sim_model_import() == 0, "Import tank editor fixture");
+        settle();
+        require(sim_editor_begin() == 0 && sim_editor_set(editor_token(), 1, 0, 1, 25) != 0 &&
+                    sim_editor_action(editor_token(), 1, 0, 1) != 0 &&
+                    sim_editor_action(editor_token(), 1, 0, 2) != 0 &&
+                    sim_editor_discard(editor_token()) == 0,
+                "Managed tank rows cannot be edited, duplicated or deleted");
+    }
     std::copy(original.begin(), original.end(), memory.begin());
     sim_init();
     settle();

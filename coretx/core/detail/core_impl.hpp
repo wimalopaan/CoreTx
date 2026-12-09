@@ -41,7 +41,6 @@ constexpr bool valid_tank(const TankMixer &tank) noexcept {
            (!tank.enabled || !tank.third_motor || (tank.third_curve != 0));
 }
 
-#if CORETX_MODUL_TANKMIX
 constexpr bool tank_channel(const TankMixer &tank, const std::size_t channel) noexcept {
     return (channel == tank.left_channel) || (channel == tank.right_channel) ||
            (tank.third_motor && (channel == tank.third_channel));
@@ -75,7 +74,25 @@ constexpr bool canonical_tank_line(const MixLine &line, const TankMixer &tank) n
            (line.weight_percent == expected.weight_percent) && (line.offset_percent.value() == 0) &&
            (line.curve == expected.curve);
 }
-#endif
+
+template <typename TankFrame, typename State>
+constexpr void update_tank_direction(const TankMixer &tank, TankFrame &frame,
+                                     State &next) noexcept {
+    if constexpr (firmware::features::tankmix) {
+        if (tank.enabled && tank.reverse_steering) {
+            // Direction follows the processed drive input, before independently carried trim.
+            const auto drive = frame.inputs[tank.drive_input];
+            const auto threshold = round_divide(tank.hysteresis_percent * resolution, 100);
+            if (drive > threshold)
+                next.tank_reverse = false;
+            else if (drive < -threshold)
+                next.tank_reverse = true;
+        } else {
+            next.tank_reverse = false;
+        }
+        frame.tank_reverse = next.tank_reverse;
+    }
+}
 
 constexpr bool valid_source(const Source &source, const bool allow_input) noexcept {
     switch (source.kind) {
@@ -540,41 +557,41 @@ constexpr Status validate(const Model &model) noexcept {
             return {ErrorCode::input_settings, Stage::inputs, i};
         }
     }
-#if CORETX_MODUL_TANKMIX
     std::array<std::uint8_t, 3> tank_roles{};
-#else
-    if (model.tank.enabled)
-        return {ErrorCode::tank_unavailable, Stage::model, 0};
-#endif
+    if constexpr (!firmware::features::tankmix) {
+        if (model.tank.enabled)
+            return {ErrorCode::tank_unavailable, Stage::model, 0};
+    }
     for (std::size_t i = 0; i < model.mixes.size(); ++i) {
         const auto &line = model.mixes[i];
-#if CORETX_MODUL_TANKMIX
-        if (line.role > MixRole::tank_third)
-            return {ErrorCode::tank_settings, Stage::mixes, i};
-        const bool reserved = detail::tank_channel(model.tank, line.destination);
-        if (line.role == MixRole::manual) {
-            if (model.tank.enabled && reserved)
-                return {ErrorCode::tank_conflict, Stage::mixes, i};
+        if constexpr (firmware::features::tankmix) {
+            if (line.role > MixRole::tank_third)
+                return {ErrorCode::tank_settings, Stage::mixes, i};
+            const bool reserved = detail::tank_channel(model.tank, line.destination);
+            if (line.role == MixRole::manual) {
+                if (model.tank.enabled && reserved)
+                    return {ErrorCode::tank_conflict, Stage::mixes, i};
+            } else {
+                if (!model.tank.enabled || !reserved ||
+                    !detail::canonical_tank_line(line, model.tank))
+                    return {ErrorCode::tank_settings, Stage::mixes, i};
+                const bool third =
+                    model.tank.third_motor && (line.destination == model.tank.third_channel);
+                if (third != (line.role == MixRole::tank_third))
+                    return {ErrorCode::tank_settings, Stage::mixes, i};
+                auto &roles = tank_roles[third                                         ? 2
+                                         : line.destination == model.tank.left_channel ? 0
+                                                                                       : 1];
+                const auto bit =
+                    static_cast<std::uint8_t>(1U << (static_cast<unsigned>(line.role) - 1));
+                if ((roles & bit) != 0)
+                    return {ErrorCode::tank_settings, Stage::mixes, i};
+                roles |= bit;
+            }
         } else {
-            if (!model.tank.enabled || !reserved || !detail::canonical_tank_line(line, model.tank))
-                return {ErrorCode::tank_settings, Stage::mixes, i};
-            const bool third =
-                model.tank.third_motor && (line.destination == model.tank.third_channel);
-            if (third != (line.role == MixRole::tank_third))
-                return {ErrorCode::tank_settings, Stage::mixes, i};
-            auto &roles = tank_roles[third                                         ? 2
-                                     : line.destination == model.tank.left_channel ? 0
-                                                                                   : 1];
-            const auto bit =
-                static_cast<std::uint8_t>(1U << (static_cast<unsigned>(line.role) - 1));
-            if ((roles & bit) != 0)
-                return {ErrorCode::tank_settings, Stage::mixes, i};
-            roles |= bit;
+            if (line.role != MixRole::manual)
+                return {ErrorCode::tank_unavailable, Stage::mixes, i};
         }
-#else
-        if (line.role != MixRole::manual)
-            return {ErrorCode::tank_unavailable, Stage::mixes, i};
-#endif
         if (line.destination >= channel_count) {
             return {ErrorCode::destination, Stage::mixes, i};
         }
@@ -593,11 +610,11 @@ constexpr Status validate(const Model &model) noexcept {
             return {ErrorCode::mix_settings, Stage::mixes, i};
         }
     }
-#if CORETX_MODUL_TANKMIX
-    if (model.tank.enabled && ((tank_roles[0] != 7) || (tank_roles[1] != 7) ||
-                               (tank_roles[2] != (model.tank.third_motor ? 8 : 0))))
-        return {ErrorCode::tank_settings, Stage::model, 0};
-#endif
+    if constexpr (firmware::features::tankmix) {
+        if (model.tank.enabled && ((tank_roles[0] != 7) || (tank_roles[1] != 7) ||
+                                   (tank_roles[2] != (model.tank.third_motor ? 8 : 0))))
+            return {ErrorCode::tank_settings, Stage::model, 0};
+    }
     for (std::size_t i = 0; i < channel_count; ++i) {
         const auto &output = model.outputs[i];
         if (output.minimum_permille > output.maximum_permille) {
@@ -607,8 +624,9 @@ constexpr Status validate(const Model &model) noexcept {
     return {};
 }
 
-#if CORETX_MODUL_TANKMIX
 constexpr Status configure_tank(Model &model, const TankMixer &settings) noexcept {
+    if constexpr (!firmware::features::tankmix)
+        return {ErrorCode::tank_unavailable, Stage::model, 0};
     auto tank = settings;
     if (tank.third_curve == 0)
         tank.third_curve = model.tank.third_curve;
@@ -674,12 +692,13 @@ constexpr Status configure_tank(Model &model, const TankMixer &settings) noexcep
 }
 
 constexpr bool tank_mix_active(const MixRole role, const Frame &frame) noexcept {
+    if constexpr (!firmware::features::tankmix)
+        return role == MixRole::manual;
     return (role == MixRole::manual) || (role == MixRole::tank_drive) ||
            (role == MixRole::tank_third) ||
-           ((role == MixRole::tank_forward) && !frame.tank_reverse) ||
-           ((role == MixRole::tank_reverse) && frame.tank_reverse);
+           ((role == MixRole::tank_forward) && !tank_reversed(frame)) ||
+           ((role == MixRole::tank_reverse) && tank_reversed(frame));
 }
-#endif
 
 constexpr Evaluation evaluate(const Model &model, const Controls &controls,
                               LogicalState &state) noexcept {
@@ -731,27 +750,13 @@ constexpr Evaluation evaluate(const Model &model, const Controls &controls,
         selected.set(destination);
         frame.active_input_lines.set(i);
     }
-#if CORETX_MODUL_TANKMIX
-    if (model.tank.enabled && model.tank.reverse_steering) {
-        // Direction follows the processed drive input, before independently carried mixer trim.
-        const auto drive = frame.inputs[model.tank.drive_input];
-        const auto threshold =
-            detail::round_divide(model.tank.hysteresis_percent * resolution, 100);
-        if (drive > threshold)
-            next.tank_reverse = false;
-        else if (drive < -threshold)
-            next.tank_reverse = true;
-    } else {
-        next.tank_reverse = false;
-    }
-    frame.tank_reverse = next.tank_reverse;
-#endif
+    detail::update_tank_direction(model.tank, frame, next);
     for (std::size_t i = 0; i < model.mixes.size(); ++i) {
         const auto &line = model.mixes[i];
-#if CORETX_MODUL_TANKMIX
-        if (!tank_mix_active(line.role, frame))
-            continue;
-#endif
+        if constexpr (firmware::features::tankmix) {
+            if (!tank_mix_active(line.role, frame))
+                continue;
+        }
         if (!detail::matches(line.condition, controls, frame.logical)) {
             continue;
         }

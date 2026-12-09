@@ -108,7 +108,6 @@ inline constexpr auto menu_curves = text<18>("Curves");
 inline constexpr auto menu_curve = text<24>("Curve");
 inline constexpr auto menu_curve_help = text<32>("OK: Edit  Hold OK: X/Y");
 inline constexpr auto models_module_unavailable = text<32>("Model requires tank mixer module");
-#if CORETX_MODUL_TANKMIX
 inline constexpr auto menu_tank = text<18>("Tank mixer");
 inline constexpr auto tank_enabled = text<18>("Enabled");
 inline constexpr auto tank_drive = text<18>("Drive");
@@ -131,7 +130,6 @@ inline constexpr auto tank_conflict = text<32>("Channel has manual mixer lines")
 inline constexpr auto tank_settings_invalid = text<32>("Invalid tank mixer settings");
 inline constexpr auto tank_capacity = text<32>("Not enough mixer line capacity");
 inline constexpr auto tank_curve_capacity = text<32>("No unused default model curve");
-#endif
 inline constexpr auto menu_offset = text<24>("Offset %");
 inline constexpr auto menu_trim = text<24>("Trim");
 inline constexpr auto menu_trims = text<24>("Trims");
