@@ -134,10 +134,10 @@ struct LogicalSwitch {
     std::uint8_t b{};
     SwitchPosition position_a{SwitchPosition::up};
     SwitchPosition position_b{SwitchPosition::up};
-    std::int16_t threshold{};
     bool inverted_a{};
     bool inverted_b{};
     bool inverted{};
+    std::int16_t threshold{};
 };
 
 struct LogicalState {

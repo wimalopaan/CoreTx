@@ -1,5 +1,31 @@
 = Potenziale zur Speicheroptimierung
 
+== Kompaktere logische Schalter
+
+Eine reine Feldumordnung verkleinert `LogicalSwitch` auf ARM von 12 auf 10 Byte.
+Die acht Schalter benötigen damit je Modell 16 Byte weniger; beide
+Modellkopien sparen zusammen 32 Byte. Einschließlich der Menü-Entwürfe und
+Ausrichtung sinkt die statische RAM-Belegung des Senders um 40 Byte.
+Funktionen, Wertebereiche und explizite Serialisierung bleiben unverändert.
+
+Vergleich gegenüber dem nachfolgenden Modell-Editor-Stand, mit denselben
+Buildoptionen; alle Angaben in Byte:
+
+[cols="1,1,2,2,2,2",options="header"]
+|===
+|Board |Sprache |Flash vorher |Flash jetzt |RAM vorher |RAM jetzt
+|i6X |DE |111.320 |111.400 |12.068 |12.028
+|i6X |EN |111.144 |111.224 |12.068 |12.028
+|i6S |DE |117.136 |117.212 |12.160 |12.120
+|i6S |EN |116.940 |117.016 |12.160 |12.120
+|===
+
+Die RAM-Ersparnis kostet auf i6X 80 Byte und auf i6S 76 Byte Flash.
+Auch die alternative Anordnung mit dem Grenzwert am Anfang wurde geprüft;
+sie benötigt auf i6X-DE weitere 20 Byte Flash und wird nicht verwendet.
+Die separaten Konverter sparen jeweils 16 Byte RAM und 16 Byte Flash.
+EEPROM-Format und 2.048-Byte-Stackreservierung bleiben unverändert.
+
 == Schlanker Modell-Editor
 
 Nachmessung gegenüber `d784a35`: ARM GCC 16.2.0, `MinSizeRel`, Standard-USB-Builds,
