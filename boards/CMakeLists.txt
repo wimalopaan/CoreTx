@@ -1,10 +1,15 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 string(TOLOWER "${CORETX_BOARD}" board_name)
+set(sender_sources common/main.cpp)
+# Without A7105, retain startup's Default_Handler aliases for the radio IRQs.
+if(CORETX_A7105)
+    list(APPEND sender_sources common/rf_interrupts.cpp)
+endif()
 set(firmware_targets)
 foreach(language IN ITEMS en de)
     set(firmware "coretx-${board_name}-${language}")
-    add_executable(${firmware} common/main.cpp common/rf_interrupts.cpp
+    add_executable(${firmware} ${sender_sources}
         "${PROJECT_SOURCE_DIR}/platform/stm32f072/startup.S")
     if(CORETX_BOARD STREQUAL "I6X")
         target_compile_definitions(${firmware} PRIVATE
@@ -35,7 +40,7 @@ set_property(TARGET coretx-${board_name}-converter PROPERTY CORETX_CONVERTER TRU
 list(APPEND firmware_targets coretx-${board_name}-converter)
 
 if(CORETX_BOARD STREQUAL "I6S")
-    add_executable(coretx-i6s-touch-trace EXCLUDE_FROM_ALL common/main.cpp common/rf_interrupts.cpp
+    add_executable(coretx-i6s-touch-trace EXCLUDE_FROM_ALL ${sender_sources}
         "${PROJECT_SOURCE_DIR}/platform/stm32f072/startup.S")
     target_compile_definitions(coretx-i6s-touch-trace PRIVATE CORETX_I6S_TOUCH_TRACE=1)
     list(APPEND firmware_targets coretx-i6s-touch-trace)

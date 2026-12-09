@@ -4,9 +4,7 @@
 #include "boards/common/crsf_client.hpp"
 #include "coretx/features.hpp"
 #include "platform/stm32f072/crsf.hpp"
-#if CORETX_A7105
 #include "platform/stm32f072/radio_timer.hpp"
-#endif
 
 namespace coretx::firmware {
 
@@ -19,13 +17,11 @@ template <typename Io, typename Assignment> struct InternalRFModules<Io, Assignm
     using Radio = void;
 };
 
-#if CORETX_A7105
 template <typename Io, typename Assignment> struct InternalRFModules<Io, Assignment, true> {
     using RadioTimer = firmware::RadioTimer<Io, InterruptGuard, Assignment>;
     using InternalRFModule = TimedAfhds2a<A7105<Io, Assignment::radio>, RadioTimer>;
     using Radio = typename InternalRFModule::Radio;
 };
-#endif
 
 template <typename Io, typename Assignment, bool Enabled = features::crsf>
 struct ExternalRFModules {
