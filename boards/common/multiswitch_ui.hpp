@@ -95,8 +95,8 @@ constexpr void render_multiswitch(const MultiSwitchPage &page, const std::size_t
         const auto condition = page.controls[i].condition();
         const int offset = (height - 17) / 2;
         display.text(left + (width - static_cast<int>(label.size()) * 4) / 2,
-                     top + offset + (condition.enabled ? 3 : 4), label, !on);
-        if (condition.enabled) {
+                     top + offset + (condition.enabled() ? 3 : 4), label, !on);
+        if (condition.enabled()) {
             const auto source = switch_condition_label(condition, buffer);
             display.text(left + (width - static_cast<int>(source.size()) * 4) / 2, top + offset + 9,
                          source, !on);

@@ -104,13 +104,49 @@ enum class SwitchPosition : std::int8_t {
     return valid_switch_position(position) ? values[static_cast<std::size_t>(position) - 2] : 0;
 }
 
-struct Condition {
-    bool enabled{};
+class Condition {
+  public:
+    constexpr Condition() noexcept = default;
+    constexpr Condition(const bool enabled, const std::uint8_t index = 0,
+                        const SwitchPosition position = SwitchPosition::up,
+                        const bool inverted = false) noexcept
+        : index_(index),
+          flags_(static_cast<std::uint8_t>(position_code(position) | (enabled ? enabled_mask : 0U) |
+                                           (inverted ? inverted_mask : 0U))) {}
+
+    [[nodiscard]] constexpr bool enabled() const noexcept { return (flags_ & enabled_mask) != 0; }
     // Physical switches, trim rockers, L1..L8, then M11..M48 (down=true, up=false).
-    std::uint8_t index{};
-    SwitchPosition position{SwitchPosition::up};
-    bool inverted{};
+    [[nodiscard]] constexpr std::uint8_t index() const noexcept { return index_; }
+    [[nodiscard]] constexpr SwitchPosition position() const noexcept {
+        return static_cast<SwitchPosition>(static_cast<int>(flags_ & position_mask) - 1);
+    }
+    [[nodiscard]] constexpr bool inverted() const noexcept { return (flags_ & inverted_mask) != 0; }
+    constexpr void set_enabled(const bool value) noexcept { set_flag(enabled_mask, value); }
+    constexpr void set_index(const std::uint8_t value) noexcept { index_ = value; }
+    constexpr void set_position(const SwitchPosition value) noexcept {
+        flags_ = static_cast<std::uint8_t>((flags_ & ~position_mask) | position_code(value));
+    }
+    constexpr void set_inverted(const bool value) noexcept { set_flag(inverted_mask, value); }
+
+  private:
+    inline static constexpr std::uint8_t position_mask = 0x0F;
+    inline static constexpr std::uint8_t enabled_mask = 0x10;
+    inline static constexpr std::uint8_t inverted_mask = 0x20;
+
+    [[nodiscard]] static constexpr std::uint8_t position_code(const SwitchPosition value) noexcept {
+        // Invalid positions must remain invalid rather than wrap into a valid nibble.
+        return valid_switch_position(value) ? static_cast<std::uint8_t>(static_cast<int>(value) + 1)
+                                            : position_mask;
+    }
+    constexpr void set_flag(const std::uint8_t mask, const bool value) noexcept {
+        flags_ = static_cast<std::uint8_t>((flags_ & ~mask) | (value ? mask : 0U));
+    }
+
+    std::uint8_t index_{};
+    std::uint8_t flags_{};
 };
+
+static_assert(sizeof(Condition) == 2);
 
 enum class LogicalFunction : std::uint8_t {
     disabled,
@@ -264,20 +300,20 @@ struct MultiSwitchControl {
                 (flags() & multiswitch_control::inverted) != 0};
     }
     constexpr bool set_condition(const Condition &value) noexcept {
-        if (!valid_switch_position(value.position) ||
-            (value.enabled &&
-             ((value.index >= (switch_count + logical_switch_count)) ||
-              ((value.index >= switch_count) && (value.position != SwitchPosition::up) &&
-               (value.position != SwitchPosition::down)))))
+        if (!valid_switch_position(value.position()) ||
+            (value.enabled() &&
+             ((value.index() >= (switch_count + logical_switch_count)) ||
+              ((value.index() >= switch_count) && (value.position() != SwitchPosition::up) &&
+               (value.position() != SwitchPosition::down)))))
             return false;
         set_flags(static_cast<std::uint16_t>(
             (std::uint32_t{flags()} &
              ~std::uint32_t{multiswitch_control::source_mask | multiswitch_control::position_mask |
                             multiswitch_control::inverted}) |
-            (value.enabled ? value.index : multiswitch_control::no_source) |
-            (static_cast<unsigned>(static_cast<int>(value.position) + 1)
+            (value.enabled() ? value.index() : multiswitch_control::no_source) |
+            (static_cast<unsigned>(static_cast<int>(value.position()) + 1)
              << multiswitch_control::position_shift) |
-            (value.inverted ? multiswitch_control::inverted : 0U)));
+            (value.inverted() ? multiswitch_control::inverted : 0U)));
         return true;
     }
     constexpr bool operator==(const MultiSwitchControl &) const noexcept = default;

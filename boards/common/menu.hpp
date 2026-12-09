@@ -120,7 +120,7 @@ constexpr void percent(coretx::ui::Framebuffer &display, const int right, const 
 
 constexpr void condition(coretx::ui::Framebuffer &display, const int x, const int y,
                          const Condition &condition, const bool ink) noexcept {
-    if (!condition.enabled)
+    if (!condition.enabled())
         return;
     std::array<char, 6> buffer{};
     const auto label = switch_condition_label(condition, buffer);
@@ -473,13 +473,13 @@ class Menu {
                     const auto condition = menu_detail::select_condition(static_cast<int>(value));
                     auto &line = logical_draft_;
                     if (selected_ == 1) {
-                        line.a = condition.index;
-                        line.position_a = condition.position;
-                        line.inverted_a = condition.inverted;
+                        line.a = condition.index();
+                        line.position_a = condition.position();
+                        line.inverted_a = condition.inverted();
                     } else {
-                        line.b = condition.index;
-                        line.position_b = condition.position;
-                        line.inverted_b = condition.inverted;
+                        line.b = condition.index();
+                        line.position_b = condition.position();
+                        line.inverted_b = condition.inverted();
                     }
                 } else
                     change_logical(static_cast<int>(value - field.value),
@@ -1488,7 +1488,7 @@ class Menu {
                     auto condition = control.condition();
                     if (editing)
                         condition = menu_detail::select_condition(draft_value_);
-                    if (condition.enabled)
+                    if (condition.enabled())
                         menu_detail::condition(display, 101, y, condition, ink);
                     else
                         display.text(109, y, "---", ink);
@@ -1540,9 +1540,9 @@ class Menu {
                     choices, condition_count);
                 if (choice != 0) {
                     const auto condition = menu_detail::select_condition(choice);
-                    index = condition.index;
-                    position = condition.position;
-                    inverted = condition.inverted;
+                    index = condition.index();
+                    position = condition.position();
+                    inverted = condition.inverted();
                 }
             } else if (selected_ == 1) {
                 // Comparison sources are signed: negative values select the inverted source.

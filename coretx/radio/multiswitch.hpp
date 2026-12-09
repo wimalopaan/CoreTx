@@ -119,7 +119,7 @@ class Pages {
         const auto &settings = model_->multiswitch[page];
         if (!enabled(settings) || (button >= multiswitch_buttons(settings.layout)))
             return SetResult::unavailable;
-        if (settings.controls[button].condition().enabled)
+        if (settings.controls[button].condition().enabled())
             return SetResult::locked;
         const auto bit = static_cast<std::uint8_t>(1U << button);
         if ((settings.momentary & bit) != 0)
@@ -154,7 +154,7 @@ class Pages {
             momentary_[i] = page.momentary;
             released |= static_cast<std::uint8_t>(~mask);
             for (std::size_t button = 0; button < switch_count; ++button)
-                if (page.controls[button].condition().enabled)
+                if (page.controls[button].condition().enabled())
                     released |= static_cast<std::uint8_t>(1U << button);
             if (!enabled(page))
                 released = 0xFF;
@@ -186,7 +186,7 @@ class Pages {
             manual_[i] = value;
             for (std::size_t button = 0; button < count; ++button) {
                 const auto condition = page.controls[button].condition();
-                if (!condition.enabled)
+                if (!condition.enabled())
                     continue;
                 const auto bit = static_cast<std::uint8_t>(1U << button);
                 manual_[i] &= static_cast<std::uint8_t>(~bit);

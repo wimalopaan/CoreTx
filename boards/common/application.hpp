@@ -1291,7 +1291,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             : !diagnostics_.output_valid() ? coretx::ui::tr::control_error
             : !operable                    ? coretx::ui::tr::crsf_select_external
             : Input::touch                 ? coretx::ui::tr::multiswitch_touch_help
-            : state.select && page.controls[state.selected].condition().enabled
+            : state.select && page.controls[state.selected].condition().enabled()
                 ? coretx::ui::tr::multiswitch_bound_help
             : state.select ? coretx::ui::tr::multiswitch_select_help
                            : coretx::ui::tr::multiswitch_help;

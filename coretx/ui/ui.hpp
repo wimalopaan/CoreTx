@@ -45,16 +45,17 @@ struct SwitchChoices {
 
 // L and M are active in position down; position up is shown as the negation.
 [[nodiscard]] constexpr bool condition_negated(const Condition &condition) noexcept {
-    return condition.inverted !=
-           (binary_condition(condition.index) && (condition.position == SwitchPosition::up));
+    return condition.inverted() !=
+           (binary_condition(condition.index()) && (condition.position() == SwitchPosition::up));
 }
 
 [[nodiscard]] constexpr int condition_choice(const Condition &condition) noexcept {
-    if (!condition.enabled)
+    if (!condition.enabled())
         return 0;
     const auto position =
-        binary_condition(condition.index) ? SwitchPosition::down : condition.position;
-    const int choice = int{condition.index} * condition_positions + static_cast<int>(position) + 2;
+        binary_condition(condition.index()) ? SwitchPosition::down : condition.position();
+    const int choice =
+        int{condition.index()} * condition_positions + static_cast<int>(position) + 2;
     return condition_negated(condition) ? -choice : choice;
 }
 
@@ -68,8 +69,8 @@ struct SwitchChoices {
 
 [[nodiscard]] constexpr bool condition_available(const Condition &condition,
                                                  const SwitchChoices &choices) noexcept {
-    const auto index = condition.index;
-    const auto position = condition.position;
+    const auto index = condition.index();
+    const auto position = condition.position();
     const bool binary = (position == SwitchPosition::up) || (position == SwitchPosition::down);
     if (index < switch_count) {
         if ((choices.switches & (1U << index)) == 0)
@@ -108,28 +109,28 @@ struct SwitchChoices {
 [[nodiscard]] constexpr std::string_view condition_label(const Condition &condition,
                                                          std::array<char, 6> &buffer,
                                                          const SwitchNames &names) noexcept {
-    if (!condition.enabled)
+    if (!condition.enabled())
         return {};
     std::size_t size{};
     if (condition_negated(condition))
         buffer[size++] = '!';
-    if (logical_index(condition.index)) {
+    if (logical_index(condition.index())) {
         buffer[size++] = 'L';
-        buffer[size++] = static_cast<char>('1' + (condition.index - switch_count));
-    } else if (multiswitch_index(condition.index)) {
-        const auto index = condition.index - multiswitch_switch_base;
+        buffer[size++] = static_cast<char>('1' + (condition.index() - switch_count));
+    } else if (multiswitch_index(condition.index())) {
+        const auto index = condition.index() - multiswitch_switch_base;
         buffer[size++] = 'M';
         buffer[size++] = static_cast<char>('1' + index / multiswitch_function_count);
         buffer[size++] = static_cast<char>('1' + index % multiswitch_function_count);
-    } else if ((condition.index < switch_count) && !names[condition.index].empty() &&
-               valid_switch_position(condition.position)) {
-        for (const auto character : names[condition.index].substr(0, 3))
+    } else if ((condition.index() < switch_count) && !names[condition.index()].empty() &&
+               valid_switch_position(condition.position())) {
+        for (const auto character : names[condition.index()].substr(0, 3))
             buffer[size++] = character;
-        buffer[size++] = condition.position == SwitchPosition::up     ? '^'
-                         : condition.position == SwitchPosition::down ? 'v'
-                         : condition.position == SwitchPosition::middle
+        buffer[size++] = condition.position() == SwitchPosition::up     ? '^'
+                         : condition.position() == SwitchPosition::down ? 'v'
+                         : condition.position() == SwitchPosition::middle
                              ? '-'
-                             : static_cast<char>('1' + static_cast<int>(condition.position) - 2);
+                             : static_cast<char>('1' + static_cast<int>(condition.position()) - 2);
     } else
         buffer[size++] = '?';
     return {buffer.data(), size};

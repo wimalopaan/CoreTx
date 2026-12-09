@@ -1,5 +1,35 @@
 = Potenziale zur Speicheroptimierung
 
+== Kompakte Schaltbedingungen
+
+`Condition` belegt jetzt zwei statt vier Byte: ein vollständiges Byte für
+den Index und ein Byte für Stellung, Aktivierung und Umkehrung. Ungültige
+Stellungen bleiben als ungültig markiert, statt durch Abschneiden gültig zu
+werden. Die Darstellung benötigt keine unausgerichteten 16-Bit-Zugriffe.
+`InputLine` schrumpft von 14 auf 12 Byte, `MixLine` von 16 auf 14 Byte.
+Beide Modellkopien benötigen damit zusammen 160 Byte weniger RAM.
+
+Nachmessung gegenüber dem nachfolgenden Stand mit kompakten logischen
+Schaltern: ARM GCC 16.2.0, `MinSizeRel`, Standard-USB-Builds, globales LTO,
+Bluetooth und integrierte Startkonvertierung ausgeschaltet.
+Alle Angaben in Byte; Flash ist `.text + .data`, RAM ist `.data + .bss`.
+
+[cols="1,1,2,2,2,2",options="header"]
+|===
+|Board |Sprache |Flash vorher |Flash jetzt |RAM vorher |RAM jetzt
+|i6X |DE |111.400 |111.620 |12.028 |11.868
+|i6X |EN |111.224 |111.444 |12.028 |11.868
+|i6S |DE |117.212 |117.424 |12.120 |11.960
+|i6S |EN |117.016 |117.228 |12.120 |11.960
+|===
+
+Die RAM-Ersparnis kostet auf i6X 220 Byte und auf i6S 212 Byte Flash.
+Die separaten Konverter sparen jeweils 80 Byte RAM bei 192 Byte zusätzlichem
+Flash. EEPROM-Format und 2.048-Byte-Stackreservierung bleiben unverändert.
+Ein Bytevergleich mit dem bisherigen Encoder ergibt identische
+EEPROM-Datensätze für alle 1.040 gültigen Kombinationen aus Index, Stellung,
+Aktivierung und Umkehrung, jeweils in einer Eingangs- und einer Mischerzeile.
+
 == Kompaktere logische Schalter
 
 Eine reine Feldumordnung verkleinert `LogicalSwitch` auf ARM von 12 auf 10 Byte.

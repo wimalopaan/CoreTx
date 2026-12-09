@@ -415,10 +415,10 @@ class ModelEditor {
                     "unterstuetzt.",
                     "Template uses trim switches unsupported by this transmitter profile.");
         const auto condition_available = [&](Condition condition) {
-            if (!condition.enabled)
+            if (!condition.enabled())
                 return true;
-            if (condition.index >= switch_count)
-                condition.position = SwitchPosition::down;
+            if (condition.index() >= switch_count)
+                condition.set_position(SwitchPosition::down);
             return ui::detail::condition_available(condition, choices);
         };
         const auto source_available = [&](const Source &source) {
@@ -654,10 +654,10 @@ class ModelEditor {
             auto &index = column == 1 ? line.a : line.b;
             auto &position = column == 1 ? line.position_a : line.position_b;
             auto &inverted = column == 1 ? line.inverted_a : line.inverted_b;
-            index = boolean ? condition.index
+            index = boolean ? condition.index()
                             : static_cast<std::uint8_t>((value < 0 ? -value : value) - 1);
-            position = boolean ? condition.position : SwitchPosition::up;
-            inverted = boolean ? condition.inverted : value < 0;
+            position = boolean ? condition.position() : SwitchPosition::up;
+            inverted = boolean ? condition.inverted() : value < 0;
         } else if (column == 3)
             line.threshold = static_cast<std::int16_t>(ui::detail::from_percent(value));
         else

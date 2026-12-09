@@ -840,25 +840,25 @@ bool multiswitch_menu_persistence() {
             for (int column = 101; column < 119; ++column)
                 if (display.pixel_at(column, row) != expected.pixel_at(column, row))
                     return false;
-        if (control.condition().enabled)
+        if (control.condition().enabled())
             return false;
     }
     press(Key::ok);
-    if (!settle(store) || !control.condition().enabled || (control.condition().index != 0) ||
-        (control.condition().position != coretx::SwitchPosition::up))
+    if (!settle(store) || !control.condition().enabled() || (control.condition().index() != 0) ||
+        (control.condition().position() != coretx::SwitchPosition::up))
         return false;
     press(Key::down);
     press(Key::ok);
     press(Key::up);
     press(Key::ok);
-    if (!settle(store) || (control.condition().position != coretx::SwitchPosition::down))
+    if (!settle(store) || (control.condition().position() != coretx::SwitchPosition::down))
         return false;
     press(Key::ok);
     for (unsigned i = 0; i < (coretx::switch_count * fw::menu_detail::condition_positions); ++i)
         press(Key::up);
     press(Key::cancel);
-    if ((control.condition().index != 0) ||
-        (control.condition().position != coretx::SwitchPosition::down))
+    if ((control.condition().index() != 0) ||
+        (control.condition().position() != coretx::SwitchPosition::down))
         return false;
     store.data().model.logical_switches[0].function = coretx::LogicalFunction::equal;
     if (!store.save() || !settle(store))
@@ -867,12 +867,12 @@ bool multiswitch_menu_persistence() {
     for (unsigned i = 0; i < (coretx::switch_count * fw::menu_detail::condition_positions); ++i)
         press(Key::up);
     press(Key::ok);
-    if (!settle(store) || (control.condition().index != coretx::switch_count))
+    if (!settle(store) || (control.condition().index() != coretx::switch_count))
         return false;
     const auto negated_logical = [&control] {
-        return (control.condition().index == coretx::switch_count) &&
-               (control.condition().position == coretx::SwitchPosition::down) &&
-               control.condition().inverted;
+        return (control.condition().index() == coretx::switch_count) &&
+               (control.condition().position() == coretx::SwitchPosition::down) &&
+               control.condition().inverted();
     };
     press(Key::ok);
     for (unsigned i = 0; i < (2 * coretx::switch_count * fw::menu_detail::condition_positions); ++i)
@@ -939,19 +939,19 @@ constexpr bool multiswitch_condition_choices() {
     };
     for (int position = 2; position <= 7; ++position) {
         const auto condition = step(1);
-        if (!condition.enabled || condition.inverted || (condition.index != 0) ||
-            (static_cast<int>(condition.position) != position))
+        if (!condition.enabled() || condition.inverted() || (condition.index() != 0) ||
+            (static_cast<int>(condition.position()) != position))
             return false;
     }
     for (int position = -1; position <= 1; ++position) {
         const auto condition = step(1);
-        if ((condition.index != 2) || (static_cast<int>(condition.position) != position))
+        if ((condition.index() != 2) || (static_cast<int>(condition.position()) != position))
             return false;
     }
     // Logical switches only offer "L1"; the negation lies below "off".
     const auto logical = step(1);
-    if ((logical.index != coretx::switch_count) ||
-        (logical.position != coretx::SwitchPosition::down) || logical.inverted)
+    if ((logical.index() != coretx::switch_count) ||
+        (logical.position() != coretx::SwitchPosition::down) || logical.inverted())
         return false;
     const auto last = choice;
     (void)step(1);
@@ -962,14 +962,14 @@ constexpr bool multiswitch_condition_choices() {
     if (choice != 0)
         return false;
     const auto negated = step(-1);
-    if (!negated.inverted || (negated.index != 0) ||
-        (negated.position != coretx::SwitchPosition::pos1))
+    if (!negated.inverted() || (negated.index() != 0) ||
+        (negated.position() != coretx::SwitchPosition::pos1))
         return false;
     for (unsigned i = 0; i < 9; ++i)
         (void)step(-1);
     const auto negated_logical = fw::menu_detail::select_condition(choice);
-    if ((negated_logical.index != coretx::switch_count) || !negated_logical.inverted ||
-        (negated_logical.position != coretx::SwitchPosition::down) ||
+    if ((negated_logical.index() != coretx::switch_count) || !negated_logical.inverted() ||
+        (negated_logical.position() != coretx::SwitchPosition::down) ||
         (fw::menu_detail::change_condition(choice, -1, diagnostics) != choice))
         return false;
     setup.modes.fill(coretx::InputMode::off);

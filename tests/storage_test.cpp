@@ -106,9 +106,9 @@ constexpr bool roundtrip() {
     store::Record encoded_again{};
     if (!decoded || (decoded.generation != 0x12345678) ||
         !store::encode(restored, decoded.generation, encoded_again) || (encoded_again != record) ||
-        (restored.model.inputs[1].condition.index != 3) ||
-        (restored.model.inputs[1].condition.position != coretx::SwitchPosition::down) ||
-        !restored.model.inputs[1].condition.inverted ||
+        (restored.model.inputs[1].condition.index() != 3) ||
+        (restored.model.inputs[1].condition.position() != coretx::SwitchPosition::down) ||
+        !restored.model.inputs[1].condition.inverted() ||
         (restored.model.multiswitch != original.model.multiswitch) ||
         !restored.model.crsf_dashboard) {
         return false;
@@ -158,7 +158,7 @@ constexpr bool malformed_fields(const std::size_t first = 0, const std::size_t l
         }
     }
     auto invalid = original;
-    invalid.model.inputs[0].condition.index = 255;
+    invalid.model.inputs[0].condition.set_index(255);
     auto unchanged = good;
     return !store::encode(invalid, 8, unchanged) && (unchanged == good);
 }
@@ -305,8 +305,8 @@ constexpr bool snapshot_extensions() {
 static_assert(snapshot_extensions());
 
 constexpr bool same(const coretx::Condition &a, const coretx::Condition &b) {
-    return (a.enabled == b.enabled) && (a.index == b.index) && (a.position == b.position) &&
-           (a.inverted == b.inverted);
+    return (a.enabled() == b.enabled()) && (a.index() == b.index()) &&
+           (a.position() == b.position()) && (a.inverted() == b.inverted());
 }
 
 constexpr bool multiswitch_switch_storage() {
@@ -323,7 +323,8 @@ constexpr bool multiswitch_switch_storage() {
                     return false;
                 continue;
             }
-            decoded.enabled = decoded.inverted = true;
+            decoded.set_enabled(true);
+            decoded.set_inverted(true);
             detail::decode_condition(code, decoded);
             if (!same(decoded, condition))
                 return false;

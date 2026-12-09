@@ -233,11 +233,11 @@ constexpr mixsrc_t encode_source(const coretx::Source &source) {
 }
 
 constexpr std::int16_t encode_condition(const coretx::Condition &condition) {
-    if (!condition.enabled) {
+    if (!condition.enabled()) {
         return 0;
     }
-    const int encoded = 1 + condition.index * 3 + static_cast<int>(condition.position) + 1;
-    return static_cast<std::int16_t>(condition.inverted ? -encoded : encoded);
+    const int encoded = 1 + condition.index() * 3 + static_cast<int>(condition.position()) + 1;
+    return static_cast<std::int16_t>(condition.inverted() ? -encoded : encoded);
 }
 
 void configure(const coretx::Model &model) {

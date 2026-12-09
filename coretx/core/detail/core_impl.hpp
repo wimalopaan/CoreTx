@@ -69,8 +69,8 @@ constexpr bool canonical_tank_line(const MixLine &line, const TankMixer &tank) n
     const auto expected = tank_line(tank, line.destination, line.role);
     return (line.source.kind == expected.source.kind) &&
            (line.source.index == expected.source.index) && !line.source.inverted &&
-           !line.condition.enabled && (line.condition.index == 0) &&
-           (line.condition.position == SwitchPosition::up) && !line.condition.inverted &&
+           !line.condition.enabled() && (line.condition.index() == 0) &&
+           (line.condition.position() == SwitchPosition::up) && !line.condition.inverted() &&
            (line.multiplex == Multiplex::add) && line.carry_trim &&
            (line.weight_percent == expected.weight_percent) && (line.offset_percent.value() == 0) &&
            (line.curve == expected.curve);
@@ -92,10 +92,10 @@ constexpr bool valid_source(const Source &source, const bool allow_input) noexce
 }
 
 constexpr bool valid_condition(const Condition &condition) noexcept {
-    return (
-        ((condition.index < switch_count) && valid_switch_position(condition.position)) ||
-        ((condition.index < condition_count) && ((condition.position == SwitchPosition::up) ||
-                                                 (condition.position == SwitchPosition::down))));
+    return (((condition.index() < switch_count) && valid_switch_position(condition.position())) ||
+            ((condition.index() < condition_count) &&
+             ((condition.position() == SwitchPosition::up) ||
+              (condition.position() == SwitchPosition::down))));
 }
 
 constexpr bool multiswitch_active(const std::uint8_t index, const Controls &controls) noexcept {
@@ -108,25 +108,25 @@ constexpr bool multiswitch_available(const std::uint8_t index, const Controls &c
 
 constexpr bool matches(const Condition &condition, const Controls &controls,
                        const LogicalFrame &logical) noexcept {
-    if (!condition.enabled) {
+    if (!condition.enabled()) {
         return true;
     }
-    if (multiswitch_index(condition.index)) {
-        if (!multiswitch_available(condition.index, controls))
+    if (multiswitch_index(condition.index())) {
+        if (!multiswitch_available(condition.index(), controls))
             return false;
-        return (multiswitch_active(condition.index, controls) ==
-                (condition.position == SwitchPosition::down)) != condition.inverted;
+        return (multiswitch_active(condition.index(), controls) ==
+                (condition.position() == SwitchPosition::down)) != condition.inverted();
     }
-    if (condition.index >= switch_count) {
-        const auto bit = 1U << (condition.index - switch_count);
+    if (condition.index() >= switch_count) {
+        const auto bit = 1U << (condition.index() - switch_count);
         if ((logical.available & bit) == 0)
             return false;
-        return (((logical.active & bit) != 0) == (condition.position == SwitchPosition::down)) !=
-               condition.inverted;
+        return (((logical.active & bit) != 0) == (condition.position() == SwitchPosition::down)) !=
+               condition.inverted();
     }
-    if ((controls.active_switches & (1U << condition.index)) == 0)
+    if ((controls.active_switches & (1U << condition.index())) == 0)
         return false;
-    return (controls.switches[condition.index] == condition.position) != condition.inverted;
+    return (controls.switches[condition.index()] == condition.position()) != condition.inverted();
 }
 
 constexpr bool boolean_function(const LogicalFunction function) noexcept {
@@ -194,8 +194,8 @@ constexpr Status validate_logical(const Model &model) noexcept {
     for (std::size_t page = 0; page < model.multiswitch.size(); ++page)
         for (std::size_t button = 0; button < multiswitch_function_count; ++button) {
             const auto condition = model.multiswitch[page].controls[button].condition();
-            if (condition.enabled && logical_index(condition.index) &&
-                ((multiswitch_dependent & (1U << (condition.index - switch_count))) != 0))
+            if (condition.enabled() && logical_index(condition.index()) &&
+                ((multiswitch_dependent & (1U << (condition.index() - switch_count))) != 0))
                 return {ErrorCode::logical_cycle, Stage::model,
                         page * multiswitch_function_count + button};
         }
@@ -489,8 +489,8 @@ constexpr Status validate(const Model &model) noexcept {
     }
     const auto valid_condition = [&](const Condition &condition) constexpr {
         return detail::valid_condition(condition) &&
-               (!condition.enabled || !logical_index(condition.index) ||
-                (model.logical_switches[condition.index - switch_count].function !=
+               (!condition.enabled() || !logical_index(condition.index()) ||
+                (model.logical_switches[condition.index() - switch_count].function !=
                  LogicalFunction::disabled));
     };
     std::array<std::uint16_t, multiswitch_page_count * multiswitch_function_count> destinations{};
@@ -502,7 +502,7 @@ constexpr Status validate(const Model &model) noexcept {
             // Button conditions cannot reference MultiSwitch states.
             if (((control.flags() & ~multiswitch_control::valid_mask) != 0) ||
                 !valid_condition(control.condition()) ||
-                (control.condition().index >= multiswitch_switch_base))
+                (control.condition().index() >= multiswitch_switch_base))
                 return {ErrorCode::multiswitch_settings, Stage::model,
                         page_index * multiswitch_function_count + i};
             if ((page.address < 0) || (i >= multiswitch_buttons(page.layout)))

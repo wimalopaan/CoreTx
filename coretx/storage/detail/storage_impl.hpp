@@ -289,17 +289,17 @@ constexpr void decode_source(const std::uint8_t code, Source &source,
 
 constexpr std::uint16_t condition_code(const Condition &condition) noexcept {
     namespace bits = packed_model;
-    const auto position = static_cast<int>(condition.position) + 1;
-    if ((condition.index < switch_count) && (position >= 0) &&
+    const auto position = static_cast<int>(condition.position()) + 1;
+    if ((condition.index() < switch_count) && (position >= 0) &&
         (position < static_cast<int>(bits::switch_positions)))
-        return static_cast<std::uint16_t>(condition.index * bits::switch_positions +
+        return static_cast<std::uint16_t>(condition.index() * bits::switch_positions +
                                           static_cast<unsigned>(position));
-    if ((condition.index >= switch_count) && (condition.index < condition_count) &&
-        ((condition.position == SwitchPosition::up) ||
-         (condition.position == SwitchPosition::down)))
+    if ((condition.index() >= switch_count) && (condition.index() < condition_count) &&
+        ((condition.position() == SwitchPosition::up) ||
+         (condition.position() == SwitchPosition::down)))
         return static_cast<std::uint16_t>(bits::binary_condition_code +
-                                          (condition.index - switch_count) * 2U +
-                                          (condition.position == SwitchPosition::down ? 1U : 0U));
+                                          (condition.index() - switch_count) * 2U +
+                                          (condition.position() == SwitchPosition::down ? 1U : 0U));
     // An unrepresentable condition exceeds the field and fails the write.
     return 1U << bits::condition_code_bits;
 }
@@ -307,16 +307,16 @@ constexpr std::uint16_t condition_code(const Condition &condition) noexcept {
 constexpr void decode_condition(const std::uint16_t code, Condition &condition) noexcept {
     namespace bits = packed_model;
     if (code < bits::binary_condition_code) {
-        condition.index = static_cast<std::uint8_t>(code / bits::switch_positions);
-        condition.position =
-            static_cast<SwitchPosition>(static_cast<int>(code % bits::switch_positions) - 1);
+        condition.set_index(static_cast<std::uint8_t>(code / bits::switch_positions));
+        condition.set_position(
+            static_cast<SwitchPosition>(static_cast<int>(code % bits::switch_positions) - 1));
     } else {
         const auto binary = static_cast<unsigned>(code - bits::binary_condition_code);
         // Unused codes decode to an invalid index and are rejected by validation.
-        condition.index = binary < (condition_count - switch_count) * 2U
-                              ? static_cast<std::uint8_t>(switch_count + binary / 2)
-                              : std::numeric_limits<std::uint8_t>::max();
-        condition.position = (binary % 2) != 0 ? SwitchPosition::down : SwitchPosition::up;
+        condition.set_index(binary < (condition_count - switch_count) * 2U
+                                ? static_cast<std::uint8_t>(switch_count + binary / 2)
+                                : std::numeric_limits<std::uint8_t>::max());
+        condition.set_position((binary % 2) != 0 ? SwitchPosition::down : SwitchPosition::up);
     }
 }
 
@@ -348,27 +348,34 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
             else
                 archive.good = false;
         }
-        fields.field(bits::flag_bits, line.condition.enabled);
+        auto enabled = line.condition.enabled();
+        fields.field(bits::flag_bits, enabled);
         if (CurrentOnly || multiswitch_switches) {
             auto code = condition_code(line.condition);
             fields.field(bits::condition_code_bits, code);
             if constexpr (!std::is_const_v<ModelType>)
                 decode_condition(code, line.condition);
         } else {
-            fields.field(bits::condition_index_bits, line.condition.index);
+            auto index = line.condition.index();
+            fields.field(bits::condition_index_bits, index);
             auto position =
-                static_cast<std::uint8_t>(static_cast<int>(line.condition.position) + 1);
+                static_cast<std::uint8_t>(static_cast<int>(line.condition.position()) + 1);
             fields.field(bits::position_bits, position);
-            if constexpr (!std::is_const_v<ModelType>)
-                line.condition.position =
-                    static_cast<SwitchPosition>(static_cast<int>(position) - 1);
+            if constexpr (!std::is_const_v<ModelType>) {
+                line.condition.set_index(index);
+                line.condition.set_position(
+                    static_cast<SwitchPosition>(static_cast<int>(position) - 1));
+            }
         }
-        fields.field(bits::flag_bits, line.condition.inverted);
+        auto inverted = line.condition.inverted();
+        fields.field(bits::flag_bits, inverted);
         if constexpr (!std::is_const_v<ModelType>) {
+            line.condition.set_enabled(enabled);
+            line.condition.set_inverted(inverted);
             // Older formats had no M switches; their indices stay invalid.
             if (!CurrentOnly && !multiswitch_switches) {
-                if (line.condition.index >= multiswitch_switch_base)
-                    line.condition.index = std::numeric_limits<std::uint8_t>::max();
+                if (line.condition.index() >= multiswitch_switch_base)
+                    line.condition.set_index(std::numeric_limits<std::uint8_t>::max());
                 if ((line.source.kind == SourceKind::switch_position) &&
                     (line.source.index >= multiswitch_switch_base))
                     line.source.index = std::numeric_limits<std::uint8_t>::max();

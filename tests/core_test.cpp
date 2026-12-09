@@ -26,6 +26,73 @@ constexpr coretx::Model direct_model() {
     return model;
 }
 
+constexpr bool packed_condition_updates() {
+    using namespace coretx;
+    Controls controls{};
+    controls.active_switches = (1U << switch_count) - 1U;
+    Condition condition{};
+    for (const std::uint8_t index :
+         {std::uint8_t{0}, static_cast<std::uint8_t>(switch_count - 1)}) {
+        condition.set_index(index);
+        for (int position = -1; position <= 7; ++position) {
+            const auto selected = static_cast<SwitchPosition>(position);
+            controls.switches[index] = selected;
+            condition.set_position(selected);
+            condition.set_enabled(true);
+            condition.set_inverted(false);
+            if (!detail::matches(condition, controls, {}))
+                return false;
+            condition.set_inverted(true);
+            if (detail::matches(condition, controls, {}))
+                return false;
+            condition.set_enabled(false);
+            if (!detail::matches(condition, controls, {}))
+                return false;
+            condition.set_position(selected == SwitchPosition::up ? SwitchPosition::down
+                                                                  : SwitchPosition::up);
+            condition.set_enabled(true);
+            if (!detail::matches(condition, controls, {}))
+                return false;
+            condition.set_inverted(false);
+            if (detail::matches(condition, controls, {}))
+                return false;
+        }
+    }
+    return true;
+}
+
+constexpr bool packed_condition_validation() {
+    using namespace coretx;
+    for (int position = std::numeric_limits<std::int8_t>::min();
+         position <= std::numeric_limits<std::int8_t>::max(); ++position) {
+        const auto selected = static_cast<SwitchPosition>(position);
+        const bool valid = (position >= -1) && (position <= 7);
+        const Condition constructed{true, 0, selected, true};
+        if (detail::valid_condition(constructed) != valid)
+            return false;
+        Condition updated{};
+        updated.set_position(selected);
+        updated.set_enabled(true);
+        updated.set_inverted(true);
+        if (detail::valid_condition(updated) != valid)
+            return false;
+        updated.set_position(SwitchPosition::up);
+        updated.set_index(255);
+        if (detail::valid_condition(updated))
+            return false;
+        updated.set_index(static_cast<std::uint8_t>(condition_count - 1));
+        if (!detail::valid_condition(updated))
+            return false;
+        updated.set_position(SwitchPosition::middle);
+        if (detail::valid_condition(updated))
+            return false;
+    }
+    return true;
+}
+
+static_assert(packed_condition_updates());
+static_assert(packed_condition_validation());
+
 constexpr bool constant_pipeline() {
     auto model = direct_model();
     coretx::Controls controls{};
@@ -241,12 +308,12 @@ constexpr bool assignable_input_trims() {
     controls.switches[physical_switch_count] = SwitchPosition::middle;
     if (evaluate(model, controls).frame.channels[0] != 0)
         return false;
-    model.inputs[0].condition.position = SwitchPosition::up;
+    model.inputs[0].condition.set_position(SwitchPosition::up);
     controls.switches[physical_switch_count] = SwitchPosition::up;
     if (evaluate(model, controls).frame.channels[0] != 512)
         return false;
     controls.active_switches &= ~(1U << physical_switch_count);
-    model.inputs[0].condition.inverted = true;
+    model.inputs[0].condition.set_inverted(true);
     return evaluate(model, controls).frame.channels[0] == 0;
 }
 static_assert(assignable_input_trims());
@@ -304,7 +371,7 @@ constexpr bool logical_predicates() {
     gate.inverted_b = true;
     controls.switches[0] = SwitchPosition::down;
     gate.function = LogicalFunction::xor_;
-    model.inputs[0].condition.inverted = true;
+    model.inputs[0].condition.set_inverted(true);
     if ((evaluate(model, controls).frame.logical.active & 1U) == 0)
         return false;
     gate.function = LogicalFunction::and_;
@@ -348,11 +415,11 @@ constexpr bool logical_validation_and_latches() {
     if ((run().frame.channels[0] != resolution) || (state.latches != 1))
         return false;
     line.function = LogicalFunction::disabled;
-    model.mixes[0].condition.enabled = false;
+    model.mixes[0].condition.set_enabled(false);
     if (!run() || (state.latches != 1))
         return false;
     line.function = LogicalFunction::srff;
-    model.mixes[0].condition.enabled = true;
+    model.mixes[0].condition.set_enabled(true);
     if ((run().frame.channels[0] != resolution) || (state.latches != 1))
         return false;
     controls.active_switches = 1;
@@ -431,7 +498,7 @@ constexpr bool multiswitch_switches() {
     model.mixes[0].condition = {true, m22, SwitchPosition::down, false};
     if (evaluate(model, controls).frame.channels[0] != resolution)
         return false;
-    model.mixes[0].condition.position = SwitchPosition::middle;
+    model.mixes[0].condition.set_position(SwitchPosition::middle);
     if (validate(model).code != ErrorCode::condition)
         return false;
     model.mixes[0].condition = {true, m22, SwitchPosition::up, false};
@@ -620,7 +687,7 @@ void passthrough_and_input_priority() {
     controls.switches[0] = coretx::SwitchPosition::down;
     CHECK(coretx::evaluate(model, controls).frame.inputs[0] == -128);
 
-    model.inputs[0].condition.inverted = true;
+    model.inputs[0].condition.set_inverted(true);
     CHECK(coretx::evaluate(model, controls).frame.inputs[0] == -256);
     model.inputs[1].condition = {true, 0, coretx::SwitchPosition::middle, false};
     model.inputs[2].condition = model.inputs[1].condition;
@@ -1219,6 +1286,8 @@ static_assert(tank_unavailable());
 } // namespace
 
 int main() {
+    CHECK(packed_condition_updates());
+    CHECK(packed_condition_validation());
 #if CORETX_MODUL_TANKMIX
     CHECK(tank_pipeline());
     CHECK(tank_reversal_option());

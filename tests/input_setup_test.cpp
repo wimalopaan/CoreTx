@@ -393,19 +393,19 @@ void decoding() {
     editor.handle(ui::Key::enter, model, controls);
     editor.handle(ui::Key::right, model, controls);
     editor.handle(ui::Key::enter, model, controls);
-    CHECK((model.inputs[0].condition.index == 2) &&
-          (model.inputs[0].condition.position == SwitchPosition::pos1));
+    CHECK((model.inputs[0].condition.index() == 2) &&
+          (model.inputs[0].condition.position() == SwitchPosition::pos1));
     editor.handle(ui::Key::enter, model, controls);
     for (unsigned i = 0; i < 5; ++i)
         editor.handle(ui::Key::right, model, controls);
     editor.handle(ui::Key::enter, model, controls);
-    CHECK((model.inputs[0].condition.index == 2) &&
-          (model.inputs[0].condition.position == SwitchPosition::pos6));
+    CHECK((model.inputs[0].condition.index() == 2) &&
+          (model.inputs[0].condition.position() == SwitchPosition::pos6));
     editor.handle(ui::Key::enter, model, controls);
     editor.handle(ui::Key::right, model, controls);
     editor.handle(ui::Key::enter, model, controls);
-    CHECK((model.inputs[0].condition.index != 2) &&
-          (model.inputs[0].condition.position != SwitchPosition::middle));
+    CHECK((model.inputs[0].condition.index() != 2) &&
+          (model.inputs[0].condition.position() != SwitchPosition::middle));
     fw::InputMenu menu;
     menu.open();
     CHECK(menu.handle(fw::Key::ok, diagnostics, fw::RadioOutput::external, true, false, nullptr) ==
@@ -753,7 +753,7 @@ void digital_configuration() {
             {true, static_cast<std::uint8_t>(auxiliary_count + pair), SwitchPosition::up, false});
         CHECK(fw::menu_detail::select_condition(
                   fw::menu_detail::change_condition(choice, 1, diagnostics))
-                  .position == SwitchPosition::middle);
+                  .position() == SwitchPosition::middle);
         std::uint32_t now = 100'000;
         for (const auto contacts : {1U, 2U, 0U, 3U, 1U}) {
             const auto pressed = static_cast<std::uint8_t>(contacts << pair);

@@ -658,10 +658,10 @@ void line_lifecycle(coretx::Model &model, coretx::FixedVector<Line, Capacity> &l
     lines[0].condition = {true, 3, coretx::SwitchPosition::middle, true};
     action(ui, model, state, LineAction::duplicate);
     check((lines.size() == 2) && (lines[1].weight_percent.value() == 37) &&
-              lines[1].source.inverted && lines[1].condition.enabled &&
-              (lines[1].condition.index == 3) &&
-              (lines[1].condition.position == coretx::SwitchPosition::middle) &&
-              lines[1].condition.inverted,
+              lines[1].source.inverted && lines[1].condition.enabled() &&
+              (lines[1].condition.index() == 3) &&
+              (lines[1].condition.position() == coretx::SwitchPosition::middle) &&
+              lines[1].condition.inverted(),
           "duplicate copies settings and condition next to original");
     action(ui, model, state, LineAction::erase);
     check((lines.size() == 2) && (ui.dialog() == Dialog::delete_line),
@@ -694,7 +694,7 @@ void line_lifecycle(coretx::Model &model, coretx::FixedVector<Line, Capacity> &l
     check(lines.empty() && (ui.dialog() == Dialog::none), "last line can be deleted");
     action(ui, model, state, LineAction::add);
     check((lines.size() == 1) && (lines[0].weight_percent.value() == 0) &&
-              !lines[0].condition.enabled,
+              !lines[0].condition.enabled(),
           "adding after deleting all lines starts with clean defaults");
 }
 
@@ -818,8 +818,8 @@ void targets_and_conditions() {
         press(ui, model, state, Key::enter);
         press(ui, model, state, Key::right, 10);
         press(ui, model, state, Key::back);
-        check(!condition.enabled && (condition.index == 3) && condition.inverted &&
-                  (condition.position == coretx::SwitchPosition::middle),
+        check(!condition.enabled() && (condition.index() == 3) && condition.inverted() &&
+                  (condition.position() == coretx::SwitchPosition::middle),
               "cancelling switch selection restores disabled condition details");
         condition = {};
         edit(ui, model, state, Key::right);
@@ -834,14 +834,14 @@ void targets_and_conditions() {
         check(coretx::evaluate(model, state).frame.channels[0] == 1024,
               "combined switch editor selects middle");
         edit(ui, model, state, Key::left, 3);
-        check(condition.enabled && condition.inverted && (condition.index == 0) &&
-                  (condition.position == coretx::SwitchPosition::up) &&
+        check(condition.enabled() && condition.inverted() && (condition.index() == 0) &&
+                  (condition.position() == coretx::SwitchPosition::up) &&
                   (coretx::evaluate(model, state).frame.channels[0] == 1024),
               "negated choice !SA^ lies below OFF");
         state.switches[0] = coretx::SwitchPosition::up;
         check(coretx::evaluate(model, state).frame.channels[0] == 0, "condition inversion editor");
         edit(ui, model, state, Key::right);
-        check(!condition.enabled && (coretx::evaluate(model, state).frame.channels[0] == 1024),
+        check(!condition.enabled() && (coretx::evaluate(model, state).frame.channels[0] == 1024),
               "OFF condition is unconditional");
         press(ui, model, state, Key::left);
         edit(ui, model, state, Key::right, 30);
@@ -1025,13 +1025,13 @@ void curves() {
     press(ui, model, state, Key::right, 9);
     edit(ui, model, state, Key::right, 4);
     check(model.inputs[0].curve == 4 && model.inputs[0].destination == 0 &&
-              !model.inputs[0].condition.enabled,
+              !model.inputs[0].condition.enabled(),
           "input curve selector leaves target and condition untouched");
     ui.open(Page::mixes);
     press(ui, model, state, Key::right, 8);
     edit(ui, model, state, Key::right, 4);
     check(model.mixes[0].curve == 4 && model.mixes[0].destination == 0 &&
-              !model.mixes[0].condition.enabled,
+              !model.mixes[0].condition.enabled(),
           "mixer can reuse the same model curve");
     edit(ui, model, state, Key::left, 4);
     check(model.mixes[0].curve == 0, "curve selection can be disabled");

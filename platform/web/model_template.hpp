@@ -38,10 +38,16 @@ template <bool Reading> struct Archive {
     }
     void flag(bool &value) { field(value, 0, 1); }
     void condition(Condition &value) {
-        flag(value.enabled);
-        field(value.index, 0, static_cast<int>(condition_count) - 1);
-        field(value.position, -1, 7);
-        flag(value.inverted);
+        auto enabled = value.enabled();
+        auto index = value.index();
+        auto position = value.position();
+        auto inverted = value.inverted();
+        flag(enabled);
+        field(index, 0, static_cast<int>(condition_count) - 1);
+        field(position, -1, 7);
+        flag(inverted);
+        if constexpr (Reading)
+            value = {enabled, index, position, inverted};
     }
     void source(Source &value) {
         field(value.kind, 0, 3);
