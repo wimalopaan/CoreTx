@@ -230,6 +230,8 @@ template <typename Io> class Uart {
 inline void service() noexcept {}
 
 struct Link {
+    [[nodiscard]] static bool initialize() noexcept { return raw_serial::initialize(); }
+    static void service() noexcept { raw_serial::service(); }
     // Unlike CDC, a three-wire UART has no host-presence signal.
     [[nodiscard]] static bool connected() noexcept { return true; }
     [[nodiscard]] static bool take_error() noexcept;

@@ -28,6 +28,21 @@ inline constexpr bool i6s = CORETX_I6S != 0;
 inline constexpr bool extended_inputs = CORETX_EXTENDED_INPUTS != 0;
 inline constexpr bool secure_ui = CORETX_SECURE_UI != 0;
 inline constexpr bool i2c_fast_mode = CORETX_I2C_FAST_MODE != 0;
+#if defined(CORETX_I6S_TOUCH_TRACE) && CORETX_I6S_TOUCH_TRACE
+inline constexpr bool i6s_touch_trace = true;
+#else
+inline constexpr bool i6s_touch_trace = false;
+#endif
+#if defined(CORETX_MODEL_TRANSFER) && CORETX_MODEL_TRANSFER
+inline constexpr bool model_transfer = true;
+#else
+inline constexpr bool model_transfer = false;
+#endif
+#if defined(CORETX_RAW_SERIAL) && CORETX_RAW_SERIAL
+inline constexpr bool raw_serial = true;
+#else
+inline constexpr bool raw_serial = false;
+#endif
 #if defined(CORETX_ADC_COHERENT_SNAPSHOTS) && CORETX_ADC_COHERENT_SNAPSHOTS
 inline constexpr bool coherent_adc_snapshots = true;
 #else

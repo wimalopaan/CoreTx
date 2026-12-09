@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#define CORETX_I6S_TOUCH_TRACE
+#define CORETX_I6S_TOUCH_TRACE 1
 #include "boards/common/board.hpp"
 #include "boards/common/calibration_storage.hpp"
 #include "boards/common/dashboard.hpp"

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#define CORETX_I6S_TOUCH_TRACE
+#define CORETX_I6S_TOUCH_TRACE 1
 #include "boards/i6s/setup_controls.hpp"
 #include "boards/i6s/touch_input.hpp"
 #include "static_fixture.hpp"

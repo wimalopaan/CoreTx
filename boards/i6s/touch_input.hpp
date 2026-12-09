@@ -5,9 +5,10 @@
 #include "boards/i6s/multiswitch_touch.hpp"
 #include "boards/i6s/touch_errors.hpp"
 #include "boards/i6s/touch_navigation.hpp"
-#ifdef CORETX_I6S_TOUCH_TRACE
+#include "coretx/features.hpp"
 #include "platform/stm32f072/i2c.hpp"
-#endif
+
+#include <type_traits>
 
 namespace coretx::firmware {
 
@@ -55,21 +56,21 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
         const auto *const sample = (event == i6s::TouchEvent::sample) || (ready != state_.ready)
                                        ? &Touch::sample()
                                        : nullptr;
-#ifdef CORETX_I6S_TOUCH_TRACE
-        if (ready && state_.ready)
-            trace_loop_gap_ = std::max(trace_loop_gap_, (now - trace_loop_at_).count());
-        trace_loop_at_ = now;
-        if (event == i6s::TouchEvent::sample) {
-            i6s::TouchSample report{};
-            if (i6s::decode_touch(Touch::packet(), report) &&
-                (report.contacts == Touch::sample().contacts)) {
-                if (trace_contact_ && (report.contacts != 0))
-                    trace_gap_ = std::max(trace_gap_, (now - trace_packet_).count());
-                trace_packet_ = now;
-                trace_contact_ = report.contacts != 0;
+        if constexpr (features::i6s_touch_trace) {
+            if (ready && state_.ready)
+                trace_.loop_gap = std::max(trace_.loop_gap, (now - trace_.loop_at).count());
+            trace_.loop_at = now;
+            if (event == i6s::TouchEvent::sample) {
+                i6s::TouchSample report{};
+                if (i6s::decode_touch(Touch::packet(), report) &&
+                    (report.contacts == Touch::sample().contacts)) {
+                    if (trace_.contact && (report.contacts != 0))
+                        trace_.gap = std::max(trace_.gap, (now - trace_.packet).count());
+                    trace_.packet = now;
+                    trace_.contact = report.contacts != 0;
+                }
             }
         }
-#endif
         state_.ready = ready;
         if constexpr (features::multiswitch) {
             if (context.active != state_.multiswitch_active) {
@@ -115,9 +116,10 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
     [[nodiscard]] constexpr const char *message() const noexcept {
         return i6s::error_message(Touch::error());
     }
-#ifdef CORETX_I6S_TOUCH_TRACE
     // Touch controller state of the coretx-i6s-touch-trace build.
-    constexpr void render_trace(coretx::ui::Framebuffer &display, const Key key) const noexcept {
+    constexpr void render_trace(coretx::ui::Framebuffer &display, const Key key) const noexcept
+        requires(features::i6s_touch_trace)
+    {
         display.rectangle(0, 48, 128, 16, false);
         display.compact();
         display.text(0, 48, "K");
@@ -125,19 +127,21 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
         display.text(24, 48, "C");
         display.unsigned_number(39, 48, Touch::sample().contacts);
         display.text(48, 48, "G");
-        display.unsigned_number(79, 48, trace_gap_ / 1000U);
+        display.unsigned_number(79, 48, trace_.gap / 1000U);
         i6s::TouchSample report{};
         const bool valid_report = i6s::decode_touch(Touch::packet(), report);
         display.text(88, 48, "R");
         display.unsigned_number(127, 48, valid_report ? report.contacts : 9U);
         display.text(0, 56, "L");
-        display.unsigned_number(63, 56, trace_loop_gap_ / 1000U);
+        display.unsigned_number(63, 56, trace_.loop_gap / 1000U);
         display.compact(false);
     }
     // Adds calibration phase, menu visibility and the last failed EEPROM transfer.
     template <typename Memory>
     constexpr void render_trace(coretx::ui::Framebuffer &display, const Key key,
-                                const unsigned phase, const unsigned menu) const noexcept {
+                                const unsigned phase, const unsigned menu) const noexcept
+        requires(features::i6s_touch_trace)
+    {
         render_trace(display, key);
         display.compact();
         display.text(72, 56, "P");
@@ -162,18 +166,19 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
         display.unsigned_number(127, 56, storage.status);
         display.compact(false);
     }
-#endif
 
   private:
+    struct Trace {
+        TimestampUs packet{};
+        TimestampUs loop_at{};
+        std::uint32_t gap{};
+        std::uint32_t loop_gap{};
+        bool contact{};
+    };
     sender_input_detail::TouchState<Touch> state_{};
     [[no_unique_address]] SetupControls controls_{};
-#ifdef CORETX_I6S_TOUCH_TRACE
-    TimestampUs trace_packet_{};
-    TimestampUs trace_loop_at_{};
-    std::uint32_t trace_gap_{};
-    std::uint32_t trace_loop_gap_{};
-    bool trace_contact_{};
-#endif
+    [[no_unique_address]]
+    std::conditional_t<features::i6s_touch_trace, Trace, DisabledFeature> trace_{};
 };
 
 } // namespace coretx::firmware

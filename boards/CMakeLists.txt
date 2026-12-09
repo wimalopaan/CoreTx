@@ -37,7 +37,7 @@ list(APPEND firmware_targets coretx-${board_name}-converter)
 if(CORETX_BOARD STREQUAL "I6S")
     add_executable(coretx-i6s-touch-trace EXCLUDE_FROM_ALL common/main.cpp common/rf_interrupts.cpp
         "${PROJECT_SOURCE_DIR}/platform/stm32f072/startup.S")
-    target_compile_definitions(coretx-i6s-touch-trace PRIVATE CORETX_I6S_TOUCH_TRACE)
+    target_compile_definitions(coretx-i6s-touch-trace PRIVATE CORETX_I6S_TOUCH_TRACE=1)
     list(APPEND firmware_targets coretx-i6s-touch-trace)
     add_executable(coretx-i6s-touch-diagnostic EXCLUDE_FROM_ALL i6s/touch_diagnostic_main.cpp
         "${PROJECT_SOURCE_DIR}/platform/stm32f072/startup.S")

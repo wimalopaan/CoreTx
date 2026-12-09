@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/application.hpp"
 #include "boards/common/board.hpp"
-#include "platform/stm32f072/mmio.hpp"
-#ifdef CORETX_MODEL_TRANSFER
 #include "boards/common/usb_session.hpp"
-#ifdef CORETX_RAW_SERIAL
+#include "platform/stm32f072/mmio.hpp"
 #include "platform/stm32f072/raw_serial.hpp"
-#else
 #include "platform/stm32f072/usb/device.hpp"
-#endif
-#endif
 
 #include <optional>
+#include <type_traits>
 
 extern "C" {
 // Exception number (IPSR) saved by startup's Default_Handler before halting.
@@ -26,14 +22,15 @@ using Sender = hw::Application<Board, Board::Input>;
 
 // Construct in place in main, after startup hardware initialization.
 constinit std::optional<Sender> application_storage{};
-#ifdef CORETX_MODEL_TRANSFER
-#ifdef CORETX_RAW_SERIAL
-namespace transport = hw::raw_serial;
-#else
-namespace transport = hw::usb;
-#endif
-constinit hw::usb::Session<transport::Link> model_session{};
-#endif
+using ModelLink = std::conditional_t<hw::features::raw_serial, hw::raw_serial::Link, hw::usb::Link>;
+template <typename Link> constinit hw::usb::Session<Link> model_session{};
+
+template <typename Link> void service_model_transfer(Sender &application) noexcept {
+    if constexpr (hw::features::model_transfer) {
+        Link::service();
+        model_session<Link>.service(application, Board::now_us());
+    }
+}
 
 [[noreturn]] void halt(const std::uint8_t failure = 0x80) noexcept {
     Board::Watchdog::record_failure(failure);
@@ -60,15 +57,12 @@ extern "C" [[noreturn]] int main() noexcept {
     if (Board::Watchdog::start_runtime(Board::now_us()) != hw::WatchdogError::none) {
         halt();
     }
-#ifdef CORETX_MODEL_TRANSFER
-    if (!transport::initialize())
-        halt();
-#endif
+    if constexpr (hw::features::model_transfer) {
+        if (!ModelLink::initialize())
+            halt();
+    }
     for (;;) {
-#ifdef CORETX_MODEL_TRANSFER
-        transport::service();
-        model_session.service(application, Board::now_us());
-#endif
+        service_model_transfer<ModelLink>(application);
         if (application.service(Board::now_us()) == hw::ApplicationState::fatal) {
             halt(static_cast<std::uint8_t>(0x80U | static_cast<unsigned>(application.failure())));
         }
