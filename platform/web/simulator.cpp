@@ -2,11 +2,11 @@
 #include "platform/web/simulator.hpp"
 #include "platform/web/model_editor.hpp"
 
-#include "boards/common/application.hpp"
 #include "boards/i6s/setup_controls.hpp"
 #include "boards/i6s/touch_input.hpp"
 #include "coretx/version.hpp"
 #include "platform/stm32f072/a7105.hpp"
+#include "platform/web/input_help.hpp"
 
 #include <algorithm>
 #include <array>

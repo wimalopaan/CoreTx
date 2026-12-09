@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/input_storage.hpp"
 #include "boards/common/model_storage.hpp"
+#include "coretx/ui/detail/input_help_impl.hpp"
 #include "coretx/ui/ui.hpp"
 #include "platform/web/simulator.hpp"
 

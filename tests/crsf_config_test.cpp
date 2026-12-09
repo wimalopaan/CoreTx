@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/crsf_client.hpp"
 #include "boards/common/crsf_menu.hpp"
+#include "platform/web/crsf_input_help.hpp"
 
 #include <cstdio>
 #include <cstdlib>

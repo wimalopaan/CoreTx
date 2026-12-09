@@ -66,6 +66,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         UsbTransferState state{UsbTransferState::idle};
         bool confirm_drawn{};
     };
+    struct WebInputState {
+        std::uint32_t revision{};
+    };
     using Bluetooth = typename application_detail::BoardBluetooth<Board>::Type;
     inline static constexpr bool has_bluetooth =
         features::bluetooth && has_multiswitch && !std::is_void_v<Bluetooth>;
@@ -182,102 +185,20 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     [[nodiscard]] constexpr const telemetry::Pool &telemetry() const noexcept { return telemetry_; }
     [[nodiscard]] constexpr const Menu &menu() const noexcept { return menu_; }
-#ifdef CORETX_WEB_INPUT_HELP
-    [[nodiscard]] bool model_editor_ready() const noexcept {
-        return output_ == RadioOutput::off && state_ == ApplicationState::running &&
-               recovery_ == Recovery::none && !shutting_down() && !storage_pending() &&
-               storage_.models.editable() && !input_menu_.visible() &&
-               (!has_crsf_ui || !crsf_menu_visible()) &&
-               menu_.screen() != MenuScreen::logical_editor && menu_.screen() != MenuScreen::rename;
-    }
-    bool import_editor_model(const models::Record &record) noexcept {
-        if (!model_editor_ready() || !storage_.models.import_active(record))
-            return false;
-        menu_ = {};
-        drawn_at_ = Board::now_us() - redraw_interval;
-        return true;
-    }
-    [[nodiscard]] std::uint32_t input_revision() const noexcept { return input_revision_; }
-    [[nodiscard]] coretx::ui::ValueInput value_input() const {
-        if (state_ != ApplicationState::running || recovery_ != Recovery::none || shutting_down())
-            return {};
-        if constexpr (has_crsf_ui)
-            if (crsf_menu_visible())
-                return crsf_.menu.value_input(ExternalRFModule::config());
-        if (input_menu_.visible()) {
-            if (!storage_.input.writable() || storage_.memory_busy() ||
-                storage_.input.can_recover() ||
-                (features::secure_ui && output_ != RadioOutput::off))
-                return {};
-            return input_menu_.value_input(diagnostics_);
-        }
-        if (storage_.models.busy() || !storage_.models.editable() || storage_.settings_busy())
-            return {};
-        return menu_.value_input(storage_.models, diagnostics_, output_);
-    }
-    const char *submit_value(const std::int64_t value) {
-        const auto field = value_input();
-        if (!field.accepts(value))
-            return coretx::ui::tr::bad_request;
-        const char *error{};
-        radio_message_ = nullptr;
-        if constexpr (has_crsf_ui) {
-            if (crsf_menu_visible()) {
-                error = crsf_.menu.submit_value(value, ExternalRFModule::config(), Board::now_us());
-                drawn_at_ = Board::now_us() - redraw_interval;
-                return error;
-            }
-        }
-        if (input_menu_.visible()) {
-            error =
-                input_menu_.prepare_value(value, diagnostics_, output_, storage_.input.writable(),
-                                          storage_.memory_busy(), storage_.input.message());
-            if (!error) {
-                handle_input_menu(Key::ok);
-                error = input_menu_.value_notice();
-            }
-        } else {
-            error = menu_.prepare_value(value, storage_.models, diagnostics_, output_);
-            if (!error && menu_.value_needs_confirmation()) {
-                if (field.kind != coretx::ui::InputKind::toggle || value != field.value ||
-                    (menu_.screen() != MenuScreen::radio && menu_.screen() != MenuScreen::setup &&
-                     menu_.screen() != MenuScreen::multiswitch))
-                    handle_menu(Key::ok, Board::now_us());
-                if (menu_.screen() == MenuScreen::logical_editor)
-                    handle_menu(Key::ok_long, Board::now_us());
-                error = menu_.value_notice();
-            }
-        }
-        drawn_at_ = Board::now_us() - redraw_interval;
-        return error ? error : radio_message_;
-    }
-
-    [[nodiscard]] TextInput text_input() const noexcept {
-        if ((state_ != ApplicationState::running) || (recovery_ != Recovery::none) ||
-            shutting_down() || input_menu_.visible())
-            return {};
-        if constexpr (has_crsf_ui)
-            if (crsf_menu_visible())
-                return crsf_.menu.text_input(ExternalRFModule::config());
-        if (storage_.models.busy() || !storage_.models.editable())
-            return {};
-        return menu_.text_input(storage_.models);
-    }
-    const char *submit_text(const std::string_view text) noexcept {
-        if (!text_input().accepts(text))
-            return coretx::ui::tr::bad_request;
-        const char *error{};
-        if constexpr (has_crsf_ui) {
-            if (crsf_menu_visible())
-                error = crsf_.menu.submit_text(text, ExternalRFModule::config(), Board::now_us());
-            else
-                error = menu_.submit_text(text, storage_.models, diagnostics_, output_);
-        } else
-            error = menu_.submit_text(text, storage_.models, diagnostics_, output_);
-        drawn_at_ = Board::now_us() - redraw_interval;
-        return error;
-    }
-#endif
+    [[nodiscard]] bool model_editor_ready() const noexcept
+        requires(features::web_input_help);
+    bool import_editor_model(const models::Record &record) noexcept
+        requires(features::web_input_help);
+    [[nodiscard]] std::uint32_t input_revision() const noexcept
+        requires(features::web_input_help);
+    [[nodiscard]] coretx::ui::ValueInput value_input() const
+        requires(features::web_input_help);
+    const char *submit_value(const std::int64_t value)
+        requires(features::web_input_help);
+    [[nodiscard]] TextInput text_input() const noexcept
+        requires(features::web_input_help);
+    const char *submit_text(const std::string_view text) noexcept
+        requires(features::web_input_help);
     [[nodiscard]] const CrsfMenu &crsf_menu() const noexcept
         requires(has_crsf_ui)
     {
@@ -355,9 +276,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
 
   private:
-#ifdef CORETX_WEB_INPUT_HELP
-    std::uint32_t input_revision_{};
-#endif
+    [[no_unique_address]]
+    std::conditional_t<features::web_input_help, WebInputState, DisabledFeature> web_input_{};
     [[nodiscard]] constexpr bool crsf_menu_visible() const noexcept {
         if constexpr (has_crsf_ui)
             return crsf_.menu.visible();
@@ -790,10 +710,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         (void)now;
     }
     constexpr void handle(const Key key, const TimestampUs now) noexcept {
-#ifdef CORETX_WEB_INPUT_HELP
-        if (key != Key::none)
-            ++input_revision_;
-#endif
+        if constexpr (features::web_input_help) {
+            if (key != Key::none)
+                ++web_input_.revision;
+        }
         if (key != Key::none)
             overview_phase_ = 0;
         if constexpr (Input::touch) {

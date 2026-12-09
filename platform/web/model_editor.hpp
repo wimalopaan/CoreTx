@@ -4,6 +4,7 @@
 #include "boards/common/menu.hpp"
 #include "boards/common/model_codec.hpp"
 #include "coretx/radio/multiswitch.hpp"
+#include "coretx/ui/detail/input_help_impl.hpp"
 #include "platform/web/model_template.hpp"
 
 #include <cmath>

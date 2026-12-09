@@ -43,6 +43,11 @@ inline constexpr bool raw_serial = true;
 #else
 inline constexpr bool raw_serial = false;
 #endif
+#if defined(CORETX_WEB_INPUT_HELP) && CORETX_WEB_INPUT_HELP
+inline constexpr bool web_input_help = true;
+#else
+inline constexpr bool web_input_help = false;
+#endif
 #if defined(CORETX_ADC_COHERENT_SNAPSHOTS) && CORETX_ADC_COHERENT_SNAPSHOTS
 inline constexpr bool coherent_adc_snapshots = true;
 #else

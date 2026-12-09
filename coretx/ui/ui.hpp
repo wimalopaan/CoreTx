@@ -5,11 +5,10 @@
 
 #include <array>
 #include <string_view>
-#ifdef CORETX_WEB_INPUT_HELP
-#include "coretx/ui/input_help.hpp"
-#endif
 
 namespace coretx::ui {
+
+struct ValueInput;
 
 // Display names of the switch sources; the board defines them because the auxiliary inputs differ.
 using SwitchNames = std::array<std::string_view, switch_count>;
@@ -265,11 +264,9 @@ class ModelEditor {
                                             const std::uint8_t field) const noexcept {
         return value(model, field);
     }
-#ifdef CORETX_WEB_INPUT_HELP
     [[nodiscard]] ValueInput value_input(const Model &model, bool include_readonly = false) const;
     bool select_field(const Model &model, std::size_t row, std::uint8_t field);
     const char *submit_value(Model &model, std::int64_t value);
-#endif
     [[nodiscard]] constexpr const char *notice() const noexcept { return notice_; }
     [[nodiscard]] constexpr LineAction action() const noexcept { return action_; }
     [[nodiscard]] constexpr bool confirm_delete() const noexcept { return confirm_delete_; }

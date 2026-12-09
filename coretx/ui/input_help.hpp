@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "coretx/features.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
+
+static_assert(coretx::firmware::features::web_input_help,
+              "Enable web input helpers through the build configuration");
 
 namespace coretx::ui {
 
