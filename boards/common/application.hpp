@@ -127,6 +127,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
 
         render();
         drawn_at_ = Board::now_us();
+        backlight_activity_ = drawn_at_;
+        backlight_on_ = true;
         return state_;
     }
     [[nodiscard]] constexpr ApplicationState service(TimestampUs now) noexcept {
@@ -484,6 +486,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         const auto key =
             input_.service(now, !Input::needs_display || display_ready_, input_context());
+        service_backlight(now, key);
         if constexpr (Input::touch) {
             // Audible confirmation that a touch stroke was recognized.
             if ((key != Key::none) && diagnostics_.input_setup().trim_beep && !shutting_down()) {
@@ -549,6 +552,28 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 }
             }
             diagnostics_.observe_trims(buttons);
+        }
+    }
+    constexpr void service_backlight(const TimestampUs now, const Key key) noexcept {
+        if constexpr (requires { Display::set_backlight(true); }) {
+            bool active = shutting_down();
+            if constexpr (!Input::touch) {
+                active = active || key != Key::none || input_.trim_buttons() != 0;
+            }
+            if constexpr (requires { input_.active(); }) {
+                active = active || input_.active();
+            }
+            if (active) {
+                backlight_activity_ = now;
+            }
+            const auto seconds = backlight_timeouts[diagnostics_.input_setup().backlight_timeout];
+            const bool enabled = active || seconds == 0 ||
+                                 (backlight_on_ &&
+                                  (now - backlight_activity_) < DurationUs{seconds * 1'000'000U});
+            if (enabled != backlight_on_) {
+                Display::set_backlight(enabled);
+                backlight_on_ = enabled;
+            }
         }
     }
     // Publishes the multiswitch pages through the CRSF module and plays the toggle click.
@@ -1020,6 +1045,17 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             setup.trim_beep = !setup.trim_beep;
             if (storage_.input.save(setup)) {
                 diagnostics_.set_trim_beep(setup.trim_beep);
+            } else {
+                radio_message_ = storage_.input.message() ? storage_.input.message()
+                                                          : coretx::ui::tr::bad_request;
+            }
+            break;
+        }
+        case MenuCommand::backlight_timeout: {
+            auto setup = diagnostics_.input_setup();
+            setup.backlight_timeout = menu_.requested_backlight_timeout();
+            if (storage_.input.save(setup)) {
+                diagnostics_.set_backlight_timeout(setup.backlight_timeout);
             } else {
                 radio_message_ = storage_.input.message() ? storage_.input.message()
                                                           : coretx::ui::tr::bad_request;
@@ -1530,6 +1566,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     coretx::ui::Framebuffer& framebuffer_{Display::framebuffer()};
     TimestampUs drawn_at_{};
     TimestampUs sampled_at_{};
+    TimestampUs backlight_activity_{};
     ApplicationState state_{ApplicationState::fatal};
     ApplicationFailure failure_{ApplicationFailure::not_initialized};
     RadioOutput output_{};
@@ -1539,6 +1576,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     bool model_applied_{};
     bool input_applied_{};
     bool adc_extended_{};
+    bool backlight_on_{};
     bool startup_calibration_checked_{};
     [[no_unique_address]]
     std::conditional_t<features::model_transfer, ModelTransferState, DisabledFeature> transfer_{};

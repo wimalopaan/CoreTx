@@ -21,6 +21,7 @@ enum class MenuCommand : std::uint8_t {
     crsf_config,
     input_setup,
     trim_beep,
+    backlight_timeout,
     external_module,
     external_module_polarity,
     bluetooth,
@@ -59,6 +60,7 @@ inline constexpr bool adjustable_module_polarity = features::crsf && !features::
 inline constexpr std::size_t bluetooth_row =
     external_module_polarity_row + (adjustable_module_polarity ? 1U : 0U);
 inline constexpr std::size_t bluetooth_baud_row = bluetooth_row + 1;
+inline constexpr std::size_t backlight_row = bluetooth_row + (features::bluetooth ? 2U : 0U);
 inline constexpr std::size_t multiswitch_row = 6;
 inline constexpr std::size_t crsf_dashboard_row =
     multiswitch_row + (features::multiswitch ? 1U : 0U);
@@ -182,6 +184,9 @@ class Menu {
         return static_cast<afhds2a::ChannelMode>(draft_value_);
     }
     [[nodiscard]] constexpr std::uint8_t requested_baud() const noexcept {
+        return static_cast<std::uint8_t>(draft_value_);
+    }
+    [[nodiscard]] constexpr std::uint8_t requested_backlight_timeout() const noexcept {
         return static_cast<std::uint8_t>(draft_value_);
     }
     [[nodiscard]] constexpr bool requested_module_positive() const noexcept {
@@ -625,6 +630,9 @@ class Menu {
                                             (selected_ == menu_detail::bluetooth_baud_row);
                 const auto maximum = bluetooth_baud
                                          ? static_cast<int>(bluetooth_baudrates.size() - 1)
+                                     : screen_ == MenuScreen::radio &&
+                                               selected_ == menu_detail::backlight_row
+                                         ? static_cast<int>(backlight_timeouts.size() - 1)
                                      : screen_ == MenuScreen::radio ? 1
                                      : rf_field(selected_) == 0     ? 2
                                      : rf_field(selected_) == 1     ? 1
@@ -650,6 +658,9 @@ class Menu {
             } else if (key == Key::ok) {
                 editing_ = false;
                 if (screen_ == MenuScreen::radio) {
+                    if (selected_ == menu_detail::backlight_row) {
+                        return MenuCommand::backlight_timeout;
+                    }
                     if (features::bluetooth && (selected_ == menu_detail::bluetooth_baud_row)) {
                         return MenuCommand::bluetooth_baud;
                     }
@@ -755,6 +766,11 @@ class Menu {
                 }
                 if (selected_ == menu_detail::trim_beep_row) {
                     return MenuCommand::trim_beep;
+                }
+                if (selected_ == menu_detail::backlight_row) {
+                    draft_value_ = diagnostics.input_setup().backlight_timeout;
+                    editing_ = true;
+                    break;
                 }
                 if (selected_ == menu_detail::external_module_row) {
                     if (output == RadioOutput::external) {
@@ -1020,6 +1036,7 @@ class Menu {
                             : menu_detail::adjustable_module_polarity &&
                                   i == menu_detail::external_module_polarity_row
                                 ? tr::menu_external_module_polarity
+                            : i == menu_detail::backlight_row      ? tr::menu_backlight_timeout
                             : i == menu_detail::bluetooth_row      ? tr::menu_bluetooth
                             : i == menu_detail::bluetooth_baud_row ? tr::menu_bluetooth_baud
                                                                    : tr::menu_crsf_config;
@@ -1073,6 +1090,18 @@ class Menu {
                                            ? static_cast<std::size_t>(draft_value_)
                                            : diagnostics.input_setup().bluetooth_baud;
                     display.unsigned_number(127, y, bluetooth_baudrates[index], ink);
+                }
+                if ((screen_ == MenuScreen::radio) && (i == menu_detail::backlight_row)) {
+                    const auto index = editing_ && selected_ == i
+                                           ? static_cast<std::size_t>(draft_value_)
+                                           : diagnostics.input_setup().backlight_timeout;
+                    if (const auto seconds = backlight_timeouts[index]; seconds != 0) {
+                        display.unsigned_number(119, y, seconds, ink);
+                        display.text(121, y, "s", ink);
+                    } else {
+                        const std::string_view value = tr::menu_backlight_always;
+                        display.text(127 - static_cast<int>(value.size()) * 6, y, value, ink);
+                    }
                 }
                 if (menu_detail::adjustable_module_polarity && (screen_ == MenuScreen::radio) &&
                     (i == menu_detail::external_module_polarity_row)) {
@@ -1413,7 +1442,7 @@ class Menu {
     [[nodiscard]] constexpr std::size_t row_count() const noexcept {
         return screen_ == MenuScreen::root ? 3
                : screen_ == MenuScreen::radio
-                   ? menu_detail::bluetooth_row + (features::bluetooth ? 2U : 0U)
+                   ? menu_detail::backlight_row + 1
                : screen_ == MenuScreen::models ? models::count
                : screen_ == MenuScreen::setup  ? menu_detail::review_row + 1
                : screen_ == MenuScreen::curves ? curve_count

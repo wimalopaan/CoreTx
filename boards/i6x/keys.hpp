@@ -144,6 +144,7 @@ template <typename Io, typename Assignment = Hardware> class KeysState {
     [[nodiscard]] constexpr std::uint8_t trim_buttons() const noexcept {
         return static_cast<std::uint8_t>(held_ & candidate_ & trim_mask);
     }
+    [[nodiscard]] constexpr bool active() const noexcept { return (held_ & candidate_) != 0; }
 
   private:
     TimestampUs selected_at_{};
@@ -168,6 +169,7 @@ template <typename Io, typename Assignment = Hardware> class Keys {
     [[nodiscard]] static Key service(const TimestampUs now) noexcept { return state_.service(now); }
     [[nodiscard]] static bool ok_held() noexcept { return state_.ok_held(); }
     [[nodiscard]] static std::uint8_t trim_buttons() noexcept { return state_.trim_buttons(); }
+    [[nodiscard]] static bool active() noexcept { return state_.active(); }
 
   private:
     inline static constinit detail::KeysState<Io, Assignment> state_{};

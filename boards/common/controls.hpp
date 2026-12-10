@@ -419,6 +419,9 @@ class Diagnostics {
         input_setup_.hardware_revision = revision;
     }
     constexpr void set_trim_beep(const bool enabled) noexcept { input_setup_.trim_beep = enabled; }
+    constexpr void set_backlight_timeout(const std::uint8_t value) noexcept {
+        input_setup_.backlight_timeout = value;
+    }
     [[nodiscard]] constexpr bool set_bluetooth(const bool enabled,
                                                const std::uint8_t baud) noexcept {
         if (baud >= bluetooth_baudrates.size()) {

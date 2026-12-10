@@ -101,6 +101,14 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
         return controls_.buttons();
     }
     [[nodiscard]] constexpr bool ok_held() const noexcept { return false; }
+    [[nodiscard]] constexpr bool active() const noexcept {
+        if constexpr (requires { controls_.buttons(); }) {
+            if (controls_.buttons() != 0) {
+                return true;
+            }
+        }
+        return state_.ready && Touch::sample().contacts != 0;
+    }
     [[nodiscard]] constexpr std::optional<std::size_t> held_switch() const noexcept {
         if constexpr (features::multiswitch) {
             return state_.multiswitch_active ? state_.multiswitch.held() : std::nullopt;

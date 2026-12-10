@@ -24,6 +24,7 @@ using coretx::firmware::stm32f072::HardwareError;
 
 struct Context {
     std::uint32_t now{};
+    bool backlight_on{true};
     HardwareError hardware_error{};
     LcdError lcd_init_error{};
     LcdError lcd_error{};
@@ -103,6 +104,7 @@ struct Context {
 template <typename Test> struct Display {
     inline static coretx::ui::Framebuffer frame{};
     static coretx::ui::Framebuffer& framebuffer() { return frame; }
+    static void set_backlight(const bool enabled) { Test::context.backlight_on = enabled; }
     static LcdError initialize() {
         auto& c = Test::context;
         ++c.display_initializations;
@@ -738,6 +740,89 @@ template <template <typename> typename BoardPolicy> bool model_review_interlock(
     settle_menu(reboot, c);
     return reboot.model_review_required() && !reboot.models().editable() &&
            reboot.output() == fw::RadioOutput::off && !c.powered && !c.internal_active;
+}
+
+bool backlight_expires_and_wakes_on_keys_and_trims() {
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
+    Test::reset();
+    auto& c = Test::context;
+    fw::Application<Test::Board> app{};
+    (void)app.initialize();
+    (void)step(app, c, 29'999'999);
+    if (!c.backlight_on) {
+        return false;
+    }
+    (void)step(app, c, 30'000'000);
+    if (c.backlight_on) {
+        return false;
+    }
+    c.trim_buttons = 1;
+    (void)step(app, c, 31'000'000);
+    if (!c.backlight_on) {
+        return false;
+    }
+    c.trim_buttons = 0;
+    c.samples[0] = 4095;
+    (void)step(app, c, 61'000'000);
+    if (c.backlight_on) {
+        return false;
+    }
+    c.key = Key::down;
+    (void)step(app, c, 61'001'000);
+    return c.backlight_on;
+}
+
+bool backlight_always_on_persists_without_hardware_revision_change() {
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
+    using App = fw::Application<Test::Board>;
+    Test::reset();
+    auto& c = Test::context;
+    c.probe_state = fw::StorageProbeState::found;
+    c.eeprom.fill(0xFF);
+    c.samples.fill(2000);
+    c.adc_event = fw::ScanEvent::complete;
+    App app{};
+    (void)app.initialize();
+    settle_menu(app, c);
+    const auto revision = app.diagnostics().input_setup().hardware_revision;
+    open_sender_setup(app, c);
+    for (std::size_t row{0}; row < fw::menu_detail::backlight_row; ++row) {
+        press_key(app, c, Key::down);
+    }
+    press_key(app, c, Key::ok);
+    press_key(app, c, Key::down);
+    press_key(app, c, Key::down);
+    press_key(app, c, Key::ok);
+    settle_menu(app, c);
+    if (app.diagnostics().input_setup().backlight_timeout != 0) {
+        return false;
+    }
+    App reboot{};
+    (void)reboot.initialize();
+    settle_menu(reboot, c);
+    (void)step(reboot, c, c.now + 121'000'000);
+    const auto& setup = reboot.diagnostics().input_setup();
+    return c.backlight_on && setup.backlight_timeout == 0 && setup.hardware_revision == revision;
+}
+
+bool backlight_wakes_on_touch_without_a_menu_key() {
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, TouchSenderBoard>;
+    Test::reset();
+    auto& c = Test::context;
+    c.touch_ready = true;
+    fw::Application<Test::Board, Test::Board::Input> app{};
+    (void)app.initialize();
+    (void)step(app, c, 30'000'000);
+    if (c.backlight_on) {
+        return false;
+    }
+    c.touch_event = s::TouchEvent::sample;
+    c.touch_sample.contacts = 1;
+    (void)step(app, c, 30'010'000);
+    return c.backlight_on && !app.menu().visible();
 }
 
 bool startup_framebuffer_reuse() {
@@ -4438,6 +4523,9 @@ int main() {
     RUN(usb_model_session());
     RUN(disabled_module_types());
     RUN(startup_framebuffer_reuse());
+    RUN(backlight_expires_and_wakes_on_keys_and_trims());
+    RUN(backlight_always_on_persists_without_hardware_revision_change());
+    RUN(backlight_wakes_on_touch_without_a_menu_key());
     RUN(model_review_interlock<SenderBoard>());
     RUN(model_review_interlock<TouchSenderBoard>());
     RUN(trim_controls());

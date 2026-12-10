@@ -107,6 +107,9 @@ template <typename Io> struct Board {
         }
         [[nodiscard]] static bool ok_held() noexcept { return navigation_.ok_held(); }
         [[nodiscard]] static std::uint8_t trim_buttons() noexcept { return navigation_.trims(); }
+        [[nodiscard]] static bool active() noexcept {
+            return snapshot_.keys != 0 || trim_buttons() != 0;
+        }
     };
     struct Inputs {
         using Buzzer = stm32f2::DacBuzzer<Io, audio_output, audio_mute>;
@@ -131,6 +134,9 @@ template <typename Io> struct Board {
             return fw::LcdError::none;
         }
         [[nodiscard]] static constexpr ui::Framebuffer& framebuffer() noexcept { return frame_; }
+        static void set_backlight(const bool enabled) noexcept {
+            stm32f2::drive<Io>(backlight, enabled);
+        }
         static void begin_frame() noexcept { page_ = 0; }
         [[nodiscard]] static bool busy() noexcept { return page_ < 8; }
         static fw::LcdError service() noexcept {

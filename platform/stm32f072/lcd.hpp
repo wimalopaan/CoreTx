@@ -267,6 +267,9 @@ template <typename Io, typename Assignment> class Lcd {
     [[nodiscard]] static LcdError initialize() noexcept { return state_.initialize(); }
     static void begin_frame() noexcept { state_.begin_frame(); }
     [[nodiscard]] static LcdError service() noexcept { return state_.service(framebuffer()); }
+    static void set_backlight(const bool enabled) noexcept {
+        drive<Io>(Assignment::lcd.backlight, enabled);
+    }
     [[nodiscard]] static bool busy() noexcept { return state_.busy(); }
     [[nodiscard]] static LcdError error() noexcept { return state_.error(); }
 

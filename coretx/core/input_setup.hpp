@@ -36,6 +36,9 @@ inline constexpr std::array<std::string_view, virtual_analog_count> virtual_anal
     return index < 5 ? 10 + index : virtual_analog_base + index - 5;
 }
 
+inline constexpr std::array<std::uint8_t, 5> backlight_timeouts{0, 10, 30, 60, 120};
+inline constexpr std::uint8_t default_backlight_timeout = 2;
+
 struct InputSetup {
     bool extra_analog{};
     bool external_module{true};
@@ -47,6 +50,7 @@ struct InputSetup {
         InputMode::two_position, InputMode::two_position, InputMode::three_position,
         InputMode::two_position, InputMode::pot,          InputMode::pot};
     bool trim_beep{true};
+    std::uint8_t backlight_timeout{default_backlight_timeout};
     // Two bits per GPIO keep the sender-wide setup copies small on the F072.
     std::uint16_t digital_modes{};
     std::uint32_t hardware_revision{};
@@ -82,6 +86,7 @@ struct InputSetup {
 }
 [[nodiscard]] constexpr bool valid_input_setup(const InputSetup& setup) noexcept {
     if ((setup.hardware_revision >= unchecked_hardware_revision) ||
+        (setup.backlight_timeout >= backlight_timeouts.size()) ||
         (setup.bluetooth_baud >= bluetooth_baudrates.size()) ||
         (setup.bluetooth_virtual >= (1U << virtual_analog_count))) {
         return false;

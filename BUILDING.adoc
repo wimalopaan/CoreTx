@@ -146,6 +146,14 @@ flashing instructions.
 See link:boards/t12/README.adoc[T12 port status] for the pinned EdgeTX pin sources,
 operation and remaining work.
 
+== LCD backlight
+
+Under *Radio setup → Backlight*, choose `10 s`, `30 s` (default), `60 s`, `120 s`,
+or `Always`. Buttons, trims, and touch wake the backlight and restart the
+timer; sticks, knobs, and switches do not. This transmitter setting applies
+to all models. Older firmware cannot read newly written transmitter settings
+(INP1 version 8); the model format is unchanged.
+
 == Experimental model transfer: USB or Raw Serial
 
 Configure with `cmake --preset i6x` or `cmake --preset i6s`, then build as above.

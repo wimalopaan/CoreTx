@@ -152,6 +152,15 @@ kein Mass-Erase und keine i6X/i6S-Flashanleitung verwenden.
 Pinbelegung mit festgehaltener EdgeTX-Quelle, Bedienung und offene Portierungsarbeiten:
 link:boards/t12/README.adoc[T12-Portierungsstand].
 
+== LCD-Beleuchtung
+
+Unter *Radio-Setup → Licht aus nach* stehen `10 s`, `30 s` (Standard), `60 s`,
+`120 s` und `Immer` zur Wahl. Tasten, Trimmungen und Touch schalten die
+Beleuchtung wieder ein und starten den Timer neu; Knüppel, Drehregler und
+Schalter nicht. Die Einstellung gilt für alle Modelle eines Senders.
+Ältere Firmware kann neu geschriebene Sendereinstellungen (INP1 Version 8)
+nicht lesen; das Modellformat bleibt unverändert.
+
 == Experimenteller Modelltransfer: USB oder Raw Serial
 
 Für den jeweiligen Sender mit `cmake --preset i6x` beziehungsweise

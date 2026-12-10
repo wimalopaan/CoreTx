@@ -22,6 +22,12 @@ template <typename Keys> class PhysicalInput {
             return false;
         }
     }
+    [[nodiscard]] constexpr bool active() const noexcept {
+        if constexpr (requires { Keys::active(); }) {
+            return Keys::active();
+        }
+        return ok_held() || trim_buttons() != 0;
+    }
     [[nodiscard]] constexpr std::uint8_t trim_buttons() const noexcept {
         if constexpr (requires { Keys::trim_buttons(); }) {
             return Keys::trim_buttons();
