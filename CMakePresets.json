@@ -56,9 +56,9 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "MinSizeRel",
         "CORETX_T12_DIAGNOSTIC": "ON",
-        "CORETX_MODUL_TANKMIX": "OFF",
+        "CORETX_MODUL_TANKMIX": "ON",
         "CORETX_A7105": "OFF",
-        "CORETX_CRSF": "OFF",
+        "CORETX_CRSF": "ON",
         "CORETX_MULTISWITCH": "OFF",
         "CORETX_BLUETOOTH": "OFF",
         "CORETX_USB": "OFF",

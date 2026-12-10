@@ -15,6 +15,8 @@ namespace registers {
 inline constexpr std::uintptr_t rcc = 0x40023800;
 inline constexpr std::uintptr_t adc1 = 0x40012000;
 inline constexpr std::uintptr_t adc_common = 0x40012300;
+inline constexpr std::uintptr_t spi2 = 0x40003800;
+inline constexpr std::uintptr_t usart2 = 0x40004400;
 inline constexpr std::uintptr_t systick = 0xE000E010;
 } // namespace registers
 

@@ -8,7 +8,7 @@
 #include "coretx/ui/translation.hpp"
 #include "coretx/ui/ui.hpp"
 #include "coretx/version.hpp"
-#include "platform/stm32f072/i2c.hpp"
+#include "boards/common/storage_probe.hpp"
 
 namespace coretx::firmware {
 

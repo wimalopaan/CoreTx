@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "boards/t12/sd_storage.hpp"
+#include "boards/common/sd_storage.hpp"
 
 #include "boards/common/model_format.hpp"
 
@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <array>
 
-namespace coretx::t12 {
+namespace coretx::firmware {
 namespace {
 using firmware::I2cError;
 using firmware::StorageProbeState;
@@ -214,4 +214,4 @@ bool SdStorage::write(const std::uint16_t address,
     return true;
 }
 
-} // namespace coretx::t12
+} // namespace coretx::firmware

@@ -4,7 +4,8 @@ This port targets the *original Jumper T12 / STM32F205xE*, not the T12 MAX,
 RadioMaster TX12, or another similarly named transmitter.
 The hardware diagnostic has been exercised on an original T12: LCD, controls
 and power-off worked. The separate application image adds the normal CoreTX menu,
-calibration and model storage. It is still *RF OFF* and has not yet run on hardware.
+calibration, model storage and experimental external CRSF. The application
+starts with RF off and has not yet run on hardware.
 
 == Source of the hardware assignments
 
@@ -13,6 +14,7 @@ Pin facts and LCD configuration were checked against EdgeTX revision
 
 * https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/boards/hw_defs/t12.json[T12 inputs, switches, keys, trims and CPU]
 * https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/targets/taranis/hal.h[Shared power, module, LCD, audio and backlight pins]
+* https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/pulses/crossfire.cpp[External CRSF uses the bay S.Port line]
 * https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/targets/taranis/CMakeLists.txt[T12 selects PCBX7 and RADIO_FAMILY_JUMPER_T12]
 * https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/targets/taranis/lcd_driver_spi.cpp[LCD initialization and orientation]
 * https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/targets/common/arm/stm32/stm32_switch_driver.cpp[Switch contact polarity]
@@ -21,12 +23,19 @@ Pin facts and LCD configuration were checked against EdgeTX revision
 CoreTX uses its own startup, register-level drivers and polled LCD transport;
 no EdgeTX HAL or runtime is linked.
 
+As with the i6X, the board directory owns pin assignments, input mapping and
+board wiring. The STM32F2 drivers and runtime hooks live in `platform/stm32f2/`.
+The normal firmware uses the same `boards/common/main.cpp` and sender application
+as the i6X/i6S. Only the RF-free T12 diagnostic has a separate entry point.
+CRSF framing and channel scheduling, EEPROM record handling, and the
+power-button state machine are also shared through `boards/common/`.
+
 [cols="1,3",options="header"]
 |===
 |Function |Assignment
 |Power hold / button |PD0 high = hold; PD1 active low
 |Internal module |PC6 high = power; USART3 PB10 TX / PB11 RX
-|External module |PD8 high = power; PA7 TIM8_CH1N signal
+|External CRSF module |PD8 high = power; USART2 PD5 TX / PD6 RX (AF7), PD4 low = receive; PA7 PPM unused
 |LCD 128x64 |PC10 clock, PC12 data, PC11 A0, PA15 chip select, PD12 reset
 |Backlight / haptic / audio mute |PD13 active low / PB8 active high / PE12 high = mute
 |LH / LV / RV / RH |PA3 ADC3 inverted / PA2 ADC2 / PA0 ADC0 inverted / PA1 ADC1
@@ -57,7 +66,7 @@ cmake --build --preset t12
 ctest --test-dir build-t12 --output-on-failure
 ----
 
-`build-t12/coretx-t12.{elf,bin,hex}` is the RF-OFF application.
+`build-t12/coretx-t12.{elf,bin,hex}` is the application with external CRSF.
 `build-t12/coretx-t12-diagnostic.{elf,bin,hex}` is the independent diagnostic,
 which does not access storage. Both have a map and resource report.
 Both images start at *`0x08008000`* and reserve the first
@@ -74,9 +83,8 @@ programmer with the ELF/HEX application region only, preserving the bootloader
 sectors. Verify the actual erase/write range before programming.
 
 Both images run on the internal 16 MHz HSI, not the final 120 MHz system clock.
-Both module power enables stay low. Inherited DMA, timers and serial peripherals
-are reset; audio is muted and haptic disabled. USB, RF and model conversion are
-not enabled.
+Both module power enables start low. Inherited DMA, timers and serial peripherals
+are reset; audio is muted and haptic disabled. USB and model conversion are not enabled.
 
 === Application and storage
 
@@ -105,6 +113,19 @@ DOWN/RIGHT navigate, ENTER confirms and EXIT goes back. The power button request
 normal shutdown and waits for storage to finish. Battery voltage is not shown
 until the T12 divider has been validated.
 
+=== External CRSF
+
+The external bay supports only CRSF. The internal module output and the bay
+PPM pin are unused. First enable the external module in the radio settings,
+then select CRSF in the RF menu with a calibrated, reviewed model. Bay power
+returns to off after reboot or a model change. The default is 400 kbaud;
+115200, 416666 and 420000 baud are also selectable.
+
+Channel output, telemetry and parameter access still require a bench check on
+the original T12. Check the channel failsafe and link continuity during model
+saves (especially with SD storage) before using a powered model. For a build
+that cannot transmit, configure T12 with `-DCORETX_CRSF=OFF`.
+
 === Diagnostic
 
 Four pages display raw ADC values, key/trim/contact bitmasks, six uncalibrated
@@ -121,5 +142,4 @@ RF remains disabled.
 
 Verify the application on real T12 hardware: EEPROM and optional SD initialization, calibration,
 model edits, storage errors and persistence across a normal shutdown/restart.
-Internal MULTI and external module protocols, telemetry, audio, trainer and USB
-remain unimplemented.
+Other RF protocols, audio, trainer and USB remain unimplemented.

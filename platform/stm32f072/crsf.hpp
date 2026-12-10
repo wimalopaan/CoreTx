@@ -1,26 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "coretx/features.hpp"
-#include "coretx/radio/crsf.hpp"
-#include "coretx/radio/crsf_config.hpp"
+#include "boards/common/crsf_link.hpp"
 #include "coretx/radio/multiswitch.hpp"
 #include "platform/stm32f072/radio_gpio.hpp"
 
 #include <optional>
 
 namespace coretx::firmware {
-
-struct CrsfBaud {
-    std::uint32_t rate{};
-    DurationUs period_us{};
-};
-
-inline constexpr std::array crsf_baudrates{
-    CrsfBaud{115'200, 16'000_us},  CrsfBaud{400'000, 4'000_us},  CrsfBaud{416'666, 4'000_us},
-    CrsfBaud{420'000, 4'000_us},   CrsfBaud{921'600, 2'000_us},  CrsfBaud{1'870'000, 2'000_us},
-    CrsfBaud{3'750'000, 2'000_us}, CrsfBaud{5'250'000, 2'000_us}};
-inline constexpr std::size_t crsf_default_baudrate_index = 1; // 400 kbaud RC-to-TX default.
 
 namespace crsf_uart {
 inline constexpr std::uint32_t normal_oversampling = 16;
@@ -29,8 +16,6 @@ inline constexpr std::uint32_t bits_per_byte = 10; // 8N1: start + 8 data + stop
 inline constexpr auto receive_error_window = 1'000'000_us;
 inline constexpr std::uint32_t microseconds_per_second = receive_error_window.count();
 } // namespace crsf_uart
-
-enum class CrsfError : std::uint8_t { none, not_initialized, ready, dma, timeout, sequence };
 
 template <typename Assignment> struct CrsfRegisters {
     using Uart = stm32f072::UartTraits<Assignment::crsf.peripheral>;
@@ -87,7 +72,7 @@ class CrsfState : CrsfRegisters<Assignment> {
 
   public:
     inline static constexpr DurationUs timeout_us{10'000};
-    inline static constexpr DurationUs freshness_us{10'000};
+    inline static constexpr auto freshness_us = CrsfLink<Client>::freshness_us;
     inline static constexpr std::size_t receive_buffer_size = 256;
     inline static constexpr std::size_t receive_budget = coretx::crsf::CRSF_MAX_PACKET_LEN;
     constexpr void set_power_inverted(const bool inverted) noexcept { power_inverted_ = inverted; }
@@ -106,9 +91,9 @@ class CrsfState : CrsfRegisters<Assignment> {
     constexpr void initialize(const TimestampUs now) noexcept {
         power_off();
         // Do not create a full transport/configuration temporary on the 2 KiB stack.
-        config_.close();
-        telemetry_ = {};
-        frame_.fill(0);
+        link_.config.close();
+        link_.telemetry = {};
+        link_.frame.fill(0);
         active_ = crsf_default_baudrate_index;
         requested_ = crsf_default_baudrate_index;
         frames_ = 0;
@@ -168,8 +153,7 @@ class CrsfState : CrsfRegisters<Assignment> {
             error_window_count_ = 0;
             error_window_started_ = now - elapsed % interval;
         }
-        telemetry_.service(now, config_);
-        config_.service(now);
+        link_.service(now);
         channels_valid_ = valid && ((now - sampled_at) < freshness_us);
         if (error_ != CrsfError::none) {
             return error_;
@@ -208,9 +192,9 @@ class CrsfState : CrsfRegisters<Assignment> {
         return receive_errors_per_second_;
     }
     [[nodiscard]] constexpr const coretx::crsf::Telemetry& telemetry() const noexcept {
-        return telemetry_;
+        return link_.telemetry;
     }
-    [[nodiscard]] constexpr Client& config() noexcept { return config_; }
+    [[nodiscard]] constexpr Client& config() noexcept { return link_.config; }
     [[nodiscard]] constexpr std::uint32_t receive_overruns() const noexcept {
         return receive_overruns_;
     }
@@ -262,8 +246,8 @@ class CrsfState : CrsfRegisters<Assignment> {
             return error_;
         }
         const auto period = crsf_baudrates[active_].period_us;
-        const auto elapsed = now - channels_started_;
-        configuration_frame_ = sent_ && (elapsed < period);
+        const auto elapsed = link_.since_channels(now);
+        configuration_frame_ = !link_.channels_due(now, period);
         std::optional<std::size_t> multiswitch_slot{};
         if (!configuration_frame_) {
             prepare_channels(now, channels);
@@ -272,24 +256,21 @@ class CrsfState : CrsfRegisters<Assignment> {
             if constexpr (features::multiswitch) {
                 multiswitch_slot = multiswitch ? multiswitch->due(now) : std::nullopt;
             }
-            const auto config_size = config_.next_frame_size();
+            const auto config_size = link_.config.next_frame_size();
             if ((config_size != 0) && last_aux_multiswitch_) {
                 multiswitch_slot.reset();
             }
             const auto size = multiswitch_slot ? coretx::multiswitch::Frame{}.size() : config_size;
-            const auto wire_us = static_cast<std::uint32_t>(
-                (size * crsf_uart::bits_per_byte * crsf_uart::microseconds_per_second +
-                 actual_baudrate() - 1U) /
-                actual_baudrate());
+            const auto wire_us = CrsfLink<Client>::wire_time(size, actual_baudrate()).count();
             if ((size == 0) || ((elapsed.count() + wire_us + 100U) >= period.count())) {
                 return error_;
             }
             if (multiswitch_slot) {
                 const auto frame = multiswitch->frame(*multiswitch_slot);
-                std::copy(frame.begin(), frame.end(), frame_.begin());
+                std::copy(frame.begin(), frame.end(), link_.frame.begin());
                 transmit_size_ = static_cast<std::uint8_t>(frame.size());
             } else {
-                transmit_size_ = static_cast<std::uint8_t>(config_.next_frame(now, frame_));
+                transmit_size_ = static_cast<std::uint8_t>(link_.config.next_frame(now, link_.frame));
             }
             if (transmit_size_ == 0) {
                 return error_;
@@ -298,7 +279,7 @@ class CrsfState : CrsfRegisters<Assignment> {
             if (((elapsed.count() + preparation.count() + wire_us + 100U) >= period.count()) ||
                 (((now + preparation) - sampled_at) >= freshness_us)) {
                 if (!multiswitch_slot) {
-                    config_.defer_frame();
+                    link_.config.defer_frame();
                 }
                 multiswitch_slot.reset();
                 if (((now + preparation) - sampled_at) >= freshness_us) {
@@ -328,11 +309,9 @@ class CrsfState : CrsfRegisters<Assignment> {
     }
     constexpr void prepare_channels(const TimestampUs now,
                                     const coretx::crsf::Channels& channels) noexcept {
-        const auto frame = coretx::crsf::encode(channels);
-        std::copy(frame.begin(), frame.end(), frame_.begin());
-        transmit_size_ = static_cast<std::uint8_t>(frame.size());
-        channels_started_ = now;
-        sent_ = true;
+        link_.prepare_channels(channels);
+        transmit_size_ = static_cast<std::uint8_t>(crsf::ChannelsFrame{}.size());
+        link_.channels_sent(now);
     }
     constexpr CrsfError discard_receive() noexcept {
         Io::write(Rx::ifcr, Registers::clear_rx_boundaries);
@@ -342,8 +321,7 @@ class CrsfState : CrsfRegisters<Assignment> {
         }
         receive_tail_ = (receive_buffer_.size() - std::size_t{remaining}) % receive_buffer_.size();
         receive_head_ = receive_tail_;
-        telemetry_.reset_stream();
-        config_.reset_stream();
+        link_.reset_stream();
         return error_;
     }
     constexpr CrsfError receive(const TimestampUs now, const bool uart_error) noexcept {
@@ -379,7 +357,7 @@ class CrsfState : CrsfRegisters<Assignment> {
         }
         if (available == 0) {
             receive_head_ = head;
-            telemetry_.service(now, config_);
+            link_.telemetry.service(now, link_.config);
             return error_;
         }
         const auto count = std::min(available, receive_budget);
@@ -416,7 +394,7 @@ class CrsfState : CrsfRegisters<Assignment> {
         receive_tail_ = (receive_tail_ + count) % receive_buffer_.size();
         receive_head_ = next_head;
         for (std::size_t i{0}; i < count; ++i) {
-            telemetry_.push(copy[i], now, config_);
+            link_.receive(copy[i], now);
         }
         return error_;
     }
@@ -431,8 +409,8 @@ class CrsfState : CrsfRegisters<Assignment> {
         Io::write(Uart::cr3, 0);
         busy_ = false;
         ready_ = false;
-        telemetry_.invalidate();
-        config_.transport_lost();
+        link_.telemetry.invalidate();
+        link_.config.transport_lost();
     }
     constexpr void configure_uart(const TimestampUs now) noexcept {
         stop();
@@ -456,11 +434,11 @@ class CrsfState : CrsfRegisters<Assignment> {
         Io::write(Rx::cndtr, static_cast<std::uint32_t>(receive_buffer_.size()));
         Io::write(Rx::ccr, DMA_CCR_MINC | DMA_CCR_CIRC | DMA_CCR_EN);
         Io::write(Tx::cpar, Uart::tdr);
-        Io::write_address(Tx::cmar, frame_.data());
+        Io::write_address(Tx::cmar, link_.frame.data());
         Io::write(Uart::cr1,
                   USART_CR1_UE | USART_CR1_TE | USART_CR1_RE | (over8 ? USART_CR1_OVER8 : 0U));
         started_ = now;
-        sent_ = false;
+        link_.reset_schedule();
         channels_valid_ = false;
         error_ = CrsfError::none;
     }
@@ -471,16 +449,13 @@ class CrsfState : CrsfRegisters<Assignment> {
         return error_;
     }
 
-    coretx::crsf::config::Frame frame_{};
+    CrsfLink<Client> link_{};
     std::array<std::uint8_t, receive_buffer_size> receive_buffer_{};
-    coretx::crsf::Telemetry telemetry_{};
-    Client config_{};
     std::size_t receive_tail_{};
     std::size_t receive_head_{};
     std::size_t active_{crsf_default_baudrate_index};
     std::size_t requested_{crsf_default_baudrate_index};
     TimestampUs started_{};
-    TimestampUs channels_started_{};
     std::uint32_t frames_{};
     std::uint32_t receive_errors_{};
     TimestampUs error_window_started_{};
@@ -494,7 +469,6 @@ class CrsfState : CrsfRegisters<Assignment> {
     bool power_inverted_{};
     bool ready_{};
     bool busy_{};
-    bool sent_{};
     bool channels_valid_{};
     bool configuration_frame_{};
     bool last_aux_multiswitch_{};

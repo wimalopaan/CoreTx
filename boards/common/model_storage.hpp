@@ -7,7 +7,7 @@
 #include "boards/common/radio_settings.hpp"
 #include "boards/common/slot_transfer.hpp"
 #include "coretx/ui/translation.hpp"
-#include "platform/stm32f072/crsf.hpp"
+#include "boards/common/crsf_link.hpp"
 
 #include <memory>
 #include <optional>

@@ -18,6 +18,20 @@ inline constexpr Pin external_power{d, 8};
 inline constexpr Pin internal_tx{b, 10};
 inline constexpr Pin internal_rx{b, 11};
 inline constexpr Pin external_tx{a, 7};
+inline constexpr Pin crsf_direction{d, 4}; // Low: receive, high: drive the bay S.Port line.
+inline constexpr Pin crsf_tx{d, 5}, crsf_rx{d, 6}; // USART2 AF7.
+inline constexpr Pin eeprom_scl{b, 6}, eeprom_sda{b, 7}, eeprom_wp{b, 9};
+inline constexpr std::uint8_t eeprom_address = 0x51;
+inline constexpr std::size_t eeprom_capacity = 32'768;
+struct CrsfPins {
+    inline static constexpr auto tx = crsf_tx, rx = crsf_rx, direction = crsf_direction;
+    inline static constexpr auto power = external_power;
+    inline static constexpr bool active_high = true;
+};
+struct SdPins {
+    inline static constexpr Pin detect{d, 9}, select{b, 12};
+    inline static constexpr std::array<Pin, 3> spi{{{b, 13}, {b, 14}, {b, 15}}};
+};
 inline constexpr Pin backlight{d, 13}; // Active low.
 inline constexpr Pin haptic{b, 8};
 inline constexpr Pin audio_mute{e, 12};
@@ -28,6 +42,14 @@ inline constexpr Pin data_command{c, 11};
 inline constexpr Pin clock{c, 10};
 inline constexpr Pin data{c, 12};
 } // namespace lcd
+struct LcdPins {
+    inline static constexpr auto select = lcd::select, reset = lcd::reset;
+    inline static constexpr auto data_command = lcd::data_command, clock = lcd::clock;
+    inline static constexpr auto data = lcd::data;
+    // Vertically inverted ST7565-compatible panel, contrast 25 - 10.
+    inline static constexpr std::array<std::uint8_t, 15> commands{
+        0xE2, 0xA0, 0xC8, 0xF8, 0x00, 0xA3, 0x22, 0x2F, 0x24, 0x81, 0x0A, 0xA6, 0x81, 0x0F, 0xAF};
+};
 
 struct Analog {
     Pin pin;

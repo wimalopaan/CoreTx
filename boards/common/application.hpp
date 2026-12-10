@@ -11,7 +11,6 @@
 #include "boards/common/storage_set.hpp"
 #include "boards/common/telemetry_adapters.hpp"
 #include "platform/stm32f072/buzzer.hpp"
-#include "platform/stm32f072/crsf.hpp"
 #include "platform/stm32f072/lcd.hpp"
 
 #include <type_traits>
@@ -423,7 +422,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 internal_.set_channel_mode(settings_.channel_mode);
             }
             const auto selected_output =
-                model_applied_ || shutting_down() ? RadioOutput::off : settings_.output;
+                features::t12 || model_applied_ || shutting_down() ? RadioOutput::off
+                                                                   : settings_.output;
             model_applied_ = true;
             select_output(selected_output, Board::now_us());
         }
@@ -1158,6 +1158,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     // The pending radio message, replaced by an internal RF module failure.
     [[nodiscard]] constexpr const char* radio_notice() const noexcept {
+        if constexpr (features::t12 && has_external_rf) {
+            if (output_ == RadioOutput::external && ExternalRFModule::error() != CrsfError::none) {
+                return coretx::ui::tr::crsf_link;
+            }
+        }
         if constexpr (has_internal_rf) {
             if (const auto error = internal_.error(); error != Afhds2aError::none) {
                 const auto bus_error = Radio::info().error;

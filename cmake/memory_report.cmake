@@ -4,7 +4,7 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
         COMMAND "${CMAKE_COMMAND}"
             "-DCORETX_REPORT_BINARY_DIR=${PROJECT_BINARY_DIR}/memory-report-builds"
             -P "${CMAKE_CURRENT_LIST_FILE}"
-        COMMENT "Comparing i6X/i6S USB and Raw Serial firmware memory"
+        COMMENT "Comparing i6X, i6S and Jumper T12 firmware memory"
         USES_TERMINAL
         VERBATIM
     )
@@ -45,6 +45,24 @@ function(format_row result)
             string(APPEND row " ${spaces}${cell} |")
         endif()
     endforeach()
+    set(${result} "${row}" PARENT_SCOPE)
+endfunction()
+
+function(format_report_row result report board transport language)
+    file(STRINGS "${report}" lines LIMIT_COUNT 5)
+    list(LENGTH lines count)
+    if(NOT count EQUAL 5)
+        message(FATAL_ERROR "Incomplete memory report: ${report}")
+    endif()
+    set(metrics "")
+    foreach(index RANGE 1 4)
+        list(GET lines ${index} line)
+        if(NOT line MATCHES ": ([0-9]+)")
+            message(FATAL_ERROR "Invalid memory report line in ${report}: ${line}")
+        endif()
+        list(APPEND metrics "${CMAKE_MATCH_1}")
+    endforeach()
+    format_row(row "${board}" "${transport}" "${language}" ${metrics})
     set(${result} "${row}" PARENT_SCOPE)
 endfunction()
 
@@ -111,39 +129,37 @@ foreach(board IN ITEMS i6x i6s)
         run_checked("${CMAKE_COMMAND}" --build "${build_dir}"
             --target "coretx-${board}-en" "coretx-${board}-de" --parallel 2)
         foreach(language IN ITEMS en de)
-            set(report "${build_dir}/coretx-${board}-${language}-resource-report.txt")
-            file(STRINGS "${report}" lines LIMIT_COUNT 5)
-            list(LENGTH lines count)
-            if(NOT count EQUAL 5)
-                message(FATAL_ERROR "Incomplete memory report: ${report}")
-            endif()
-            set(metrics "")
-            foreach(index RANGE 1 4)
-                list(GET lines ${index} line)
-                if(NOT line MATCHES ": ([0-9]+)")
-                    message(FATAL_ERROR "Invalid memory report line in ${report}: ${line}")
-                endif()
-                list(APPEND metrics "${CMAKE_MATCH_1}")
-            endforeach()
             string(TOUPPER "${language}" language_label)
-            format_row(row "${board}" "${transport_label}" "${language_label}" ${metrics})
+            format_report_row(row "${build_dir}/coretx-${board}-${language}-resource-report.txt"
+                "${board}" "${transport_label}" "${language_label}")
             string(APPEND summary "${row}\n")
         endforeach()
     endforeach()
     string(APPEND summary "${separator}\n")
 endforeach()
 
+set(build_dir "${CORETX_REPORT_BINARY_DIR}/t12")
+message(STATUS "Building t12 / external CRSF / EN")
+run_checked("${CMAKE_COMMAND}" --preset t12 -S "${source_dir}" -B "${build_dir}"
+    -DTRANSLATION=EN -DCORETX_T12_SD_STORAGE=OFF)
+run_checked("${CMAKE_COMMAND}" --build "${build_dir}" --target coretx-t12 --parallel 2)
+format_report_row(row "${build_dir}/coretx-t12-resource-report.txt" "T12" "-" "EN")
+string(APPEND summary "${row}\n${separator}\n")
+read_build_options(t12_options "${build_dir}")
+
 if(shared_options)
-    set(option_summary "Other CMake options (all report builds):\n${common_options}")
+    set(option_summary "Other CMake options (all i6X/i6S builds):\n${common_options}")
 else()
-    set(option_summary "Other CMake options by report build:\n${option_sections}")
+    set(option_summary "Other CMake options by i6X/i6S build:\n${option_sections}")
 endif()
+string(APPEND option_summary "\nT12 / EEPROM (EN, external CRSF):\n${t12_options}")
 
 message("\nFirmware memory comparison (MinSizeRel, bytes)\n\n"
     "${summary}\n"
     "${option_summary}\n"
     "Options above are read from the report builds, not the invoking build.\n\n"
-    "Flash limit: 131072 bytes; RAM limit: 16384 bytes.\n"
+    "i6X/i6S: 131072 bytes flash, 16384 bytes RAM.\n"
+    "T12: 491520 bytes application flash (32768 bytes reserved for bootloader), 131072 bytes RAM.\n"
     "Free RAM excludes static data and the reserved stack;\n"
     "it is not measured peak headroom.\n\n"
     "Full reports and compiler stack frames:\n  ${CORETX_REPORT_BINARY_DIR}")

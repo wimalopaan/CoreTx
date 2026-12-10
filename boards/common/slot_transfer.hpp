@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/common/storage_probe.hpp"
 #include "coretx/storage/storage.hpp"
-#include "platform/stm32f072/eeprom.hpp"
 
 #include <algorithm>
 #include <bit>

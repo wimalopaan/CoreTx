@@ -1,56 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/common/storage_probe.hpp"
 #include "coretx/features.hpp"
-#include "coretx/ui/translation.hpp"
 #include "platform/stm32f072/gpio.hpp"
 #include "platform/stm32f072/peripherals.hpp"
 
 #include <array>
 
 namespace coretx::firmware {
-
-enum class StorageProbeState : std::uint8_t { idle, scanning, found, not_found, failed };
-enum class I2cError : std::uint8_t {
-    none,
-    busy,
-    timeout,
-    bus,
-    arbitration,
-    overrun,
-    nack,
-    invalid_request
-};
-
-[[nodiscard]] constexpr const char* error_message(const I2cError error) noexcept {
-    switch (error) {
-    case I2cError::none:
-        return nullptr;
-    case I2cError::busy:
-        return coretx::ui::tr::bus_busy;
-    case I2cError::timeout:
-        return coretx::ui::tr::timeout;
-    case I2cError::bus:
-        return coretx::ui::tr::bus_error;
-    case I2cError::arbitration:
-        return coretx::ui::tr::arbitration;
-    case I2cError::overrun:
-        return coretx::ui::tr::overrun;
-    case I2cError::nack:
-        return coretx::ui::tr::no_ack;
-    case I2cError::invalid_request:
-        return coretx::ui::tr::bad_request;
-    }
-    return coretx::ui::tr::unknown;
-}
-
-struct StorageProbeResult {
-    inline static constexpr std::uint8_t first_address = 0x50;
-    inline static constexpr std::uint8_t last_address = 0x57;
-    StorageProbeState state{};
-    I2cError error{};
-    std::uint8_t addresses{};
-};
 
 namespace detail {
 

@@ -9,6 +9,7 @@ import unittest
 
 COMPILER = sys.argv.pop(1)
 IMAGE = Path(sys.argv.pop(1))
+EXPECT_CRSF = sys.argv.pop(1) == "1"
 LINKER = Path(__file__).resolve().parents[1] / "platform/stm32f2/stm32f205xe.ld"
 
 
@@ -47,6 +48,12 @@ class T12ImageTest(unittest.TestCase):
     def test_small_application_fits(self):
         result = self.link('extern "C" { unsigned char t12_extra[16]; }')
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_usart2_irq_only_enabled_for_crsf(self):
+        image = IMAGE.read_bytes()
+        default_handler, = struct.unpack_from("<I", image, 2 * 4)
+        usart2_handler, = struct.unpack_from("<I", image, (16 + 38) * 4)
+        self.assertEqual(usart2_handler != default_handler, EXPECT_CRSF)
 
     def test_flash_reserves_bootloader_sectors(self):
         result = self.link('extern "C" const unsigned char t12_extra[480 * 1024] = {};')

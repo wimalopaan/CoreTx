@@ -8,7 +8,11 @@
 vector_table:
     .word __stack_top
     .word Reset_Handler
-    .rept 95
+    .rept 52
+    .word Default_Handler
+    .endr
+    .word USART2_IRQHandler
+    .rept 42
     .word Default_Handler
     .endr
 
@@ -56,7 +60,7 @@ Reset_Handler:
     str r2, [r0], #4
     b 3b
 4:
-    bl coretx_t12_main
+    bl main
     b Default_Handler
 .size Reset_Handler, . - Reset_Handler
 
@@ -68,5 +72,8 @@ Default_Handler:
     bl coretx_t12_fault
     b Default_Handler
 .size Default_Handler, . - Default_Handler
+
+.weak USART2_IRQHandler
+.thumb_set USART2_IRQHandler, Default_Handler
 
 .section .note.GNU-stack, "", %progbits

@@ -4,7 +4,7 @@
 #include "boards/common/crsf_menu.hpp"
 #include "coretx/features.hpp"
 #include "coretx/radio/multiswitch.hpp"
-#include "platform/stm32f072/crsf.hpp"
+#include "boards/common/crsf_link.hpp"
 
 #include <optional>
 #include <type_traits>

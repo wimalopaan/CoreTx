@@ -2,10 +2,14 @@
 #pragma once
 
 #include "boards/common/application.hpp"
-#include "boards/i6s/power.hpp"
+#include "boards/common/crsf_client.hpp"
+#include "boards/common/eeprom24xx.hpp"
+#include "boards/common/power_button.hpp"
+#include "boards/common/sd_storage.hpp"
 #include "boards/t12/driver.hpp"
-#include "boards/t12/eeprom.hpp"
-#include "boards/t12/sd_storage.hpp"
+#include "boards/t12/keys.hpp"
+#include "platform/stm32f2/crsf.hpp"
+#include "platform/stm32f2/i2c.hpp"
 
 extern "C" std::uint32_t __stack_limit;
 
@@ -32,100 +36,18 @@ stock_samples(const Snapshot& sample) noexcept {
             sample.adc[6]};
 }
 
-[[nodiscard]] constexpr std::uint8_t trim_buttons(const std::uint8_t sample) noexcept {
-    return static_cast<std::uint8_t>(((sample & 0x03U) << 6U) | ((sample & 0x0CU) << 2U) |
-                                     ((sample & 0x30U) >> 2U) | ((sample & 0xC0U) >> 6U));
-}
-
-class Navigation {
-  public:
-    [[nodiscard]] constexpr fw::Key service(const TimestampUs now, const std::uint8_t buttons,
-                                            const std::uint8_t trims) noexcept {
-        if (buttons != candidate_ || trims != trim_candidate_) {
-            if (buttons != candidate_) {
-                candidate_ = buttons;
-                changed_ = now;
-                if (std::popcount(buttons) > 1) {
-                    suppressed_ = true;
-                }
-            }
-            if (trims != trim_candidate_) {
-                trim_candidate_ = trims;
-                trim_changed_ = now;
-            }
-        }
-        if ((now - trim_changed_) >= 20'000_us) {
-            trims_ = trim_candidate_;
-        }
-        if ((now - changed_) < 20'000_us) {
-            return fw::Key::none;
-        }
-        if (suppressed_) {
-            if (buttons == 0) {
-                suppressed_ = false;
-                held_ = 0;
-            }
-            return fw::Key::none;
-        }
-        if (buttons != held_) {
-            const auto released = held_;
-            const bool short_press = !long_sent_ && buttons == 0;
-            held_ = buttons;
-            pressed_ = repeated_ = now;
-            long_sent_ = false;
-            if (short_press && released == 1) {
-                return fw::Key::cancel;
-            }
-            if (short_press && released == 2) {
-                return fw::Key::ok;
-            }
-            return direction();
-        }
-        if (!long_sent_ && (held_ == 1 || held_ == 2) && (now - pressed_) >= 800'000_us) {
-            long_sent_ = true;
-            return held_ == 1 ? fw::Key::cancel_long : fw::Key::ok_long;
-        }
-        if ((now - pressed_) >= 400'000_us && (now - repeated_) >= 100'000_us) {
-            repeated_ = now;
-            return direction();
-        }
-        return fw::Key::none;
-    }
-
-    [[nodiscard]] constexpr bool ok_held() const noexcept {
-        return held_ == 2 && candidate_ == 2 && !suppressed_;
-    }
-    [[nodiscard]] constexpr std::uint8_t trims() const noexcept {
-        return trim_buttons(static_cast<std::uint8_t>(trims_ & trim_candidate_));
-    }
-
-  private:
-    [[nodiscard]] constexpr fw::Key direction() const noexcept {
-        switch (held_) {
-        case 4:
-        case 16:
-            return fw::Key::up;
-        case 8:
-        case 32:
-            return fw::Key::down;
-        default:
-            return fw::Key::none;
-        }
-    }
-    TimestampUs changed_{}, trim_changed_{}, pressed_{}, repeated_{};
-    std::uint8_t candidate_{}, held_{}, trim_candidate_{}, trims_{};
-    bool long_sent_{}, suppressed_{};
-};
-
 template <typename Io> struct Board {
     using Hardware = Driver<Io>;
-    using EepromMemory = Eeprom<EepromBus<Io>>;
-    using Memory = std::conditional_t<fw::features::t12_sd_storage, SdStorage, EepromMemory>;
-    using Probe = std::conditional_t<fw::features::t12_sd_storage, SdProbe,
-                                     EepromProbe<EepromMemory>>;
-    using Power = fw::i6s::PowerButton;
+    using EepromBus = stm32f2::GpioI2c<Io, eeprom_scl, eeprom_sda, eeprom_wp>;
+    using EepromMemory = fw::Eeprom24xx<EepromBus, eeprom_address, eeprom_capacity>;
+    static_assert(fw::models::memory_size <= EepromMemory::capacity);
+    using Memory = std::conditional_t<fw::features::t12_sd_storage, fw::SdStorage, EepromMemory>;
+    using Probe = std::conditional_t<fw::features::t12_sd_storage, fw::SdProbe,
+                                     fw::FixedEepromProbe<EepromMemory>>;
+    using Power = fw::PowerButton;
     using InternalRFModule = void;
-    using ExternalRFModule = void;
+    using CrsfModule = stm32f2::Crsf<Io, CrsfPins, fw::CrsfClient>;
+    using ExternalRFModule = std::conditional_t<fw::features::crsf, CrsfModule, void>;
     using Radio = void;
     inline static constexpr auto name = "Jumper T12";
     inline static constexpr bool sb_three_position = true;
@@ -232,6 +154,9 @@ template <typename Io> struct Board {
         return !stm32f2::level<Io>(power_switch);
     }
     static void power_off() noexcept {
+        if constexpr (fw::features::crsf) {
+            ExternalRFModule::power_off();
+        }
         stm32f2::drive<Io>(internal_power, false);
         stm32f2::drive<Io>(external_power, false);
     }

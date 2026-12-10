@@ -55,8 +55,9 @@ namespace menu_detail {
 inline constexpr std::size_t trim_beep_row = features::crsf ? 3U : 2U;
 inline constexpr std::size_t external_module_row = trim_beep_row + 1;
 inline constexpr std::size_t external_module_polarity_row = external_module_row + 1;
+inline constexpr bool adjustable_module_polarity = features::crsf && !features::t12;
 inline constexpr std::size_t bluetooth_row =
-    external_module_polarity_row + (features::crsf ? 1U : 0U);
+    external_module_polarity_row + (adjustable_module_polarity ? 1U : 0U);
 inline constexpr std::size_t bluetooth_baud_row = bluetooth_row + 1;
 inline constexpr std::size_t multiswitch_row = 6;
 inline constexpr std::size_t crsf_dashboard_row =
@@ -627,7 +628,7 @@ class Menu {
                                      : screen_ == MenuScreen::radio ? 1
                                      : rf_field(selected_) == 0     ? 2
                                      : rf_field(selected_) == 1     ? 1
-                                                                    : 7;
+                                         : static_cast<int>(crsf_selectable_baudrates - 1U);
                 const int minimum = 0;
                 draft_value_ += key == Key::up ? 1 : -1;
                 if (draft_value_ < minimum) {
@@ -652,7 +653,7 @@ class Menu {
                     if (features::bluetooth && (selected_ == menu_detail::bluetooth_baud_row)) {
                         return MenuCommand::bluetooth_baud;
                     }
-                    if (features::crsf &&
+                    if (menu_detail::adjustable_module_polarity &&
                         (selected_ == menu_detail::external_module_polarity_row)) {
                         if (output != RadioOutput::off) {
                             notice_ = coretx::ui::tr::menu_rf_off;
@@ -762,7 +763,8 @@ class Menu {
                     }
                     return MenuCommand::external_module;
                 }
-                if (features::crsf && (selected_ == menu_detail::external_module_polarity_row)) {
+                if (menu_detail::adjustable_module_polarity &&
+                    (selected_ == menu_detail::external_module_polarity_row)) {
                     if (output != RadioOutput::off) {
                         notice_ = coretx::ui::tr::menu_rf_off;
                         break;
@@ -800,7 +802,9 @@ class Menu {
                     return MenuCommand::bind;
                 }
                 draft_value_ =
-                    rf_field(selected_) == 0   ? static_cast<int>(store.data().radio.output)
+                    rf_field(selected_) == 0   ? static_cast<int>(features::t12
+                                                                    ? output
+                                                                    : store.data().radio.output)
                     : rf_field(selected_) == 1 ? static_cast<int>(store.data().radio.channel_mode)
                                                : store.data().baud_index;
                 editing_ = true;
@@ -1013,7 +1017,8 @@ class Menu {
                             : i == 1                                ? tr::menu_input_setup
                             : i == menu_detail::trim_beep_row       ? tr::menu_trim_beep
                             : i == menu_detail::external_module_row ? tr::menu_external_module
-                            : features::crsf && i == menu_detail::external_module_polarity_row
+                            : menu_detail::adjustable_module_polarity &&
+                                  i == menu_detail::external_module_polarity_row
                                 ? tr::menu_external_module_polarity
                             : i == menu_detail::bluetooth_row      ? tr::menu_bluetooth
                             : i == menu_detail::bluetooth_baud_row ? tr::menu_bluetooth_baud
@@ -1069,7 +1074,7 @@ class Menu {
                                            : diagnostics.input_setup().bluetooth_baud;
                     display.unsigned_number(127, y, bluetooth_baudrates[index], ink);
                 }
-                if (features::crsf && (screen_ == MenuScreen::radio) &&
+                if (menu_detail::adjustable_module_polarity && (screen_ == MenuScreen::radio) &&
                     (i == menu_detail::external_module_polarity_row)) {
                     const bool positive =
                         editing_ && selected_ == i

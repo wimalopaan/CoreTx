@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "platform/stm32f072/i2c.hpp"
+#include "boards/common/storage_probe.hpp"
 
 #include <span>
 
-namespace coretx::t12 {
+namespace coretx::firmware {
 
 struct SdStorage {
     inline static constexpr std::size_t page_size = 64;
@@ -29,4 +29,4 @@ struct SdProbe : SdStorage {
     static std::uint8_t acknowledged() noexcept { return result().addresses; }
 };
 
-} // namespace coretx::t12
+} // namespace coretx::firmware

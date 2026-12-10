@@ -1,4 +1,4 @@
-name: T12 experimental RF-OFF firmware
+name: T12 experimental firmware
 
 on:
   push:
@@ -35,7 +35,7 @@ jobs:
                      coretx_tests coretx_controls_tests --parallel 2
           ctest --test-dir build-t12-host \
             -R '^(coretx_t12_diagnostic|coretx_t12_storage|coretx|coretx_controls)$' --output-on-failure
-      - name: Build RF-OFF application and check bootloader reservation
+      - name: Build CRSF application and check bootloader reservation
         run: |
           cmake --preset t12
           cmake --build --preset t12 --parallel 2
@@ -47,7 +47,7 @@ jobs:
           ctest --test-dir build-t12-sd -R '^coretx_t12_application_image$' --output-on-failure
       - uses: actions/upload-artifact@v7
         with:
-          name: coretx-t12-experimental-RF-OFF
+          name: coretx-t12-experimental
           path: |
             build-t12/coretx-t12.elf
             build-t12/coretx-t12.bin

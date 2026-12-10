@@ -41,7 +41,7 @@ constinit coretx::ui::Framebuffer display{};
 
 extern "C" [[noreturn]] void coretx_t12_fault() noexcept { fault(3); }
 
-extern "C" [[noreturn]] void coretx_t12_main() noexcept {
+extern "C" [[noreturn]] int main() noexcept {
     Board::safe_pins();
     if (!Board::initialize_clock())
         fault(1);

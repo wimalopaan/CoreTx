@@ -52,7 +52,8 @@ Inlining kann einzelne Stackframes vergrößern. Vor dem Einsatz sind insbesonde
 USB, HF-/Interrupt-Timing und maximaler Stackbedarf auf Hardware zu prüfen.
 
 Das Target `memory-report` vergleicht i6X und i6S jeweils mit USB CDC und
-Raw Serial, fuer die englische und deutsche Firmware:
+Raw Serial (Englisch und Deutsch) sowie die englische Jumper-T12-Anwendung
+mit EEPROM-Speicher und externem CRSF:
 
 [source,shell]
 ----
@@ -63,7 +64,8 @@ cmake --build --preset i6x --target memory-report
 Die separaten `MinSizeRel`-Builds liegen unter
 `build-i6x/memory-report-builds/`; normale Firmware-Builds bleiben unveraendert.
 Der Vergleich verwendet eine eigene Konfiguration, nicht die optionalen
-Feature-Einstellungen des aufrufenden Builds. Bluetooth ist wie in der
+Feature-Einstellungen des aufrufenden Builds. Der Kettenmischer ist auf allen
+drei Sendern aktiviert. Bei i6X und i6S ist Bluetooth wie in der
 Standard-Senderfirmware einkompiliert.
 USB und Raw Serial schliessen
 sich dabei gegenseitig aus. Die abschliessende Uebersicht zeigt Flash,
@@ -124,7 +126,7 @@ die Menüeinstellung ersetzt keine sichere Hardware-Abschaltung.
 == Jumper T12: experimenteller Portierungsstart
 
 Für die ursprüngliche *Jumper T12 mit STM32F205*, nicht T12 MAX oder RadioMaster
-TX12, gibt es zwei experimentelle *HF-AUS-Abbilder*:
+TX12, gibt es zwei experimentelle Abbilder:
 
 [source,shell]
 ----
@@ -140,7 +142,9 @@ Nutzung des EEPROM-Builds vorhandene OpenTX-Modelle sichern; sie werden nicht
 importiert. Für `CORETX.BIN` auf der SD-Karte stattdessen vor dem Build mit
 `cmake --preset t12 -DCORETX_T12_SD_STORAGE=ON` konfigurieren (Standard `OFF`).
 Die Diagnose wurde am Sender bestätigt; die Anwendung wurde noch nicht am Sender geprüft.
-Beide Abbilder lassen HF deaktiviert.
+Die Diagnose kann nicht senden. Die Anwendung startet mit HF aus und
+unterstützt nur ein externes CRSF-Modul. Für einen Build ganz ohne CRSF
+`cmake --preset t12 -DCORETX_CRSF=OFF` verwenden.
 
 Die Anwendung beginnt bei *`0x08008000`*, nicht bei `0x08000000`; die ersten
 32 KiB bleiben für den vorhandenen Bootloader reserviert. Die BIN ist kein

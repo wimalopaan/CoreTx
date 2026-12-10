@@ -50,8 +50,9 @@ frames rather than stale compile-time reports. Inlining can increase individual
 stack frames. Validate USB, RF/interrupt timing and peak stack use on hardware
 before deployment.
 
-The `memory-report` target compares both boards with USB CDC and Raw Serial,
-each in English and German:
+The `memory-report` target compares i6X and i6S with USB CDC and Raw Serial,
+each in English and German, and the English Jumper T12 application with
+EEPROM storage and external CRSF:
 
 [source,shell]
 ----
@@ -62,8 +63,8 @@ cmake --build --preset i6x --target memory-report
 It builds separate `MinSizeRel` firmware configurations under
 `build-i6x/memory-report-builds/`, without modifying the normal firmware builds.
 The comparison uses its own feature configuration, not the invoking
-build's optional feature settings. Bluetooth is enabled, as in standard
-transmitter firmware.
+build's optional feature settings. The managed tank mixer is enabled on all
+three boards. Bluetooth is enabled for i6X and i6S, as in their standard firmware.
 USB and Raw Serial are mutually exclusive.
 The final summary shows flash, static RAM, reserved stack and remaining RAM in
 bytes; it is printed on every invocation, even if no recompilation is needed.
@@ -119,7 +120,7 @@ this menu setting is not a substitute for safe hardware power isolation.
 == Jumper T12: experimental port bring-up
 
 The original *Jumper T12 with STM32F205*, not T12 MAX or RadioMaster TX12,
-has two experimental *RF-OFF* images:
+has two experimental images:
 
 [source,shell]
 ----
@@ -135,7 +136,9 @@ models before using the EEPROM build; it does not import them. To use
 `CORETX.BIN` on the SD card instead, configure with
 `cmake --preset t12 -DCORETX_T12_SD_STORAGE=ON` before building (default `OFF`).
 The diagnostic has been verified on a T12; the application still needs a hardware test.
-Neither image enables RF.
+The diagnostic cannot transmit. The application starts with RF off and supports
+only an external CRSF module. To exclude CRSF entirely, configure with
+`cmake --preset t12 -DCORETX_CRSF=OFF`.
 
 The application starts at *`0x08008000`*, not `0x08000000`; the first 32 KiB
 remain reserved for the existing bootloader. The BIN is not an EdgeTX full-flash

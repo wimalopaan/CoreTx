@@ -4,7 +4,7 @@
 #include "boards/common/controls.hpp"
 #include "boards/common/model_format.hpp"
 #include "boards/common/radio_settings.hpp"
-#include "platform/stm32f072/crsf.hpp"
+#include "boards/common/crsf_link.hpp"
 
 #include <memory>
 

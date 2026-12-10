@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/storage_set.hpp"
-#include "boards/t12/eeprom.hpp"
-#include "boards/t12/sd_storage.hpp"
+#include "boards/common/eeprom24xx.hpp"
+#include "boards/common/sd_storage.hpp"
+#include "boards/t12/hardware.hpp"
 
 #include "ff.h"
 
@@ -62,8 +63,6 @@ void host_write(const char* path, const std::string_view data) {
 
 using namespace coretx;
 using namespace coretx::firmware;
-using t12::SdProbe;
-using t12::SdStorage;
 constexpr afhds2a::TxId transmitter{0x38234567};
 
 struct TestEepromBus {
@@ -127,8 +126,8 @@ struct TestEepromBus {
         return I2cError::none;
     }
 };
-using Eeprom = t12::Eeprom<TestEepromBus>;
-using EepromStore = StorageSet<Eeprom, t12::EepromProbe<Eeprom>>;
+using Eeprom = Eeprom24xx<TestEepromBus, t12::eeprom_address, t12::eeprom_capacity>;
+using EepromStore = StorageSet<Eeprom, FixedEepromProbe<Eeprom>>;
 
 template <typename Store> void step(Store& store, Diagnostics& diagnostics, const unsigned i) {
     TestEepromBus::time += 5'000U;

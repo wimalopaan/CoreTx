@@ -79,6 +79,7 @@ struct FakeIo {
         }
     }
     static void delay_us(const std::uint32_t delay) { time += delay; }
+    static std::uint32_t now_us() { return time; }
 };
 
 using Board = Driver<FakeIo>;
@@ -237,6 +238,66 @@ void application_controls() {
     CHECK(keys.service(TimestampUs{890'000}, 0, 0) == Key::none);
     CHECK(keys.service(TimestampUs{910'000}, 0, 0) == Key::ok);
 }
+
+void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
+    using namespace coretx;
+    using Module = t12::Board<FakeIo>::CrsfModule;
+    using firmware::CrsfError;
+    constexpr auto sr = usart2, dr = sr + 4U, brr = sr + 8U;
+    const auto high = [](const Pin pin) {
+        return (FakeIo::values[gpio(pin) + 0x14U] & (1U << pin.number)) != 0;
+    };
+    crsf::Channels channels{};
+    channels[0] = -500;
+    const auto service = [&](const std::uint32_t now, const bool valid, const std::uint32_t sample) {
+        FakeIo::time = now;
+        return Module::service(TimestampUs{now}, channels, valid, TimestampUs{sample}, nullptr);
+    };
+    FakeIo::reset();
+    Board::safe_pins();
+    CHECK(service(0, true, 0) == CrsfError::not_initialized);
+    CHECK(!high(external_power) && !high(crsf_direction));
+    Module::initialize(TimestampUs{0});
+    CHECK(high(external_power) && !high(internal_power) && !high(crsf_direction));
+    CHECK(FakeIo::values[brr] == 40);
+    CHECK(service(249'000, true, 248'999) == CrsfError::none && !high(crsf_direction));
+    CHECK(service(250'000, false, 250'000) == CrsfError::none && !high(crsf_direction));
+    CHECK(service(255'000, true, 245'000) == CrsfError::none && !high(crsf_direction));
+    CHECK(service(256'000, true, 256'000) == CrsfError::none && high(crsf_direction));
+    const auto frame = crsf::encode(channels);
+    for (const auto byte : frame) {
+        FakeIo::values[sr] = 1U << 7U; // TXE.
+        Module::interrupt();
+        CHECK(FakeIo::values[dr] == byte);
+    }
+    CHECK(high(crsf_direction));
+    FakeIo::values[sr] = 1U << 6U; // TC: the last stop bit has left the pin.
+    Module::interrupt();
+    CHECK(!high(crsf_direction));
+
+    std::array<std::uint8_t, 14> reply{crsf::CRSF_ADDRESS_RADIO_TRANSMITTER, 12,
+                                      crsf::CRSF_FRAMETYPE_LINK_STATISTICS, 51, 57, 99};
+    reply.back() = crsf::crc8(std::span{reply}.subspan(2, reply.size() - 3));
+    for (const auto byte : reply) {
+        FakeIo::values[sr] = 1U << 5U; // RXNE.
+        FakeIo::values[dr] = byte;
+        Module::interrupt();
+    }
+    FakeIo::values[sr] = 1U << 7U;
+    CHECK(service(258'000, true, 258'000) == CrsfError::none);
+    CHECK(Module::telemetry().link().quality == 99);
+
+    CHECK(Module::set_baud(3, TimestampUs{259'000}));
+    CHECK(service(259'000, true, 259'000) == CrsfError::none && FakeIo::values[brr] == 38);
+    CHECK(service(260'000, true, 260'000) == CrsfError::none && high(crsf_direction));
+    CHECK(service(270'000, true, 270'000) == CrsfError::timeout);
+    CHECK(!high(external_power) && !high(crsf_direction));
+
+    Module::initialize(TimestampUs{271'000});
+    CHECK(!Module::set_baud(4, TimestampUs{271'000}));
+    CHECK(Module::error() == CrsfError::sequence && !high(external_power));
+    Module::power_off();
+}
 } // namespace
 
 int main() {
@@ -245,4 +306,5 @@ int main() {
     inputs_and_lcd_do_not_enable_rf_or_access_storage();
     core_evaluation_inverts_axes_and_debounces_navigation();
     application_controls();
+    crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry();
 }
