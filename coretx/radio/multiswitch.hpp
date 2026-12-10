@@ -56,7 +56,7 @@ using Frame = std::array<std::uint8_t, set4::frame_size>;
 // Bit 8 * page + button for every enabled page, matching Controls::multiswitch.
 [[nodiscard]] constexpr std::uint32_t available(const Model &model) noexcept {
     std::uint32_t result{};
-    for (std::size_t i = 0; i < model.multiswitch.size(); ++i) {
+    for (std::size_t i{0}; i < model.multiswitch.size(); ++i) {
         if (enabled(model.multiswitch[i])) {
             result |= ((std::uint32_t{1} << multiswitch_buttons(model.multiswitch[i].layout)) - 1U)
                       << (i * switch_count);
@@ -67,7 +67,7 @@ using Frame = std::array<std::uint8_t, set4::frame_size>;
 
 [[nodiscard]] constexpr std::optional<std::size_t> slot(const Model &model,
                                                         std::size_t ordinal) noexcept {
-    for (std::size_t i = 0; i < model.multiswitch.size(); ++i) {
+    for (std::size_t i{0}; i < model.multiswitch.size(); ++i) {
         if (enabled(model.multiswitch[i])) {
             if (ordinal == 0) {
                 return i;
@@ -81,7 +81,7 @@ using Frame = std::array<std::uint8_t, set4::frame_size>;
 [[nodiscard]] constexpr Frame encode(const std::uint8_t address,
                                      const std::uint8_t switches) noexcept {
     std::uint16_t bits{};
-    for (unsigned i = 0; i < switch_count; ++i) {
+    for (unsigned i{0}; i < switch_count; ++i) {
         if ((switches & (1U << i)) != 0) {
             bits |= static_cast<std::uint16_t>(1U << (set4::bits_per_switch * i));
         }
@@ -104,7 +104,7 @@ using Frame = std::array<std::uint8_t, set4::frame_size>;
          std::span{frame}.subspan(crsf::CRSF_TELEMETRY_TYPE_INDEX,
                                   set4::command_crc_index - crsf::CRSF_TELEMETRY_TYPE_INDEX)) {
         command_crc ^= byte;
-        for (unsigned bit = 0; bit < crsf::byte_bits; ++bit) {
+        for (unsigned bit{0}; bit < crsf::byte_bits; ++bit) {
             command_crc = static_cast<std::uint8_t>(
                 (std::uint32_t{command_crc} << 1) ^
                 ((command_crc & crsf::crc_top_bit) != 0 ? set4::command_crc_polynomial : 0U));
@@ -147,7 +147,7 @@ class Pages {
     constexpr std::uint32_t configure(const Model &model) noexcept {
         model_ = &model;
         std::uint32_t invalidated{};
-        for (std::size_t i = 0; i < model.multiswitch.size(); ++i) {
+        for (std::size_t i{0}; i < model.multiswitch.size(); ++i) {
             const auto &page = model.multiswitch[i];
             std::uint8_t released{};
             if (addresses_[i] != page.address) {
@@ -166,7 +166,7 @@ class Pages {
             states_[i] &= mask;
             momentary_[i] = page.momentary;
             released |= static_cast<std::uint8_t>(~mask);
-            for (std::size_t button = 0; button < switch_count; ++button) {
+            for (std::size_t button{0}; button < switch_count; ++button) {
                 if (page.controls[button].condition().enabled()) {
                     released |= static_cast<std::uint8_t>(1U << button);
                 }
@@ -188,7 +188,7 @@ class Pages {
             return false;
         }
         bool changed{};
-        for (std::size_t i = 0; i < states_.size(); ++i) {
+        for (std::size_t i{0}; i < states_.size(); ++i) {
             const auto &page = model_->multiswitch[i];
             const auto count = multiswitch_buttons(page.layout);
             auto value = static_cast<std::uint8_t>(manual_[i] & ~page.momentary);
@@ -203,7 +203,7 @@ class Pages {
                 }
             }
             manual_[i] = value;
-            for (std::size_t button = 0; button < count; ++button) {
+            for (std::size_t button{0}; button < count; ++button) {
                 const auto condition = page.controls[button].condition();
                 if (!condition.enabled()) {
                     continue;
@@ -231,7 +231,7 @@ class Pages {
             return std::nullopt;
         }
         for (const auto priority : {Priority::release, Priority::change, Priority::repeat}) {
-            for (std::size_t i = 0; i < groups_.size(); ++i) {
+            for (std::size_t i{0}; i < groups_.size(); ++i) {
                 const auto index = (next_ + i) % groups_.size();
                 const auto bit = std::uint32_t{1} << index;
                 if ((valid_ & bit) == 0) {
@@ -278,7 +278,7 @@ class Pages {
     }
     [[nodiscard]] constexpr std::uint32_t states() const noexcept {
         std::uint32_t result{};
-        for (std::size_t i = 0; i < states_.size(); ++i) {
+        for (std::size_t i{0}; i < states_.size(); ++i) {
             result |= std::uint32_t{states_[i]} << (i * switch_count);
         }
         return result;
@@ -296,17 +296,17 @@ class Pages {
         }
         std::array<std::uint8_t, maximum_addresses> desired{};
         present_ = 0;
-        for (std::size_t page_index = 0; page_index < model_->multiswitch.size(); ++page_index) {
+        for (std::size_t page_index{0}; page_index < model_->multiswitch.size(); ++page_index) {
             const auto &page = model_->multiswitch[page_index];
             if (!enabled(page)) {
                 continue;
             }
-            for (std::size_t button = 0; button < multiswitch_buttons(page.layout); ++button) {
+            for (std::size_t button{0}; button < multiswitch_buttons(page.layout); ++button) {
                 const auto &control = page.controls[button];
                 const auto address =
                     static_cast<std::uint8_t>(control.target_address(page.address));
                 std::optional<std::size_t> index{};
-                for (std::size_t i = 0; i < groups_.size(); ++i) {
+                for (std::size_t i{0}; i < groups_.size(); ++i) {
                     if (((valid_ & (std::uint32_t{1} << i)) != 0) &&
                         (groups_[i].address == address)) {
                         index = i;
@@ -316,7 +316,7 @@ class Pages {
                 if (!index) {
                     const auto preferred =
                         address == page.address ? page_index : multiswitch_page_count;
-                    for (std::size_t i = 0; i < groups_.size(); ++i) {
+                    for (std::size_t i{0}; i < groups_.size(); ++i) {
                         const auto candidate = (preferred + i) % groups_.size();
                         const auto bit = std::uint32_t{1} << candidate;
                         if ((valid_ & bit) == 0) {
@@ -340,7 +340,7 @@ class Pages {
                 }
             }
         }
-        for (std::size_t i = 0; i < groups_.size(); ++i) {
+        for (std::size_t i{0}; i < groups_.size(); ++i) {
             const auto bit = std::uint32_t{1} << i;
             if ((valid_ & bit) == 0) {
                 continue;
@@ -366,13 +366,13 @@ class Pages {
         std::uint8_t switches{};
         [[nodiscard]] constexpr std::uint32_t sent_at() const noexcept {
             std::uint32_t value{};
-            for (std::size_t i = 0; i < timestamp.size(); ++i) {
+            for (std::size_t i{0}; i < timestamp.size(); ++i) {
                 value |= std::uint32_t{timestamp[i]} << (i * crsf::byte_bits);
             }
             return value;
         }
         constexpr void sent_at(const std::uint32_t value) noexcept {
-            for (std::size_t i = 0; i < timestamp.size(); ++i) {
+            for (std::size_t i{0}; i < timestamp.size(); ++i) {
                 timestamp[i] = static_cast<std::uint8_t>(value >> (i * crsf::byte_bits));
             }
         }

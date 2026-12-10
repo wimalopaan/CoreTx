@@ -35,7 +35,7 @@ struct MultiSwitchRect {
 [[nodiscard]] constexpr std::optional<std::size_t>
 multiswitch_at(const int x, const int y,
                const MultiSwitchLayout layout = MultiSwitchLayout::rows2_columns4) noexcept {
-    for (std::size_t i = 0; i < multiswitch_buttons(layout); ++i) {
+    for (std::size_t i{0}; i < multiswitch_buttons(layout); ++i) {
         const auto rect = multiswitch_rect(layout, i);
         if ((x >= rect.left) && (x < rect.left + rect.width) && (y >= rect.top) &&
             (y < rect.top + rect.height)) {
@@ -48,7 +48,7 @@ multiswitch_at(const int x, const int y,
 [[nodiscard]] constexpr std::string_view multiswitch_label(const std::array<char, 6> &label,
                                                            std::array<char, 6> &buffer,
                                                            const std::size_t index) noexcept {
-    for (std::size_t i = 0; i < label.size(); ++i) {
+    for (std::size_t i{0}; i < label.size(); ++i) {
         buffer[i] = label[i] == 0 ? ' ' : label[i];
     }
     std::size_t first{}, last = buffer.size();
@@ -82,7 +82,7 @@ constexpr void render_multiswitch(const MultiSwitchPage &page, const std::size_t
     display.unsigned_number(51, 0, static_cast<std::uint32_t>(slot + 1), !active);
     display.text(68, 0, coretx::ui::tr::multiswitch_address, !active);
     display.number(127, 0, page.address, !active);
-    for (std::size_t i = 0; i < multiswitch_buttons(page.layout); ++i) {
+    for (std::size_t i{0}; i < multiswitch_buttons(page.layout); ++i) {
         const auto [left, top, width, height] = multiswitch_rect(page.layout, i);
         const bool on = (switches & (1U << i)) != 0;
         display.rectangle(left, top, width, height);

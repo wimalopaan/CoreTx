@@ -39,13 +39,13 @@ constexpr void make_diagnostic_model(Model &model) noexcept {
     std::construct_at(&model);
     model.inputs.resize<analog_indices.size()>();
     model.mixes.resize<control_names.size()>();
-    for (std::size_t i = 0; i < model.inputs.size(); ++i) {
+    for (std::size_t i{0}; i < model.inputs.size(); ++i) {
         auto &line = model.inputs[i];
         line.destination = static_cast<std::uint8_t>(i);
         line.source.index = static_cast<std::uint8_t>(i);
         line.trim = TrimSource::automatic;
     }
-    for (std::size_t i = 0; i < model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < model.mixes.size(); ++i) {
         auto &line = model.mixes[i];
         line.destination = static_cast<std::uint8_t>(i);
         line.source = i < analog_indices.size()
@@ -89,7 +89,7 @@ class Diagnostics {
         setup_.calibration[4] = {0, 2048, 4095};
         setup_.calibration[5] = {0, 2048, 4095};
         // The two unconnected core analog slots are explicitly neutral, never ADC channels.
-        for (auto i = analog_indices.size(); i < calibration_count; ++i) {
+        for (auto i{analog_indices.size()}; i < calibration_count; ++i) {
             setup_.calibration[i] = {0, 2048, 4095};
             raw_.analogs[i] = 2048;
         }
@@ -103,7 +103,7 @@ class Diagnostics {
         }
         std::copy_n(samples.begin(), samples_.size(), samples_.begin());
         valid_ = true;
-        for (std::size_t i = 0; i < analog_indices.size(); ++i) {
+        for (std::size_t i{0}; i < analog_indices.size(); ++i) {
             raw_.analogs[i] = samples[analog_indices[i]];
             if (phase_ == CalibrationPhase::range) {
                 auto &axis = draft_[i];
@@ -113,7 +113,7 @@ class Diagnostics {
         }
         constexpr std::array<std::size_t, auxiliary_count> indices{4,  5,  8,  9,  6, 7,
                                                                    11, 12, 13, 14, 15};
-        for (std::size_t i = 0; i < auxiliary_count; ++i) {
+        for (std::size_t i{0}; i < auxiliary_count; ++i) {
             if (indices[i] < samples.size()) {
                 auxiliary_samples_[i] = samples[indices[i]];
             }
@@ -166,7 +166,7 @@ class Diagnostics {
             return false;
         }
         std::uint8_t sticks{};
-        for (std::size_t i = 0; i < calibration_count; ++i) {
+        for (std::size_t i{0}; i < calibration_count; ++i) {
             const auto physical = setup.mapping[i].physical_index;
             if ((i < 4 ? physical >= 4 : physical != i) ||
                 (setup.mapping[i].reversed != (physical < 2))) {
@@ -193,7 +193,7 @@ class Diagnostics {
             return false;
         }
         setup_ = setup;
-        for (std::size_t i = 0; i < trim_count; ++i) {
+        for (std::size_t i{0}; i < trim_count; ++i) {
             setup_.mapping[i] = {static_cast<std::uint8_t>(i), i < 2};
         }
         if (!custom_inputs_) {
@@ -239,11 +239,11 @@ class Diagnostics {
         if (phase_ == CalibrationPhase::center) {
             draft_ = setup_.calibration;
             input_draft_ = input_setup_.calibration;
-            for (std::size_t i = 0; i < analog_indices.size(); ++i) {
+            for (std::size_t i{0}; i < analog_indices.size(); ++i) {
                 const auto sample = raw_.analogs[i];
                 draft_[i] = {sample, sample, sample};
             }
-            for (std::size_t i = 0; i < auxiliary_count; ++i) {
+            for (std::size_t i{0}; i < auxiliary_count; ++i) {
                 if (auxiliary_enabled(i) && is_pot(input_setup_.modes[i])) {
                     const auto sample = auxiliary_samples_[i];
                     input_draft_[i] = {sample, sample, sample};
@@ -255,7 +255,7 @@ class Diagnostics {
         }
         auto candidate = setup_;
         candidate.calibration = draft_;
-        for (std::size_t i = 0; i < analog_indices.size(); ++i) {
+        for (std::size_t i{0}; i < analog_indices.size(); ++i) {
             auto &axis = candidate.calibration[i];
             if (i >= 4) {
                 if (!is_pot(input_setup_.modes[i])) {
@@ -277,7 +277,7 @@ class Diagnostics {
                 return;
             }
         }
-        for (std::size_t i = 0; i < auxiliary_count; ++i) {
+        for (std::size_t i{0}; i < auxiliary_count; ++i) {
             if (!auxiliary_enabled(i) || !is_pot(input_setup_.modes[i])) {
                 continue;
             }
@@ -341,7 +341,7 @@ class Diagnostics {
         bool changed = !rear_inputs_ || (setup_frozen_ != active);
         rear_inputs_ = true;
         if (!setup_frozen_ || !active) {
-            for (std::size_t i = 0; i < 2; ++i) {
+            for (std::size_t i{0}; i < 2; ++i) {
                 const auto position =
                     (buttons & (1U << i)) != 0 ? SwitchPosition::down : SwitchPosition::up;
                 auto &previous = raw_.switches[physical_switch_count + i];
@@ -426,7 +426,7 @@ class Diagnostics {
     }
     [[nodiscard]] constexpr std::size_t calibration_pages() const noexcept {
         std::size_t count = 4;
-        for (std::size_t i = 0; i < auxiliary_count; ++i) {
+        for (std::size_t i{0}; i < auxiliary_count; ++i) {
             count += auxiliary_enabled(i) && is_pot(input_setup_.modes[i]) ? 1U : 0U;
         }
         return (count + calibration_rows - 1U) / calibration_rows;
@@ -440,7 +440,7 @@ class Diagnostics {
             return CalibrationRow{control_names[row], raw_.analogs[row], draft_[row]};
         }
         row -= 4;
-        for (std::size_t i = 0; i < auxiliary_count; ++i) {
+        for (std::size_t i{0}; i < auxiliary_count; ++i) {
             if (!auxiliary_enabled(i) || !is_pot(input_setup_.modes[i])) {
                 continue;
             }
@@ -471,7 +471,7 @@ class Diagnostics {
     }
     [[nodiscard]] constexpr std::uint8_t digital_pin_mask() const noexcept {
         std::uint8_t result{};
-        for (std::size_t i = 0; i < digital_input_count; ++i) {
+        for (std::size_t i{0}; i < digital_input_count; ++i) {
             if (digital_enabled(i)) {
                 result |= static_cast<std::uint8_t>(
                     (input_setup_.digital_mode(i) == DigitalInputMode::three_position ? 3U : 1U)
@@ -509,7 +509,7 @@ class Diagnostics {
     }
     constexpr void observe_digital(const std::uint8_t pressed, const TimestampUs now) noexcept {
         bool changed{};
-        for (std::size_t i = 0; i < board::digital_inputs; ++i) {
+        for (std::size_t i{0}; i < board::digital_inputs; ++i) {
             const auto previous = raw_.switches[11 + i];
             auto position = SwitchPosition::middle;
             if (digital_enabled(i)) {
@@ -535,7 +535,7 @@ class Diagnostics {
     }
     constexpr void observe_trims(const std::uint8_t buttons) noexcept {
         bool changed{};
-        for (std::size_t i = 0; i < trim_count; ++i) {
+        for (std::size_t i{0}; i < trim_count; ++i) {
             const auto position = trim_position(buttons, i);
             changed = changed || (raw_.switches[physical_switch_count + i] != position);
             raw_.switches[physical_switch_count + i] = position;
@@ -552,7 +552,7 @@ class Diagnostics {
     [[nodiscard]] constexpr std::uint32_t bluetooth_analog_mask() const noexcept {
         std::uint32_t result{};
         if constexpr (features::bluetooth) {
-            for (std::size_t i = 0; i < Hardware::extra_analog.size(); ++i) {
+            for (std::size_t i{0}; i < Hardware::extra_analog.size(); ++i) {
                 if (input_setup_.modes[6 + i] == InputMode::bluetooth) {
                     result |= std::uint32_t{1} << (10 + i);
                 }
@@ -563,7 +563,7 @@ class Diagnostics {
     }
     [[nodiscard]] constexpr std::uint32_t analog_mask() const noexcept {
         std::uint32_t result{0xF};
-        for (std::size_t i = 0; i < auxiliary_count; ++i) {
+        for (std::size_t i{0}; i < auxiliary_count; ++i) {
             if (auxiliary_enabled(i) && is_pot(input_setup_.modes[i])) {
                 result |= std::uint32_t{1} << auxiliary_analog_indices[i];
             }
@@ -572,13 +572,13 @@ class Diagnostics {
     }
     [[nodiscard]] constexpr std::uint32_t switch_mask() const noexcept {
         std::uint32_t result{};
-        for (std::size_t i = 0; i < auxiliary_count; ++i) {
+        for (std::size_t i{0}; i < auxiliary_count; ++i) {
             if (auxiliary_enabled(i) && (input_setup_.modes[i] >= InputMode::two_position) &&
                 (input_setup_.modes[i] <= InputMode::six_position)) {
                 result |= static_cast<std::uint16_t>(1U << i);
             }
         }
-        for (std::size_t i = 0; i < digital_input_count; ++i) {
+        for (std::size_t i{0}; i < digital_input_count; ++i) {
             if (digital_enabled(i)) {
                 result |= 1U << (auxiliary_count + i);
             }
@@ -593,7 +593,7 @@ class Diagnostics {
     }
     [[nodiscard]] constexpr std::uint16_t six_mask() const noexcept {
         std::uint16_t result{};
-        for (std::size_t i = 0; i < auxiliary_count; ++i) {
+        for (std::size_t i{0}; i < auxiliary_count; ++i) {
             if (auxiliary_enabled(i) && (input_setup_.modes[i] == InputMode::six_position)) {
                 result |= static_cast<std::uint16_t>(1U << i);
             }
@@ -604,7 +604,7 @@ class Diagnostics {
         if (bad_axis_ < 4) {
             return control_names[bad_axis_];
         }
-        for (std::size_t i = 0; i < auxiliary_count; ++i) {
+        for (std::size_t i{0}; i < auxiliary_count; ++i) {
             if (auxiliary_analog_indices[i] == bad_axis_) {
                 return auxiliary_names[i];
             }
@@ -653,7 +653,7 @@ class Diagnostics {
         auto &controls = prepared_.controls;
         controls.active_analogs = 0xF;
         controls.active_switches = 0;
-        for (std::size_t i = 0; i < auxiliary_count; ++i) {
+        for (std::size_t i{0}; i < auxiliary_count; ++i) {
             const auto index = auxiliary_analog_indices[i];
             controls.analogs[index] = 0;
             if (!auxiliary_enabled(i)) {
@@ -673,7 +673,7 @@ class Diagnostics {
         if constexpr (features::bluetooth) {
             const auto mask = bluetooth_analog_mask();
             controls.active_analogs |= mask;
-            for (std::size_t i = 0; i < bluetooth_analog_count; ++i) {
+            for (std::size_t i{0}; i < bluetooth_analog_count; ++i) {
                 const auto source = bluetooth_analog_source(i);
                 if ((mask & (std::uint32_t{1} << source)) != 0) {
                     controls.analogs[source] = bluetooth_analogs_[i];
@@ -681,14 +681,14 @@ class Diagnostics {
             }
         }
         // Reuse switch state for analog conditions without changing the source-type masks.
-        for (std::size_t i = 0; i < auxiliary_count; ++i) {
+        for (std::size_t i{0}; i < auxiliary_count; ++i) {
             if ((controls.active_analogs & (1U << auxiliary_analog_indices[i])) != 0) {
                 raw_.switches[i] = pot_switch_position(
                     controls.analogs[auxiliary_analog_indices[i]], raw_.switches[i]);
                 controls.switches[i] = raw_.switches[i];
             }
         }
-        for (std::size_t i = 0; i < digital_input_count; ++i) {
+        for (std::size_t i{0}; i < digital_input_count; ++i) {
             if (digital_enabled(i)) {
                 controls.active_switches |= 1U << (auxiliary_count + i);
             }
@@ -702,7 +702,7 @@ class Diagnostics {
         if constexpr (board::trim_buttons) {
             controls.active_switches |= std::uint32_t{model_->trim_switches}
                                         << physical_switch_count;
-            for (std::size_t i = 0; i < trim_count; ++i) {
+            for (std::size_t i{0}; i < trim_count; ++i) {
                 if ((model_->trim_switches & (1U << setup_.mapping[i].physical_index)) != 0) {
                     controls.trims[i] = {};
                 }
@@ -720,7 +720,7 @@ class Diagnostics {
         std::size_t row = axis;
         if (axis >= 4) {
             row = 4;
-            for (std::size_t i = 0; i < auxiliary_count; ++i) {
+            for (std::size_t i{0}; i < auxiliary_count; ++i) {
                 if (!auxiliary_enabled(i) || !is_pot(input_setup_.modes[i])) {
                     continue;
                 }

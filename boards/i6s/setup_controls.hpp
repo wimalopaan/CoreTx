@@ -115,7 +115,7 @@ template <typename Io, typename Assignment = Hardware> class SetupControls {
     }
     [[nodiscard]] static constexpr std::uint8_t sample_buttons() noexcept {
         std::uint8_t pressed{};
-        for (std::size_t i = 0; i < Assignment::rear_buttons.size(); ++i) {
+        for (std::size_t i{0}; i < Assignment::rear_buttons.size(); ++i) {
             const auto pin = Assignment::rear_buttons[i];
             if ((Io::read(stm32f072::Gpio::idr(pin.port)) & (1U << pin.index)) == 0) {
                 pressed |= static_cast<std::uint8_t>(1U << i);

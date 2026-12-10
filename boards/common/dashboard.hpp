@@ -153,7 +153,7 @@ constexpr void render_system(const SystemInfo &system, coretx::ui::Framebuffer &
         break;
     case StorageProbeState::found:
         display.text(Layout::value_x, Layout::storage_y, coretx::ui::tr::eeprom_found);
-        for (std::uint8_t i = 0; i < 8; ++i) {
+        for (std::uint8_t i{0}; i < 8; ++i) {
             if ((system.storage_addresses & (1U << i)) != 0) {
                 const std::array<char, 4> address{'0', 'x', '5', static_cast<char>('0' + i)};
                 display.text(static_cast<int>(i % Layout::address_columns) *
@@ -217,7 +217,7 @@ constexpr void render_physical_switches(coretx::ui::Framebuffer &display,
                              ? coretx::ui::Framebuffer::width / std::popcount(active)
                              : Layout::switch_spacing;
     std::size_t cell{};
-    for (std::size_t i = 0; i < switch_count; ++i) {
+    for (std::size_t i{0}; i < switch_count; ++i) {
         if ((active & (1U << i)) == 0) {
             continue;
         }
@@ -386,7 +386,7 @@ constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer
                          : !state.prepared() ? coretx::ui::tr::control_error
                                              : error_message(state.evaluation().status.code));
         } else {
-            for (std::size_t slot = 0; slot < overview_channel_count; ++slot) {
+            for (std::size_t slot{0}; slot < overview_channel_count; ++slot) {
                 if ((section == OverviewSection::channel) && (slot != selected_slot)) {
                     continue;
                 }
@@ -440,7 +440,7 @@ constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer
                                  state.output_valid() ? state.prepared().controls.switches
                                                       : state.raw().switches,
                                  active, state.valid() ? active : std::uint16_t{0});
-        for (std::size_t i = 0; i < logical_switch_count; ++i) {
+        for (std::size_t i{0}; i < logical_switch_count; ++i) {
             const auto bit = 1U << i;
             const auto logical = state.evaluation().frame.logical;
             const bool disabled =
@@ -520,7 +520,7 @@ constexpr void render_dashboard(const Diagnostics &state, const char *const adc_
             display.number(Layout::maximum_right, Layout::title_y,
                            static_cast<std::int32_t>(state.calibration_pages()));
         }
-        for (std::size_t i = 0; i < Diagnostics::calibration_rows; ++i) {
+        for (std::size_t i{0}; i < Diagnostics::calibration_rows; ++i) {
             const auto row = state.calibration_row(state.calibration_first() + i);
             if (!row) {
                 break;

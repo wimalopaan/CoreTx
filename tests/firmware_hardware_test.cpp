@@ -62,7 +62,7 @@ struct FakeRegisters {
     }
 
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
-        for (std::size_t i = 0; i < addresses.size(); ++i) {
+        for (std::size_t i{0}; i < addresses.size(); ++i) {
             if (addresses[i] == address) {
                 return values[i];
             }
@@ -155,7 +155,7 @@ bool board_initialization() {
     std::size_t latch_output = io.write_count;
     std::size_t latency = io.write_count;
     std::size_t pll_switch = io.write_count;
-    for (std::size_t i = 0; i < io.write_count; ++i) {
+    for (std::size_t i{0}; i < io.write_count; ++i) {
         const auto &[address, value] = io.writes[i];
         if ((address == chip::Gpio::bsrr(GPIOB_BASE)) && (value == GPIO_BSRR_BS_15)) {
             latch_high = i;
@@ -380,7 +380,7 @@ struct BootRegisters {
         cell(0x1FFFC804) = 0x1FFFC901;
     }
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
-        for (std::size_t i = 0; i < addresses.size(); ++i) {
+        for (std::size_t i{0}; i < addresses.size(); ++i) {
             if (addresses[i] == address) {
                 return values[i];
             }
@@ -406,7 +406,7 @@ struct BootRegisters {
         }
         if (address == chip::Gpio::idr(GPIOD_BASE)) {
             std::uint32_t rows{};
-            for (unsigned column = 0; column < 3; ++column) {
+            for (unsigned column{0}; column < 3; ++column) {
                 if ((cell(chip::Gpio::odr(GPIOC_BASE)) & (1U << (6U + column))) == 0) {
                     rows |= (pressed >> (column * 4U)) & 0xFU;
                 }
@@ -526,7 +526,7 @@ bool power_on_startup() {
             return false;
         }
         bool beeped{};
-        for (std::size_t i = 0; i < io.write_count; ++i) {
+        for (std::size_t i{0}; i < io.write_count; ++i) {
             beeped |= (io.writes[i].first == chip::TimerRegisters<TIM1_BASE>::cr1) &&
                       ((io.writes[i].second & TIM_CR1_CEN) != 0);
         }
@@ -546,7 +546,7 @@ bool power_on_startup() {
         }
         const auto bar_width = [](const BootRegisters::Frame &frame) {
             unsigned width{};
-            for (std::size_t x = 14; x < 114; ++x) {
+            for (std::size_t x{14}; x < 114; ++x) {
                 if ((frame.bytes[6 * 128 + x] & (1U << 6)) != 0) {
                     ++width;
                 }
@@ -558,13 +558,13 @@ bool power_on_startup() {
         }
         bool progressing{}, reset{};
         unsigned previous{};
-        for (std::size_t i = 0; i < io.frame_count; ++i) {
+        for (std::size_t i{0}; i < io.frame_count; ++i) {
             const auto width = bar_width(io.frames[i]);
             progressing |=
                 (width >= 30) && (width <= 70) && (io.frames[i].at < io.power_latched_at);
             reset |= (width < previous);
             previous = width;
-            for (std::size_t byte = 0; byte < 6 * 128; ++byte) {
+            for (std::size_t byte{0}; byte < 6 * 128; ++byte) {
                 if (io.frames[i].bytes[byte] != io.frames[0].bytes[byte]) {
                     return false;
                 }
@@ -757,7 +757,7 @@ template <typename Assignment> struct BluetoothRegisters {
     bool receive_during_sample{};
 
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
-        for (std::size_t i = 0; i < cells_size; ++i) {
+        for (std::size_t i{0}; i < cells_size; ++i) {
             if (cells[i].first == address) {
                 return cells[i].second;
             }
@@ -778,7 +778,7 @@ template <typename Assignment> struct BluetoothRegisters {
     void write(const std::uintptr_t address, const std::uint32_t value) {
         cell(address) = value;
         if (address == Rx::ifcr) {
-            for (unsigned channel = 0; channel < 7; ++channel) {
+            for (unsigned channel{0}; channel < 7; ++channel) {
                 const auto shift = channel * 4U;
                 const auto mask =
                     (value & (1U << shift)) != 0 ? 15U << shift : value & (14U << shift);
@@ -877,22 +877,22 @@ template <typename Assignment> bool bluetooth_transport() {
     if (!service()) {
         return false;
     }
-    for (unsigned i = 0; i < 100; ++i) {
+    for (unsigned i{0}; i < 100; ++i) {
         io.push(static_cast<std::uint8_t>(i));
     }
     if (!service()) {
         return false;
     }
     std::uint8_t byte{255};
-    for (unsigned i = 0; i < 80; ++i) {
+    for (unsigned i{0}; i < 80; ++i) {
         if (!driver.read(byte) || byte != i) {
             return false;
         }
     }
-    for (unsigned i = 100; i < 160; ++i) {
+    for (unsigned i{100}; i < 160; ++i) {
         io.push(static_cast<std::uint8_t>(i));
     }
-    for (unsigned i = 80; i < 160; ++i) {
+    for (unsigned i{80}; i < 160; ++i) {
         if (!driver.read(byte) || byte != i) {
             return false;
         }
@@ -901,31 +901,31 @@ template <typename Assignment> bool bluetooth_transport() {
         return false;
     }
     // Both DMA boundary flags can be legitimate without a full lap.
-    for (unsigned i = 0; i < 80; ++i) {
+    for (unsigned i{0}; i < 80; ++i) {
         io.push(static_cast<std::uint8_t>(i));
     }
     if (!service()) {
         return false;
     }
-    for (unsigned i = 0; i < 80; ++i) {
+    for (unsigned i{0}; i < 80; ++i) {
         if (!driver.read(byte) || byte != i) {
             return false;
         }
     }
-    for (unsigned i = 0; i < 118; ++i) {
+    for (unsigned i{0}; i < 118; ++i) {
         io.push(static_cast<std::uint8_t>(i));
     }
     if (!service()) {
         return false;
     }
-    for (unsigned i = 0; i < 118; ++i) {
+    for (unsigned i{0}; i < 118; ++i) {
         if (!driver.read(byte) || byte != i) {
             return false;
         }
     }
 
     std::array<std::uint8_t, 256> response{};
-    for (std::size_t i = 0; i < response.size(); ++i) {
+    for (std::size_t i{0}; i < response.size(); ++i) {
         response[i] = static_cast<std::uint8_t>(i);
     }
     const std::array<std::uint8_t, 1> extra{42};
@@ -966,13 +966,13 @@ template <typename Assignment> bool bluetooth_transport() {
         return false;
     }
     io.acknowledge();
-    for (unsigned i = 0; i < 63; ++i) {
+    for (unsigned i{0}; i < 63; ++i) {
         io.push(42);
     }
     if (!service()) {
         return false;
     }
-    for (unsigned i = 0; i < 63; ++i) {
+    for (unsigned i{0}; i < 63; ++i) {
         if (!driver.read(byte) || byte != 42) {
             return false;
         }
@@ -989,7 +989,7 @@ template <typename Assignment> bool bluetooth_transport() {
             return false;
         }
         io.acknowledge();
-        for (unsigned i = 0; i < count; ++i) {
+        for (unsigned i{0}; i < count; ++i) {
             io.push(42);
         }
         byte = 255;
@@ -1002,13 +1002,13 @@ template <typename Assignment> bool bluetooth_transport() {
         return false;
     }
     io.acknowledge();
-    for (unsigned i = 0; i < 100; ++i) {
+    for (unsigned i{0}; i < 100; ++i) {
         io.push(42);
     }
     if (!service()) {
         return false;
     }
-    for (unsigned i = 0; i < 30; ++i) {
+    for (unsigned i{0}; i < 30; ++i) {
         io.push(42);
     }
     if (service() || driver.error() != Error::receive_overrun) {
@@ -1101,7 +1101,7 @@ struct SerialRegisters {
         cell(chip::Nvic::iser) = 1U << TIM2_IRQn;
     }
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
-        for (std::size_t i = 0; i < addresses.size(); ++i) {
+        for (std::size_t i{0}; i < addresses.size(); ++i) {
             if (addresses[i] == address) {
                 return values[i];
             }
@@ -1204,7 +1204,7 @@ template <typename Scenario = SerialSingle> struct SerialPort {
                  const unsigned bit_length = Uart::bit_ticks) {
         level(false);
         advance(bit_length);
-        for (unsigned bit = 0; bit < 8; ++bit) {
+        for (unsigned bit{0}; bit < 8; ++bit) {
             level(((unsigned{byte} >> bit) & 1U) != 0);
             advance(bit_length);
         }
@@ -1255,7 +1255,7 @@ bool serial_transmit() {
     }
     for (const auto byte : bytes) {
         const auto word = 0x200U | (unsigned{byte} << 1U);
-        for (unsigned bit = 0; bit < 10; ++bit) {
+        for (unsigned bit{0}; bit < 10; ++bit) {
             if (port.io().tx != (((word >> bit) & 1U) != 0)) {
                 return false;
             }
@@ -1293,7 +1293,7 @@ bool serial_errors() {
     if (port.uart.take_error() || port.uart.read(received) != 1 || received[0] != 0x5A) {
         return false;
     }
-    for (unsigned i = 0; i < 64; ++i) {
+    for (unsigned i{0}; i < 64; ++i) {
         port.receive(static_cast<std::uint8_t>(i));
     }
     if (!port.uart.take_error() || port.uart.read(received) != 0 || port.uart.take_error()) {
@@ -1333,11 +1333,11 @@ bool serial_full_duplex() {
     SerialPort<Left> left{};
     SerialPort<Right> right{};
     std::array<std::uint8_t, 256> bytes{}, left_rx{}, right_rx{};
-    for (std::size_t i = 0; i < bytes.size(); ++i) {
+    for (std::size_t i{0}; i < bytes.size(); ++i) {
         bytes[i] = static_cast<std::uint8_t>(i);
     }
     std::size_t left_sent{}, right_sent{}, left_count{}, right_count{};
-    for (unsigned step = 0; step < 45'000; ++step) {
+    for (unsigned step{0}; step < 45'000; ++step) {
         if ((step % 100U) == 0) {
             left_sent += left.uart.write(std::span{bytes}.subspan(left_sent));
             left_count += left.uart.read(std::span{left_rx}.subspan(left_count));

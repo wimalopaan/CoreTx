@@ -30,7 +30,7 @@ void compare(const coretx::Model &model, const coretx::Controls &controls,
     CHECK(actual);
     const auto expected = reference.evaluate(model, controls);
     auto equal = [&](const auto &left, const auto &right, const char *const stage) {
-        for (std::size_t i = 0; i < left.size(); ++i) {
+        for (std::size_t i{0}; i < left.size(); ++i) {
             if (left[i] != right[i]) {
                 std::fprintf(stderr, "%s step %zu %s[%zu]: core=%ld EdgeTX=%ld\n", scenario, step,
                              stage, i, static_cast<long>(diagnostic_value(left[i])),
@@ -64,7 +64,7 @@ void signed_full_range_pipeline() {
     edgetx_reference::Pipeline reference{};
     coretx::Controls controls{};
     controls.trims[0] = coretx::TrimSteps::constant<37>();
-    for (int value = -1024; value <= 1024; ++value) {
+    for (int value{-1024}; value <= 1024; ++value) {
         controls.analogs[0] = static_cast<std::int16_t>(value);
         compare(model, controls, reference, "full-range", static_cast<std::size_t>(value + 1024));
     }
@@ -142,7 +142,7 @@ void multiplex_and_output_timeline() {
 
     model = direct_model();
     model.mixes.resize<3>();
-    for (std::size_t i = 0; i < 3; ++i) {
+    for (std::size_t i{0}; i < 3; ++i) {
         model.mixes[i].source = {coretx::SourceKind::maximum, 0, i == 2};
     }
     compare(model, controls, reference, "late-clipping", 0);
@@ -195,11 +195,11 @@ struct Generator {
 
 void generated_multicycle_models() {
     Generator random{};
-    for (std::size_t scenario = 0; scenario < 64; ++scenario) {
+    for (std::size_t scenario{0}; scenario < 64; ++scenario) {
         coretx::Model model{};
         model.inputs.resize<coretx::max_input_lines>();
         model.mixes.resize<coretx::max_mix_lines>();
-        for (std::size_t i = 0; i < coretx::max_input_lines; ++i) {
+        for (std::size_t i{0}; i < coretx::max_input_lines; ++i) {
             auto &line = model.inputs[i];
             line.destination = static_cast<std::uint8_t>(i / 2);
             line.source = random.source(false);
@@ -214,7 +214,7 @@ void generated_multicycle_models() {
                                   random.flag()};
             }
         }
-        for (std::size_t i = 0; i < coretx::max_mix_lines; ++i) {
+        for (std::size_t i{0}; i < coretx::max_mix_lines; ++i) {
             auto &line = model.mixes[i];
             line.destination = static_cast<std::uint8_t>(i / 3);
             line.source = random.source(true);
@@ -235,7 +235,7 @@ void generated_multicycle_models() {
             output.reversed = random.flag();
         }
         edgetx_reference::Pipeline reference{};
-        for (std::size_t step = 0; step < 32; ++step) {
+        for (std::size_t step{0}; step < 32; ++step) {
             coretx::Controls controls{};
             for (auto &value : controls.analogs) {
                 value = static_cast<std::int16_t>(random.number(-1024, 1024));
@@ -288,7 +288,7 @@ void intentional_unmatched_input_difference() {
 void firmware_workload_pipeline() {
     const auto model = coretx::firmware::maximum_model();
     edgetx_reference::Pipeline reference{};
-    for (std::uint32_t phase = 0; phase < 2049U; ++phase) {
+    for (std::uint32_t phase{0}; phase < 2049U; ++phase) {
         compare(model, coretx::firmware::synthetic_controls(phase), reference, "firmware-workload",
                 phase);
     }

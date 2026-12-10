@@ -183,7 +183,7 @@ template <typename Io, typename Assignment> class BluetoothUart {
         if (error_ != BluetoothError::none || bytes.size() > transmit_buffer_size - transmit_size_) {
             return false;
         }
-        for (std::size_t i = 0; i < bytes.size(); ++i) {
+        for (std::size_t i{0}; i < bytes.size(); ++i) {
             transmit_buffer_[(transmit_tail_ + transmit_size_ + i) % transmit_buffer_size] =
                 bytes[i];
         }
@@ -203,7 +203,7 @@ template <typename Io, typename Assignment> class BluetoothUart {
         std::uint32_t flags{}, remaining{};
         bool stable{};
         // A boundary can occur between sampling ISR and CNDTR; retry once, never spin.
-        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        for (unsigned attempt{0}; attempt < 2; ++attempt) {
             flags = Io::read(Rx::isr);
             remaining = Io::read(Rx::cndtr);
             const auto after = Io::read(Rx::isr);

@@ -98,7 +98,7 @@ inline ui::detail::SwitchChoices model_switch_choices(const firmware::Diagnostic
                            (std::uint32_t{model.trim_switches} << physical_switch_count);
     }
     choices.logical = 0;
-    for (std::size_t i = 0; i < logical_switch_count; ++i) {
+    for (std::size_t i{0}; i < logical_switch_count; ++i) {
         if (model.logical_switches[i].function != LogicalFunction::disabled) {
             choices.logical |= static_cast<std::uint8_t>(1U << i);
         }
@@ -364,7 +364,7 @@ class ModelEditor {
                 controls.active_switches =
                     (controls.active_switches & ((1U << physical_switch_count) - 1U)) |
                     (std::uint32_t{draft_.trim_switches} << physical_switch_count);
-                for (std::size_t i = 0; i < trim_count; ++i) {
+                for (std::size_t i{0}; i < trim_count; ++i) {
                     if ((draft_.trim_switches &
                          (1U << app.diagnostics().setup().mapping[i].physical_index)) != 0) {
                         controls.trims[i] = {};
@@ -373,8 +373,8 @@ class ModelEditor {
             }
             if constexpr (firmware::features::multiswitch) {
                 pages_.configure(draft_);
-                for (std::size_t page = 0; page < multiswitch_page_count; ++page) {
-                    for (std::size_t button = 0; button < multiswitch_function_count; ++button) {
+                for (std::size_t page{0}; page < multiswitch_page_count; ++page) {
+                    for (std::size_t button{0}; button < multiswitch_function_count; ++button) {
                         (void)pages_.set_manual(
                             page, button,
                             (controls.multiswitch &
@@ -398,7 +398,7 @@ class ModelEditor {
         const bool valid =
             static_cast<bool>(evaluation) && app.diagnostics().output_valid() && !conflict(app);
         json_ += ",\"valid\":" + std::to_string(valid) + ",\"channels\":[";
-        for (std::size_t i = 0; i < channel_count; ++i) {
+        for (std::size_t i{0}; i < channel_count; ++i) {
             if (i) {
                 json_ += ',';
             }
@@ -406,14 +406,14 @@ class ModelEditor {
         }
         json_ += "],\"inputsActive\":[";
         const auto &model = active_ ? draft_ : app.models().data().model;
-        for (std::size_t i = 0; i < model.inputs.size(); ++i) {
+        for (std::size_t i{0}; i < model.inputs.size(); ++i) {
             if (i) {
                 json_ += ',';
             }
             json_ += std::to_string(evaluation.frame.active_input_lines[i]);
         }
         json_ += "],\"mixesActive\":[";
-        for (std::size_t i = 0; i < model.mixes.size(); ++i) {
+        for (std::size_t i{0}; i < model.mixes.size(); ++i) {
             if (i) {
                 json_ += ',';
             }
@@ -428,7 +428,7 @@ class ModelEditor {
         common(app);
         const auto &model = active_ ? draft_ : app.models().data().model;
         json_ += ",\"sections\":[";
-        for (int section = 0; section < 4; ++section) {
+        for (int section{0}; section < 4; ++section) {
             if (section) {
                 json_ += ',';
             }
@@ -439,7 +439,7 @@ class ModelEditor {
                                                    : logical_switch_count) +
                      ",\"rows\":[";
             if (app.models().loaded()) {
-                for (std::size_t row = 0; row < count(model, section); ++row) {
+                for (std::size_t row{0}; row < count(model, section); ++row) {
                     if (row) {
                         json_ += ',';
                     }
@@ -447,7 +447,7 @@ class ModelEditor {
                              std::to_string(managed(model, section, static_cast<int>(row))) +
                              ",\"fields\":[";
                     const int columns = section == 0 ? 10 : section == 1 ? 9 : section == 2 ? 4 : 5;
-                    for (int column = 0; column < columns; ++column) {
+                    for (int column{0}; column < columns; ++column) {
                         if (column) {
                             json_ += ',';
                         }
@@ -505,7 +505,7 @@ class ModelEditor {
             return true;
         };
         const auto lines_available = [&](const auto &lines, const std::string_view name) {
-            for (std::size_t i = 0; i < lines.size(); ++i) {
+            for (std::size_t i{0}; i < lines.size(); ++i) {
                 if (!source_available(lines[i].source) || !condition_available(lines[i].condition)) {
                     return std::string{name} + translate(", Zeile ", ", row ") +
                            std::to_string(i + 1) +
@@ -523,7 +523,7 @@ class ModelEditor {
             !error.empty()) {
             return error;
         }
-        for (std::size_t i = 0; i < logical_switch_count; ++i) {
+        for (std::size_t i{0}; i < logical_switch_count; ++i) {
             const auto &line = model.logical_switches[i];
             if (line.function == LogicalFunction::disabled) {
                 continue;
@@ -554,9 +554,9 @@ class ModelEditor {
             return translate("Template benoetigt CRSF fuer das Dashboard.",
                              "Template requires CRSF for the dashboard.");
         }
-        for (std::size_t page = 0; page < multiswitch_page_count; ++page) {
+        for (std::size_t page{0}; page < multiswitch_page_count; ++page) {
             if (multiswitch::enabled(model.multiswitch[page])) {
-                for (std::size_t button = 0; button < multiswitch_function_count; ++button) {
+                for (std::size_t button{0}; button < multiswitch_function_count; ++button) {
                     if (!condition_available(model.multiswitch[page].controls[button].condition())) {
                         return "MultiSwitch " + std::to_string(page + 1) +
                                translate(", Taste ", ", button ") + std::to_string(button + 1) +
@@ -676,7 +676,7 @@ class ModelEditor {
         const bool boolean = coretx::detail::boolean_function(line.function);
         if (column == 0) {
             field.value = static_cast<int>(line.function);
-            for (std::size_t i = 0; i < firmware::menu_detail::logical_functions.size(); ++i) {
+            for (std::size_t i{0}; i < firmware::menu_detail::logical_functions.size(); ++i) {
                 field.options.push_back({static_cast<std::int64_t>(i),
                                          std::string{firmware::menu_detail::logical_functions[i]}});
             }
@@ -749,7 +749,7 @@ class ModelEditor {
                  ",\"step\":" + std::to_string(field.step) + ",\"unit\":";
         editor_detail::quote(json_, field.unit);
         json_ += ",\"options\":[";
-        for (std::size_t i = 0; i < field.options.size(); ++i) {
+        for (std::size_t i{0}; i < field.options.size(); ++i) {
             if (i) {
                 json_ += ',';
             }

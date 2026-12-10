@@ -40,7 +40,7 @@ constexpr void map_sticks(Model &model,
         }
     }
     const auto trims = model.trims;
-    for (std::size_t i = 0; i < trim_count; ++i) {
+    for (std::size_t i{0}; i < trim_count; ++i) {
         model.trims[mapping[i]] = trims[i];
     }
 }

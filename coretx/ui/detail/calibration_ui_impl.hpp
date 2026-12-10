@@ -108,7 +108,7 @@ constexpr void Interface::handle(const Key &key, Model &model, RawControls &raw,
         calibration_.draft = setup;
         calibration_.status = validate(setup);
         // A bad external mapping must not become an unchecked array index in the editor.
-        for (std::size_t i = 0; i < calibration_count; ++i) {
+        for (std::size_t i{0}; i < calibration_count; ++i) {
             if (setup.mapping[i].physical_index >= calibration_count) {
                 calibration_.status = {PreparationError::mapping, i};
                 return;
@@ -249,7 +249,7 @@ constexpr void Interface::render_calibration(const RawControls &raw,
     display.text(45, 53, "-");
     display.text(77, 53, "+");
     display.text(100, 53, calibration_.field == 5 ? "SAVE" : "OK");
-    for (int x = 32; x < 128; x += 32) {
+    for (int x{32}; x < 128; x += 32) {
         display.rectangle(x, 48, 1, 16);
     }
 }
@@ -280,7 +280,7 @@ constexpr void Interface::render(const Model &model, const RawControls &raw,
         return;
     }
     const auto first = view.first_row(model);
-    for (std::size_t line = first;
+    for (std::size_t line{first};
          (line < calibration_count) && (line < (first + detail::visible_rows)); ++line) {
         const int y =
             detail::header_height + 1 + static_cast<int>(line - first) * detail::row_height;

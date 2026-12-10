@@ -9,13 +9,13 @@ namespace {
 template <std::size_t Count> constexpr bool mutation_and_isolation() {
     coretx::FixedBitset<Count> flags{};
     const auto &read_only = flags;
-    for (std::size_t i = 0; i < Count; ++i) {
+    for (std::size_t i{0}; i < Count; ++i) {
         if (flags[i]) {
             return false;
         }
         flags.set(i);
         flags.set(i);
-        for (std::size_t j = 0; j < Count; ++j) {
+        for (std::size_t j{0}; j < Count; ++j) {
             if ((read_only[j] != (j == i)) || (read_only[j] != flags.test(j))) {
                 return false;
             }
@@ -23,7 +23,7 @@ template <std::size_t Count> constexpr bool mutation_and_isolation() {
         flags.reset(i);
         flags.reset(i);
     }
-    for (std::size_t i = 0; i < Count; ++i) {
+    for (std::size_t i{0}; i < Count; ++i) {
         flags.set(i);
     }
     auto copy = flags;
@@ -31,13 +31,13 @@ template <std::size_t Count> constexpr bool mutation_and_isolation() {
     if (copy[Count - 1] || !flags[Count - 1]) {
         return false;
     }
-    for (std::size_t i = 0; i < Count; ++i) {
+    for (std::size_t i{0}; i < Count; ++i) {
         if (!flags[i]) {
             return false;
         }
     }
     flags.clear();
-    for (std::size_t i = 0; i < Count; ++i) {
+    for (std::size_t i{0}; i < Count; ++i) {
         if (flags[i]) {
             return false;
         }

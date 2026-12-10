@@ -37,7 +37,7 @@ struct Decoded {
         writer.field(axis.maximum);
     }
     std::uint32_t mapping{};
-    for (std::size_t i = 0; i < calibration_count; ++i) {
+    for (std::size_t i{0}; i < calibration_count; ++i) {
         mapping |= static_cast<std::uint32_t>((setup.mapping[i].physical_index & 7U) |
                                               (setup.mapping[i].reversed ? 8U : 0U))
                    << (4U * i);
@@ -74,7 +74,7 @@ struct Decoded {
         }
         return decoded;
     }
-    for (std::size_t i = 0; i < calibration_count; ++i) {
+    for (std::size_t i{0}; i < calibration_count; ++i) {
         const auto nibble = (mapping >> (4U * i)) & 0xFU;
         decoded.setup.mapping[i] = {static_cast<std::uint8_t>(nibble & 7U), (nibble & 8U) != 0};
     }

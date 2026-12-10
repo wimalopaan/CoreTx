@@ -99,7 +99,7 @@ struct FakeRegisters {
     }
 
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
-        for (std::size_t i = 0; i < cell_count; ++i) {
+        for (std::size_t i{0}; i < cell_count; ++i) {
             if (cells[i].address == address) {
                 return cells[i].value;
             }
@@ -116,7 +116,7 @@ struct FakeRegisters {
         if (address == (chip::Gpio::idr(GPIOD_BASE))) {
             std::uint32_t pressed{};
             const auto columns = cell(chip::Gpio::odr(GPIOC_BASE));
-            for (std::uint32_t i = 0; i < 3; ++i) {
+            for (std::uint32_t i{0}; i < 3; ++i) {
                 if ((columns & (std::uint32_t{1} << (6U + i))) == 0) {
                     pressed |= (std::uint32_t{matrix_keys} >> (i * 4U)) & 0xFU;
                 }
@@ -282,10 +282,10 @@ struct FakeRegisters {
             input[2] = 345;
             input[3] = 456;
         }
-        for (std::size_t i = 0; i < advance_on_each_read; ++i) {
+        for (std::size_t i{0}; i < advance_on_each_read; ++i) {
             advance_dma();
         }
-        for (std::size_t i = 0; i < copy_advances; ++i) {
+        for (std::size_t i{0}; i < copy_advances; ++i) {
             advance_dma();
         }
         copy_advances = 0;
@@ -333,7 +333,7 @@ bool adc_scans() {
     if (Adc::service(coretx::TimestampUs{start}) != hw::ScanEvent::pending) {
         return false;
     }
-    for (std::uint32_t i = 0; i < 4; ++i) {
+    for (std::uint32_t i{0}; i < 4; ++i) {
         const auto event = Adc::service(coretx::TimestampUs{start + 10U * (i + 1U)});
         if ((event != (i == 3 ? hw::ScanEvent::complete : hw::ScanEvent::pending)) ||
             (Adc::valid() != (i == 3))) {
@@ -378,7 +378,7 @@ bool isolated_adc_contexts() {
     }
     (void)First::service(coretx::TimestampUs{0});
     (void)Second::service(coretx::TimestampUs{0});
-    for (std::uint32_t i = 0; i < 4; ++i) {
+    for (std::uint32_t i{0}; i < 4; ++i) {
         (void)First::service(coretx::TimestampUs{20U + i});
         (void)Second::service(coretx::TimestampUs{20U + i});
     }
@@ -465,7 +465,7 @@ bool single_buffer_scans() {
     if (io.dma_length != 4) {
         return false;
     }
-    for (std::size_t i = 0; i < 3; ++i) {
+    for (std::size_t i{0}; i < 3; ++i) {
         io.advance_dma();
         if ((Adc::service(coretx::TimestampUs{start + 10U}) != hw::ScanEvent::pending) ||
             Adc::valid()) {
@@ -482,7 +482,7 @@ bool single_buffer_scans() {
     io.mutate_after_read = 3;
     io.advance_on_each_read = 4;
     io.copy_delay = CoherentAdc::half_period_us.count() * 3;
-    for (std::size_t i = 0; i < 4; ++i) {
+    for (std::size_t i{0}; i < 4; ++i) {
         io.advance_dma();
     }
     if ((Adc::service(coretx::TimestampUs{start + 5'099U}) != hw::ScanEvent::pending) ||
@@ -515,9 +515,9 @@ template <bool Coherent> bool delayed_adc_service() {
     constexpr std::uint32_t start = 0xFFFFF000U;
     (void)Adc::service(coretx::TimestampUs{start});
     io.paused = true;
-    for (std::uint32_t scan = 1; scan <= 2; ++scan) {
+    for (std::uint32_t scan{1}; scan <= 2; ++scan) {
         io.input[0] = static_cast<std::uint16_t>(scan * 123U);
-        for (std::size_t i = 0; i < hw::stock_inputs.size(); ++i) {
+        for (std::size_t i{0}; i < hw::stock_inputs.size(); ++i) {
             io.advance_dma();
         }
         const auto now = start + scan * Adc::scan_timeout_us.count() * 3U;
@@ -550,11 +550,11 @@ bool dma_autonomous_scans() {
     constexpr std::uint32_t start = 0xFFFFFF00U;
     (void)Adc::service(coretx::TimestampUs{start});
     io.paused = true;
-    for (std::uint32_t scan = 0; scan < 3; ++scan) {
+    for (std::uint32_t scan{0}; scan < 3; ++scan) {
         const auto now = start + 100U + scan * CoherentAdc::scan_period_us.count();
         io.input[0] = static_cast<std::uint16_t>(100U + scan);
         // Many full scans may be superseded; only the latest finished half is wanted.
-        for (std::size_t i = 0; i < 12; ++i) {
+        for (std::size_t i{0}; i < 12; ++i) {
             io.advance_dma();
         }
         if ((Adc::service(coretx::TimestampUs{now}) != hw::ScanEvent::complete) ||
@@ -581,7 +581,7 @@ bool dma_incomplete_sequence() {
     using Test = coretx::test::RegisterFixture<TestScenario, FakeRegisters>;
     using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, hw::gimbal_inputs, true>;
 
-    for (std::size_t kind = 0; kind < 4; ++kind) {
+    for (std::size_t kind{0}; kind < 4; ++kind) {
         Test::reset_registers();
         auto &io = Test::registers;
 
@@ -590,7 +590,7 @@ bool dma_incomplete_sequence() {
         }
         (void)Adc::service(coretx::TimestampUs{0});
         io.paused = true;
-        for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t i{0}; i < 4; ++i) {
             io.advance_dma();
         }
         io.copy_advances = kind == 0 ? 4U : kind == 1 ? 8U : 0U;
@@ -604,7 +604,7 @@ bool dma_incomplete_sequence() {
         } else if ((result != hw::ScanEvent::pending) || Adc::valid() || (Adc::discarded() != 1)) {
             return false;
         } else {
-            for (std::size_t i = 0; i < hw::gimbal_inputs.size(); ++i) {
+            for (std::size_t i{0}; i < hw::gimbal_inputs.size(); ++i) {
                 io.advance_dma();
             }
             io.copy_delay = CoherentAdc::half_period_us.count() * 2;
@@ -632,7 +632,7 @@ bool dma_latest_half_and_recovery() {
     (void)Adc::service(coretx::TimestampUs{0});
     io.paused = true;
     io.input[0] = 100;
-    for (std::size_t i = 0; i < 4; ++i) {
+    for (std::size_t i{0}; i < 4; ++i) {
         io.advance_dma();
     }
     if ((Adc::service(coretx::TimestampUs{100}) != hw::ScanEvent::complete) ||
@@ -640,7 +640,7 @@ bool dma_latest_half_and_recovery() {
         return false;
     }
     io.input[0] = 200;
-    for (std::size_t i = 0; i < 4; ++i) {
+    for (std::size_t i{0}; i < 4; ++i) {
         io.advance_dma();
     }
     io.input[0] = 300;
@@ -650,7 +650,7 @@ bool dma_latest_half_and_recovery() {
         (Adc::samples()[0] != 200)) {
         return false;
     }
-    for (std::size_t i = 0; i < 3; ++i) {
+    for (std::size_t i{0}; i < 3; ++i) {
         io.advance_dma();
     }
     io.copy_advances = 4;
@@ -668,7 +668,7 @@ bool dma_latest_half_and_recovery() {
 
 inline constexpr auto extended_inputs = [] {
     std::array<hw::AnalogInput, 5> inputs{};
-    for (std::size_t i = 0; i < hw::gimbal_inputs.size(); ++i) {
+    for (std::size_t i{0}; i < hw::gimbal_inputs.size(); ++i) {
         inputs[i] = hw::gimbal_inputs[i];
     }
     inputs.back() = {{GPIOA_BASE, 4}, ADC_CHSELR_CHSEL4, "PA4"};
@@ -687,7 +687,7 @@ bool expandable_scan() {
         return false;
     }
     (void)Adc::service(coretx::TimestampUs{0});
-    for (std::uint32_t i = 0; i < 5; ++i) {
+    for (std::uint32_t i{0}; i < 5; ++i) {
         const auto event = Adc::service(coretx::TimestampUs{10 + i});
         if (event != (i == 4 ? hw::ScanEvent::complete : hw::ScanEvent::pending)) {
             return false;
@@ -705,7 +705,7 @@ bool stock_scan() {
     Test::reset_registers();
     auto &io = Test::registers;
 
-    for (std::size_t i = 0; i < hw::stock_inputs.size(); ++i) {
+    for (std::size_t i{0}; i < hw::stock_inputs.size(); ++i) {
         io.input[i] = static_cast<std::uint16_t>(100U + i * 300U);
     }
     if ((initialize_adc<Adc>(io) != hw::AdcError::none) || (io.cell(adc_reg::chselr) != 0x3FFU) ||
@@ -716,14 +716,14 @@ bool stock_scan() {
         return false;
     }
     (void)Adc::service(coretx::TimestampUs{0});
-    for (std::uint32_t i = 0; i < hw::stock_inputs.size(); ++i) {
+    for (std::uint32_t i{0}; i < hw::stock_inputs.size(); ++i) {
         const auto event = Adc::service(coretx::TimestampUs{10U + i});
         if ((event != (i == 9 ? hw::ScanEvent::complete : hw::ScanEvent::pending)) ||
             (Adc::valid() != (i == 9))) {
             return false;
         }
     }
-    for (std::size_t i = 0; i < Adc::samples().size(); ++i) {
+    for (std::size_t i{0}; i < Adc::samples().size(); ++i) {
         if (Adc::samples()[i] != io.input[i]) {
             return false;
         }
@@ -740,7 +740,7 @@ bool sender_battery_scan() {
     Test::reset_registers();
     auto &io = Test::registers;
 
-    for (std::size_t i = 0; i < hw::sender_inputs.size(); ++i) {
+    for (std::size_t i{0}; i < hw::sender_inputs.size(); ++i) {
         io.input[i] = static_cast<std::uint16_t>(100U + i * 300U);
     }
     io.input[hw::battery_index] = 2526;
@@ -749,7 +749,7 @@ bool sender_battery_scan() {
         return false;
     }
     (void)Adc::service(coretx::TimestampUs{0});
-    for (std::uint32_t i = 0; i <= hw::battery_index; ++i) {
+    for (std::uint32_t i{0}; i <= hw::battery_index; ++i) {
         if (Adc::service(coretx::TimestampUs{10U + i}) !=
             (i == hw::battery_index ? hw::ScanEvent::complete : hw::ScanEvent::pending)) {
             return false;
@@ -758,7 +758,7 @@ bool sender_battery_scan() {
     hw::Diagnostics diagnostics{};
     diagnostics.observe(std::span{Adc::samples()}.first<hw::stock_inputs.size()>(),
                         coretx::TimestampUs{21});
-    for (std::size_t i = 0; i < hw::analog_indices.size(); ++i) {
+    for (std::size_t i{0}; i < hw::analog_indices.size(); ++i) {
         if (diagnostics.raw().analogs[i] != io.input[hw::analog_indices[i]]) {
             return false;
         }
@@ -767,7 +767,7 @@ bool sender_battery_scan() {
         (hw::battery_millivolts(421) != 1200)) {
         return false;
     }
-    for (std::size_t i = 11; i < Adc::samples().size(); ++i) {
+    for (std::size_t i{11}; i < Adc::samples().size(); ++i) {
         if (Adc::samples()[i] != 0) {
             return false;
         }
@@ -783,14 +783,14 @@ bool sender_battery_scan() {
     }
     (void)Adc::service(coretx::TimestampUs{100});
     (void)Adc::service(coretx::TimestampUs{102});
-    for (std::uint32_t i = 0; i < hw::sender_inputs.size(); ++i) {
+    for (std::uint32_t i{0}; i < hw::sender_inputs.size(); ++i) {
         if (Adc::service(coretx::TimestampUs{110U + i}) != ((i + 1) == hw::sender_inputs.size()
                                                                 ? hw::ScanEvent::complete
                                                                 : hw::ScanEvent::pending)) {
             return false;
         }
     }
-    for (std::size_t i = 0; i < Adc::samples().size(); ++i) {
+    for (std::size_t i{0}; i < Adc::samples().size(); ++i) {
         if (Adc::samples()[i] != io.input[i]) {
             return false;
         }
@@ -833,7 +833,7 @@ constexpr bool calibration_and_pipeline() {
         (state.phase() != hw::CalibrationPhase::idle) || !state.prepared() || !state.evaluation()) {
         return false;
     }
-    for (std::size_t i = 0; i < hw::analog_indices.size(); ++i) {
+    for (std::size_t i{0}; i < hw::analog_indices.size(); ++i) {
         const auto expected = i < 2 ? -coretx::resolution : coretx::resolution;
         if ((state.prepared().controls.analogs[i] != expected) ||
             (state.evaluation().frame.inputs[i] != expected) ||
@@ -842,18 +842,18 @@ constexpr bool calibration_and_pipeline() {
         }
     }
     constexpr std::array<std::int16_t, 4> switch_outputs{-1024, 1024, 0, -1024};
-    for (std::size_t i = 0; i < switch_outputs.size(); ++i) {
+    for (std::size_t i{0}; i < switch_outputs.size(); ++i) {
         if (state.evaluation().frame.channels[6 + i] != switch_outputs[i]) {
             return false;
         }
     }
-    for (std::size_t i = 10; i < coretx::channel_count; ++i) {
+    for (std::size_t i{10}; i < coretx::channel_count; ++i) {
         if (state.evaluation().frame.channels[i] != 0) {
             return false;
         }
     }
     state.observe(stock_samples(), coretx::TimestampUs{15'000});
-    for (std::size_t i = 0; i < hw::analog_indices.size(); ++i) {
+    for (std::size_t i{0}; i < hw::analog_indices.size(); ++i) {
         if (state.evaluation().frame.channels[i] != 0) {
             return false;
         }
@@ -969,7 +969,7 @@ constexpr bool calibration_transaction() {
         (state.bad_axis() != 5) || (state.phase() != hw::CalibrationPhase::range)) {
         return false;
     }
-    for (std::size_t i = 0; i < coretx::calibration_count; ++i) {
+    for (std::size_t i{0}; i < coretx::calibration_count; ++i) {
         if ((state.setup().calibration[i].minimum != before.calibration[i].minimum) ||
             (state.setup().calibration[i].center != before.calibration[i].center) ||
             (state.setup().calibration[i].maximum != before.calibration[i].maximum)) {
@@ -1031,8 +1031,8 @@ bool calibration_pages_include_configured_pots() {
     expected.number(hw::CalibrationLayout::sample_right, y, 2000);
     expected.number(hw::CalibrationLayout::minimum_right, y, 2000);
     expected.number(hw::CalibrationLayout::maximum_right, y, 2000);
-    for (int row = y; row < (y + hw::OverviewLayout::character_height); ++row) {
-        for (int x = 0; x < coretx::ui::Framebuffer::width; ++x) {
+    for (int row{y}; row < (y + hw::OverviewLayout::character_height); ++row) {
+        for (int x{0}; x < coretx::ui::Framebuffer::width; ++x) {
             if (display.pixel_at(x, row) != expected.pixel_at(x, row)) {
                 return false;
             }
@@ -1124,7 +1124,7 @@ bool stock_keys() {
     }
     auto now = io.cell(chip::TimerRegisters<TIM2_BASE>::cnt);
     // A short OK pulse must not advance the calibration wizard.
-    for (std::size_t i = 0; i < 15; ++i) {
+    for (std::size_t i{0}; i < 15; ++i) {
         io.matrix_keys = i < 6 ? std::uint16_t{1} << 10 : 0;
         now += 1'000;
         if (Keys::service(coretx::TimestampUs{now}) != hw::Key::none) {
@@ -1134,7 +1134,7 @@ bool stock_keys() {
     const auto scan = [&](const std::uint16_t pressed, const hw::Key expected) {
         io.matrix_keys = pressed;
         std::size_t events{};
-        for (std::size_t i = 0; i < 60; ++i) {
+        for (std::size_t i{0}; i < 60; ++i) {
             now += 1'000;
             const auto event = Keys::service(coretx::TimestampUs{now});
             if (event != hw::Key::none) {
@@ -1146,7 +1146,7 @@ bool stock_keys() {
         }
         return events == (expected == hw::Key::none ? 0U : 1U);
     };
-    for (std::size_t i = 0; i < 4; ++i) {
+    for (std::size_t i{0}; i < 4; ++i) {
         constexpr std::array expected{hw::Key::down, hw::Key::up, hw::Key::ok, hw::Key::cancel};
         if (!scan(static_cast<std::uint16_t>(std::uint16_t{1} << (8U + i)),
                   i < 2 ? expected[i] : hw::Key::none) ||
@@ -1163,7 +1163,7 @@ bool stock_keys() {
          std::array{std::pair{10U, hw::Key::ok_long}, std::pair{11U, hw::Key::cancel_long}}) {
         io.matrix_keys = static_cast<std::uint16_t>(1U << bit);
         std::size_t events{};
-        for (std::size_t i = 0; i < 1000; ++i) {
+        for (std::size_t i{0}; i < 1000; ++i) {
             now += 1000;
             const auto key = Keys::service(coretx::TimestampUs{now});
             if (key != hw::Key::none) {
@@ -1193,7 +1193,7 @@ bool stock_keys() {
     }
     io.matrix_keys = std::uint16_t{1} << 9;
     unsigned repeats{};
-    for (unsigned i = 0; i < 700; ++i) {
+    for (unsigned i{0}; i < 700; ++i) {
         now += 1000;
         const auto key = Keys::service(coretx::TimestampUs{now});
         if (key == hw::Key::up) {
@@ -1216,7 +1216,7 @@ constexpr bool extended_physical_footer() {
     setup.modes.fill(coretx::InputMode::six_position);
     setup.extra_analog = true;
     setup.external_module = false;
-    for (std::size_t i = 0; i < (coretx::firmware::features::i6s ? 5U : 2U); ++i) {
+    for (std::size_t i{0}; i < (coretx::firmware::features::i6s ? 5U : 2U); ++i) {
         setup.set_digital_mode(i, coretx::DigitalInputMode::two_position);
     }
     if (!state.set_input_setup(setup)) {
@@ -1238,8 +1238,8 @@ constexpr bool extended_physical_footer() {
         coretx::ui::Framebuffer expected{};
         expected.compact();
         expected.text(0, 52, text);
-        for (int y = 52; y < 58; ++y) {
-            for (int x = 0; x < 128; ++x) {
+        for (int y{52}; y < 58; ++y) {
+            for (int x{0}; x < 128; ++x) {
                 if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     return false;
                 }
@@ -1257,17 +1257,17 @@ constexpr bool extended_physical_footer() {
     const auto unchanged = display;
     display.compact();
     hw::render_physical_switches(display, state.prepared().controls.switches, expected_mask, 0);
-    for (int y = 0; y < 64; ++y) {
+    for (int y{0}; y < 64; ++y) {
         if ((y >= 52) && (y < 58)) {
             continue;
         }
-        for (int x = 0; x < 128; ++x) {
+        for (int x{0}; x < 128; ++x) {
             if (display.pixel_at(x, y) != unchanged.pixel_at(x, y)) {
                 return false;
             }
         }
     }
-    for (std::uint16_t position = 0; position < 6; ++position) {
+    for (std::uint16_t position{0}; position < 6; ++position) {
         samples[4] = static_cast<std::uint16_t>(position * 683U);
         const auto now = 200'000U + (static_cast<std::uint32_t>(position) * 40'000U);
         state.observe(samples, coretx::TimestampUs{now});
@@ -1277,8 +1277,8 @@ constexpr bool extended_physical_footer() {
         expected.compact();
         const std::array<char, 2> label{'A', static_cast<char>('1' + position)};
         expected.text(0, 52, {label.data(), label.size()});
-        for (int y = 52; y < 58; ++y) {
-            for (int x = 0; x < 8; ++x) {
+        for (int y{52}; y < 58; ++y) {
+            for (int x{0}; x < 8; ++x) {
                 if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     return false;
                 }
@@ -1337,7 +1337,7 @@ constexpr bool overview_trim_markers() {
     const auto render_and_check = [&](const int expected_y, const bool visible) constexpr {
         coretx::ui::Framebuffer display{};
         hw::render_overview(state, display, {}, hw::RadioOutput::off, {}, "", nullptr);
-        for (int y = Layout::bar_top; y <= Layout::bar_bottom; ++y) {
+        for (int y{Layout::bar_top}; y <= Layout::bar_bottom; ++y) {
             const bool marker = visible && y == expected_y;
             if ((display.pixel_at(Layout::zero_left, y) != marker) ||
                 (display.pixel_at(Layout::bar_right + 1, y) != marker)) {
@@ -1460,7 +1460,7 @@ constexpr bool overview_and_latch_lifecycle() {
     coretx::ui::Framebuffer staged{};
     hw::render_overview(state, staged, pool, coretx::firmware::RadioOutput::internal,
                         coretx::TimestampUs{100}, "Glider", nullptr, hw::OverviewSection::header);
-    for (std::size_t slot = 0; slot < 8; ++slot) {
+    for (std::size_t slot{0}; slot < 8; ++slot) {
         hw::render_overview(state, staged, pool, coretx::firmware::RadioOutput::internal,
                             coretx::TimestampUs{100}, "Glider", nullptr,
                             hw::OverviewSection::channel, slot);
@@ -1475,9 +1475,9 @@ constexpr bool overview_and_latch_lifecycle() {
     heading.compact();
     heading.text(Layout::left, Layout::channel_heading_y, coretx::ui::tr::output_channels);
     heading.text(104, Layout::model_y, "Glider");
-    for (int y = Layout::channel_heading_y;
+    for (int y{Layout::channel_heading_y};
          y < (Layout::channel_heading_y + Layout::character_height); ++y) {
-        for (int x = 0; x < coretx::ui::Framebuffer::width; ++x) {
+        for (int x{0}; x < coretx::ui::Framebuffer::width; ++x) {
             if (display.pixel_at(x, y) != heading.pixel_at(x, y)) {
                 return false;
             }
@@ -1505,8 +1505,8 @@ constexpr bool overview_and_latch_lifecycle() {
         expected.text(Layout::signal_label_x, Layout::voltage_y, label);
         expected.text(Layout::right - static_cast<int>(signal.size()) * 4, Layout::voltage_y,
                       signal);
-        for (int y = 0; y < Layout::character_height; ++y) {
-            for (int x = 0; x < 128; ++x) {
+        for (int y{0}; y < Layout::character_height; ++y) {
+            for (int x{0}; x < 128; ++x) {
                 if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     return false;
                 }
@@ -1586,15 +1586,15 @@ constexpr bool overview_and_latch_lifecycle() {
     footer.text(0, 52, "AvBv");
     footer.text(0, 58, "L11");
     footer.text(112, 58, "L8?");
-    for (int y = 52; y < 64; ++y) {
-        for (int x = 0; x < 16; ++x) {
+    for (int y{52}; y < 64; ++y) {
+        for (int x{0}; x < 16; ++x) {
             if (display.pixel_at(x, y) != footer.pixel_at(x, y)) {
                 return false;
             }
         }
     }
-    for (int y = 58; y < 64; ++y) {
-        for (int x = 112; x < 128; ++x) {
+    for (int y{58}; y < 64; ++y) {
+        for (int x{112}; x < 128; ++x) {
             if (display.pixel_at(x, y) != footer.pixel_at(x, y)) {
                 return false;
             }
@@ -1684,11 +1684,11 @@ constexpr bool dashboard_values() {
     coretx::ui::Framebuffer display{};
     coretx::ui::render_adc_dashboard(labels, samples, true, nullptr, display);
     coretx::ui::Framebuffer numbers{};
-    for (std::size_t i = 0; i < 4; ++i) {
+    for (std::size_t i{0}; i < 4; ++i) {
         numbers.number(123, 18 + static_cast<int>(i) * 10, samples[i]);
     }
-    for (int y = 18; y < 56; ++y) {
-        for (int x = 90; x < 128; ++x) {
+    for (int y{18}; y < 56; ++y) {
+        for (int x{90}; x < 128; ++x) {
             if (display.pixel_at(x, y) != numbers.pixel_at(x, y)) {
                 return false;
             }
@@ -1700,8 +1700,8 @@ constexpr bool dashboard_values() {
         return false;
     }
     coretx::ui::render_adc_dashboard(labels, samples, false, "OVERRUN", display);
-    for (int y = 44; y < 64; ++y) {
-        for (int x = 0; x < 128; ++x) {
+    for (int y{44}; y < 64; ++y) {
+        for (int x{0}; x < 128; ++x) {
             if (display.pixel_at(x, y)) {
                 return false;
             }
@@ -1712,7 +1712,7 @@ constexpr bool dashboard_values() {
 
 constexpr bool system_info_rendering() {
     hw::Diagnostics state{};
-    for (std::size_t page = 0; page < hw::Diagnostics::system_page; ++page) {
+    for (std::size_t page{0}; page < hw::Diagnostics::system_page; ++page) {
         state.handle(hw::Key::down);
     }
     for (const auto probe_state : {hw::StorageProbeState::found, hw::StorageProbeState::not_found,
@@ -1734,11 +1734,11 @@ constexpr bool system_info_rendering() {
         expected.text(32, 47, coretx::ui::tr::inputs_invalid);
         expected.text(0, 55, coretx::ui::tr::watchdog_resets);
         expected.unsigned_number(127, 55, 17);
-        for (int y = 0; y < 64; ++y) {
+        for (int y{0}; y < 64; ++y) {
             if (!((y < 6) || ((y >= 8) && (y < 14)) || (y >= 39))) {
                 continue;
             }
-            for (int x = 0; x < 128; ++x) {
+            for (int x{0}; x < 128; ++x) {
                 if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     return false;
                 }
@@ -1790,7 +1790,7 @@ bool bootloader_message() {
     coretx::ui::Framebuffer expected{};
     expected.text(22, 28, "DFU-Bootloader");
     std::size_t pixel{};
-    for (std::size_t i = 0; i < io.lcd_count; ++i) {
+    for (std::size_t i{0}; i < io.lcd_count; ++i) {
         if (io.lcd_bytes[i].data) {
             if ((pixel >= expected.bytes().size()) ||
                 (io.lcd_bytes[i].value != expected.bytes()[pixel++])) {
@@ -1840,7 +1840,7 @@ bool lcd_irregular_timing() {
         return false;
     }
     constexpr std::array<std::uint32_t, 7> steps{0, 1, 0, 2, 17, 100, 1'000};
-    for (std::size_t i = 0; Display::busy() && (i < 50'000); ++i) {
+    for (std::size_t i{0}; Display::busy() && (i < 50'000); ++i) {
         io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) += steps[i % steps.size()];
         const auto before = io.cell(chip::TimerRegisters<TIM2_BASE>::cnt);
         if ((Display::service() != LcdError::none) ||
@@ -1873,7 +1873,7 @@ bool lcd_bounded_transfer() {
     if (Display::initialize() != LcdError::none) {
         return false;
     }
-    for (unsigned i = 0; Display::busy() && (i < 500); ++i) {
+    for (unsigned i{0}; Display::busy() && (i < 500); ++i) {
         io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) += 100;
         (void)Display::service();
     }
@@ -1890,7 +1890,7 @@ bool lcd_bounded_transfer() {
     }
     io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) = 0xFFFFFF00U;
     io.timer_stopped = false;
-    for (unsigned calls = 0; Display::busy() && (calls < 150); ++calls) {
+    for (unsigned calls{0}; Display::busy() && (calls < 150); ++calls) {
         const auto before = Test::Io::now_us();
         if ((Display::service() != LcdError::none) ||
             ((Test::Io::now_us() - before) > coretx::DurationUs{110})) {
@@ -1926,7 +1926,7 @@ bool lcd_bus_and_board() {
     auto &display = Display::framebuffer();
     display.pixel(0, 0);
     display.pixel(127, 63);
-    for (std::size_t i = 0; Display::busy() && (i < 100'000); ++i) {
+    for (std::size_t i{0}; Display::busy() && (i < 100'000); ++i) {
         if (Display::service() != LcdError::none) {
             return false;
         }
@@ -1937,7 +1937,7 @@ bool lcd_bus_and_board() {
     }
     const auto first = io.lcd_count;
     Display::begin_frame();
-    for (std::size_t i = 0; Display::busy() && (i < 100'000); ++i) {
+    for (std::size_t i{0}; Display::busy() && (i < 100'000); ++i) {
         if (Display::service() != LcdError::none) {
             return false;
         }
@@ -1946,13 +1946,13 @@ bool lcd_bus_and_board() {
         return false;
     }
     std::size_t cursor = first;
-    for (std::size_t page = 0; page < 8; ++page) {
+    for (std::size_t page{0}; page < 8; ++page) {
         if (io.lcd_bytes[cursor].data || (io.lcd_bytes[cursor++].value != (0xB0 | page)) ||
             io.lcd_bytes[cursor].data || (io.lcd_bytes[cursor++].value != 0x04) ||
             io.lcd_bytes[cursor].data || (io.lcd_bytes[cursor++].value != 0x10)) {
             return false;
         }
-        for (std::size_t x = 0; x < 128; ++x) {
+        for (std::size_t x{0}; x < 128; ++x) {
             if (!io.lcd_bytes[cursor].data ||
                 (io.lcd_bytes[cursor++].value != display.bytes()[page * 128 + x])) {
                 return false;
@@ -1965,7 +1965,7 @@ bool lcd_bus_and_board() {
     }
     Display::begin_frame();
     const auto before = io.lcd_count;
-    for (std::size_t i = 0; Display::busy() && (i < 100'000); ++i) {
+    for (std::size_t i{0}; Display::busy() && (i < 100'000); ++i) {
         if (Display::service() != LcdError::none) {
             return false;
         }
@@ -1977,7 +1977,7 @@ bool lcd_bus_and_board() {
     io.timer_stopped = true;
     Display::begin_frame();
     const auto stopped = io.lcd_count;
-    for (std::size_t i = 0; i < 10; ++i) {
+    for (std::size_t i{0}; i < 10; ++i) {
         if ((Display::service() != LcdError::none) || (io.lcd_count != stopped)) {
             return false;
         }
@@ -1997,7 +1997,7 @@ bool cooperative_adc_lcd() {
     }
     Display::begin_frame();
     std::size_t scans{};
-    for (std::size_t i = 0; Display::busy() && (i < 100'000); ++i) {
+    for (std::size_t i{0}; Display::busy() && (i < 100'000); ++i) {
         const auto event = Adc::service(coretx::TimestampUs{io.now_us()});
         if ((event == hw::ScanEvent::failed) || (Display::service() != LcdError::none)) {
             return false;
@@ -2072,7 +2072,7 @@ bool storage_detection() {
             return false;
         }
         const auto start = io.now_us();
-        for (std::uint32_t step = 0; step < 16; ++step) {
+        for (std::uint32_t step{0}; step < 16; ++step) {
             Probe::service(coretx::TimestampUs{start + step});
         }
         if ((Probe::state() !=
@@ -2081,7 +2081,7 @@ bool storage_detection() {
             io.invalid_transfer || (io.probes != 8)) {
             return false;
         }
-        for (std::size_t i = 0; i < io.addresses.size(); ++i) {
+        for (std::size_t i{0}; i < io.addresses.size(); ++i) {
             if (io.addresses[i] != (0x50U + i)) {
                 return false;
             }
@@ -2091,7 +2091,7 @@ bool storage_detection() {
             return false;
         }
         hw::Diagnostics state{};
-        for (std::size_t page = 0; page < hw::Diagnostics::system_page; ++page) {
+        for (std::size_t page{0}; page < hw::Diagnostics::system_page; ++page) {
             state.handle(hw::Key::down);
         }
         coretx::ui::Framebuffer display{};
@@ -2115,7 +2115,7 @@ bool storage_detection() {
             expected.text(32, 16, coretx::ui::tr::not_found);
         } else {
             expected.text(32, 16, coretx::ui::tr::eeprom_found);
-            for (std::uint8_t i = 0; i < 8; ++i) {
+            for (std::uint8_t i{0}; i < 8; ++i) {
                 if ((responders & (1U << i)) != 0) {
                     const std::array<char, 4> address{'0', 'x', '5', static_cast<char>('0' + i)};
                     expected.text(static_cast<int>(i % 4) * 32, 24 + static_cast<int>(i / 4) * 7,
@@ -2313,7 +2313,7 @@ constexpr std::size_t cal_end = cal::base_address + 2U * cal::record_size;
 
 template <typename Probe, typename Storage>
 bool run_persistence(EepromRegisters &io, Storage &storage, hw::Diagnostics &diagnostics) {
-    for (std::size_t step = 0; step < 30'000; ++step) {
+    for (std::size_t step{0}; step < 30'000; ++step) {
         io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) += 100;
         const auto now = io.now_us();
         Probe::service(coretx::TimestampUs{now});
@@ -2487,7 +2487,7 @@ bool persistence_recovery() {
             return false;
         }
         apply_calibration(diagnostics, storage, 600);
-        for (std::size_t step = 0; (io.payload_writes < cut) && (step < 30'000); ++step) {
+        for (std::size_t step{0}; (io.payload_writes < cut) && (step < 30'000); ++step) {
             io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) += 100;
             storage.service(coretx::TimestampUs{io.now_us()}, Probe::result(), diagnostics);
         }
@@ -2613,7 +2613,7 @@ bool eeprom_transactions() {
         return false;
     }
     std::uint32_t now = 0xFFFFF000U;
-    for (std::size_t step = 0; Memory::busy() && (step < 1000); ++step) {
+    for (std::size_t step{0}; Memory::busy() && (step < 1000); ++step) {
         now += 100;
         Memory::service(coretx::TimestampUs{now});
     }
@@ -2625,7 +2625,7 @@ bool eeprom_transactions() {
     if (!Memory::read(0x1234, bytes)) {
         return false;
     }
-    for (std::size_t step = 0; Memory::busy() && (step < 1000); ++step) {
+    for (std::size_t step{0}; Memory::busy() && (step < 1000); ++step) {
         now += 100;
         Memory::service(coretx::TimestampUs{now});
     }
@@ -2743,7 +2743,7 @@ bool cooperative_persistence() {
     Display::begin_frame();
     bool applied{};
     std::size_t scans{};
-    for (std::size_t step = 0; step < 30'000; ++step) {
+    for (std::size_t step{0}; step < 30'000; ++step) {
         io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) += 100;
         const auto now = io.now_us();
         Probe::service(coretx::TimestampUs{now});

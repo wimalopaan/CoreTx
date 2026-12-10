@@ -48,7 +48,7 @@ template <typename Io, unsigned Timer = 2> class Clock {
         Io::write(Peripheral::cnt, 0);
         Io::write(Peripheral::cr1, TIM_CR1_CEN);
         const auto first = sample();
-        for (std::uint32_t i = 0; i < attempts; ++i) {
+        for (std::uint32_t i{0}; i < attempts; ++i) {
             if (sample() != first) {
                 return HardwareError::none;
             }

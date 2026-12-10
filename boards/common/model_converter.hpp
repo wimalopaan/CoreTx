@@ -127,7 +127,7 @@ template <typename Memory> class ModelConversion {
                     fail("Calibration mapping invalid");
                     return;
                 }
-                for (std::size_t i = 0; i < trim_count; ++i) {
+                for (std::size_t i{0}; i < trim_count; ++i) {
                     mapping_[i] = decoded.setup.mapping[i].physical_index;
                 }
             }
@@ -166,7 +166,7 @@ template <typename Memory> class ModelConversion {
                     fail("Calibration mapping invalid");
                     return;
                 }
-                for (std::size_t i = 0; i < trim_count; ++i) {
+                for (std::size_t i{0}; i < trim_count; ++i) {
                     mapping_[i] = decoded.setup.mapping[i].physical_index;
                 }
             }
@@ -283,7 +283,7 @@ template <typename Memory> class ModelConversion {
         model_migration::encode(model_migration::Kind::conversion, converter_target, expected);
         // Creation writes the marker into erased bytes; clearing erases those
         // same bytes. Anything besides expected bytes or FF is not our repair.
-        for (std::size_t i = 0; i < marker_.size(); ++i) {
+        for (std::size_t i{0}; i < marker_.size(); ++i) {
             if ((marker_[i] != 0xFF) && (marker_[i] != expected[i])) {
                 return false;
             }

@@ -68,7 +68,7 @@ constexpr void put_word(std::uint8_t *bytes, const std::uint16_t value) noexcept
     bytes[1] = static_cast<std::uint8_t>(value >> 8U);
 }
 constexpr void put_dword(std::uint8_t *bytes, const std::uint32_t value) noexcept {
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i{0}; i < 4; ++i) {
         bytes[i] = static_cast<std::uint8_t>(value >> (8U * i));
     }
 }
@@ -83,7 +83,7 @@ constexpr void put_dword(std::uint8_t *bytes, const std::uint32_t value) noexcep
     frame[2] = 1;
     frame[3] = type;
     put_word(frame.data() + 4, static_cast<std::uint16_t>(payload.size()));
-    for (std::size_t i = 0; i < payload.size(); ++i) {
+    for (std::size_t i{0}; i < payload.size(); ++i) {
         frame[header_size + i] = payload[i];
     }
     const auto size = header_size + payload.size() + 4;
@@ -147,7 +147,7 @@ class Parser {
             if (result.offset + result.size > models::record_size) {
                 return {Command::invalid};
             }
-            for (std::size_t i = 0; i < result.size; ++i) {
+            for (std::size_t i{0}; i < result.size; ++i) {
                 result.data[i] = payload[i + 2];
             }
             return result;
@@ -179,7 +179,7 @@ class Upload {
             (request.size > request.data.size()) || (received_ + request.size > record_->size())) {
             return false;
         }
-        for (std::size_t i = 0; i < request.size; ++i) {
+        for (std::size_t i{0}; i < request.size; ++i) {
             (*record_)[received_ + i] = request.data[i];
         }
         received_ += request.size;

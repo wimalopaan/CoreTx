@@ -143,7 +143,7 @@ template <typename Io, typename Assignment = Hardware> struct SenderBoard {
         }
         Bootloader::start_sampling();
         bool sampled = true;
-        for (std::uint32_t ms = 1; ms <= 30; ++ms) {
+        for (std::uint32_t ms{1}; ms <= 30; ++ms) {
             if (!Bootloader::wait_tick()) {
                 sampled = false;
                 break;
@@ -191,7 +191,7 @@ template <typename Io, typename Assignment = Hardware> struct SenderBoard {
     }
     [[nodiscard]] static bool finish_display_frame() noexcept {
         const auto started = Io::now_us();
-        for (std::uint32_t attempt = 0; attempt < stm32f072::ready_timeout; ++attempt) {
+        for (std::uint32_t attempt{0}; attempt < stm32f072::ready_timeout; ++attempt) {
             if ((Display::service() != LcdError::none) || ((Io::now_us() - started) >= 250_ms)) {
                 return false;
             }

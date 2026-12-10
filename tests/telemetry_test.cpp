@@ -16,7 +16,7 @@ constexpr bool sources_and_capacity() {
     const tm::Key remote{tm::Source::afhds2a, tm::Quantity::temperature, 1};
     pool.publish(local, 250, TimestampUs{1});
     pool.publish(remote, 300, TimestampUs{2});
-    for (std::uint8_t i = 2; i < 16; ++i) {
+    for (std::uint8_t i{2}; i < 16; ++i) {
         pool.publish({tm::Source::crsf, tm::Quantity::temperature, i}, i, TimestampUs{3});
     }
     pool.publish(local, 260, TimestampUs{4});
@@ -33,8 +33,8 @@ constexpr bool sources_and_capacity() {
     coretx::ui::Framebuffer expected{};
     fw::render_telemetry(pool, display, TimestampUs{5}, 0, tm::Source::crsf);
     expected.small_text(0, 10, coretx::ui::tr::telemetry_full);
-    for (int y = 10; y < 16; ++y) {
-        for (int x = 0; x < 128; ++x) {
+    for (int y{10}; y < 16; ++y) {
+        for (int x{0}; x < 128; ++x) {
             if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
             }
@@ -266,7 +266,7 @@ constexpr bool formatting_and_pages() {
         }
     }
     tm::Pool pool{};
-    for (std::uint8_t i = 0; i < 5; ++i) {
+    for (std::uint8_t i{0}; i < 5; ++i) {
         pool.publish({tm::Source::local, tm::Quantity::temperature, i}, 250, TimestampUs{0});
     }
     coretx::ui::Framebuffer display{};
@@ -279,8 +279,8 @@ constexpr bool formatting_and_pages() {
                 6 -
             1,
         18, 4);
-    for (int y = 18; y < 25; ++y) {
-        for (int x = 10; x < 60; ++x) {
+    for (int y{18}; y < 25; ++y) {
+        for (int x{10}; x < 60; ++x) {
             if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
             }
@@ -321,7 +321,7 @@ constexpr bool receiver_voltage() {
             result.fill(0xFF);
             const auto header = coretx::afhds2a::header(type, {0x12345678}, {0xCAFEBABE});
             std::copy_n(header.begin(), 9, result.begin());
-            for (std::size_t i = 9; i < offset; i += 4) {
+            for (std::size_t i{9}; i < offset; i += 4) {
                 result[i] = 0x01;
             }
             result[offset] = id;

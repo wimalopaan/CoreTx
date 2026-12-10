@@ -55,7 +55,7 @@ constexpr void render_receiver(const afhds2a::RxId receiver, coretx::ui::Framebu
     display.text(0, y, "RX ID");
     constexpr std::string_view hex = "0123456789ABCDEF";
     std::array<char, 8> id{};
-    for (std::size_t i = 0; i < id.size(); ++i) {
+    for (std::size_t i{0}; i < id.size(); ++i) {
         id[i] = hex[(receiver.value >> ((id.size() - i - 1) * 4)) & 15U];
     }
     display.text(79, y, {id.data(), id.size()});

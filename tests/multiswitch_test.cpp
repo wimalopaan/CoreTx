@@ -160,9 +160,9 @@ constexpr bool assigned_targets() {
 
 constexpr bool all_addresses_and_retirement() {
     coretx::Model model{};
-    for (std::size_t page = 0; page < model.multiswitch.size(); ++page) {
+    for (std::size_t page{0}; page < model.multiswitch.size(); ++page) {
         model.multiswitch[page].address = static_cast<std::int16_t>(page * ms::switch_count);
-        for (std::size_t button = 0; button < ms::switch_count; ++button) {
+        for (std::size_t button{0}; button < ms::switch_count; ++button) {
             auto &control = model.multiswitch[page].controls[button];
             control.set_address(static_cast<int>(page * ms::switch_count + button));
             control.set_condition({true, 0, coretx::SwitchPosition::down});
@@ -276,7 +276,7 @@ constexpr bool layout_behavior() {
         fw::MultiSwitchTouch touch{};
         fw::i6s::TouchSample sample{};
         (void)touch.service(TimestampUs{0}, &sample, true, 0, layout);
-        for (std::size_t i = 0; i < coretx::multiswitch_buttons(layout); ++i) {
+        for (std::size_t i{0}; i < coretx::multiswitch_buttons(layout); ++i) {
             const auto rect = fw::multiswitch_rect(layout, i);
             if (!display.pixel_at(rect.left, rect.top) ||
                 !display.pixel_at(rect.left + rect.width - 1, rect.top + rect.height - 1)) {
@@ -312,7 +312,7 @@ constexpr bool touch_buttons() {
         return navigation.service(TimestampUs{now += 1000}, &sample, healthy, momentary);
     };
     service(); // Require a release before accepting touches on a newly selected page.
-    for (std::size_t i = 0; i < 8; ++i) {
+    for (std::size_t i{0}; i < 8; ++i) {
         sample.contacts = 1;
         sample.x = static_cast<std::uint8_t>(3 + (i % 4) * 32);
         sample.y = static_cast<std::uint8_t>(16 + (i / 4) * 18);
@@ -428,7 +428,7 @@ constexpr bool tile_rendering() {
     coretx::ui::Framebuffer display{}, expected{};
     fw::render_multiswitch(page, 3, 0x55, 7, display);
     expected.compact();
-    for (std::size_t i = 0; i < 8; ++i) {
+    for (std::size_t i{0}; i < 8; ++i) {
         const int left = 1 + static_cast<int>(i % 4) * 32;
         const int top = 14 + static_cast<int>(i / 4) * 18;
         const bool on = (i % 2) == 0;
@@ -446,8 +446,8 @@ constexpr bool tile_rendering() {
         if (i == 7) {
             expected.rectangle(left + 4, top + 12, 22, 1, !on);
         }
-        for (int y = top; y < (top + 17); ++y) {
-            for (int x = left; x < (left + 30); ++x) {
+        for (int y{top}; y < (top + 17); ++y) {
+            for (int x{left}; x < (left + 30); ++x) {
                 if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     return false;
                 }
@@ -468,7 +468,7 @@ constexpr bool fast_touch_swipes() {
     constexpr std::array gestures{fw::i6s::Gesture::up, fw::i6s::Gesture::down,
                                   fw::i6s::Gesture::right, fw::i6s::Gesture::left};
     constexpr std::array keys{Key::up, Key::down, Key::ok, Key::cancel};
-    for (unsigned direction = 0; direction < gestures.size(); ++direction) {
+    for (unsigned direction{0}; direction < gestures.size(); ++direction) {
         for (const bool hardware : {false, true}) {
             fw::MultiSwitchTouch navigation{};
             fw::i6s::TouchSample sample{};
@@ -500,7 +500,7 @@ constexpr bool fast_touch_swipes() {
 constexpr auto first_extra_label = [] {
     const auto name = fw::switch_names[coretx::physical_switch_count];
     std::array<char, 4> result{};
-    for (std::size_t i = 0; i < name.size(); ++i) {
+    for (std::size_t i{0}; i < name.size(); ++i) {
         result[i] = name[i];
     }
     result[name.size()] = 'v';
@@ -532,7 +532,7 @@ constexpr bool bound_tile_rendering() {
         "!VRA4",
         "L1",
         "L2"};
-    for (std::size_t i = 0; i < conditions.size(); ++i) {
+    for (std::size_t i{0}; i < conditions.size(); ++i) {
         if (!page.controls[i].set_condition(conditions[i])) {
             return false;
         }
@@ -542,7 +542,7 @@ constexpr bool bound_tile_rendering() {
         fw::render_multiswitch(page, 0, 0x55,
                                selected ? std::optional<std::size_t>{0} : std::nullopt, display);
         expected.compact();
-        for (std::size_t i = 0; i < conditions.size(); ++i) {
+        for (std::size_t i{0}; i < conditions.size(); ++i) {
             const int left = 1 + static_cast<int>(i % 4) * 32;
             const int top = 14 + static_cast<int>(i / 4) * 18;
             const bool on = (i % 2) == 0;
@@ -557,8 +557,8 @@ constexpr bool bound_tile_rendering() {
             expected.text(left + 3, top + 3, "LIGHTS", !on);
             expected.text(left + (30 - static_cast<int>(labels[i].size()) * 4) / 2, top + 9,
                           labels[i], !on);
-            for (int y = top; y < (top + 17); ++y) {
-                for (int x = left; x < (left + 30); ++x) {
+            for (int y{top}; y < (top + 17); ++y) {
+                for (int x{left}; x < (left + 30); ++x) {
                     if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                         return false;
                     }
@@ -707,7 +707,7 @@ constexpr bool roboremo_analogs() {
             }
             return reply;
         };
-        for (std::size_t i = 0; i < coretx::bluetooth_analog_count; ++i) {
+        for (std::size_t i{0}; i < coretx::bluetooth_analog_count; ++i) {
             std::array<char, 10> command{
                 'V', 'R', static_cast<char>('C' + i), ' ', '-', '1', '0', '2', '4', '\n'};
             if (!send({command.data(), command.size()}).starts_with("OK VR") ||
@@ -767,8 +767,8 @@ constexpr bool active_headers() {
     fw::render_multiswitch(page, 0, 0, std::nullopt, inactive);
     fw::render_multiswitch(page, 0, 0, 0, selected);
     fw::render_multiswitch(page, 0, 0, std::nullopt, touch, true);
-    for (int y = 0; y < coretx::ui::Framebuffer::height; ++y) {
-        for (int x = 0; x < coretx::ui::Framebuffer::width; ++x) {
+    for (int y{0}; y < coretx::ui::Framebuffer::height; ++y) {
+        for (int x{0}; x < coretx::ui::Framebuffer::width; ++x) {
             if (y < fw::multiswitch_header_height) {
                 if ((inactive.pixel_at(x, y) == selected.pixel_at(x, y)) ||
                     (touch.pixel_at(x, y) != selected.pixel_at(x, y))) {

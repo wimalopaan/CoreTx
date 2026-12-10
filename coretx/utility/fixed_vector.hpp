@@ -39,7 +39,7 @@ template <typename T, std::size_t Capacity> class FixedVector {
         if (count > Capacity) {
             return false;
         }
-        for (auto i = count; i < size(); ++i) {
+        for (auto i{count}; i < size(); ++i) {
             elements_[i] = {};
         }
         size_ = static_cast<std::uint8_t>(count);
@@ -60,7 +60,7 @@ template <typename T, std::size_t Capacity> class FixedVector {
         }
         // Snapshot before shifting: value may refer to an element in this list.
         const T copy = value;
-        for (auto i = size(); i > index; --i) {
+        for (auto i{size()}; i > index; --i) {
             elements_[i] = elements_[i - 1];
         }
         elements_[index] = copy;
@@ -76,7 +76,7 @@ template <typename T, std::size_t Capacity> class FixedVector {
         if (index >= size()) {
             return false;
         }
-        for (auto i = index; (i + 1) < size(); ++i) {
+        for (auto i{index}; (i + 1) < size(); ++i) {
             elements_[i] = elements_[i + 1];
         }
         elements_[--size_] = {};

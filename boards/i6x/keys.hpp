@@ -17,7 +17,7 @@ template <typename Io, typename Assignment = Hardware> class KeysState {
     inline static constexpr std::uint16_t navigation_mask = 0xF00U;
     static_assert(
         [] {
-            for (std::size_t i = 0; i < Assignment::key_columns.size(); ++i) {
+            for (std::size_t i{0}; i < Assignment::key_columns.size(); ++i) {
                 if ((Assignment::key_columns[i].port != first_column.port) ||
                     (Assignment::key_columns[i].index != (first_column.index + i))) {
                     return false;
@@ -34,7 +34,7 @@ template <typename Io, typename Assignment = Hardware> class KeysState {
                                               gpio_clocks(Assignment::key_columns) |
                                               gpio_clock({Assignment::key_rows_port, 0}));
         (void)Io::read(stm32f072::Rcc::ahbenr);
-        for (std::uint8_t i = first_column.index; i < (first_column.index + 3U); ++i) {
+        for (std::uint8_t i{first_column.index}; i < (first_column.index + 3U); ++i) {
             const Pin column{first_column.port, i};
             drive<Io>(column, true);
             configure<Io>(column, false);
@@ -43,7 +43,7 @@ template <typename Io, typename Assignment = Hardware> class KeysState {
                       Io::read(stm32f072::Gpio::otyper(column.port)) |
                           (std::uint32_t{GPIO_OTYPER_OT_0} << column.index));
         }
-        for (std::uint8_t i = 0; i < 4; ++i) {
+        for (std::uint8_t i{0}; i < 4; ++i) {
             configure_input<Io>({Assignment::key_rows_port,
                                  static_cast<std::uint8_t>(Assignment::key_rows_first + i)});
         }
@@ -70,8 +70,8 @@ template <typename Io, typename Assignment = Hardware> class KeysState {
         }
         bool ghosted{};
         const auto matrix = static_cast<unsigned>(pending_);
-        for (unsigned a = 0; a < Assignment::key_columns.size(); ++a) {
-            for (unsigned b = a + 1; b < Assignment::key_columns.size(); ++b) {
+        for (unsigned a{0}; a < Assignment::key_columns.size(); ++a) {
+            for (unsigned b{a + 1}; b < Assignment::key_columns.size(); ++b) {
                 ghosted = ghosted ||
                           (std::popcount(((matrix >> (a * 4)) & (matrix >> (b * 4))) & 0xFU) >= 2);
             }

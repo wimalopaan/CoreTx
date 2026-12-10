@@ -21,11 +21,11 @@ constexpr bool packets_and_binding() {
     if (!protocol::make_hops({0x12345678}, hops)) {
         return false;
     }
-    for (std::size_t i = 0; i < hops.size(); ++i) {
+    for (std::size_t i{0}; i < hops.size(); ++i) {
         if ((hops[i] < 1) || (hops[i] > 164)) {
             return false;
         }
-        for (std::size_t j = 0; j < i; ++j) {
+        for (std::size_t j{0}; j < i; ++j) {
             const auto difference = static_cast<int>(hops[i]) - hops[j];
             if ((difference > -5) && (difference < 5)) {
                 return false;
@@ -60,7 +60,7 @@ constexpr bool packets_and_binding() {
     if (!session.receive(reply, coretx::TimestampUs{})) {
         return false;
     }
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i{0}; i < 4; ++i) {
         const auto plan = session.prepare(channels);
         if ((plan.packet[0] != 0xBC) || (plan.packet[9] != 2) || !session.binding() ||
             session.take_receiver_changed()) {
@@ -94,7 +94,7 @@ constexpr bool packets_and_binding() {
         return false;
     }
     const auto failsafe = protocol::failsafe({0x12345678}, session.receiver());
-    for (std::size_t i = 0; i < 14; ++i) {
+    for (std::size_t i{0}; i < 14; ++i) {
         if ((failsafe[9 + i * 2] != 0xDC) || (failsafe[10 + i * 2] != 5)) {
             return false;
         }
@@ -321,7 +321,7 @@ bool cooperative_radio(const std::uint8_t rx_flags = 0) {
     fw::Afhds2a<Test::Board> radio{};
     radio.initialize({0x12345678}, {}, coretx::TimestampUs{});
     protocol::Channels channels{};
-    for (std::uint32_t t = 0; t < 2'000; t += 10) {
+    for (std::uint32_t t{0}; t < 2'000; t += 10) {
         radio.service(coretx::TimestampUs{t}, channels, true, coretx::TimestampUs{t});
     }
     if (!radio.ready() || (hardware.tx_count != 0) || (hardware.registers[0x26] != 0x3B) ||
@@ -333,14 +333,14 @@ bool cooperative_radio(const std::uint8_t rx_flags = 0) {
         return false;
     }
     hardware.auto_bind = true;
-    for (std::uint32_t t = 2'000; t < 30'000; t += 10) {
+    for (std::uint32_t t{2'000}; t < 30'000; t += 10) {
         radio.service(coretx::TimestampUs{t}, channels, false, coretx::TimestampUs{});
     }
     if (radio.session().binding() || !radio.session().bound() || !radio.take_receiver_changed() ||
         (hardware.tx_count != 5) || (radio.error() != fw::Afhds2aError::none)) {
         return false;
     }
-    for (std::uint32_t t = 30'000; t < 40'000; t += 10) {
+    for (std::uint32_t t{30'000}; t < 40'000; t += 10) {
         radio.service(coretx::TimestampUs{t}, channels, true, coretx::TimestampUs{t});
     }
     if (hardware.tx_count <= 5) {
@@ -348,7 +348,7 @@ bool cooperative_radio(const std::uint8_t rx_flags = 0) {
     }
     radio.deactivate();
     const auto transmissions = hardware.tx_count;
-    for (std::uint32_t t = 40'000; t < 50'000; t += 10) {
+    for (std::uint32_t t{40'000}; t < 50'000; t += 10) {
         radio.service(coretx::TimestampUs{t}, channels, true, coretx::TimestampUs{t});
     }
     if ((hardware.tx_count != transmissions) || (hardware.front != fw::A7105FrontEnd::off)) {
@@ -361,7 +361,7 @@ bool cooperative_radio(const std::uint8_t rx_flags = 0) {
     failed.calibration_stuck = true;
     fw::Afhds2a<FailedTest::Board> bad{};
     bad.initialize({1}, {}, coretx::TimestampUs{});
-    for (std::uint32_t t = 0; t < 10'000; t += 10) {
+    for (std::uint32_t t{0}; t < 10'000; t += 10) {
         bad.service(coretx::TimestampUs{t}, channels, true, coretx::TimestampUs{t});
     }
     return (bad.error() == fw::Afhds2aError::calibration) && (failed.tx_count == 0);
@@ -378,13 +378,13 @@ bool crc_failed_bind_is_ignored() {
     protocol::Channels channels{};
     radio.initialize({0x12345678}, {}, coretx::TimestampUs{});
     radio.activate();
-    for (std::uint32_t t = 0; t < 2'000; t += 10) {
+    for (std::uint32_t t{0}; t < 2'000; t += 10) {
         radio.service(coretx::TimestampUs{t}, channels, false, coretx::TimestampUs{});
     }
     if (!radio.bind(coretx::TimestampUs{2'000})) {
         return false;
     }
-    for (std::uint32_t t = 2'000; t < 22'000; t += 10) {
+    for (std::uint32_t t{2'000}; t < 22'000; t += 10) {
         radio.service(coretx::TimestampUs{t}, channels, false, coretx::TimestampUs{});
     }
     return radio.session().binding() && !radio.session().bound() &&
@@ -411,7 +411,7 @@ bool receiver_voltage_crc_gate() {
         protocol::Channels channels{};
         radio.initialize({0x12345678}, {0xCAFEBABE}, coretx::TimestampUs{});
         radio.activate();
-        for (std::uint32_t t = 0; t < 12'000; t += 10) {
+        for (std::uint32_t t{0}; t < 12'000; t += 10) {
             if (hardware.front == fw::A7105FrontEnd::receive) {
                 hardware.rx_available = true;
             }
@@ -441,7 +441,7 @@ bool radio_shutdown_and_deadlines() {
         protocol::Channels channels{};
         radio.initialize({0x12345678}, {0xCAFEBABE}, coretx::TimestampUs{base});
         radio.activate();
-        for (std::uint32_t t = 0; t < 10'000; t += 10) {
+        for (std::uint32_t t{0}; t < 10'000; t += 10) {
             radio.service(coretx::TimestampUs{base + t}, channels, true,
                           coretx::TimestampUs{base + t});
         }
@@ -451,7 +451,7 @@ bool radio_shutdown_and_deadlines() {
         if (hardware.front != fw::A7105FrontEnd::off) {
             return false;
         }
-        for (std::uint32_t t = 20'010; t < 30'000; t += 10) {
+        for (std::uint32_t t{20'010}; t < 30'000; t += 10) {
             radio.service(coretx::TimestampUs{base + t}, channels, false,
                           coretx::TimestampUs{base});
         }
@@ -459,7 +459,7 @@ bool radio_shutdown_and_deadlines() {
             return false;
         }
         hardware.tx_stuck = true;
-        for (std::uint32_t t = 30'000; t < 35'000; t += 10) {
+        for (std::uint32_t t{30'000}; t < 35'000; t += 10) {
             radio.service(coretx::TimestampUs{base + t}, channels, true,
                           coretx::TimestampUs{base + t});
         }
@@ -474,7 +474,7 @@ bool radio_shutdown_and_deadlines() {
         fw::Afhds2a<BindingTest::Board> unbound{};
         unbound.initialize({0x12345678}, {}, coretx::TimestampUs{base});
         unbound.activate();
-        for (std::uint32_t t = 0; t < 2'000; t += 10) {
+        for (std::uint32_t t{0}; t < 2'000; t += 10) {
             unbound.service(coretx::TimestampUs{base + t}, channels, false, coretx::TimestampUs{});
         }
         if (!unbound.bind(coretx::TimestampUs{base + 2'000})) {
@@ -499,13 +499,13 @@ bool expired_packet_is_not_transmitted() {
     protocol::Channels channels{};
     radio.initialize({0x12345678}, {}, coretx::TimestampUs{});
     radio.activate();
-    for (std::uint32_t t = 0; t < 2'000; t += 10) {
+    for (std::uint32_t t{0}; t < 2'000; t += 10) {
         radio.service(coretx::TimestampUs{t}, channels, false, coretx::TimestampUs{});
     }
     if (!radio.bind(coretx::TimestampUs{2'000})) {
         return false;
     }
-    for (std::uint32_t t = 2'000; t < 12'000; t += 1'000) {
+    for (std::uint32_t t{2'000}; t < 12'000; t += 1'000) {
         radio.service(coretx::TimestampUs{t}, channels, false, coretx::TimestampUs{});
     }
     if ((radio.error() != fw::Afhds2aError::preparation_timeout) || (hardware.tx_count != 0) ||
@@ -525,7 +525,7 @@ bool transmission_completion_window() {
     fw::Afhds2a<Test::Board> radio{};
     protocol::Channels channels{};
     radio.initialize({0x12345678}, {0xCAFEBABE}, coretx::TimestampUs{});
-    for (std::uint32_t t = 0; t < 2'000; t += 10) {
+    for (std::uint32_t t{0}; t < 2'000; t += 10) {
         radio.service(coretx::TimestampUs{t}, channels, false, coretx::TimestampUs{});
     }
     radio.activate();
@@ -559,7 +559,7 @@ bool gio2_completes_transmission(const bool binding) {
     fw::Afhds2a<Test::Board> radio{};
     protocol::Channels channels{};
     radio.initialize({0x12345678}, {0xCAFEBABE}, coretx::TimestampUs{});
-    for (std::uint32_t t = 0; t < 2'000; t += 10) {
+    for (std::uint32_t t{0}; t < 2'000; t += 10) {
         radio.service(coretx::TimestampUs{t}, channels, true, coretx::TimestampUs{t});
     }
     radio.gio2_event();
@@ -598,19 +598,19 @@ bool stale_idle_frame_resumes() {
     protocol::Channels channels{};
     radio.initialize({0x12345678}, {0xCAFEBABE}, coretx::TimestampUs{});
     radio.activate();
-    for (std::uint32_t t = 0; t < 3'700; t += 10) {
+    for (std::uint32_t t{0}; t < 3'700; t += 10) {
         radio.service(coretx::TimestampUs{t}, channels, true, coretx::TimestampUs{t});
     }
     if (hardware.pending || (hardware.front != fw::A7105FrontEnd::off) || (hardware.tx_count != 1)) {
         return false;
     }
-    for (std::uint32_t t = 3'700; t < 20'000; t += 10) {
+    for (std::uint32_t t{3'700}; t < 20'000; t += 10) {
         radio.service(coretx::TimestampUs{t}, channels, false, coretx::TimestampUs{});
     }
     if (hardware.tx_count != 1) {
         return false;
     }
-    for (std::uint32_t t = 20'000; t < 30'000; t += 10) {
+    for (std::uint32_t t{20'000}; t < 30'000; t += 10) {
         radio.service(coretx::TimestampUs{t}, channels, true, coretx::TimestampUs{t});
     }
     return (radio.error() == fw::Afhds2aError::none) && (hardware.tx_count >= 3);

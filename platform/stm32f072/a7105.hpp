@@ -329,7 +329,7 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
     }
     [[nodiscard]] constexpr bool pump(const TimestampUs now) noexcept {
         const unsigned progress_limit = 2U * length_ + 2U;
-        for (unsigned budget = 0; budget < progress_limit; ++budget) {
+        for (unsigned budget{0}; budget < progress_limit; ++budget) {
             const auto previous = transfer_;
             const auto position = position_;
             const auto written = written_;

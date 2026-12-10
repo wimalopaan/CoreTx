@@ -185,14 +185,14 @@ constexpr ActionResult retarget(FixedVector<Line, Capacity> &lines, const std::s
     }
     auto line = lines[selected];
     line.destination = static_cast<std::uint8_t>(destination);
-    for (auto i = selected; (i + 1) < count; ++i) {
+    for (auto i{selected}; (i + 1) < count; ++i) {
         lines[i] = lines[i + 1];
     }
     std::size_t insertion{};
     while (((insertion + 1) < count) && (lines[insertion].destination <= destination)) {
         ++insertion;
     }
-    for (auto i = count - 1; i > insertion; --i) {
+    for (auto i{count - 1}; i > insertion; --i) {
         lines[i] = lines[i - 1];
     }
     lines[insertion] = line;
@@ -490,11 +490,11 @@ constexpr void Framebuffer::fill(const int x, const int y, const int w, const in
     if ((right <= left) || (bottom <= top)) {
         return;
     }
-    for (int page = top / 8; page <= ((bottom - 1) / 8); ++page) {
+    for (int page{top / 8}; page <= ((bottom - 1) / 8); ++page) {
         const auto first = static_cast<unsigned>(std::max(top - page * 8, 0));
         const auto last = static_cast<unsigned>(std::min(bottom - page * 8, 8));
         const auto mask = static_cast<std::uint8_t>((0xFFU << first) & (0xFFU >> (8U - last)));
-        for (int column = left; column < right; ++column) {
+        for (int column{left}; column < right; ++column) {
             auto &byte = pixels_[static_cast<std::size_t>(page * width + column)];
             byte = mode == Fill::set     ? static_cast<std::uint8_t>(byte | mask)
                    : mode == Fill::clear ? static_cast<std::uint8_t>(byte & ~mask)
@@ -516,7 +516,7 @@ constexpr void Framebuffer::text(int x, const int y, const std::string_view &val
     const auto shift = static_cast<unsigned>(std::max(y, 0) % 8);
     const auto clipped = static_cast<unsigned>(std::max(-y, 0));
     const auto paint = [&](const auto &columns) constexpr noexcept {
-        for (int column = 0; column < static_cast<int>(columns.size()); ++column) {
+        for (int column{0}; column < static_cast<int>(columns.size()); ++column) {
             if (((x + column) < 0) || ((x + column) >= width)) {
                 continue;
             }
@@ -949,7 +949,7 @@ constexpr detail::SwitchChoices ModelEditor::switch_choices(const Model &model) 
     const auto virtual_switches = condition_switch_mask(analog_sources_, 0) & ~switch_sources_;
     choices.switches |= virtual_switches;
     choices.middle |= virtual_switches;
-    for (std::size_t i = 0; i < logical_switch_count; ++i) {
+    for (std::size_t i{0}; i < logical_switch_count; ++i) {
         if (model.logical_switches[i].function != LogicalFunction::disabled) {
             choices.logical |= static_cast<std::uint8_t>(1U << i);
         }
@@ -1359,11 +1359,11 @@ constexpr void ModelEditor::render_curve(const Model &model, Framebuffer &displa
     const auto field = selected_field();
     const bool compact = display.character_width() == 4;
     display.compact(true);
-    for (std::size_t point = 0; point < curve.y.size(); ++point) {
+    for (std::size_t point{0}; point < curve.y.size(); ++point) {
         const int y = top + static_cast<int>(point) * (height / 5);
         const int x = point == 0 ? -100 : point == 4 ? 100 : curve.x[point - 1];
         detail::indexed_label(display, 0, y, "P", point, true);
-        for (int column = 0; column < 2; ++column) {
+        for (int column{0}; column < 2; ++column) {
             const bool selected_cell = (point == selected) && (column == field);
             if (selected_cell) {
                 display.rectangle(16 + column * 26, y, 24, height / 5);
@@ -1379,22 +1379,22 @@ constexpr void ModelEditor::render_curve(const Model &model, Framebuffer &displa
     const auto graph_y = [&](const int value) constexpr {
         return top + (resolution - value) * (height - 1) / (2 * resolution);
     };
-    for (int x = left; x <= left + width; x += 2) {
+    for (int x{left}; x <= left + width; x += 2) {
         display.pixel(x, graph_y(0));
     }
-    for (int y = top; y < top + height; y += 2) {
+    for (int y{top}; y < top + height; y += 2) {
         display.pixel(left + width / 2, y);
     }
     int previous = graph_y(evaluate_curve(curve, -resolution));
-    for (int column = 0; column <= width; ++column) {
+    for (int column{0}; column <= width; ++column) {
         const int input = -resolution + column * (2 * resolution) / width;
         const int current = graph_y(evaluate_curve(curve, input));
-        for (int y = std::min(previous, current); y <= std::max(previous, current); ++y) {
+        for (int y{std::min(previous, current)}; y <= std::max(previous, current); ++y) {
             display.pixel(left + column, y);
         }
         previous = current;
     }
-    for (std::size_t point = 0; point < curve.y.size(); ++point) {
+    for (std::size_t point{0}; point < curve.y.size(); ++point) {
         const int x = point == 0 ? -100 : point == 4 ? 100 : curve.x[point - 1];
         const int px = left + (x + 100) * width / 200;
         const int py = top + (100 - curve.y[point]) * (height - 1) / 200;
@@ -1460,7 +1460,7 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
                  : page_ == Page::monitor              ? "PAGE"
                  : line_page()                         ? "MENU"
                                                        : "EDIT");
-    for (int x = 32; x < 128; x += 32) {
+    for (int x{32}; x < 128; x += 32) {
         display.rectangle(x, detail::footer_y, 1, 16);
     }
     if (dialog_ != Dialog::none) {
@@ -1499,7 +1499,7 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
     }
     const auto selected = row(model);
     const auto first = first_row(model);
-    for (std::size_t line = first;
+    for (std::size_t line{first};
          (line < row_count(model)) && (line < (first + detail::visible_rows)); ++line) {
         const int y =
             detail::header_height + 1 + static_cast<int>(line - first) * detail::row_height;
@@ -1680,7 +1680,7 @@ constexpr Model simulator_model() noexcept {
     Model model{};
     model.inputs.resize<8>();
     model.mixes.resize<8>();
-    for (std::uint8_t i = 0; i < 8; ++i) {
+    for (std::uint8_t i{0}; i < 8; ++i) {
         model.inputs[i].destination = i;
         model.inputs[i].source.index = i;
         model.mixes[i].destination = i;

@@ -29,13 +29,13 @@ constexpr bool calibrated_values() {
                                                    4100, 65535, 1000, 1400};
     constexpr std::array<std::int16_t, 9> expected{-1024, -1024, -512, 0,  512,
                                                    1024,  1024,  -102, 102};
-    for (std::size_t i = 0; i < samples.size(); ++i) {
+    for (std::size_t i{0}; i < samples.size(); ++i) {
         raw.analogs.fill(samples[i]);
         const auto prepared = coretx::prepare_controls(setup, raw);
         if (!prepared) {
             return false;
         }
-        for (std::size_t axis = 0; axis < coretx::analog_count; ++axis) {
+        for (std::size_t axis{0}; axis < coretx::analog_count; ++axis) {
             if (prepared.controls.analogs[axis] !=
                 (axis < coretx::calibration_count ? expected[i] : 0)) {
                 return false;
@@ -58,7 +58,7 @@ constexpr bool rounding_and_narrow_spans() {
         }
     }
     setup.calibration[0] = {0, 1, 2};
-    for (std::uint16_t sample = 0; sample <= 2; ++sample) {
+    for (std::uint16_t sample{0}; sample <= 2; ++sample) {
         raw.analogs[0] = sample;
         const auto prepared = coretx::prepare_controls(setup, raw);
         if (!prepared || (prepared.controls.analogs[0] !=
@@ -86,7 +86,7 @@ constexpr bool mapped_pipeline() {
         (prepared.controls.analogs[1] != -512) || (prepared.controls.switches != raw.switches)) {
         return false;
     }
-    for (std::size_t i = 0; i < coretx::trim_count; ++i) {
+    for (std::size_t i{0}; i < coretx::trim_count; ++i) {
         if (prepared.controls.trims[i].value() != raw.trims[i].value()) {
             return false;
         }
@@ -154,11 +154,11 @@ void monotonic_full_range() {
     coretx::RawControls raw{};
     std::array<std::int16_t, 3> previous{-coretx::resolution, -coretx::resolution,
                                          -coretx::resolution};
-    for (std::uint32_t sample = 0; sample <= std::numeric_limits<std::uint16_t>::max(); ++sample) {
+    for (std::uint32_t sample{0}; sample <= std::numeric_limits<std::uint16_t>::max(); ++sample) {
         raw.analogs.fill(static_cast<std::uint16_t>(sample));
         const auto prepared = coretx::prepare_controls(setup, raw);
         CHECK(prepared);
-        for (std::size_t i = 0; i < previous.size(); ++i) {
+        for (std::size_t i{0}; i < previous.size(); ++i) {
             const auto value = prepared.controls.analogs[i];
             CHECK(value >= previous[i]);
             CHECK((value >= (-coretx::resolution)) && (value <= coretx::resolution));

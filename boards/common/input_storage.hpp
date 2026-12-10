@@ -128,7 +128,7 @@ struct Decoded {
             return decoded;
         }
         if (digital != 0) {
-            for (std::size_t i = 0; i < board::digital_inputs; ++i) {
+            for (std::size_t i{0}; i < board::digital_inputs; ++i) {
                 decoded.setup.set_digital_mode(i, DigitalInputMode::two_position);
             }
             decoded.setup.external_module = board::external_module_digital_mask == 0;

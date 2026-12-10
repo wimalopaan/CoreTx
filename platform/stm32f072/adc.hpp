@@ -77,7 +77,7 @@ class AdcState {
                   Io::read(Registers::reset_register) | Registers::reset_mask);
         Io::write(Registers::reset_register,
                   Io::read(Registers::reset_register) & ~Registers::reset_mask);
-        for (std::size_t i = 0; i < scan_count_; ++i) {
+        for (std::size_t i{0}; i < scan_count_; ++i) {
             configure<Io>(Inputs[i].pin, true);
         }
         Io::write(Registers::cfgr2, ADC_CFGR2_CKMODE_1); // 48 MHz PCLK / 4 = 12 MHz ADC clock.
@@ -164,7 +164,7 @@ class AdcState {
         Io::write(Dma::ifcr, Dma::half | Dma::complete);
         Samples candidate{};
         const auto offset = second_half ? scan_count_ : 0U;
-        for (std::size_t i = 0; i < scan_count_; ++i) {
+        for (std::size_t i{0}; i < scan_count_; ++i) {
             candidate[i] = Io::read16(pending_.data() + offset + i);
         }
         bool raced{};
@@ -211,7 +211,7 @@ class AdcState {
   private:
     static constexpr std::uint32_t channel_mask(const std::size_t count = Inputs.size()) noexcept {
         std::uint32_t mask{};
-        for (std::size_t i = 0; i < count; ++i) {
+        for (std::size_t i{0}; i < count; ++i) {
             mask |= Inputs[i].channel;
         }
         return mask;

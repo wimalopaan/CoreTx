@@ -61,7 +61,7 @@ template <bool Reading> struct Archive {
         auto count = lines.size();
         field(count, 0, static_cast<int>(limit));
         if constexpr (Reading) {
-            for (std::size_t i = 0; good && i < count; ++i) {
+            for (std::size_t i{0}; good && i < count; ++i) {
                 good = lines.try_push_back({});
             }
         }
@@ -123,7 +123,7 @@ template <bool Reading> bool transfer(Archive<Reading> &archive, Model &model, T
         archive.field(page.address, -1, 255);
         archive.field(page.momentary, 0, 255);
         archive.field(page.layout, 0, 2);
-        for (std::size_t button = 0; button < multiswitch_function_count; ++button) {
+        for (std::size_t button{0}; button < multiswitch_function_count; ++button) {
             auto condition = page.controls[button].condition();
             auto output = page.controls[button].output();
             auto address = page.controls[button].address();
@@ -166,7 +166,7 @@ template <bool Reading> bool transfer(Archive<Reading> &archive, Model &model, T
 
 inline std::size_t encode(const Model &source, const std::span<std::int32_t> values) {
     auto model = source;
-    for (auto i = model.mixes.size(); i > 0; --i) {
+    for (auto i{model.mixes.size()}; i > 0; --i) {
         if (model.mixes[i - 1].role != MixRole::manual) {
             (void)model.mixes.try_erase(i - 1);
         }

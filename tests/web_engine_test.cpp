@@ -20,7 +20,7 @@ void require(bool condition, const char *description) {
     }
 }
 void settle() {
-    for (int i = 0; i < 50; ++i) {
+    for (int i{0}; i < 50; ++i) {
         sim_step(100);
     }
 }
@@ -35,7 +35,7 @@ void whole_percent_input_help() {
         Controls controls{};
         ui::Interface editor{};
         editor.open(ui::Page::outputs);
-        for (int i = 0; i < field; ++i) {
+        for (int i{0}; i < field; ++i) {
             editor.handle(ui::Key::right, model, controls);
         }
         const auto original = editor.field_value(model);
@@ -233,7 +233,7 @@ int main() {
         sim_step(100);
         require(std::equal(navigation_before.begin(), navigation_before.end(), sim_lcd()),
                 "i6X OK waits for release or a real long press");
-        for (int i = 0; i < 7; ++i) {
+        for (int i{0}; i < 7; ++i) {
             sim_step(100);
         }
         sim_step(100);
@@ -347,7 +347,7 @@ int main() {
         std::array<std::uint8_t, 8192> before{};
         std::copy_n(sim_lcd(), before.size(), before.begin());
         sim_touch(64, 40, 1);
-        for (int i = 0; i < 10; ++i) {
+        for (int i{0}; i < 10; ++i) {
             sim_step(100);
         }
         sim_touch(64, 40, 0);
@@ -421,7 +421,7 @@ int main() {
     }
 
     // Unknown model versions must enter the real recovery dialog without touching the image.
-    for (std::size_t bank = 0; bank < 2; ++bank) {
+    for (std::size_t bank{0}; bank < 2; ++bank) {
         const auto start = fw::models::base + bank * fw::models::record_size;
         if (memory[start] != 'M') {
             continue;
@@ -429,7 +429,7 @@ int main() {
         memory[start + 4] = fw::models::format_version + 1;
         const auto checksum = coretx::storage::crc32(
             std::span<const std::uint8_t>{memory.subspan(start, fw::models::record_size - 4)});
-        for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t i{0}; i < 4; ++i) {
             memory[start + fw::models::record_size - 4 + i] =
                 static_cast<std::uint8_t>(checksum >> (8 * i));
         }

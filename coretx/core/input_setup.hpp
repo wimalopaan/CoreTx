@@ -89,7 +89,7 @@ struct InputSetup {
     if ((setup.digital_modes >> (2U * digital_input_count)) != 0) {
         return false;
     }
-    for (std::size_t i = 0; i < digital_input_count; ++i) {
+    for (std::size_t i{0}; i < digital_input_count; ++i) {
         const auto mode = setup.digital_mode(i);
         if ((mode > DigitalInputMode::three_position) ||
             ((mode == DigitalInputMode::three_position) &&
@@ -97,7 +97,7 @@ struct InputSetup {
             return false;
         }
     }
-    for (std::size_t i = 0; i < auxiliary_count; ++i) {
+    for (std::size_t i{0}; i < auxiliary_count; ++i) {
         const auto &axis = setup.calibration[i];
         if ((setup.modes[i] > InputMode::bluetooth) ||
             ((setup.modes[i] == InputMode::bluetooth) && (i < 6)) ||

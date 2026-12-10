@@ -22,7 +22,7 @@ template <typename Io, typename Assignment> class LcdState {
             Io::read(stm32f072::Rcc::ahbenr) | gpio_clock({Assignment::lcd.data_port, 0}) |
                 gpio_clocks(std::array{rs, reset, rw, select, enable, backlight, brightness}));
         (void)Io::read(stm32f072::Rcc::ahbenr);
-        for (std::uint8_t i = 0; i < 8; ++i) {
+        for (std::uint8_t i{0}; i < 8; ++i) {
             const Pin pin{Assignment::lcd.data_port, i};
             drive<Io>(pin, false);
             configure<Io>(pin, false);
@@ -53,7 +53,7 @@ template <typename Io, typename Assignment> class LcdState {
             return error_;
         }
         const auto started = Io::now_us();
-        for (unsigned step = 0; step < service_step_limit; ++step) {
+        for (unsigned step{0}; step < service_step_limit; ++step) {
             if ((advance(display) != LcdError::none) || !busy()) {
                 break;
             }

@@ -242,7 +242,7 @@ constexpr std::int16_t encode_condition(const coretx::Condition &condition) {
 
 void configure(const coretx::Model &model) {
     g_model = {};
-    for (std::size_t i = 0; i < model.inputs.size(); ++i) {
+    for (std::size_t i{0}; i < model.inputs.size(); ++i) {
         const auto &line = model.inputs[i];
         auto &native = g_model.inputs[i];
         native.chn = line.destination;
@@ -275,7 +275,7 @@ void configure(const coretx::Model &model) {
         native.offset = line.offset_percent.value();
         native.curve = {CURVE_REF_EXPO, line.expo_percent.value()};
     }
-    for (std::size_t i = 0; i < model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < model.mixes.size(); ++i) {
         const auto &line = model.mixes[i];
         auto &native = g_model.mixes[i];
         native.destCh = line.destination;
@@ -298,13 +298,13 @@ void configure(const coretx::Model &model) {
     }
     // Disabled tail lines keep the upstream activeMixes UI array initialized;
     // unlike a srcRaw=0 terminator, they do not break its initialization loop.
-    for (std::size_t i = model.mixes.size(); i < coretx::max_mix_lines; ++i) {
+    for (std::size_t i{model.mixes.size()}; i < coretx::max_mix_lines; ++i) {
         auto &native = g_model.mixes[i];
         native.destCh = model.mixes.size() ? model.mixes[model.mixes.size() - 1].destination : 0;
         native.srcRaw = maximum_source;
         native.swtch = disabled_condition;
     }
-    for (std::size_t i = 0; i < coretx::channel_count; ++i) {
+    for (std::size_t i{0}; i < coretx::channel_count; ++i) {
         const auto &output = model.outputs[i];
         g_model.outputs[i] = {output.minimum_permille.value(), output.maximum_permille.value(),
                               output.subtrim_permille.value(), 0, output.reversed};
@@ -331,7 +331,7 @@ coretx::Frame edgetx_reference::Pipeline::evaluate(const coretx::Model &model,
               trim_reversed_.begin());
     coretx::Frame frame{};
     frame.inputs = inputs_;
-    for (std::size_t i = 0; i < coretx::channel_count; ++i) {
+    for (std::size_t i{0}; i < coretx::channel_count; ++i) {
         frame.mixes[i] = coretx::MixValue::from_raw(chans[i]);
         frame.channels[i] = applyLimits(static_cast<std::uint8_t>(i), chans[i]);
     }

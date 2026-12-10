@@ -35,7 +35,7 @@ inline void comparison_options(ValueInput &field, const std::uint8_t index, cons
                                const SwitchNames *names) {
     field.value = (inverted ? -1 : 1) * (index + 1);
     const auto resolved = resolve_source(comparison_source(index), analogs, switches);
-    for (std::size_t i = 0; i < analog_count + switch_count; ++i) {
+    for (std::size_t i{0}; i < analog_count + switch_count; ++i) {
         const auto source = comparison_source(i);
         if (source.kind == SourceKind::analog ? (analogs & (1U << source.index)) == 0
                                               : (switches & (1U << source.index)) == 0) {
@@ -53,7 +53,7 @@ inline void condition_options(ValueInput &field, const SwitchChoices &choices,
                               const std::size_t count, const SwitchNames *names,
                               const bool allow_off = true) {
     const int limit = static_cast<int>(count) * condition_positions;
-    for (int value = -limit; value <= limit; ++value) {
+    for (int value{-limit}; value <= limit; ++value) {
         if (value == 0) {
             if (allow_off) {
                 field.options.push_back({0, "--"});
@@ -109,7 +109,7 @@ inline ValueInput ModelEditor::value_input(const Model &model, const bool includ
         const auto stored =
             resolve_source(detail::select_source(static_cast<int>(result.value), false),
                            analog_sources_, switch_sources_);
-        for (int i = range.minimum; i <= range.maximum; ++i) {
+        for (int i{range.minimum}; i <= range.maximum; ++i) {
             const auto source = detail::select_source(i, false);
             if (source_available(source, model)) {
                 result.options.push_back(
@@ -118,7 +118,7 @@ inline ValueInput ModelEditor::value_input(const Model &model, const bool includ
             }
         }
     } else if (extra == 0) {
-        for (int i = range.minimum; i <= range.maximum; ++i) {
+        for (int i{range.minimum}; i <= range.maximum; ++i) {
             result.options.push_back(
                 {i, (page_ == Page::inputs ? "I" : "CH") + std::to_string(i + 1)});
         }
@@ -139,7 +139,7 @@ inline ValueInput ModelEditor::value_input(const Model &model, const bool includ
         result.kind = InputKind::toggle;
     } else if (page_ == Page::inputs && field == 4) {
         result.options = {{0, "AUTO"}, {1, "OFF"}};
-        for (int i = 2; i <= range.maximum; ++i) {
+        for (int i{2}; i <= range.maximum; ++i) {
             result.options.push_back(
                 {i, std::string{detail::analog_names[static_cast<std::size_t>(i - 2)]}});
         }
@@ -150,7 +150,7 @@ inline ValueInput ModelEditor::value_input(const Model &model, const bool includ
     } else if ((page_ == Page::inputs && field == detail::input_curve_field) ||
                (page_ == Page::mixes && field == detail::mix_curve_field)) {
         result.options.push_back({0, "--"});
-        for (int i = 1; i <= range.maximum; ++i) {
+        for (int i{1}; i <= range.maximum; ++i) {
             result.options.push_back({i, "C" + std::to_string(i)});
         }
     } else if (firmware::features::tankmix && page_ == Page::tank) {
@@ -160,7 +160,7 @@ inline ValueInput ModelEditor::value_input(const Model &model, const bool includ
             result.kind = InputKind::number;
             result.unit = "%";
         } else {
-            for (int i = range.minimum; i <= range.maximum; ++i) {
+            for (int i{range.minimum}; i <= range.maximum; ++i) {
                 result.options.push_back({i, (selected <= 2 ? "I" : "CH") + std::to_string(i + 1)});
             }
         }

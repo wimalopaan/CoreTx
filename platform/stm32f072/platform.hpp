@@ -37,7 +37,7 @@ template <typename Io>
 [[nodiscard]] constexpr bool wait_for(const std::uintptr_t address, const std::uint32_t mask,
                                       const std::uint32_t expected,
                                       const std::uint32_t attempts) noexcept {
-    for (std::uint32_t i = 0; i < attempts; ++i) {
+    for (std::uint32_t i{0}; i < attempts; ++i) {
         if ((Io::read(address) & mask) == expected) {
             return true;
         }

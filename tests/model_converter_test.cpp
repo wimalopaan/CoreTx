@@ -16,7 +16,7 @@ static_assert(fixture_versions.back() + 1 == fw::converter_target &&
               "Add an independent prior-current format fixture before raising the target");
 static_assert(
     [] {
-        for (std::size_t i = 0; i < fixture_versions.size(); ++i) {
+        for (std::size_t i{0}; i < fixture_versions.size(); ++i) {
             if (fixture_versions[i] != coretx::storage::oldest_format_version + i) {
                 return false;
             }
@@ -37,7 +37,7 @@ void seal(std::span<std::uint8_t> bytes) {
     out.word(coretx::storage::crc32(bytes.first(bytes.size() - 4)));
 }
 void word(md::Record &record, std::size_t offset, std::uint32_t value) {
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i{0}; i < 4; ++i) {
         record[offset + i] = static_cast<std::uint8_t>(value >> (i * 8));
     }
 }
@@ -72,35 +72,35 @@ md::Record fixture(std::uint8_t version, std::uint8_t slot = 0, std::uint32_t ge
     for (const auto byte : version >= 13 ? v13_mixer : version >= 11 ? v11_mixer : mixer) {
         r[p++] = byte;
     }
-    for (unsigned i = 0; i < 16; ++i) {
+    for (unsigned i{0}; i < 16; ++i) {
         for (auto byte : {0xF4, 0x41, 0x9C, 0xE8, 0x03}) {
             r[p++] = static_cast<std::uint8_t>(byte); // -1000/+1000/0 output.
         }
     }
-    for (unsigned i = 1; i <= 8; ++i) {
+    for (unsigned i{1}; i <= 8; ++i) {
         r[p++] = static_cast<std::uint8_t>(i);
     }
-    for (unsigned i = 0; i < 56; ++i) {
+    for (unsigned i{0}; i < 56; ++i) {
         r[p++] = 0; // Disabled logical switches.
     }
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i{0}; i < 4; ++i) {
         r[p++] = version >= 12 ? 0x00 : 0xFF;
         r[p++] = version >= 12 ? 0x01 : 0xFF;
         r[p++] = 0; // Disabled SET4 page.
         r[p++] = 'A';
-        for (unsigned j = 1; j < (version >= 8 ? 42U : 48U); ++j) {
+        for (unsigned j{1}; j < (version >= 8 ? 42U : 48U); ++j) {
             r[p++] = 0;
         }
     }
     r[p++] = version == 6 ? 1 : 3; // Dashboard; v7 introduces mute.
-    for (unsigned i = 0; i < 96; ++i) {
+    for (unsigned i{0}; i < 96; ++i) {
         r[p++] = 0;
     }
     for (auto byte : {0xDB, 42, 0x81, 127, 10}) {
         r[p++] = static_cast<std::uint8_t>(byte);
     }
     if (version >= 8) {
-        for (unsigned i = 0; i < 4; ++i) {
+        for (unsigned i{0}; i < 4; ++i) {
             for (auto byte : {0xB5, 0, 60, 0x9C, 0xE7, 12, 50, 100}) {
                 r[p++] = static_cast<std::uint8_t>(byte);
             }
@@ -183,7 +183,7 @@ void source_formats() {
     }
     md::Data data{};
     data.radio.transmitter = tx;
-    for (std::size_t index = 0; index < coretx::analog_count; ++index) {
+    for (std::size_t index{0}; index < coretx::analog_count; ++index) {
         md::four_channel_model(data.model);
         data.model.inputs[0].source = {SourceKind::analog, static_cast<std::uint8_t>(index), true};
         md::Record record{};
@@ -297,7 +297,7 @@ void directory(unsigned bank, unsigned active, std::uint32_t generation) {
     std::copy(r.begin(), r.end(), Memory::bytes.begin() + md::directory_base + bank * 64);
 }
 State settle(Converter &c) {
-    for (unsigned i = 0; i < 10000; ++i) {
+    for (unsigned i{0}; i < 10000; ++i) {
         c.service(coretx::TimestampUs{i * 1000});
         if (c.state() == State::preview || c.state() == State::complete ||
             c.state() == State::failed) {
@@ -314,7 +314,7 @@ void seed() {
     put(fixture(8, 2, 1, false), 2);
     directory(0, 0, 0xFFFFFFFF);
     directory(1, 1, 0);
-    for (unsigned i = 0; i < md::base; ++i) {
+    for (unsigned i{0}; i < md::base; ++i) {
         Memory::bytes[i] = static_cast<std::uint8_t>(i * 13);
     }
     std::fill_n(Memory::bytes.begin() + fw::calibration_storage::base_address,
@@ -325,7 +325,7 @@ void converted(const std::array<std::uint8_t, 16384> &original) {
     CHECK(std::equal(original.begin() + md::directory_base,
                      original.begin() + fw::model_migration::address,
                      Memory::bytes.begin() + md::directory_base));
-    for (unsigned slot = 0; slot < 3; ++slot) {
+    for (unsigned slot{0}; slot < 3; ++slot) {
         md::Record r{};
         std::copy_n(Memory::bytes.begin() + md::base + (slot * 2 + 1) * md::record_size, r.size(),
                     r.begin());
@@ -360,7 +360,7 @@ void basic() {
     c.initialize(tx);
     CHECK(settle(c) == State::preview && Memory::writes == 0);
     CHECK(c.model_count() == 2 && c.versions() == ((1 << 6) | (1 << 7) | (1 << 8)));
-    for (unsigned i = 0; i < 20; ++i) {
+    for (unsigned i{0}; i < 20; ++i) {
         c.service(coretx::TimestampUs{i});
     }
     CHECK(Memory::bytes == original && Memory::writes == 0);
@@ -368,7 +368,7 @@ void basic() {
     converted(original);
 }
 void refusals() {
-    for (unsigned which = 0; which < 9; ++which) {
+    for (unsigned which{0}; which < 9; ++which) {
         seed();
         auto r = fixture(6);
         if (which == 0 || which == 1) {
@@ -410,7 +410,7 @@ void interruptions() {
     const auto write_count = Memory::writes;
     // Every write operation, including marker creation/clearing, invalidation,
     // body pages and commit: cut before, within, or after the bytes took effect.
-    for (unsigned cut = 1; cut <= write_count; ++cut) {
+    for (unsigned cut{1}; cut <= write_count; ++cut) {
         for (unsigned tear : {0U, 1U, 17U, 63U, 64U, 65U}) {
             Memory::bytes = original;
             Memory::writes = 0;
@@ -520,7 +520,7 @@ void marker_prefix_repairs() {
     fw::model_migration::encode(fw::model_migration::Kind::conversion, fw::converter_target,
                                 expected);
     for (const bool clearing : {false, true}) {
-        for (std::size_t prefix = 1; prefix < expected.size(); ++prefix) {
+        for (std::size_t prefix{1}; prefix < expected.size(); ++prefix) {
             Memory::reset();
             Memory::bytes = clearing ? targets : original;
             auto marker = expected;
@@ -546,7 +546,7 @@ void marker_prefix_repairs() {
     }
 }
 void marker_repair_refusals() {
-    for (unsigned which = 0; which < 5; ++which) {
+    for (unsigned which{0}; which < 5; ++which) {
         seed();
         fw::model_migration::Record marker{};
         fw::model_migration::encode(fw::model_migration::Kind::conversion, fw::converter_target,
@@ -625,7 +625,7 @@ void physical_stick_migration() {
         Memory::reset();
         coretx::ControlSetup setup{};
         setup.calibration.fill({0, 2048, 4095});
-        for (std::size_t i = 0; i < mapping.size(); ++i) {
+        for (std::size_t i{0}; i < mapping.size(); ++i) {
             setup.mapping[i] = {mapping[i], mapping[i] < 2};
         }
         coretx::ControlSetup older{};
@@ -648,7 +648,7 @@ void physical_stick_migration() {
         original.model.trims = {
             coretx::TrimSteps::constant<11>(), coretx::TrimSteps::constant<-23>(),
             coretx::TrimSteps::constant<47>(), coretx::TrimSteps::constant<-91>()};
-        for (unsigned slot = 0; slot < 2; ++slot) {
+        for (unsigned slot{0}; slot < 2; ++slot) {
             md::Record record{};
             CHECK(md::encode(original, slot, true, 10, record));
             record[4] = 13;
@@ -661,7 +661,7 @@ void physical_stick_migration() {
         converter.initialize(tx);
         CHECK(settle(converter) == State::preview && Memory::bytes == before);
         CHECK(converter.confirm() && settle(converter) == State::complete);
-        for (unsigned slot = 0; slot < 2; ++slot) {
+        for (unsigned slot{0}; slot < 2; ++slot) {
             md::Record record{};
             std::copy_n(Memory::bytes.begin() + md::base + (slot * 2 + 1) * md::record_size,
                         record.size(), record.begin());
@@ -677,7 +677,7 @@ void physical_stick_migration() {
             CHECK(actual.model.mixes[2].source.index == mapping[1]);
             CHECK(actual.model.logical_switches[0].a == mapping[3]);
             coretx::Controls old_controls{}, new_controls{};
-            for (std::size_t i = 0; i < mapping.size(); ++i) {
+            for (std::size_t i{0}; i < mapping.size(); ++i) {
                 old_controls.analogs[i] =
                     static_cast<std::int16_t>(static_cast<int>(i) * 200 - 300);
                 old_controls.trims[i] = original.model.trims[i];
@@ -723,7 +723,7 @@ void physical_stick_interruption() {
     coretx::ControlSetup setup{};
     setup.calibration.fill({0, 2048, 4095});
     constexpr std::array<std::uint8_t, 4> mapping{3, 2, 1, 0};
-    for (std::size_t i = 0; i < mapping.size(); ++i) {
+    for (std::size_t i{0}; i < mapping.size(); ++i) {
         setup.mapping[i] = {mapping[i], mapping[i] < 2};
     }
     const auto calibration = fw::calibration_storage::encode(setup, 8);
@@ -736,7 +736,7 @@ void physical_stick_interruption() {
     CHECK(baseline.confirm() && settle(baseline) == State::complete);
     const auto expected = Memory::bytes;
     const auto writes = Memory::writes;
-    for (unsigned cut = 1; cut <= writes; ++cut) {
+    for (unsigned cut{1}; cut <= writes; ++cut) {
         Memory::bytes = before;
         Memory::writes = 0;
         Memory::cut = cut;

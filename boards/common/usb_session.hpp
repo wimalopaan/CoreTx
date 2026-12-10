@@ -69,7 +69,7 @@ template <typename Link> class Session {
             next_data(app);
             return;
         }
-        for (unsigned budget = 0; budget < 32; ++budget) {
+        for (unsigned budget{0}; budget < 32; ++budget) {
             std::uint8_t byte{};
             if (Link::read(&byte, 1) != 1) {
                 return;

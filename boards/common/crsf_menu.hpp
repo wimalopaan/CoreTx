@@ -51,7 +51,7 @@ inline constexpr std::string_view characters =
 [[nodiscard]] inline std::string_view option(const std::string_view options,
                                              const std::int64_t value) noexcept {
     std::size_t start{};
-    for (std::int64_t i = 0; i < value; ++i) {
+    for (std::int64_t i{0}; i < value; ++i) {
         const auto end = options.find(';', start);
         if (end == std::string_view::npos) {
             return {};
@@ -83,7 +83,7 @@ inline constexpr std::string_view characters =
 [[nodiscard]] inline std::int64_t percent_scale(const cfg::Parameter &parameter) noexcept {
     std::int64_t scale{1};
     if (parameter.numeric() && parameter.unit == "%") {
-        for (unsigned i = 0; i < parameter.decimals; ++i) {
+        for (unsigned i{0}; i < parameter.decimals; ++i) {
             scale *= 10;
         }
     }
@@ -308,7 +308,7 @@ class CrsfMenu {
                                : folder || !client.busy() ? md::tr::menu_empty
                                                           : md::tr::crsf_loading);
         }
-        for (std::size_t row = first_; (row < count) && (row < (first_ + cfg::visible_rows));
+        for (std::size_t row{first_}; (row < count) && (row < (first_ + cfg::visible_rows));
              ++row) {
             const int y = md::list_y + static_cast<int>(row - first_) * md::row_height;
             const bool ink = row != selected_;

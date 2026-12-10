@@ -34,7 +34,7 @@ constexpr bool packed_condition_updates() {
     for (const std::uint8_t index :
          {std::uint8_t{0}, static_cast<std::uint8_t>(switch_count - 1)}) {
         condition.set_index(index);
-        for (int position = -1; position <= 7; ++position) {
+        for (int position{-1}; position <= 7; ++position) {
             const auto selected = static_cast<SwitchPosition>(position);
             controls.switches[index] = selected;
             condition.set_position(selected);
@@ -68,7 +68,7 @@ constexpr bool packed_condition_updates() {
 
 constexpr bool packed_condition_validation() {
     using namespace coretx;
-    for (int position = std::numeric_limits<std::int8_t>::min();
+    for (int position{std::numeric_limits<std::int8_t>::min()};
          position <= std::numeric_limits<std::int8_t>::max(); ++position) {
         const auto selected = static_cast<SwitchPosition>(position);
         const bool valid = (position >= -1) && (position <= 7);
@@ -191,12 +191,12 @@ constexpr bool line_activity() {
     if (!result) {
         return false;
     }
-    for (std::size_t i = 0; i < max_input_lines; ++i) {
+    for (std::size_t i{0}; i < max_input_lines; ++i) {
         if (result.frame.active_input_lines[i] != (i == max_input_lines - 1)) {
             return false;
         }
     }
-    for (std::size_t i = 0; i < max_mix_lines; ++i) {
+    for (std::size_t i{0}; i < max_mix_lines; ++i) {
         if (result.frame.active_mix_lines[i] != (i == max_mix_lines - 1)) {
             return false;
         }
@@ -206,12 +206,12 @@ constexpr bool line_activity() {
     if (result) {
         return false;
     }
-    for (std::size_t i = 0; i < max_input_lines; ++i) {
+    for (std::size_t i{0}; i < max_input_lines; ++i) {
         if (result.frame.active_input_lines[i]) {
             return false;
         }
     }
-    for (std::size_t i = 0; i < max_mix_lines; ++i) {
+    for (std::size_t i{0}; i < max_mix_lines; ++i) {
         if (result.frame.active_mix_lines[i]) {
             return false;
         }
@@ -223,7 +223,7 @@ static_assert(line_activity());
 constexpr bool curve_interpolation() {
     using namespace coretx;
     constexpr Curve identity{};
-    for (int input = -1100; input <= 1100; ++input) {
+    for (int input{-1100}; input <= 1100; ++input) {
         if (evaluate_curve(identity, input) != std::clamp(input, -1024, 1024)) {
             return false;
         }
@@ -231,7 +231,7 @@ constexpr bool curve_interpolation() {
     constexpr Curve curve{{-75, -25, 60}, {80, -60, 30, -90, 50}};
     constexpr std::array knots{-1024, -768, -256, 614, 1024};
     constexpr std::array values{819, -614, 307, -922, 512};
-    for (std::size_t i = 0; i < knots.size(); ++i) {
+    for (std::size_t i{0}; i < knots.size(); ++i) {
         if (evaluate_curve(curve, knots[i]) != values[i]) {
             return false;
         }
@@ -249,7 +249,7 @@ constexpr bool curve_pipeline() {
     auto model = direct_model();
     Controls controls{};
     controls.analogs[0] = 512;
-    for (std::uint8_t selected = 1; selected <= curve_count; ++selected) {
+    for (std::uint8_t selected{1}; selected <= curve_count; ++selected) {
         model.inputs[0].curve = model.mixes[0].curve = selected;
         const auto identity = evaluate(model, controls);
         if (!identity || (identity.frame.inputs[0] != 512) ||
@@ -369,7 +369,7 @@ constexpr bool logical_predicates() {
                                    LogicalFunction::equal,         LogicalFunction::not_equal,
                                    LogicalFunction::greater_equal, LogicalFunction::less_equal};
     constexpr std::array expected{false, false, true, false, true, true};
-    for (std::size_t i = 0; i < functions.size(); ++i) {
+    for (std::size_t i{0}; i < functions.size(); ++i) {
         comparison.function = functions[i];
         const auto frame = evaluate(model, controls);
         if (!frame || (((frame.frame.logical.active & 0x80U) != 0) != expected[i])) {
@@ -544,7 +544,7 @@ static_assert(logical_validation_and_latches());
 
 constexpr bool physical_source_reconfiguration() {
     using namespace coretx;
-    for (std::size_t i = 0; i < auxiliary_count; ++i) {
+    for (std::size_t i{0}; i < auxiliary_count; ++i) {
         const auto axis = auxiliary_analog_indices[i];
         auto model = direct_model();
         model.mixes.resize<2>();
@@ -821,7 +821,7 @@ static_assert(checked_mix_arithmetic());
 void passthrough_and_input_priority() {
     auto model = direct_model();
     coretx::Controls controls{};
-    for (int value = -1024; value <= 1024; ++value) {
+    for (int value{-1024}; value <= 1024; ++value) {
         controls.analogs[0] = static_cast<std::int16_t>(value);
         const auto result = coretx::evaluate(model, controls);
         CHECK(result);
@@ -864,7 +864,7 @@ void input_reference_sweep() {
             CHECK(model.inputs[0].weight_percent.try_set(weight));
             for (const int offset : {-100, -17, 0, 17, 100}) {
                 CHECK(model.inputs[0].offset_percent.try_set(offset));
-                for (int value = -1024; value <= 1024; ++value) {
+                for (int value{-1024}; value <= 1024; ++value) {
                     controls.analogs[0] = static_cast<std::int16_t>(value);
                     const auto result = coretx::evaluate(model, controls);
                     CHECK(result);
@@ -966,7 +966,7 @@ void mixer_reference_sweep() {
         CHECK(model.mixes[0].weight_percent.try_set(weight));
         for (const int offset : {-500, -17, 0, 17, 500}) {
             CHECK(model.mixes[0].offset_percent.try_set(offset));
-            for (int value = -1024; value <= 1024; ++value) {
+            for (int value{-1024}; value <= 1024; ++value) {
                 controls.analogs[0] = static_cast<std::int16_t>(value);
                 const auto result = coretx::evaluate(model, controls);
                 CHECK(result);
@@ -1001,7 +1001,7 @@ void output_reference_sweep() {
         coretx::Output{Travel::constant<-500>(), Travel::constant<-500>(), {}, true}};
     for (const auto output : outputs) {
         model.outputs[0] = output;
-        for (int value = -1024; value <= 1024; ++value) {
+        for (int value{-1024}; value <= 1024; ++value) {
             controls.analogs[0] = static_cast<std::int16_t>(value);
             const auto result = coretx::evaluate(model, controls);
             CHECK(result);
@@ -1026,14 +1026,14 @@ void independent_channels_and_capacity() {
     model.inputs.resize<coretx::max_input_lines>();
     model.mixes.resize<coretx::max_mix_lines>();
     coretx::Controls controls{};
-    for (std::size_t i = 0; i < coretx::analog_count; ++i) {
+    for (std::size_t i{0}; i < coretx::analog_count; ++i) {
         controls.analogs[i] = static_cast<std::int16_t>((i % coretx::input_count) * 100);
     }
-    for (std::size_t i = 0; i < coretx::max_input_lines; ++i) {
+    for (std::size_t i{0}; i < coretx::max_input_lines; ++i) {
         model.inputs[i].destination = static_cast<std::uint8_t>(i / 2);
         model.inputs[i].source.index = static_cast<std::uint8_t>(i / 2);
     }
-    for (std::size_t i = 0; i < coretx::max_mix_lines; ++i) {
+    for (std::size_t i{0}; i < coretx::max_mix_lines; ++i) {
         model.mixes[i].destination =
             static_cast<std::uint8_t>(i * coretx::channel_count / coretx::max_mix_lines);
         model.mixes[i].source.index = model.mixes[i].destination % coretx::input_count;
@@ -1041,7 +1041,7 @@ void independent_channels_and_capacity() {
     }
     const auto result = coretx::evaluate(model, controls);
     CHECK(result);
-    for (std::size_t i = 0; i < coretx::channel_count; ++i) {
+    for (std::size_t i{0}; i < coretx::channel_count; ++i) {
         CHECK(result.frame.channels[i] == controls.analogs[i % coretx::input_count]);
     }
 
@@ -1067,10 +1067,10 @@ void validation_and_overflow() {
         CHECK(result.status.code == code);
         CHECK(result.status.stage == stage);
         CHECK(result.status.index == index);
-        for (std::size_t i = 0; i < coretx::max_input_lines; ++i) {
+        for (std::size_t i{0}; i < coretx::max_input_lines; ++i) {
             CHECK(!result.frame.active_input_lines[i]);
         }
-        for (std::size_t i = 0; i < coretx::max_mix_lines; ++i) {
+        for (std::size_t i{0}; i < coretx::max_mix_lines; ++i) {
             CHECK(!result.frame.active_mix_lines[i]);
         }
     };
@@ -1113,7 +1113,7 @@ constexpr bool tank_pipeline() {
     using namespace coretx;
     Model model{};
     model.inputs.resize<3>();
-    for (std::size_t i = 0; i < 3; ++i) {
+    for (std::size_t i{0}; i < 3; ++i) {
         model.inputs[i].destination = static_cast<std::uint8_t>(i);
         model.inputs[i].source.index = static_cast<std::uint8_t>(i);
     }
@@ -1141,7 +1141,7 @@ constexpr bool tank_pipeline() {
         (result.frame.logical.available != 0xFF) || (result.frame.logical.active != 0xFF)) {
         return false;
     }
-    for (std::size_t i = 0; i < model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < model.mixes.size(); ++i) {
         if (result.frame.active_mix_lines[i] != tank_mix_active(model.mixes[i].role, result.frame)) {
             return false;
         }
@@ -1152,7 +1152,7 @@ constexpr bool tank_pipeline() {
         (result.frame.channels[2] != -300) || (state.latches != 0)) {
         return false;
     }
-    for (std::size_t i = 0; i < model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < model.mixes.size(); ++i) {
         if (result.frame.active_mix_lines[i] != tank_mix_active(model.mixes[i].role, result.frame)) {
             return false;
         }
@@ -1198,7 +1198,7 @@ constexpr bool tank_pipeline() {
     overflow.weight_percent = MixWeight::constant<500>();
     overflow.multiplex = Multiplex::multiply;
     model.mixes[6] = overflow;
-    for (unsigned i = 0; i < 7; ++i) {
+    for (unsigned i{0}; i < 7; ++i) {
         if (!model.mixes.try_push_back(overflow)) {
             return false;
         }
@@ -1300,7 +1300,7 @@ constexpr bool tank_third_motor() {
     controls.analogs[1] = 300;
     constexpr std::array drives{-1024, -512, 0, 256, 640, 1024};
     constexpr std::array expected{0, 0, 0, 0, 512, 1024};
-    for (std::size_t i = 0; i < drives.size(); ++i) {
+    for (std::size_t i{0}; i < drives.size(); ++i) {
         controls.analogs[0] = static_cast<std::int16_t>(drives[i]);
         const auto result = evaluate(model, controls, state);
         if (!result || (result.frame.channels[15] != expected[i]) ||

@@ -98,7 +98,7 @@ constexpr void render_telemetry_value(const telemetry::Entry &entry,
         value < 0 ? 0U - static_cast<std::uint32_t>(value) : static_cast<std::uint32_t>(value);
     std::array<char, 16> buffer{};
     auto position = buffer.size();
-    for (auto i = format.unit.size(); i > 0; --i) {
+    for (auto i{format.unit.size()}; i > 0; --i) {
         buffer[--position] = format.unit[i - 1];
     }
     buffer[--position] = ' ';
@@ -139,7 +139,7 @@ constexpr void render_telemetry(const telemetry::Pool &pool, coretx::ui::Framebu
         display.text(0, 18, tr::no_data);
     }
     const auto entries = pool.entries();
-    for (std::size_t row = 0; row < telemetry_rows; ++row) {
+    for (std::size_t row{0}; row < telemetry_rows; ++row) {
         const auto index = selected * telemetry_rows + row;
         if (index >= entries.size()) {
             break;

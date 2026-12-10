@@ -41,7 +41,7 @@ template <typename Io, typename Assignment> class ExtendedInputs {
             }();
             Io::write(stm32f072::Rcc::ahbenr, Io::read(stm32f072::Rcc::ahbenr) | clocks);
             (void)Io::read(stm32f072::Rcc::ahbenr);
-            for (std::size_t i = 0; i < Assignment::digital_inputs.size(); ++i) {
+            for (std::size_t i{0}; i < Assignment::digital_inputs.size(); ++i) {
                 if (((enabled ^ enabled_) & (1U << i)) == 0) {
                     continue;
                 }
@@ -75,7 +75,7 @@ template <typename Io, typename Assignment> class ExtendedInputs {
         std::uint8_t result{};
         if constexpr (features::extended_inputs) {
             if (enabled_) {
-                for (std::size_t i = 0; i < Assignment::digital_inputs.size(); ++i) {
+                for (std::size_t i{0}; i < Assignment::digital_inputs.size(); ++i) {
                     const auto pin = Assignment::digital_inputs[i].pin();
                     if (((enabled_ & (1U << i)) != 0) &&
                         ((Io::read(stm32f072::Gpio::idr(pin.port)) & (1U << pin.index)) == 0)) {

@@ -19,7 +19,7 @@ namespace coretx::firmware {
 
 [[nodiscard]] constexpr std::size_t trim_axis(const ControlSetup &setup,
                                               const std::size_t physical) noexcept {
-    for (std::size_t i = 0; i < trim_count; ++i) {
+    for (std::size_t i{0}; i < trim_count; ++i) {
         if (setup.mapping[i].physical_index == physical) {
             return i;
         }
@@ -54,7 +54,7 @@ class TrimKeys {
             repeated_at_ = now;
         }
         bool changed{};
-        for (std::size_t physical = 0; physical < trim_count; ++physical) {
+        for (std::size_t physical{0}; physical < trim_count; ++physical) {
             if ((model.trim_switches & (1U << physical)) != 0) {
                 continue;
             }

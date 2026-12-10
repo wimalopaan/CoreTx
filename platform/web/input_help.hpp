@@ -34,14 +34,14 @@ InputMenu::value_input(const Diagnostics &diagnostics) const {
     } else if (item.kind == Kind::digital) {
         field.label = switch_names[auxiliary_count + item.index];
         const auto maximum = item.index == 0 || item.index == 2 ? 2 : 1;
-        for (int i = 0; i <= maximum; ++i) {
+        for (int i{0}; i <= maximum; ++i) {
             field.options.push_back(
                 {i, std::string{digital_mode_names[static_cast<std::size_t>(i)]}});
         }
     } else {
         field.label = auxiliary_names[item.index];
         const auto maximum = features::bluetooth && item.index >= 6 ? 6 : 5;
-        for (int i = 0; i <= maximum; ++i) {
+        for (int i{0}; i <= maximum; ++i) {
             if constexpr (features::bluetooth && !features::extended_inputs) {
                 if (item.index >= 6 && i != 0 && i != static_cast<int>(InputMode::bluetooth)) {
                     continue;
@@ -155,7 +155,7 @@ template <typename Store>
     field.kind = ui::InputKind::number;
     const auto choices = [&field](const auto &labels) {
         field.kind = ui::InputKind::choice;
-        for (std::size_t i = 0; i < labels.size(); ++i) {
+        for (std::size_t i{0}; i < labels.size(); ++i) {
             field.options.push_back({static_cast<std::int64_t>(i), std::string{labels[i]}});
         }
     };
@@ -187,7 +187,7 @@ template <typename Store>
         field.kind = ui::InputKind::choice;
         field.value = model.dashboard_channels[selected_];
         field.options.push_back({0, "--"});
-        for (int i = 1; i <= static_cast<int>(channel_count); ++i) {
+        for (int i{1}; i <= static_cast<int>(channel_count); ++i) {
             field.options.push_back({i, "CH" + std::to_string(i)});
         }
     } else if (screen_ == MenuScreen::logical_editor) {
@@ -251,7 +251,7 @@ template <typename Store>
             field.label = tr::multiswitch_output;
             field.kind = ui::InputKind::choice;
             field.value = control.output();
-            for (int i = 0; i < 8; ++i) {
+            for (int i{0}; i < 8; ++i) {
                 field.options.push_back({i, std::to_string(i + 1)});
             }
         } else if (selected_ == 3) {
@@ -294,7 +294,7 @@ template <typename Store>
             field.label = tr::menu_bluetooth_baud;
             field.kind = ui::InputKind::choice;
             field.value = diagnostics.input_setup().bluetooth_baud;
-            for (std::size_t i = 0; i < bluetooth_baudrates.size(); ++i) {
+            for (std::size_t i{0}; i < bluetooth_baudrates.size(); ++i) {
                 field.options.push_back(
                     {static_cast<std::int64_t>(i), std::to_string(bluetooth_baudrates[i])});
             }
@@ -324,7 +324,7 @@ template <typename Store>
         } else {
             field.label = tr::menu_baud;
             field.value = store.data().baud_index;
-            for (std::size_t i = 0; i < crsf_baudrates.size(); ++i) {
+            for (std::size_t i{0}; i < crsf_baudrates.size(); ++i) {
                 field.options.push_back(
                     {static_cast<std::int64_t>(i), std::to_string(crsf_baudrates[i].rate)});
             }

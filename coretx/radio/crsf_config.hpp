@@ -61,7 +61,7 @@ class Reader {
     }
     [[nodiscard]] constexpr std::uint32_t integer(const unsigned width) noexcept {
         std::uint32_t value{};
-        for (unsigned i = 0; i < width; ++i) {
+        for (unsigned i{0}; i < width; ++i) {
             value = (value << 8) | byte();
         }
         return value;
@@ -307,7 +307,7 @@ template <Limits L> class BasicClient {
         if (mode_ != Mode::parameters) {
             return nullptr;
         }
-        for (std::size_t i = 0; i < device_count_; ++i) {
+        for (std::size_t i{0}; i < device_count_; ++i) {
             if (devices_[i].address == destination_) {
                 return &devices_[i];
             }
@@ -330,14 +330,14 @@ template <Limits L> class BasicClient {
     }
     [[nodiscard]] std::size_t count() const noexcept {
         std::size_t count{};
-        for (unsigned id = first_[focus_], visited = 0; (id != 0) && (visited < 255);
+        for (unsigned id{first_[focus_]}, visited{0}; (id != 0) && (visited < 255);
              id = next_[id], ++visited) {
             count += (flags_[id] & hidden_flag) == 0 ? 1U : 0U;
         }
         return count;
     }
     [[nodiscard]] std::uint8_t item(std::size_t index) const noexcept {
-        for (unsigned id = first_[focus_], visited = 0; (id != 0) && (visited < 255);
+        for (unsigned id{first_[focus_]}, visited{0}; (id != 0) && (visited < 255);
              id = next_[id], ++visited) {
             if ((flags_[id] & hidden_flag) != 0) {
                 continue;
@@ -350,7 +350,7 @@ template <Limits L> class BasicClient {
     }
     [[nodiscard]] std::optional<std::uint8_t> index(const std::uint8_t wanted) const noexcept {
         std::uint8_t index{};
-        for (unsigned id = first_[focus_], visited = 0; (id != 0) && (visited < 255);
+        for (unsigned id{first_[focus_]}, visited{0}; (id != 0) && (visited < 255);
              id = next_[id], ++visited) {
             if ((flags_[id] & hidden_flag) == 0) {
                 if (id == wanted) {
@@ -363,7 +363,7 @@ template <Limits L> class BasicClient {
     }
     void window(const std::size_t first) noexcept {
         window_first_ = static_cast<std::uint8_t>(first);
-        for (std::size_t i = 0; i < window_.size(); ++i) {
+        for (std::size_t i{0}; i < window_.size(); ++i) {
             window_[i] = item(first + i);
         }
     }
@@ -421,7 +421,7 @@ template <Limits L> class BasicClient {
         assembly_size_ = 0;
         set_error(Error::none);
         folder_only_ = true;
-        for (unsigned id = 1; id < parent_.size(); ++id) {
+        for (unsigned id{1}; id < parent_.size(); ++id) {
             if (member(static_cast<std::uint8_t>(id)) && (parent_[id] == focus_)) {
                 invalidate_parameter(static_cast<std::uint8_t>(id));
             }
@@ -445,7 +445,7 @@ template <Limits L> class BasicClient {
                                                                   : 1U << (entry->type / 2U);
         std::array<std::uint8_t, 4> data{};
         const auto raw = static_cast<std::uint32_t>(value);
-        for (unsigned i = 0; i < width; ++i) {
+        for (unsigned i{0}; i < width; ++i) {
             data[i] = static_cast<std::uint8_t>(raw >> ((width - i - 1U) * 8U));
         }
         return queue_write(id, std::span{data}.first(width), false);
@@ -460,7 +460,7 @@ template <Limits L> class BasicClient {
             return reject(Error::capacity, id);
         }
         std::array<std::uint8_t, maximum_value_bytes> data{};
-        for (std::size_t i = 0; i < value.size(); ++i) {
+        for (std::size_t i{0}; i < value.size(); ++i) {
             if (value[i] == '\0') {
                 return reject(Error::malformed, id);
             }
@@ -535,7 +535,7 @@ template <Limits L> class BasicClient {
         }
         if ((mode_ == Mode::devices) && ping_sent_ && ((now - ping_at_) >= 1'000'000_us)) {
             ping_sent_ = false;
-            for (std::size_t i = 0; i < device_count_;) {
+            for (std::size_t i{0}; i < device_count_;) {
                 if ((now - devices_[i].seen) >= 3'000'000_us) {
                     devices_[i] = devices_[--device_count_];
                 } else {
@@ -766,7 +766,7 @@ template <Limits L> class BasicClient {
                 finish_error(Error::malformed);
                 return;
             }
-            for (unsigned ancestor = parent, depth = 0; ancestor != 0; ++depth) {
+            for (unsigned ancestor{parent}, depth{0}; ancestor != 0; ++depth) {
                 if ((ancestor == loading_) || (depth == 255)) {
                     finish_error(Error::malformed);
                     return;
@@ -885,7 +885,7 @@ template <Limits L> class BasicClient {
             first_[folder] = id;
         } else {
             auto last = first_[folder];
-            for (unsigned visited = 0; (next_[last] != 0) && (visited < 255); ++visited) {
+            for (unsigned visited{0}; (next_[last] != 0) && (visited < 255); ++visited) {
                 last = next_[last];
             }
             next_[last] = id;
@@ -902,7 +902,7 @@ template <Limits L> class BasicClient {
             }
             seen[child / 8U] |= static_cast<std::uint8_t>(1U << (child % 8U));
             auto ancestor = folder;
-            for (unsigned depth = 0; ancestor != 0; ++depth) {
+            for (unsigned depth{0}; ancestor != 0; ++depth) {
                 if ((ancestor == child) || (depth == 255)) {
                     return false;
                 }
@@ -930,7 +930,7 @@ template <Limits L> class BasicClient {
         return true;
     }
     void enqueue(const std::uint8_t id) noexcept {
-        for (unsigned i = 0; i < queue_size_; ++i) {
+        for (unsigned i{0}; i < queue_size_; ++i) {
             if (queue_[(queue_head_ + i) % queue_.size()] == id) {
                 return;
             }
@@ -949,7 +949,7 @@ template <Limits L> class BasicClient {
         if ((flags_[folder] & 31U) != CRSF_FOLDER) {
             return 0xFFFF;
         }
-        for (unsigned id = first_[folder], visited = 0; (id != 0) && (visited < 255);
+        for (unsigned id{first_[folder]}, visited{0}; (id != 0) && (visited < 255);
              id = next_[id], ++visited) {
             if ((flags_[id] & loaded_flag) == 0) {
                 return static_cast<std::uint16_t>(id);
@@ -982,7 +982,7 @@ template <Limits L> class BasicClient {
         if (legacy_ && (legacy_next_ <= total_)) {
             return legacy_next_;
         }
-        for (unsigned i = 0; i < queue_size_; ++i) {
+        for (unsigned i{0}; i < queue_size_; ++i) {
             const auto folder = queue_[(queue_head_ + i) % queue_.size()];
             if (const auto id = missing(folder); id != 0xFFFF) {
                 return id;
@@ -1012,7 +1012,7 @@ template <Limits L> class BasicClient {
     }
     void invalidate_parameter(const std::uint8_t id) noexcept {
         flags_[id] = static_cast<std::uint8_t>(flags_[id] & ~loaded_flag);
-        for (std::size_t i = 0; i < slots_.size(); ++i) {
+        for (std::size_t i{0}; i < slots_.size(); ++i) {
             if ((slots_[i].length != 0) && (slots_[i].id == id)) {
                 evict(i);
             }
@@ -1026,14 +1026,14 @@ template <Limits L> class BasicClient {
         if ((entry.type != CRSF_FOLDER) && (size > maximum_parameter_bytes)) {
             return false;
         }
-        for (std::size_t i = 0; i < slots_.size(); ++i) {
+        for (std::size_t i{0}; i < slots_.size(); ++i) {
             if ((slots_[i].length != 0) && (slots_[i].id == id)) {
                 evict(i);
             }
         }
         std::size_t free = slots_.size();
         while (true) {
-            for (std::size_t i = 0; i < slots_.size(); ++i) {
+            for (std::size_t i{0}; i < slots_.size(); ++i) {
                 if (slots_[i].length == 0) {
                     free = i;
                     break;
@@ -1043,7 +1043,7 @@ template <Limits L> class BasicClient {
                 break;
             }
             bool removed{};
-            for (std::size_t i = 0; i < slots_.size(); ++i) {
+            for (std::size_t i{0}; i < slots_.size(); ++i) {
                 const auto candidate = (victim_ + i) % slots_.size();
                 if ((slots_[candidate].length != 0) && !protected_slot(slots_[candidate].id)) {
                     evict(candidate);
@@ -1061,7 +1061,7 @@ template <Limits L> class BasicClient {
             *output++ = entry.parent;
             *output++ =
                 static_cast<std::uint8_t>(entry.type | (entry.hidden ? CRSF_FIELD_HIDDEN : 0));
-            for (std::size_t i = 0; i < (size - 4); ++i) {
+            for (std::size_t i{0}; i < (size - 4); ++i) {
                 *output++ = static_cast<std::uint8_t>(entry.name[i]);
             }
             *output++ = 0;
@@ -1111,7 +1111,7 @@ template <Limits L> class BasicClient {
             if ((entry.text.size() + 1) != write_size_) {
                 return false;
             }
-            for (std::size_t i = 0; i < entry.text.size(); ++i) {
+            for (std::size_t i{0}; i < entry.text.size(); ++i) {
                 if (static_cast<std::uint8_t>(entry.text[i]) != write_data_[i]) {
                     return false;
                 }
@@ -1122,7 +1122,7 @@ template <Limits L> class BasicClient {
             return false;
         }
         std::uint32_t value{};
-        for (unsigned i = 0; i < write_size_; ++i) {
+        for (unsigned i{0}; i < write_size_; ++i) {
             value = (value << 8) | write_data_[i];
         }
         const auto decoded =

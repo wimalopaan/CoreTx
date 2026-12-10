@@ -152,7 +152,7 @@ class InputMenu {
             return;
         }
         const auto first = selected_ >= 4 ? selected_ - 3 : 0;
-        for (auto i = first; (i < count(diagnostics)) && (i < (first + 4)); ++i) {
+        for (auto i{first}; (i < count(diagnostics)) && (i < (first + 4)); ++i) {
             const int y = 12 + static_cast<int>(i - first) * 10;
             const bool ink = i != selected_;
             if (!ink) {
@@ -233,7 +233,7 @@ class InputMenu {
             row -= virtual_analog_count;
         }
         if constexpr (features::extended_inputs) {
-            for (std::size_t i = 0; i < board::digital_inputs; ++i) {
+            for (std::size_t i{0}; i < board::digital_inputs; ++i) {
                 if (!digital_visible(diagnostics, i)) {
                     continue;
                 }
@@ -250,7 +250,7 @@ class InputMenu {
             1 + analog_entries(diagnostics) + (features::bluetooth ? virtual_analog_count : 0);
         if constexpr (features::extended_inputs) {
             ++result;
-            for (std::size_t i = 0; i < board::digital_inputs; ++i) {
+            for (std::size_t i{0}; i < board::digital_inputs; ++i) {
                 result += digital_visible(diagnostics, i) ? 1U : 0U;
             }
         }

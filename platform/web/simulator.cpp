@@ -66,7 +66,7 @@ struct Keys {
             io.event_read = (io.event_read + 1) % io.events.size();
             return key;
         }
-        for (std::size_t key = 5; key <= 6; ++key) {
+        for (std::size_t key{5}; key <= 6; ++key) {
             const auto index = key - 5;
             if (io.keys[key] && !io.long_sent[index] &&
                 (io.now - io.long_started[index] >= 800'000)) {
@@ -141,8 +141,8 @@ struct Display {
         if (!io.display_busy) {
             return {};
         }
-        for (int y = 0; y < 64; ++y) {
-            for (int x = 0; x < 128; ++x) {
+        for (int y{0}; y < 64; ++y) {
+            for (int x{0}; x < 128; ++x) {
                 io.lcd[static_cast<std::size_t>(y * 128 + x)] = frame.pixel_at(x, y) ? 1 : 0;
             }
         }
@@ -454,7 +454,7 @@ const char *sim_hardware_state() {
            ",\"external\":" + std::to_string(setup.external_module) +
            ",\"swd\":" + std::to_string(fw::board::swd_digital_mask) +
            ",\"module\":" + std::to_string(fw::board::external_module_digital_mask) + ",\"aux\":[";
-    for (std::size_t i = 0; i < coretx::auxiliary_count; ++i) {
+    for (std::size_t i{0}; i < coretx::auxiliary_count; ++i) {
         if (i != 0) {
             json += ',';
         }
@@ -464,7 +464,7 @@ const char *sim_hardware_state() {
                 ",\"available\":" + std::to_string(i < 6 + fw::extra_adc_count) +
                 ",\"enabled\":" + std::to_string(app.diagnostics().auxiliary_enabled(i)) +
                 ",\"choices\":[";
-        for (unsigned mode = 0; mode <= static_cast<unsigned>(coretx::InputMode::six_position);
+        for (unsigned mode{0}; mode <= static_cast<unsigned>(coretx::InputMode::six_position);
              ++mode) {
             if (mode != 0) {
                 json += ',';
@@ -477,7 +477,7 @@ const char *sim_hardware_state() {
         json += "]}";
     }
     json += "],\"digital\":[";
-    for (std::size_t i = 0; i < coretx::digital_input_count; ++i) {
+    for (std::size_t i{0}; i < coretx::digital_input_count; ++i) {
         if (i != 0) {
             json += ',';
         }
@@ -518,7 +518,7 @@ int sim_hardware_apply(const std::uint32_t token, const int length) {
     }
     setup.extra_analog = values[0] != 0;
     setup.external_module = values[1] != 0;
-    for (std::size_t i = 0; i < coretx::auxiliary_count; ++i) {
+    for (std::size_t i{0}; i < coretx::auxiliary_count; ++i) {
         const auto mode = values[2 + i];
         if (mode < 0 || mode > static_cast<int>(coretx::InputMode::bluetooth) ||
             (i >= 6 + fw::extra_adc_count && mode != static_cast<int>(setup.modes[i])) ||
@@ -528,7 +528,7 @@ int sim_hardware_apply(const std::uint32_t token, const int length) {
         }
         setup.modes[i] = static_cast<coretx::InputMode>(mode);
     }
-    for (std::size_t i = 0; i < coretx::digital_input_count; ++i) {
+    for (std::size_t i{0}; i < coretx::digital_input_count; ++i) {
         const auto mode = values[2 + coretx::auxiliary_count + i];
         if (mode < 0 || mode > static_cast<int>(coretx::DigitalInputMode::three_position) ||
             ((!fw::features::extended_inputs || i >= fw::board::digital_inputs ||
@@ -634,7 +634,7 @@ void sim_init() {
 }
 int sim_step(int elapsed_ms) {
     if (io.started && !bridge_error) {
-        for (int ms = 0; ms < std::clamp(elapsed_ms, 0, 100); ++ms) {
+        for (int ms{0}; ms < std::clamp(elapsed_ms, 0, 100); ++ms) {
             io.now += 1000;
             (void)app.service(TimestampUs{io.now});
             model_editor.service(app);
@@ -742,7 +742,7 @@ int sim_crsf_receive(int size) {
         return -1;
     }
     if (io.serial_baud && sim_output() == 2) {
-        for (int i = 0; i < size; ++i) {
+        for (int i{0}; i < size; ++i) {
             io.telemetry.push(io.serial[static_cast<std::size_t>(i)], TimestampUs{io.now}, io.crsf);
         }
     }
@@ -789,7 +789,7 @@ void sim_set_switch(int index, int position) {
 int sim_digital_inputs() {
     const auto &diagnostics = app.diagnostics();
     int result{};
-    for (std::size_t i = 0; i < coretx::digital_input_count; ++i) {
+    for (std::size_t i{0}; i < coretx::digital_input_count; ++i) {
         if (diagnostics.digital_enabled(i)) {
             result |= static_cast<int>(diagnostics.input_setup().digital_mode(i)) << (2 * i);
         }

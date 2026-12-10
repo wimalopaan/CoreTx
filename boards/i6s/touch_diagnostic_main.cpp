@@ -64,7 +64,7 @@ struct Registers {
         read_at = now;
         ++reads;
         valid = false;
-        for (std::size_t i = 0; i < values.size(); ++i) {
+        for (std::size_t i{0}; i < values.size(); ++i) {
             const auto value = Touch::read_register(register_indices[i]);
             if (!value) {
                 return;
@@ -161,11 +161,11 @@ void render(const coretx::TimestampUs now, const fw::Key key, const std::uint32_
         framebuffer.unsigned_number(75, 16, Touch::sample().raw_x);
         framebuffer.unsigned_number(127, 16, Touch::sample().raw_y);
     }
-    for (std::size_t i = 0; i < Touch::packet().size(); ++i) {
+    for (std::size_t i{0}; i < Touch::packet().size(); ++i) {
         hex_byte(static_cast<int>(i) * 12, 24, Touch::packet()[i]);
     }
     framebuffer.unsigned_number(127, 24, static_cast<std::uint32_t>(Touch::packet_bytes()));
-    for (std::size_t i = 0; i < register_labels.size(); ++i) {
+    for (std::size_t i{0}; i < register_labels.size(); ++i) {
         const int x = static_cast<int>(i % 4) * 32, y = 32 + static_cast<int>(i / 4) * 8;
         framebuffer.text(x, y, register_labels[i]);
         if (registers.valid) {

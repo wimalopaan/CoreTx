@@ -21,7 +21,7 @@ void check(const bool passed, const char *const expression, const int line) {
 #define CHECK(expression) check(static_cast<bool>(expression), #expression, __LINE__)
 
 constexpr bool same_setup(const coretx::ControlSetup &a, const coretx::ControlSetup &b) {
-    for (std::size_t i = 0; i < coretx::calibration_count; ++i) {
+    for (std::size_t i{0}; i < coretx::calibration_count; ++i) {
         if ((a.calibration[i].minimum != b.calibration[i].minimum) ||
             (a.calibration[i].center != b.calibration[i].center) ||
             (a.calibration[i].maximum != b.calibration[i].maximum) ||
@@ -36,7 +36,7 @@ constexpr bool same_setup(const coretx::ControlSetup &a, const coretx::ControlSe
 constexpr void press(Interface &ui, coretx::Model &model, coretx::RawControls &raw,
                      coretx::ControlSetup &setup, const Key &key, const int times = 1,
                      const bool coarse = false) {
-    for (int i = 0; i < times; ++i) {
+    for (int i{0}; i < times; ++i) {
         ui.handle(key, model, raw, setup, coarse);
     }
 }
@@ -183,10 +183,10 @@ constexpr bool touch_and_cancel() {
     }
     tap(ui, model, raw, setup, 110, 56);
     tap(ui, model, raw, setup, 20, 28); // RANGE.
-    for (int i = 0; i < 4; ++i) {
+    for (int i{0}; i < 4; ++i) {
         tap(ui, model, raw, setup, 48, 56, true);
     }
-    for (int i = 0; i < 8; ++i) {
+    for (int i{0}; i < 8; ++i) {
         tap(ui, model, raw, setup, 80, 56, true);
     }
     tap(ui, model, raw, setup, 110, 56);

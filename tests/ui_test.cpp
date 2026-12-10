@@ -18,7 +18,7 @@ using coretx::ui::PointerKind;
 int failures{};
 
 constexpr bool micro_font_matches_definition() {
-    for (unsigned i = 0; i < 256; ++i) {
+    for (unsigned i{0}; i < 256; ++i) {
         const auto ch = static_cast<char>(i);
         if (coretx::ui::detail::micro_glyph(ch) != coretx::ui::detail::micro_glyph_definition(ch)) {
             return false;
@@ -37,14 +37,14 @@ void check(const bool passed, const char *const description) {
 
 constexpr void press(Interface &ui, coretx::Model &model, coretx::Controls &controls,
                      const Key &key, const int times = 1, const bool coarse = false) {
-    for (int i = 0; i < times; ++i) {
+    for (int i{0}; i < times; ++i) {
         ui.handle(key, model, controls, coarse);
     }
 }
 
 constexpr void go(Interface &ui, coretx::Model &model, coretx::Controls &controls,
                   const Page &page) {
-    for (std::size_t i = 0; (ui.page() != page) && (i < coretx::ui::page_count); ++i) {
+    for (std::size_t i{0}; (ui.page() != page) && (i < coretx::ui::page_count); ++i) {
         ui.handle(Key::next_page, model, controls);
     }
 }
@@ -207,7 +207,7 @@ bool text_matches_pixel_rendering() {
         if (!ink) {
             background.rectangle(1, 1, 126, 62);
         }
-        for (int code = 0; code < 256; ++code) {
+        for (int code{0}; code < 256; ++code) {
             const std::array<char, 2> text{static_cast<char>(code), 'A'};
             for (const auto &position : positions) {
                 auto actual = background;
@@ -219,8 +219,8 @@ bool text_matches_pixel_rendering() {
                         break;
                     }
                     const auto rows = coretx::ui::detail::glyph(ch);
-                    for (int row = 0; row < 9; ++row) {
-                        for (int column = 0; column < 5; ++column) {
+                    for (int row{0}; row < 9; ++row) {
+                        for (int column{0}; column < 5; ++column) {
                             if ((rows[static_cast<std::size_t>(row)] & (1U << (4 - column))) != 0) {
                                 expected.pixel(x + column, position[1] + row, ink);
                             }
@@ -241,10 +241,10 @@ bool compact_text_matches_pixel_rendering() {
     for (const bool ink : {false, true}) {
         Framebuffer background{};
         background.rectangle(0, 0, 128, 64, !ink);
-        for (int code = 0; code < 256; ++code) {
+        for (int code{0}; code < 256; ++code) {
             const std::array<char, 2> text{static_cast<char>(code), 'A'};
             for (const int x : {-3, 0, 7, 125, 127, 128}) {
-                for (int y = -7; y <= 64; ++y) {
+                for (int y{-7}; y <= 64; ++y) {
                     auto actual = background;
                     auto expected = background;
                     actual.small_text(x, y, {text.data(), text.size()}, ink);
@@ -254,8 +254,8 @@ bool compact_text_matches_pixel_rendering() {
                             break;
                         }
                         const auto glyph = coretx::ui::detail::micro_glyph(ch);
-                        for (int col = 0; col < 3; ++col) {
-                            for (int row = 0; row < 6; ++row) {
+                        for (int col{0}; col < 3; ++col) {
+                            for (int row{0}; row < 6; ++row) {
                                 if ((glyph[static_cast<std::size_t>(col)] & (1U << row)) != 0) {
                                     expected.pixel(column + col, y + row, ink);
                                 }
@@ -275,8 +275,8 @@ bool compact_text_matches_pixel_rendering() {
 
 bool rectangles_match_pixel_rendering() {
     Framebuffer background{};
-    for (int y = 0; y < Framebuffer::height; ++y) {
-        for (int x = 0; x < Framebuffer::width; ++x) {
+    for (int y{0}; y < Framebuffer::height; ++y) {
+        for (int x{0}; x < Framebuffer::width; ++x) {
             background.pixel(x, y, ((x + y) % 3) == 0);
         }
     }
@@ -288,8 +288,8 @@ bool rectangles_match_pixel_rendering() {
                         auto actual = background;
                         auto expected = background;
                         actual.rectangle(x, y, w, h, ink);
-                        for (int row = std::max(y, 0); row < std::min(y + h, 64); ++row) {
-                            for (int column = std::max(x, 0); column < std::min(x + w, 128);
+                        for (int row{std::max(y, 0)}; row < std::min(y + h, 64); ++row) {
+                            for (int column{std::max(x, 0)}; column < std::min(x + w, 128);
                                  ++column) {
                                 expected.pixel(column, row, ink);
                             }
@@ -323,11 +323,11 @@ bool clipped_frames_match_full_rendering() {
     Framebuffer full{}, staged{};
     draw(full);
     staged.rectangle(0, 0, 128, 64);
-    for (std::uint8_t page = 0; page < 8; ++page) {
+    for (std::uint8_t page{0}; page < 8; ++page) {
         const auto previous = staged;
         staged.clip_page(page);
         draw(staged);
-        for (std::size_t i = 0; i < staged.bytes().size(); ++i) {
+        for (std::size_t i{0}; i < staged.bytes().size(); ++i) {
             const auto expected = (i / 128) == page ? full.bytes()[i] : previous.bytes()[i];
             if (staged.bytes()[i] != expected) {
                 return false;
@@ -559,7 +559,7 @@ void touch_scrolling() {
     auto state = coretx::ui::simulator_controls();
     Interface ui{};
     go(ui, model, state, Page::outputs);
-    for (int i = 0; i < 10; ++i) {
+    for (int i{0}; i < 10; ++i) {
         swipe(ui, model, state, 44, 20);
     }
     tap(ui, model, state, 110, 44);
@@ -572,7 +572,7 @@ void touch_scrolling() {
     edit(ui, model, state, Key::right);
     check(model.outputs[14].minimum_permille.value() == -990,
           "keyboard navigation after touch scrolling");
-    for (int i = 0; i < 10; ++i) {
+    for (int i{0}; i < 10; ++i) {
         swipe(ui, model, state, 20, 44);
     }
     tap(ui, model, state, 110, 20);
@@ -637,8 +637,8 @@ void touch_cancellation() {
 
 bool same_region(const Framebuffer &a, const Framebuffer &b, const int x, const int y, const int w,
                  const int h) {
-    for (int row = y; row < (y + h); ++row) {
-        for (int column = x; column < (x + w); ++column) {
+    for (int row{y}; row < (y + h); ++row) {
+        for (int column{x}; column < (x + w); ++column) {
             if (a.pixel_at(column, row) != b.pixel_at(column, row)) {
                 return false;
             }
@@ -702,7 +702,7 @@ void line_lifecycle(coretx::Model &model, coretx::FixedVector<Line, Capacity> &l
     press(ui, model, state, Key::right);
     press(ui, model, state, Key::enter);
     check((lines.size() == 1) && (ui.dialog() == Dialog::none), "confirmed deletion");
-    for (std::size_t i = 1; i < Capacity; ++i) {
+    for (std::size_t i{1}; i < Capacity; ++i) {
         action(ui, model, state, LineAction::duplicate);
     }
     action(ui, model, state, LineAction::add);
@@ -711,7 +711,7 @@ void line_lifecycle(coretx::Model &model, coretx::FixedVector<Line, Capacity> &l
     action(ui, model, state, LineAction::duplicate);
     check((lines.size() == Capacity) && shows_notice(ui, model, state, "LIST FULL"),
           "duplicating beyond capacity does not overwrite lines");
-    for (std::size_t i = 0; i < Capacity; ++i) {
+    for (std::size_t i{0}; i < Capacity; ++i) {
         action(ui, model, state, LineAction::erase);
         press(ui, model, state, Key::right);
         press(ui, model, state, Key::enter);
@@ -788,7 +788,7 @@ void target_edits(coretx::Model &model, coretx::FixedVector<Line, Capacity> &lin
     lines.template resize<4>();
     constexpr std::array<std::uint8_t, 4> destinations{0, 0, 1, 3};
     constexpr std::array<std::int16_t, 4> weights{11, 12, 21, 31};
-    for (std::size_t i = 0; i < 4; ++i) {
+    for (std::size_t i{0}; i < 4; ++i) {
         lines[i].destination = destinations[i];
         check(lines[i].weight_percent.try_set(weights[i]), "set valid target-edit weight");
     }
@@ -797,7 +797,7 @@ void target_edits(coretx::Model &model, coretx::FixedVector<Line, Capacity> &lin
     go(ui, model, state, page);
     press(ui, model, state, Key::right, page == Page::inputs ? 7 : 6);
     press(ui, model, state, Key::enter);
-    for (int i = 0; i < 3; ++i) {
+    for (int i{0}; i < 3; ++i) {
         press(ui, model, state, Key::right);
         check((lines[0].destination == 0) && static_cast<bool>(coretx::validate(model)),
               "pending target is not published as unsorted model");
@@ -934,7 +934,7 @@ void line_activity_markers() {
                 const auto evaluation = coretx::evaluate(model, controls);
                 Framebuffer display{};
                 ui.render(model, controls, evaluation, display);
-                for (std::size_t row = 0; row < 2; ++row) {
+                for (std::size_t row{0}; row < 2; ++row) {
                     const int y = 17 + static_cast<int>(row) * 10;
                     const bool ink = static_cast<int>(row) != selected;
                     const bool active = row == 0 ? position == coretx::SwitchPosition::down
@@ -958,11 +958,11 @@ void rendering() {
     auto state = coretx::ui::simulator_controls();
     Interface ui{};
     Framebuffer display{};
-    for (std::size_t page = 0; page < coretx::ui::page_count; ++page) {
+    for (std::size_t page{0}; page < coretx::ui::page_count; ++page) {
         const int fields =
             ui.page() == Page::controls ? 1 : coretx::ui::detail::field_count(ui.page());
-        for (int field = 0; field < fields; ++field) {
-            for (int row = 0; row < 25; ++row) {
+        for (int field{0}; field < fields; ++field) {
+            for (int row{0}; row < 25; ++row) {
                 ui.render(model, state, coretx::evaluate(model, state), display);
                 press(ui, model, state, Key::down);
             }
@@ -978,7 +978,7 @@ void rendering() {
     model.inputs[0].source.index = 255;
     const auto invalid = coretx::evaluate(model, state);
     check(!invalid, "invalid source detected");
-    for (std::size_t page = 0; page < coretx::ui::page_count; ++page) {
+    for (std::size_t page{0}; page < coretx::ui::page_count; ++page) {
         ui.render(model, state, invalid, display);
         Framebuffer expected{};
         expected.text(1, 18, "CALCULATION ERROR");
@@ -1107,7 +1107,7 @@ void tank_mixer() {
     edit(ui, model, controls, Key::right);
     ui.open(Page::mixes);
     press(ui, model, controls, Key::down, 8);
-    for (int field = 0; field < coretx::ui::detail::field_count(Page::mixes); ++field) {
+    for (int field{0}; field < coretx::ui::detail::field_count(Page::mixes); ++field) {
         press(ui, model, controls, Key::enter);
         check(!ui.editing() && ui.notice(), "all managed mix fields are read-only");
         press(ui, model, controls, Key::right);

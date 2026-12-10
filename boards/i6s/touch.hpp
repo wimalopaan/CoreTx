@@ -103,7 +103,7 @@ class TouchState : TouchRegisters<Assignment> {
     [[nodiscard]] constexpr TouchEvent service(const TimestampUs now) noexcept {
         const auto started = Io::now_us();
         // Drain a 400 kHz report without unbounded flight-loop latency.
-        for (unsigned step = 0; step < 512; ++step) {
+        for (unsigned step{0}; step < 512; ++step) {
             const auto elapsed = Io::now_us() - started;
             if ((step != 0) && (elapsed >= 300_us)) {
                 break;

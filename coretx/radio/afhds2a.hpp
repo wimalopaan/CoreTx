@@ -125,7 +125,7 @@ struct RxId {
 [[nodiscard]] constexpr bool make_hops(const TxId id, Hops &hops) noexcept {
     std::uint32_t random = id.value;
     std::size_t index{};
-    for (unsigned attempt = 0; (index < hops.size()) && (attempt < hopping::generation_limit);
+    for (unsigned attempt{0}; (index < hops.size()) && (attempt < hopping::generation_limit);
          ++attempt) {
         const auto band =
             (((index << 1) | ((index >> 1) & 1U)) + (id.value >> hopping::tx_id_band_shift)) %
@@ -135,7 +135,7 @@ struct RxId {
             static_cast<std::uint8_t>(band * hopping::channels_per_band + hopping::first_channel +
                                       ((random >> index) % hopping::channels_per_band));
         bool separated = true;
-        for (std::size_t i = 0; i < index; ++i) {
+        for (std::size_t i{0}; i < index; ++i) {
             const auto distance = candidate > hops[i] ? candidate - hops[i] : hops[i] - candidate;
             if (distance < hopping::minimum_separation) {
                 separated = false;
@@ -149,14 +149,14 @@ struct RxId {
 }
 
 constexpr void put_id(Packet &packet, const std::size_t offset, const std::uint32_t id) noexcept {
-    for (std::size_t i = 0; i < sizeof(id); ++i) {
+    for (std::size_t i{0}; i < sizeof(id); ++i) {
         packet[offset + i] = static_cast<std::uint8_t>(id >> (8 * i));
     }
 }
 [[nodiscard]] constexpr std::uint32_t read_id(const Received &packet,
                                               const std::size_t offset) noexcept {
     std::uint32_t id{};
-    for (std::size_t i = 0; i < sizeof(id); ++i) {
+    for (std::size_t i{0}; i < sizeof(id); ++i) {
         id |= std::uint32_t{packet[offset + i]} << (8 * i);
     }
     return id;
@@ -191,7 +191,7 @@ sticks(const TxId tx, const RxId rx, const Channels &channels, const std::uint8_
        const ChannelMode mode = ChannelMode::standard14,
        const std::uint8_t rx_error_percent = maximum_rx_error_percent) noexcept {
     auto packet = header(sticks_type, tx, rx);
-    for (std::size_t i = 0; i < control_channels(mode); ++i) {
+    for (std::size_t i{0}; i < control_channels(mode); ++i) {
         const auto value = i < channels.size()
                                ? std::clamp<std::int32_t>(center_us + std::int32_t{channels[i]} /
                                                                           normalized_units_per_us,
@@ -212,7 +212,7 @@ sticks(const TxId tx, const RxId rx, const Channels &channels, const std::uint8_
 [[nodiscard]] constexpr Packet failsafe(const TxId tx, const RxId rx,
                                         const ChannelMode mode = ChannelMode::standard14) noexcept {
     auto packet = header(failsafe_type, tx, rx);
-    for (std::size_t i = 0; i < control_channels(mode); ++i) {
+    for (std::size_t i{0}; i < control_channels(mode); ++i) {
         put_channel(packet, i, center_us);
     }
     return packet;
@@ -386,7 +386,7 @@ class Session {
         if ((packet[offset::type] == settings_type) &&
             (packet[offset::request] != settings_request) &&
             (packet[offset::request] != failsafe_request)) {
-            for (std::size_t i = offset::payload; (i + telemetry_sensor_bytes) <= packet.size();
+            for (std::size_t i{offset::payload}; (i + telemetry_sensor_bytes) <= packet.size();
                  i += telemetry_sensor_bytes) {
                 if (packet[i] == unused_byte) {
                     break;

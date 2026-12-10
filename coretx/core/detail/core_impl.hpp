@@ -188,7 +188,7 @@ constexpr std::uint8_t dependencies(const LogicalSwitch &line) noexcept {
 }
 
 constexpr Status validate_logical(const Model &model) noexcept {
-    for (std::size_t i = 0; i < logical_switch_count; ++i) {
+    for (std::size_t i{0}; i < logical_switch_count; ++i) {
         const auto &line = model.logical_switches[i];
         const auto operands =
             boolean_function(line.function) ? condition_count : analog_count + switch_count;
@@ -209,8 +209,8 @@ constexpr Status validate_logical(const Model &model) noexcept {
         }
     }
     std::uint8_t resolved{};
-    for (std::size_t pass = 0; pass < logical_switch_count; ++pass) {
-        for (std::size_t i = 0; i < logical_switch_count; ++i) {
+    for (std::size_t pass{0}; pass < logical_switch_count; ++pass) {
+        for (std::size_t i{0}; i < logical_switch_count; ++i) {
             if ((dependencies(model.logical_switches[i]) & ~resolved) == 0) {
                 resolved |= static_cast<std::uint8_t>(1U << i);
             }
@@ -221,8 +221,8 @@ constexpr Status validate_logical(const Model &model) noexcept {
     }
     // MultiSwitch states feed back one cycle late; button conditions must not depend on them.
     std::uint8_t multiswitch_dependent{};
-    for (std::size_t pass = 0; pass < logical_switch_count; ++pass) {
-        for (std::size_t i = 0; i < logical_switch_count; ++i) {
+    for (std::size_t pass{0}; pass < logical_switch_count; ++pass) {
+        for (std::size_t i{0}; i < logical_switch_count; ++i) {
             const auto &line = model.logical_switches[i];
             if (boolean_function(line.function) &&
                 (multiswitch_index(line.a) || multiswitch_index(line.b) ||
@@ -231,8 +231,8 @@ constexpr Status validate_logical(const Model &model) noexcept {
             }
         }
     }
-    for (std::size_t page = 0; page < model.multiswitch.size(); ++page) {
-        for (std::size_t button = 0; button < multiswitch_function_count; ++button) {
+    for (std::size_t page{0}; page < model.multiswitch.size(); ++page) {
+        for (std::size_t button{0}; button < multiswitch_function_count; ++button) {
             const auto condition = model.multiswitch[page].controls[button].condition();
             if (condition.enabled() && logical_index(condition.index()) &&
                 ((multiswitch_dependent & (1U << (condition.index() - switch_count))) != 0)) {
@@ -246,7 +246,7 @@ constexpr Status validate_logical(const Model &model) noexcept {
             return {ErrorCode::dashboard_settings, Stage::model, channel};
         }
     }
-    for (std::size_t i = 0; i < model.multiswitch.size(); ++i) {
+    for (std::size_t i{0}; i < model.multiswitch.size(); ++i) {
         const auto &page = model.multiswitch[i];
         if ((page.address < -1) || (page.address > 255) ||
             (page.layout > MultiSwitchLayout::rows1_columns2)) {
@@ -267,8 +267,8 @@ constexpr LogicalFrame evaluate_logical(const Model &model, const Controls &cont
                                         LogicalState &state) noexcept {
     LogicalFrame result{};
     std::uint8_t resolved{};
-    for (std::size_t pass = 0; pass < logical_switch_count; ++pass) {
-        for (std::size_t i = 0; i < logical_switch_count; ++i) {
+    for (std::size_t pass{0}; pass < logical_switch_count; ++pass) {
+        for (std::size_t i{0}; i < logical_switch_count; ++i) {
             const auto bit = static_cast<std::uint8_t>(1U << i);
             const auto &line = model.logical_switches[i];
             if (((resolved & bit) != 0) || ((dependencies(line) & ~resolved) != 0)) {
@@ -522,7 +522,7 @@ constexpr std::int32_t evaluate_curve(const Curve &curve, const std::int32_t inp
     }
     std::int32_t left_x = -resolution;
     auto left_y = units(curve.y.front());
-    for (std::size_t i = 0; i < curve.y.size() - 1; ++i) {
+    for (std::size_t i{0}; i < curve.y.size() - 1; ++i) {
         const auto right_x = i < curve.x.size() ? units(curve.x[i]) : resolution;
         const auto right_y = units(curve.y[i + 1]);
         if (input <= right_x) {
@@ -545,7 +545,7 @@ constexpr Status validate(const Model &model) noexcept {
     if (const auto status = detail::validate_logical(model); !status) {
         return status;
     }
-    for (std::size_t i = 0; i < model.curves.size(); ++i) {
+    for (std::size_t i{0}; i < model.curves.size(); ++i) {
         const auto &curve = model.curves[i];
         if ((curve.x.front() <= -100) || (curve.x.back() >= 100) || (curve.x[0] >= curve.x[1]) ||
             (curve.x[1] >= curve.x[2])) {
@@ -565,9 +565,9 @@ constexpr Status validate(const Model &model) noexcept {
     };
     std::array<std::uint16_t, multiswitch_page_count * multiswitch_function_count> destinations{};
     std::size_t destination_count{};
-    for (std::size_t page_index = 0; page_index < model.multiswitch.size(); ++page_index) {
+    for (std::size_t page_index{0}; page_index < model.multiswitch.size(); ++page_index) {
         const auto &page = model.multiswitch[page_index];
-        for (std::size_t i = 0; i < page.controls.size(); ++i) {
+        for (std::size_t i{0}; i < page.controls.size(); ++i) {
             const auto &control = page.controls[i];
             // Button conditions cannot reference MultiSwitch states.
             if (((control.flags() & ~multiswitch_control::valid_mask) != 0) ||
@@ -583,7 +583,7 @@ constexpr Status validate(const Model &model) noexcept {
                 (static_cast<unsigned>(control.target_address(page.address))
                  << multiswitch_control::output_bits) |
                 control.output());
-            for (std::size_t previous = 0; previous < destination_count; ++previous) {
+            for (std::size_t previous{0}; previous < destination_count; ++previous) {
                 if (destinations[previous] == destination) {
                     return {ErrorCode::multiswitch_duplicate, Stage::model,
                             page_index * multiswitch_function_count + i};
@@ -592,7 +592,7 @@ constexpr Status validate(const Model &model) noexcept {
             destinations[destination_count++] = destination;
         }
     }
-    for (std::size_t i = 0; i < model.inputs.size(); ++i) {
+    for (std::size_t i{0}; i < model.inputs.size(); ++i) {
         const auto &line = model.inputs[i];
         if (line.destination >= input_count) {
             return {ErrorCode::destination, Stage::inputs, i};
@@ -620,7 +620,7 @@ constexpr Status validate(const Model &model) noexcept {
             return {ErrorCode::tank_unavailable, Stage::model, 0};
         }
     }
-    for (std::size_t i = 0; i < model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < model.mixes.size(); ++i) {
         const auto &line = model.mixes[i];
         if constexpr (firmware::features::tankmix) {
             if (line.role > MixRole::tank_third) {
@@ -680,7 +680,7 @@ constexpr Status validate(const Model &model) noexcept {
             return {ErrorCode::tank_settings, Stage::model, 0};
         }
     }
-    for (std::size_t i = 0; i < channel_count; ++i) {
+    for (std::size_t i{0}; i < channel_count; ++i) {
         const auto &output = model.outputs[i];
         if (output.minimum_permille > output.maximum_permille) {
             return {ErrorCode::output_settings, Stage::outputs, i};
@@ -699,7 +699,7 @@ constexpr Status configure_tank(Model &model, const TankMixer &settings) noexcep
     }
     bool initialize_curve{};
     if (tank.third_motor && (tank.third_curve == 0)) {
-        for (std::size_t i = 0; i < curve_count; ++i) {
+        for (std::size_t i{0}; i < curve_count; ++i) {
             if (model.curves[i] != Curve{}) {
                 continue;
             }
@@ -727,7 +727,7 @@ constexpr Status configure_tank(Model &model, const TankMixer &settings) noexcep
         return status;
     }
     std::size_t manual_count{};
-    for (std::size_t i = 0; i < model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < model.mixes.size(); ++i) {
         const auto &line = model.mixes[i];
         if (line.role != MixRole::manual) {
             continue;
@@ -740,13 +740,13 @@ constexpr Status configure_tank(Model &model, const TankMixer &settings) noexcep
     if (manual_count + (tank.enabled ? (tank.third_motor ? 7U : 6U) : 0U) > max_mix_lines) {
         return {ErrorCode::capacity, Stage::mixes, manual_count};
     }
-    for (auto i = model.mixes.size(); i > 0; --i) {
+    for (auto i{model.mixes.size()}; i > 0; --i) {
         if (model.mixes[i - 1].role != MixRole::manual) {
             (void)model.mixes.try_erase(i - 1);
         }
     }
     // Preflight above guarantees all insertions succeed; no model-sized stack copy is needed.
-    for (std::size_t channel = 0; channel < channel_count; ++channel) {
+    for (std::size_t channel{0}; channel < channel_count; ++channel) {
         if (tank.enabled && detail::tank_channel(tank, channel)) {
             std::size_t index{};
             while ((index < model.mixes.size()) && (model.mixes[index].destination < channel))
@@ -786,12 +786,12 @@ constexpr Evaluation evaluate(const Model &model, const Controls &controls,
     if (const auto status = validate(model); !status) {
         return {status, {}};
     }
-    for (std::size_t i = 0; i < analog_count; ++i) {
+    for (std::size_t i{0}; i < analog_count; ++i) {
         if (!detail::in_range(controls.analogs[i], -resolution, resolution)) {
             return {{ErrorCode::control_value, Stage::controls, i}, {}};
         }
     }
-    for (std::size_t i = 0; i < switch_count; ++i) {
+    for (std::size_t i{0}; i < switch_count; ++i) {
         if (!valid_switch_position(controls.switches[i])) {
             return {{ErrorCode::control_value, Stage::controls, analog_count + i}, {}};
         }
@@ -804,7 +804,7 @@ constexpr Evaluation evaluate(const Model &model, const Controls &controls,
     origins.fill(-1);
     FixedBitset<input_count> reversed{};
     FixedBitset<input_count> selected{};
-    for (std::size_t i = 0; i < model.inputs.size(); ++i) {
+    for (std::size_t i{0}; i < model.inputs.size(); ++i) {
         const auto &line = model.inputs[i];
         const auto destination = line.destination;
         if (selected[destination] || !detail::matches(line.condition, controls, frame.logical)) {
@@ -833,7 +833,7 @@ constexpr Evaluation evaluate(const Model &model, const Controls &controls,
         frame.active_input_lines.set(i);
     }
     detail::update_tank_direction(model.tank, frame, next);
-    for (std::size_t i = 0; i < model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < model.mixes.size(); ++i) {
         const auto &line = model.mixes[i];
         if constexpr (firmware::features::tankmix) {
             if (!tank_mix_active(line.role, frame)) {
@@ -859,7 +859,7 @@ constexpr Evaluation evaluate(const Model &model, const Controls &controls,
         }
         frame.active_mix_lines.set(i);
     }
-    for (std::size_t i = 0; i < channel_count; ++i) {
+    for (std::size_t i{0}; i < channel_count; ++i) {
         frame.channels[i] = detail::apply_output(frame.mixes[i], model.outputs[i]);
     }
     state = next;

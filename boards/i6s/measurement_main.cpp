@@ -115,7 +115,7 @@ extern "C" [[noreturn]] int main() noexcept {
             coretx_error_code = result.status.code;
             halt();
         }
-        for (std::size_t i = 0; i < coretx::channel_count; ++i) {
+        for (std::size_t i{0}; i < coretx::channel_count; ++i) {
             coretx_channels[i] = result.frame.channels[i];
         }
         coretx_frame_count = coretx_frame_count + 1U;

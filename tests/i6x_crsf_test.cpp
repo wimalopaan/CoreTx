@@ -54,7 +54,7 @@ struct Registers {
 
     constexpr std::uint8_t read8(const std::uint8_t *const address) {
         if (++receive_reads == inject_after_read) {
-            for (std::size_t i = 0; i < inject_bytes; ++i) {
+            for (std::size_t i{0}; i < inject_bytes; ++i) {
                 feed(0x55);
             }
             clock += copy_delay;
@@ -91,7 +91,7 @@ struct Registers {
     }
 
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
-        for (std::size_t i = 0; i < count; ++i) {
+        for (std::size_t i{0}; i < count; ++i) {
             if (cells[i].address == address) {
                 return cells[i].value;
             }
@@ -259,7 +259,7 @@ constexpr bool telemetry_resynchronization() {
     full[0] = 0xEA;
     full[1] = 62;
     full[2] = 0x02;
-    for (std::size_t i = 0; i < link_frame.size(); ++i) {
+    for (std::size_t i{0}; i < link_frame.size(); ++i) {
         full[10 + i] = link_frame[i];
     }
     full.back() = coretx::crsf::crc8(std::span{full}.subspan(2, 61));
@@ -300,7 +300,7 @@ bool dma_reception() {
         (Driver::telemetry().frames() != 1)) {
         return false;
     }
-    for (std::uint32_t i = 0; i < 236; ++i) {
+    for (std::uint32_t i{0}; i < 236; ++i) {
         io.feed(0x55);
         if ((i % 60U) == 59U) {
             (void)Driver::service(coretx::TimestampUs{3U + i}, channels, false,
@@ -313,7 +313,7 @@ bool dma_reception() {
     if ((Driver::telemetry().frames() != 2) || (Driver::receive_overruns() != 0)) {
         return false;
     }
-    for (unsigned i = 0; i < 100; ++i) {
+    for (unsigned i{0}; i < 100; ++i) {
         io.feed(0x55);
     }
     const auto reads = io.receive_reads;
@@ -339,22 +339,22 @@ bool dma_receive_recovery() {
     using Driver = hw::Crsf<Test::Io, coretx::firmware::Hardware, coretx::firmware::CrsfClient>;
 
     coretx::crsf::Channels channels{};
-    for (unsigned kind = 0; kind < 7; ++kind) {
+    for (unsigned kind{0}; kind < 7; ++kind) {
         Test::reset_registers();
         auto &io = Test::registers;
 
         Driver::initialize(coretx::TimestampUs{0});
         (void)Driver::service(coretx::TimestampUs{0}, channels, false, coretx::TimestampUs{0});
         if (kind == 0) {
-            for (std::size_t i = 0; i < Limits::receive_buffer_size; ++i) {
+            for (std::size_t i{0}; i < Limits::receive_buffer_size; ++i) {
                 io.feed(0x55);
             }
         } else if (kind == 1) {
-            for (unsigned i = 0; i < 160; ++i) {
+            for (unsigned i{0}; i < 160; ++i) {
                 io.feed(0x55);
             }
             (void)Driver::service(coretx::TimestampUs{1}, channels, false, coretx::TimestampUs{0});
-            for (unsigned i = 0; i < 200; ++i) {
+            for (unsigned i{0}; i < 200; ++i) {
                 io.feed(0x55);
             }
         } else {
@@ -387,7 +387,7 @@ bool dma_receive_recovery() {
             return false;
         }
     }
-    for (unsigned kind = 0; kind < 3; ++kind) {
+    for (unsigned kind{0}; kind < 3; ++kind) {
         Test::reset_registers();
         auto &io = Test::registers;
 
@@ -418,7 +418,7 @@ constexpr bool protocol_frames() {
         return false;
     }
     coretx::crsf::Channels channels{};
-    for (std::size_t i = 0; i < channels.size(); ++i) {
+    for (std::size_t i{0}; i < channels.size(); ++i) {
         channels[i] = static_cast<std::int16_t>(-1024 + static_cast<int>(i) * 128);
     }
     // Independent bit-by-bit packing; payload also matches the EdgeTX reference vector.
@@ -430,12 +430,12 @@ constexpr bool protocol_frames() {
     }
     constexpr std::array<std::int16_t, 8> inputs{-32768, -1536, -1024, -1, 0, 1, 1024, 32767};
     constexpr std::array<std::uint16_t, 8> values{0, 0, 173, 992, 992, 992, 1811, 1984};
-    for (std::size_t test = 0; test < inputs.size(); ++test) {
+    for (std::size_t test{0}; test < inputs.size(); ++test) {
         channels.fill(inputs[test]);
         const auto frame = coretx::crsf::encode(channels);
-        for (std::size_t channel = 0; channel < channels.size(); ++channel) {
+        for (std::size_t channel{0}; channel < channels.size(); ++channel) {
             std::uint32_t decoded{};
-            for (std::size_t bit = 0; bit < 11; ++bit) {
+            for (std::size_t bit{0}; bit < 11; ++bit) {
                 const auto position = channel * 11U + bit;
                 decoded |= ((std::uint32_t{frame[3 + position / 8]} >> (position % 8)) & 1U) << bit;
             }
@@ -504,7 +504,7 @@ bool wiring_and_baudrates() {
     constexpr std::array<std::uint32_t, 8> brr{417, 120, 115, 114, 52, 26, 0x15, 0x11};
     constexpr std::array<std::uint32_t, 8> periods{16'000, 4'000, 4'000, 4'000,
                                                    2'000,  2'000, 2'000, 2'000};
-    for (std::size_t step = 0; step < hw::crsf_baudrates.size(); ++step) {
+    for (std::size_t step{0}; step < hw::crsf_baudrates.size(); ++step) {
         const auto index = (step + 1U) % hw::crsf_baudrates.size();
         const auto baud = hw::crsf_baudrates[index].rate;
         const auto now = 100U + static_cast<std::uint32_t>(step) * 20'000U;
@@ -582,7 +582,7 @@ bool cooperative_transmission() {
         !Driver::busy() || (Driver::frames() != 0) || (io.transfers != 1)) {
         return false;
     }
-    for (std::size_t i = 0; i < expected.size(); ++i) {
+    for (std::size_t i{0}; i < expected.size(); ++i) {
         if (io.transmit[i] != expected[i]) {
             return false;
         }
@@ -637,7 +637,7 @@ bool configuration_arbitration() {
     Test::reset_registers();
     auto &io = Test::registers;
     coretx::crsf::Channels channels{};
-    for (std::size_t i = 0; i < channels.size(); ++i) {
+    for (std::size_t i{0}; i < channels.size(); ++i) {
         channels[i] = static_cast<std::int16_t>(-1024 + static_cast<int>(i) * 128);
     }
     Driver::initialize(coretx::TimestampUs{0});
@@ -710,7 +710,7 @@ bool multiswitch_arbitration() {
     coretx::multiswitch::Pages pages{};
     pages.configure(model);
     coretx::crsf::Channels channels{};
-    for (std::size_t i = 0; i < channels.size(); ++i) {
+    for (std::size_t i{0}; i < channels.size(); ++i) {
         channels[i] = static_cast<std::int16_t>(-1024 + static_cast<int>(i) * 128);
     }
     const auto service = [&](const std::uint32_t now, const bool valid = true) {
@@ -992,7 +992,7 @@ bool pipeline_gating() {
         return false;
     }
     const auto expected = coretx::crsf::encode(diagnostics.evaluation().frame.channels);
-    for (std::size_t i = 0; i < expected.size(); ++i) {
+    for (std::size_t i{0}; i < expected.size(); ++i) {
         if (io.transmit[i] != expected[i]) {
             return false;
         }
@@ -1033,8 +1033,8 @@ constexpr bool crsf_rendering() {
     expected.text(0, 45, coretx::ui::tr::rx_errors);
     expected.number(127, 45, 4);
     expected.small_text(0, 58, coretx::ui::tr::tx_channels);
-    for (int y = 45; y < 64; ++y) {
-        for (int x = 0; x < 128; ++x) {
+    for (int y{45}; y < 64; ++y) {
+        for (int x{0}; x < 128; ++x) {
             if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
             }
@@ -1077,8 +1077,8 @@ bool consecutive_maximum_frames() {
         coretx::crsf::Channels channels{};
         Driver::initialize(coretx::TimestampUs{});
         (void)Driver::service(coretx::TimestampUs{}, channels, false, coretx::TimestampUs{});
-        for (unsigned i = 0; i < (offset / 64); ++i) {
-            for (unsigned j = 0; j < 64; ++j) {
+        for (unsigned i{0}; i < (offset / 64); ++i) {
+            for (unsigned j{0}; j < 64; ++j) {
                 io.feed(0x55);
             }
             (void)Driver::service(coretx::TimestampUs{i + 1}, channels, false,

@@ -35,7 +35,7 @@ using ChannelsFrame = std::array<std::uint8_t, CRSF_RC_CHANNELS_PAYLOAD_SIZE + C
 [[nodiscard]] constexpr std::uint8_t crc8_byte(const std::uint8_t previous,
                                                const std::uint8_t byte) noexcept {
     std::uint32_t crc = previous ^ byte;
-    for (unsigned bit = 0; bit < byte_bits; ++bit) {
+    for (unsigned bit{0}; bit < byte_bits; ++bit) {
         crc = ((crc << 1) ^ ((crc & crc_top_bit) != 0 ? CRSF_CRC_POLY : 0U)) & byte_mask;
     }
     return static_cast<std::uint8_t>(crc);
@@ -199,7 +199,7 @@ class Telemetry {
                 return;
             }
             std::uint8_t crc{};
-            for (std::size_t i = CRSF_TELEMETRY_TYPE_INDEX; i < (total - CRSF_FRAME_CRC_SIZE);
+            for (std::size_t i{CRSF_TELEMETRY_TYPE_INDEX}; i < (total - CRSF_FRAME_CRC_SIZE);
                  ++i) {
                 crc = crc8_byte(crc, at(i));
             }
@@ -244,7 +244,7 @@ class Telemetry {
                     (at(2) == CRSF_FRAMETYPE_PARAMETER_SETTINGS_ENTRY) ||
                     (at(2) == CRSF_FRAMETYPE_PARAMETER_WRITE)) {
                     std::array<std::uint8_t, CRSF_MAX_PACKET_LEN> frame{};
-                    for (std::size_t i = 0; i < total; ++i) {
+                    for (std::size_t i{0}; i < total; ++i) {
                         frame[i] = at(i);
                     }
                     receiver.on_frame(std::span{frame}.first(total), now);

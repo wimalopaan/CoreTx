@@ -171,7 +171,7 @@ template <typename Archive> class PackedFields {
     constexpr PackedFields(Archive &archive, const std::size_t bytes) noexcept
         : archive_(archive), start_(archive.position), bytes_(bytes) {
         if constexpr (std::is_same_v<Archive, Reader>) {
-            for (std::size_t i = 0; i < bytes_; ++i) {
+            for (std::size_t i{0}; i < bytes_; ++i) {
                 word_ |= std::uint64_t{archive_.byte()} << (i * packed_model::byte_bits);
             }
         }
@@ -208,7 +208,7 @@ template <typename Archive> class PackedFields {
                 archive_.reject(start_);
             }
         } else {
-            for (std::size_t i = 0; i < bytes_; ++i) {
+            for (std::size_t i{0}; i < bytes_; ++i) {
                 archive_.field(static_cast<std::uint8_t>(word_ >> (i * packed_model::byte_bits)));
             }
         }
@@ -460,9 +460,9 @@ constexpr bool transfer_multiswitch(Archive &archive, Snapshot &model,
         archive.field(address);
         archive.field(page.momentary);
         if (packed_labels) {
-            for (std::size_t group = 0; group < 6; ++group) {
+            for (std::size_t group{0}; group < 6; ++group) {
                 PackedFields fields{archive, 7};
-                for (std::size_t i = 0; i < 8; ++i) {
+                for (std::size_t i{0}; i < 8; ++i) {
                     const auto index = group * 8 + i;
                     fields.field(7, page.labels[index / 6][index % 6]);
                 }
@@ -697,9 +697,9 @@ constexpr bool transfer_tank(Archive &archive, Snapshot &model, const bool enabl
         model.tank.third_channel = TankMixer{}.third_channel;
         model.tank.third_curve = 0;
     }
-    for (std::size_t group = 0; group < model.mixes.size(); group += 4) {
+    for (std::size_t group{0}; group < model.mixes.size(); group += 4) {
         PackedFields roles{archive, 1};
-        for (auto i = group; (i < group + 4) && (i < model.mixes.size()); ++i) {
+        for (auto i{group}; (i < group + 4) && (i < model.mixes.size()); ++i) {
             // The reserved third channel identifies its drive role without another role bit.
             auto role = model.mixes[i].role == MixRole::tank_third ? MixRole::tank_drive
                                                                    : model.mixes[i].role;
@@ -750,7 +750,7 @@ constexpr bool transfer(Archive &archive, Snapshot &state, const bool sound_opti
 [[nodiscard]] constexpr std::uint32_t crc_byte(std::uint32_t crc,
                                                const std::uint8_t byte) noexcept {
     crc ^= byte;
-    for (unsigned bit = 0; bit < 8; ++bit) {
+    for (unsigned bit{0}; bit < 8; ++bit) {
         crc = (crc >> 1) ^ ((crc & 1U) != 0 ? 0xEDB88320U : 0U);
     }
     return crc;
@@ -759,7 +759,7 @@ constexpr bool transfer(Archive &archive, Snapshot &state, const bool sound_opti
 [[nodiscard]] constexpr std::uint32_t
 record_crc(const std::span<const std::uint8_t> &record) noexcept {
     std::uint32_t crc = 0xFFFFFFFFU;
-    for (std::size_t i = 0; i < record.size(); ++i) {
+    for (std::size_t i{0}; i < record.size(); ++i) {
         if ((i < checksum_offset) || (i >= (checksum_offset + 4))) {
             crc = crc_byte(crc, record[i]);
         }

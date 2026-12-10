@@ -85,14 +85,14 @@ void render(const char *error, const bool ready) noexcept {
         display.unsigned_number(127, 12, fw::converter_target);
         display.text(0, 20, "Source:");
         int x = 28, y = 20;
-        for (unsigned version = coretx::storage::oldest_format_version;
+        for (unsigned version{coretx::storage::oldest_format_version};
              version <= fw::converter_target; ++version) {
             if ((version >= sizeof(converter.versions()) * 8) ||
                 ((converter.versions() & (1U << version)) == 0)) {
                 continue;
             }
             int width = 4;
-            for (auto number = version; number >= 10; number /= 10) {
+            for (auto number{version}; number >= 10; number /= 10) {
                 width += 4;
             }
             if ((x + width) > 128) {

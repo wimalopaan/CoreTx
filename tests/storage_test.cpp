@@ -40,7 +40,7 @@ constexpr store::State fixture() {
     state.model.outputs[0] = {coretx::TravelPermille::constant<-1500>(),
                               coretx::TravelPermille::constant<1500>(),
                               coretx::SubtrimPermille::constant<-1000>(), true};
-    for (std::size_t i = 0; i < state.model.multiswitch.size(); ++i) {
+    for (std::size_t i{0}; i < state.model.multiswitch.size(); ++i) {
         auto &page = state.model.multiswitch[i];
         page.address = static_cast<std::int16_t>(i == 3 ? 255 : i);
         page.momentary = static_cast<std::uint8_t>(1U << i);
@@ -94,7 +94,7 @@ static_assert(packed_field_boundaries());
 
 constexpr bool roundtrip() {
     auto original = fixture();
-    for (std::size_t i = 0; i < original.model.multiswitch.size(); ++i) {
+    for (std::size_t i{0}; i < original.model.multiswitch.size(); ++i) {
         original.model.multiswitch[i].layout = static_cast<coretx::MultiSwitchLayout>(i % 3);
     }
     original.model.multiswitch[2].address = -1;
@@ -149,7 +149,7 @@ constexpr bool malformed_fields(const std::size_t first = 0, const std::size_t l
         Mutation{418, 17, store::Error::model},   Mutation{426, 11, store::Error::field},
         Mutation{428, 0xE0, store::Error::field}, Mutation{483, 8, store::Error::field},
         Mutation{485, 1, store::Error::model}};
-    for (auto i = first; i < last; ++i) {
+    for (auto i{first}; i < last; ++i) {
         const auto &mutation = mutations[i];
         auto damaged = good;
         damaged[mutation.offset] = mutation.value;
@@ -197,12 +197,12 @@ constexpr bool malformed_dense_fields() {
     for (const auto &mutation : mutations) {
         auto damaged = good;
         std::uint64_t word{};
-        for (std::size_t i = 0; i < mutation.bytes; ++i) {
+        for (std::size_t i{0}; i < mutation.bytes; ++i) {
             word |= std::uint64_t{damaged[mutation.offset + i]} << (i * 8);
         }
         const auto mask = ((std::uint64_t{1} << mutation.width) - 1) << mutation.shift;
         word = (word & ~mask) | (mutation.value << mutation.shift);
-        for (std::size_t i = 0; i < mutation.bytes; ++i) {
+        for (std::size_t i{0}; i < mutation.bytes; ++i) {
             damaged[mutation.offset + i] = static_cast<std::uint8_t>(word >> (i * 8));
         }
         reseal(damaged);
@@ -320,8 +320,8 @@ constexpr bool same(const coretx::Condition &a, const coretx::Condition &b) {
 
 constexpr bool multiswitch_switch_storage() {
     namespace detail = store::detail;
-    for (std::uint8_t index = 0; index < coretx::condition_count; ++index) {
-        for (int position = -1; position <= static_cast<int>(coretx::SwitchPosition::pos6);
+    for (std::uint8_t index{0}; index < coretx::condition_count; ++index) {
+        for (int position{-1}; position <= static_cast<int>(coretx::SwitchPosition::pos6);
              ++position) {
             const coretx::Condition condition{true, index,
                                               static_cast<coretx::SwitchPosition>(position), true};
@@ -373,7 +373,7 @@ constexpr bool obsolete_formats_are_rejected() {
     if (!store::encode(original, 7, current)) {
         return false;
     }
-    for (std::uint8_t version = 1; version < store::oldest_format_version; ++version) {
+    for (std::uint8_t version{1}; version < store::oldest_format_version; ++version) {
         auto obsolete = current;
         obsolete[4] = version;
         reseal(obsolete);
@@ -434,13 +434,13 @@ static_assert(sound_options());
 
 constexpr bool curve_storage() {
     auto state = fixture();
-    for (std::size_t i = 0; i < state.model.curves.size(); ++i) {
+    for (std::size_t i{0}; i < state.model.curves.size(); ++i) {
         state.model.curves[i] = {{-75, -25, 60}, {80, -60, 30, -90, 50}};
     }
-    for (std::size_t i = 0; i < state.model.inputs.size(); ++i) {
+    for (std::size_t i{0}; i < state.model.inputs.size(); ++i) {
         state.model.inputs[i].curve = static_cast<std::uint8_t>(i % 5);
     }
-    for (std::size_t i = 0; i < state.model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < state.model.mixes.size(); ++i) {
         state.model.mixes[i].curve = static_cast<std::uint8_t>(i % 5);
     }
     store::Record record{}, again{};
@@ -450,12 +450,12 @@ constexpr bool curve_storage() {
         (record != again)) {
         return false;
     }
-    for (std::size_t i = 0; i < state.model.inputs.size(); ++i) {
+    for (std::size_t i{0}; i < state.model.inputs.size(); ++i) {
         if (restored.model.inputs[i].curve != state.model.inputs[i].curve) {
             return false;
         }
     }
-    for (std::size_t i = 0; i < state.model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < state.model.mixes.size(); ++i) {
         if (restored.model.mixes[i].curve != state.model.mixes[i].curve) {
             return false;
         }
@@ -471,7 +471,7 @@ constexpr bool curve_storage() {
         }
     }
     const auto original = fixture();
-    for (std::uint16_t version = store::oldest_format_version; version < store::format_version;
+    for (std::uint16_t version{store::oldest_format_version}; version < store::format_version;
          ++version) {
         record.fill(0xFF);
         store::detail::Writer payload{std::span{record}.subspan(store::header_size)};
@@ -537,7 +537,7 @@ constexpr bool tank_storage() {
         !store::encode(restored, 42, again) || (record != again)) {
         return false;
     }
-    for (std::size_t i = 0; i < state.model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < state.model.mixes.size(); ++i) {
         if (restored.model.mixes[i].role != state.model.mixes[i].role) {
             return false;
         }
@@ -574,7 +574,7 @@ constexpr bool tank_storage() {
     }
     // All supported old formats reset module state even during in-place decode.
     const auto original = fixture();
-    for (std::uint16_t version = 6; version <= 8; ++version) {
+    for (std::uint16_t version{6}; version <= 8; ++version) {
         store::Record old_record{};
         old_record.fill(0xFF);
         const store::detail::StateView<const coretx::Model, const coretx::ControlSetup> old{
@@ -703,7 +703,7 @@ void torn_writes() {
         CHECK(selection && (selection.slot == 0));
         CHECK(selection.slots[1].code == store::Error::truncated);
     }
-    for (std::size_t i = 0; i < next.size(); ++i) {
+    for (std::size_t i{0}; i < next.size(); ++i) {
         auto corrupt = next;
         corrupt[i] ^= 1;
         CHECK(!store::inspect(corrupt));
@@ -712,10 +712,10 @@ void torn_writes() {
 
 void source_formats() {
     using coretx::SourceKind;
-    for (std::uint16_t version = 6; version <= store::format_version; ++version) {
+    for (std::uint16_t version{6}; version <= store::format_version; ++version) {
         const unsigned input_base = version >= 13 ? 32 : 16;
         const unsigned maximum_base = version >= 13 ? 48 : 32;
-        for (unsigned code = 0; code < 128; ++code) {
+        for (unsigned code{0}; code < 128; ++code) {
             coretx::Source source{};
             store::detail::decode_source(static_cast<std::uint8_t>(code), source, version);
             const auto kind = code < input_base     ? SourceKind::analog
@@ -733,7 +733,7 @@ void source_formats() {
                                       false};
         CHECK(store::detail::source_code(overflow, version) == 128);
     }
-    for (std::size_t index = 0; index < coretx::analog_count; ++index) {
+    for (std::size_t index{0}; index < coretx::analog_count; ++index) {
         auto state = fixture();
         state.model.inputs[0].source = {SourceKind::analog, static_cast<std::uint8_t>(index), true};
         state.model.mixes[0].source = state.model.inputs[0].source;
@@ -747,7 +747,7 @@ void source_formats() {
               restored.model.mixes[0].source.index == index &&
               restored.model.mixes[0].source.inverted);
     }
-    for (std::uint16_t version = 6; version < store::format_version; ++version) {
+    for (std::uint16_t version{6}; version < store::format_version; ++version) {
         auto state = fixture();
         auto &logical = state.model.logical_switches[0];
         logical.function = coretx::LogicalFunction::greater;

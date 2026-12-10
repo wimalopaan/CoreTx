@@ -19,7 +19,7 @@ constexpr void render_adc_dashboard(const std::array<std::string_view, Count> &l
         display.text(3, 34, error);
         return;
     }
-    for (std::size_t i = 0; i < Count; ++i) {
+    for (std::size_t i{0}; i < Count; ++i) {
         const auto y = 18 + static_cast<int>(i) * 10;
         display.text(3, y, labels[i]);
         if (valid) {

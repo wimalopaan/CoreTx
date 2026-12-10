@@ -57,7 +57,7 @@ constexpr void four_channel_model(Model &model) noexcept {
     std::construct_at(&model);
     model.inputs.resize<4>();
     model.mixes.resize<4>();
-    for (std::size_t i = 0; i < 4; ++i) {
+    for (std::size_t i{0}; i < 4; ++i) {
         model.inputs[i].destination = static_cast<std::uint8_t>(i);
         model.inputs[i].source.index = static_cast<std::uint8_t>(i);
         model.inputs[i].trim = TrimSource::automatic;
@@ -101,10 +101,10 @@ constexpr bool transfer_curves(Archive &archive, Snapshot &model, const bool ena
         return archive.good;
     }
     // The low two mixer selection bits are stored in the packed line's spare bits.
-    for (std::size_t group = 0; group < model.mixes.size(); group += 8) {
+    for (std::size_t group{0}; group < model.mixes.size(); group += 8) {
         std::uint8_t high{};
         if constexpr (std::is_const_v<Snapshot>) {
-            for (std::size_t i = group; (i < group + 8) && (i < model.mixes.size()); ++i) {
+            for (std::size_t i{group}; (i < group + 8) && (i < model.mixes.size()); ++i) {
                 high |= static_cast<std::uint8_t>((model.mixes[i].curve >> 2) << (i - group));
             }
         }
@@ -114,7 +114,7 @@ constexpr bool transfer_curves(Archive &archive, Snapshot &model, const bool ena
             if ((static_cast<unsigned>(high) >> remaining) != 0) {
                 archive.reject(archive.position - 1);
             }
-            for (std::size_t i = 0; i < remaining; ++i) {
+            for (std::size_t i{0}; i < remaining; ++i) {
                 model.mixes[group + i].curve |=
                     static_cast<std::uint8_t>(((static_cast<unsigned>(high) >> i) & 1U) << 2);
             }

@@ -47,13 +47,13 @@ struct Hardware {
         std::array<AnalogInput,
                    stock_inputs.size() + 1 + (features::extended_inputs ? extra_analog.size() : 0)>
             inputs{};
-        for (std::size_t i = 0; i < stock_inputs.size(); ++i) {
+        for (std::size_t i{0}; i < stock_inputs.size(); ++i) {
             inputs[i] = stock_inputs[i];
         }
         inputs[stock_inputs.size()] = {battery, stm32f072::AdcTraits<adc>::channel(battery),
                                        "TX BAT"};
         if constexpr (features::extended_inputs) {
-            for (std::size_t i = 0; i < extra_analog.size(); ++i) {
+            for (std::size_t i{0}; i < extra_analog.size(); ++i) {
                 inputs[stock_inputs.size() + 1 + i] = {
                     extra_analog[i], stm32f072::AdcTraits<adc>::channel(extra_analog[i]), "EXT"};
             }

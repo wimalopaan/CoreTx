@@ -62,7 +62,7 @@ template <typename Transport> class BluetoothControl {
             pending_size_ = 0;
         }
         std::uint8_t byte{};
-        for (unsigned budget = 0; budget < 32; ++budget) {
+        for (unsigned budget{0}; budget < 32; ++budget) {
             if (!uart_.read(byte)) {
                 break;
             }
@@ -87,7 +87,7 @@ template <typename Transport> class BluetoothControl {
         observed_switches_ = state;
         observed_available_ = pages.available();
         std::uint16_t available{};
-        for (std::size_t i = 0; i < bluetooth_analog_count; ++i) {
+        for (std::size_t i{0}; i < bluetooth_analog_count; ++i) {
             const auto bit = static_cast<std::uint16_t>(1U << i);
             if ((analog_available & (std::uint32_t{1} << bluetooth_analog_source(i))) != 0) {
                 available |= bit;
@@ -108,7 +108,7 @@ template <typename Transport> class BluetoothControl {
             return;
         }
         constexpr auto fields = 32 + bluetooth_analog_count;
-        for (std::size_t offset = 0; offset < fields; ++offset) {
+        for (std::size_t offset{0}; offset < fields; ++offset) {
             const auto index = (next_feedback_ + offset) % fields;
             const bool analog = index >= 32;
             const auto slot = analog ? index - 32 : index;

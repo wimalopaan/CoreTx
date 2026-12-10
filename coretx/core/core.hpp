@@ -91,7 +91,7 @@ struct Source {
                                               const std::uint32_t switches) noexcept {
     if (source.kind == SourceKind::analog && source.index < analog_count &&
         (analogs & (1U << source.index)) == 0) {
-        for (std::size_t i = 0; i < auxiliary_count; ++i) {
+        for (std::size_t i{0}; i < auxiliary_count; ++i) {
             if (source.index == auxiliary_analog_indices[i] && (switches & (1U << i)) != 0) {
                 source.kind = SourceKind::switch_position;
                 source.index = static_cast<std::uint8_t>(i);
@@ -119,7 +119,7 @@ struct Source {
 
 [[nodiscard]] constexpr std::uint32_t condition_switch_mask(const std::uint32_t analogs,
                                                             std::uint32_t switches) noexcept {
-    for (std::size_t i = 0; i < auxiliary_count; ++i) {
+    for (std::size_t i{0}; i < auxiliary_count; ++i) {
         if ((analogs & (1U << auxiliary_analog_indices[i])) != 0) {
             switches |= 1U << i;
         }
@@ -390,7 +390,7 @@ struct MultiSwitchPage {
     std::array<std::array<char, 6>, multiswitch_function_count> labels{};
     std::array<MultiSwitchControl, multiswitch_function_count> controls{};
     constexpr MultiSwitchPage() noexcept {
-        for (std::size_t i = 0; i < controls.size(); ++i) {
+        for (std::size_t i{0}; i < controls.size(); ++i) {
             controls[i].set_output(static_cast<std::uint8_t>(i));
         }
     }

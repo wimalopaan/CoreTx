@@ -34,7 +34,7 @@ struct Registers {
     constexpr Registers() { reset(RCC_CSR_PORRSTF); }
 
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
-        for (std::size_t i = 0; i < count; ++i) {
+        for (std::size_t i{0}; i < count; ++i) {
             if (cells[i].address == address) {
                 return cells[i].value;
             }
@@ -172,7 +172,7 @@ bool startup_and_refresh() {
         if ((Driver::service(now + 50_ms) != Error::none) || (io.feeds != (initial_feeds + 1))) {
             return false;
         }
-        for (unsigned i = 0; i < 10; ++i) {
+        for (unsigned i{0}; i < 10; ++i) {
             if (Driver::service(now + 50_ms) != Error::none) {
                 return false;
             }
@@ -223,8 +223,8 @@ bool fault_history() {
     fw::render_system(info, display);
     expected.compact();
     expected.text(fw::SystemLayout::board_name_x, fw::SystemLayout::sender_y, "F03:01");
-    for (int y = 8; y < 14; ++y) {
-        for (int x = 96; x < 128; ++x) {
+    for (int y{8}; y < 14; ++y) {
+        for (int x{96}; x < 128; ++x) {
             if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
             }
@@ -236,7 +236,7 @@ bool fault_history() {
 bool errors_stop_feeding() {
     using Test = Fixture<StopFeeding>;
     using Driver = fw::Watchdog<Test::Io>;
-    for (unsigned kind = 0; kind < 4; ++kind) {
+    for (unsigned kind{0}; kind < 4; ++kind) {
         Test::reset_registers();
         auto &io = Test::registers;
         io.blocked = kind == 0;
@@ -316,8 +316,8 @@ constexpr bool counter_rendering() {
     expected.compact();
     expected.text(0, 55, coretx::ui::tr::watchdog_resets);
     expected.text(87, 55, "4294967295");
-    for (int y = 55; y < 61; ++y) {
-        for (int x = 0; x < 128; ++x) {
+    for (int y{55}; y < 61; ++y) {
+        for (int x{0}; x < 128; ++x) {
             if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
             }
@@ -329,8 +329,8 @@ constexpr bool counter_rendering() {
     expected.compact(false);
     expected.text(0, 9, coretx::ui::tr::watchdog_resets);
     expected.text(67, 9, "4294967295");
-    for (int y = 9; y < 16; ++y) {
-        for (int x = 0; x < 128; ++x) {
+    for (int y{9}; y < 16; ++y) {
+        for (int x{0}; x < 128; ++x) {
             if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
             }

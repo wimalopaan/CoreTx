@@ -41,7 +41,7 @@ namespace coretx::firmware {
         field.decimals = 0;
     }
     if (field.kind == ui::InputKind::choice) {
-        for (auto i = parameter->minimum; i <= parameter->maximum; ++i) {
+        for (auto i{parameter->minimum}; i <= parameter->maximum; ++i) {
             field.options.push_back({i, std::string{crsf_menu_detail::option(parameter->text, i)}});
         }
     }

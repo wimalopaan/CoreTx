@@ -141,12 +141,12 @@ switch_choices(const Diagnostics &diagnostics, const std::uint32_t multiswitch =
     coretx::ui::detail::SwitchChoices choices{
         condition_switch_mask(diagnostics.analog_mask(), diagnostics.switch_mask()),
         diagnostics.six_mask(), 0, multiswitch, 0};
-    for (std::size_t i = 0; i < switch_count; ++i) {
+    for (std::size_t i{0}; i < switch_count; ++i) {
         if ((i >= physical_switch_count) || diagnostics.three_position(i)) {
             choices.middle |= 1U << i;
         }
     }
-    for (std::size_t i = 0; i < logical_switch_count; ++i) {
+    for (std::size_t i{0}; i < logical_switch_count; ++i) {
         if (diagnostics.model().logical_switches[i].function != LogicalFunction::disabled) {
             choices.logical |= static_cast<std::uint8_t>(1U << i);
         }
@@ -605,7 +605,7 @@ class Menu {
                 index = (index + (key == Key::up ? 1 : alphabet.size() - 1)) % alphabet.size();
                 name_[selected_] = alphabet[index];
             } else if (key == Key::ok_long) {
-                for (auto i = name_.size() - 1; i > 0; --i) {
+                for (auto i{name_.size() - 1}; i > 0; --i) {
                     if ((name_[i - 1] != ' ') && (name_[i - 1] != 0)) {
                         break;
                     }
@@ -639,7 +639,7 @@ class Menu {
                     draft_value_ = minimum;
                 }
                 if ((screen_ == MenuScreen::rf) && (selected_ == 0)) {
-                    for (int i = 0;
+                    for (int i{0};
                          (i < 3) &&
                          (((draft_value_ == 1) && !features::a7105) ||
                           ((draft_value_ == 2) &&
@@ -824,7 +824,7 @@ class Menu {
                         break;
                     }
                     name_ = store.entries()[model_slot_].name;
-                    for (std::size_t i = 0; (i + 1) < name_.size(); ++i) {
+                    for (std::size_t i{0}; (i + 1) < name_.size(); ++i) {
                         if (name_[i] == 0) {
                             name_[i] = ' ';
                         }
@@ -905,7 +905,7 @@ class Menu {
         const auto first =
             selected_ >= menu_detail::visible_rows ? selected_ - menu_detail::visible_rows + 1 : 0;
         if (screen_ == MenuScreen::trims) {
-            for (std::size_t i = first;
+            for (std::size_t i{first};
                  (i < row_count()) && (i < (first + menu_detail::visible_rows)); ++i) {
                 const auto physical = board::trim_buttons ? i / 2 : i;
                 const bool mode = board::trim_buttons && ((i % 2) == 0);
@@ -944,7 +944,7 @@ class Menu {
         } else if ((screen_ == MenuScreen::dashboard_channels) ||
                    (screen_ == MenuScreen::logical_switches) ||
                    (screen_ == MenuScreen::logical_editor)) {
-            for (std::size_t i = first;
+            for (std::size_t i{first};
                  (i < row_count()) && (i < (first + menu_detail::visible_rows)); ++i) {
                 const int y =
                     menu_detail::list_y + (static_cast<int>(i - first) * menu_detail::row_height);
@@ -974,7 +974,7 @@ class Menu {
                 }
             }
         } else if (screen_ == MenuScreen::models) {
-            for (std::size_t i = first;
+            for (std::size_t i{first};
                  (i < models::count) && (i < (first + menu_detail::visible_rows)); ++i) {
                 const auto &entry = store.entries()[i];
                 row(display, i, selected_, first, "");
@@ -989,7 +989,7 @@ class Menu {
             display.text(0, 17, name_.data());
             display.rectangle(static_cast<int>(selected_) * 6, 27, 5, 1);
         } else {
-            for (std::size_t i = first;
+            for (std::size_t i{first};
                  (i < row_count()) && (i < (first + menu_detail::visible_rows)); ++i) {
                 const char *label{};
                 if (screen_ == MenuScreen::root) {
@@ -1167,7 +1167,7 @@ class Menu {
     constexpr void render_multiswitch_setup(const Model &model, coretx::ui::Framebuffer &display,
                                             const std::size_t first) const noexcept {
         namespace tr = coretx::ui::tr;
-        for (std::size_t i = first; (i < row_count()) && (i < (first + menu_detail::visible_rows));
+        for (std::size_t i{first}; (i < row_count()) && (i < (first + menu_detail::visible_rows));
              ++i) {
             const int y =
                 menu_detail::list_y + static_cast<int>(i - first) * menu_detail::row_height;
@@ -1491,7 +1491,7 @@ class Menu {
             const auto first = selected >= menu_detail::visible_rows
                                    ? selected - menu_detail::visible_rows + 1
                                    : 0;
-            for (std::size_t i = first;
+            for (std::size_t i{first};
                  (i < menu_detail::tank_fields.size()) && (i < first + menu_detail::visible_rows);
                  ++i) {
                 const int y =
@@ -1531,7 +1531,7 @@ class Menu {
                 const auto first = selected >= menu_detail::visible_rows
                                        ? selected - menu_detail::visible_rows + 1
                                        : 0;
-                for (std::size_t i = first;
+                for (std::size_t i{first};
                      (i < menu_detail::actions.size()) && (i < (first + menu_detail::visible_rows));
                      ++i) {
                     row(display, i, selected, first, menu_detail::actions[i]);
@@ -1557,7 +1557,7 @@ class Menu {
         }
         const auto first =
             selected >= menu_detail::visible_rows ? selected - menu_detail::visible_rows + 1 : 0;
-        for (std::size_t i = first; (i < count) && (i < (first + menu_detail::visible_rows)); ++i) {
+        for (std::size_t i{first}; (i < count) && (i < (first + menu_detail::visible_rows)); ++i) {
             const int y =
                 menu_detail::list_y + static_cast<int>(i - first) * menu_detail::row_height;
             const bool ink = i != selected;

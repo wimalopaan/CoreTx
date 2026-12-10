@@ -74,7 +74,7 @@ void tick(Store &store, const coretx::Model &legacy = fw::diagnostic_model) {
 }
 template <typename Store>
 bool settle(Store &store, const coretx::Model &legacy = fw::diagnostic_model) {
-    for (int i = 0; i < 1500; ++i) {
+    for (int i{0}; i < 1500; ++i) {
         tick(store, legacy);
         if (store.loaded() && !store.busy()) {
             return store.editable();
@@ -121,7 +121,7 @@ bool codec() {
     data.radio = legacy_radio;
     data.model.inputs.resize<coretx::max_input_lines>();
     data.model.mixes.resize<coretx::max_mix_lines>();
-    for (std::size_t i = 0; i < data.model.inputs.size(); ++i) {
+    for (std::size_t i{0}; i < data.model.inputs.size(); ++i) {
         data.model.inputs[i] = {};
         data.model.inputs[i].destination = static_cast<std::uint8_t>(i / 2);
         data.model.inputs[i].source.index = static_cast<std::uint8_t>(i);
@@ -133,7 +133,7 @@ bool codec() {
         data.model.inputs[i].trim = static_cast<coretx::TrimSource>(i % 6);
         data.model.inputs[i].curve = static_cast<std::uint8_t>(i % 5);
     }
-    for (std::size_t i = 0; i < data.model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < data.model.mixes.size(); ++i) {
         data.model.mixes[i] = {};
         data.model.mixes[i].destination = static_cast<std::uint8_t>(i / 2);
         data.model.mixes[i].source = {coretx::SourceKind::input, static_cast<std::uint8_t>(i % 8),
@@ -158,13 +158,13 @@ bool codec() {
     data.model.crsf_dashboard = true;
     data.model.multiswitch_beep = false;
     data.model.curves[3] = {{-99, -17, 99}, {100, -100, 73, 0, -19}};
-    for (std::size_t i = 0; i < data.model.multiswitch.size(); ++i) {
+    for (std::size_t i{0}; i < data.model.multiswitch.size(); ++i) {
         auto &page = data.model.multiswitch[i];
         page.address = static_cast<std::int16_t>(i == 3 ? 255 : i);
         page.layout = static_cast<coretx::MultiSwitchLayout>(i % 3);
         page.momentary = static_cast<std::uint8_t>(1U << i);
-        for (std::size_t label = 0; label < page.labels.size(); ++label) {
-            for (std::size_t character = 0; character < page.labels[label].size(); ++character) {
+        for (std::size_t label{0}; label < page.labels.size(); ++label) {
+            for (std::size_t character{0}; character < page.labels[label].size(); ++character) {
                 const auto code = (i * 48 + label * 6 + character) % 96;
                 page.labels[label][character] = code == 0 ? '\0' : static_cast<char>(31 + code);
             }
@@ -196,12 +196,12 @@ bool codec() {
     for (auto &page : data.model.multiswitch) {
         page.layout = coretx::MultiSwitchLayout::rows2_columns4;
     }
-    for (std::size_t i = 0; i < data.model.inputs.size(); ++i) {
+    for (std::size_t i{0}; i < data.model.inputs.size(); ++i) {
         if (restored.model.inputs[i].curve != data.model.inputs[i].curve) {
             return false;
         }
     }
-    for (std::size_t i = 0; i < data.model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < data.model.mixes.size(); ++i) {
         if (restored.model.mixes[i].curve != data.model.mixes[i].curve) {
             return false;
         }
@@ -319,12 +319,12 @@ bool tank_codec() {
     data.radio = legacy_radio;
     data.model.inputs.resize<coretx::max_input_lines>();
     data.model.mixes.resize<17>();
-    for (std::size_t i = 0; i < data.model.inputs.size(); ++i) {
+    for (std::size_t i{0}; i < data.model.inputs.size(); ++i) {
         data.model.inputs[i].destination = static_cast<std::uint8_t>(i / 2);
         data.model.inputs[i].source.index = static_cast<std::uint8_t>(i);
         data.model.inputs[i].curve = 4;
     }
-    for (std::size_t i = 0; i < data.model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < data.model.mixes.size(); ++i) {
         data.model.mixes[i].destination = static_cast<std::uint8_t>(i / 2);
         data.model.mixes[i].source.index = static_cast<std::uint8_t>(i % coretx::input_count);
         data.model.mixes[i].curve = 4;
@@ -355,7 +355,7 @@ bool tank_codec() {
         (restored.model.curves != data.model.curves)) {
         return false;
     }
-    for (std::size_t i = 0; i < restored.model.mixes.size(); ++i) {
+    for (std::size_t i{0}; i < restored.model.mixes.size(); ++i) {
         if ((restored.model.mixes[i].role != data.model.mixes[i].role) ||
             (restored.model.mixes[i].curve != data.model.mixes[i].curve)) {
             return false;
@@ -372,7 +372,7 @@ bool obsolete_models_can_be_recreated() {
     if (!md::encode(data, 0, true, 7, current)) {
         return false;
     }
-    for (std::uint8_t version = 1; version < coretx::storage::oldest_format_version; ++version) {
+    for (std::uint8_t version{1}; version < coretx::storage::oldest_format_version; ++version) {
         auto obsolete = current;
         obsolete[4] = version;
         coretx::storage::detail::Writer checksum{std::span{obsolete}.last(4)};
@@ -471,7 +471,7 @@ bool usb_protocol_parser() {
             frame[size - 1] ^= 1;
         }
         usb::Request result{};
-        for (std::size_t i = 0; i < size; ++i) {
+        for (std::size_t i{0}; i < size; ++i) {
             result = parser.receive(frame[i]);
         }
         return result;
@@ -526,7 +526,7 @@ bool usb_upload() {
         upload.record()) {
         return false;
     }
-    for (std::size_t offset = 0; offset < record.size(); offset += 32) {
+    for (std::size_t offset{0}; offset < record.size(); offset += 32) {
         usb::Request data{usb::Command::data};
         data.offset = static_cast<std::uint16_t>(offset);
         data.size = 32;
@@ -547,7 +547,7 @@ bool usb_upload() {
     if (!upload.begin(start, buffer)) {
         return false;
     }
-    for (std::size_t offset = 0; offset < record.size(); offset += 32) {
+    for (std::size_t offset{0}; offset < record.size(); offset += 32) {
         usb::Request data{usb::Command::data};
         data.offset = static_cast<std::uint16_t>(offset);
         data.size = 32;
@@ -560,7 +560,7 @@ bool usb_upload() {
 }
 
 bool readable_old_formats_require_conversion() {
-    for (std::uint8_t version = coretx::storage::oldest_format_version;
+    for (std::uint8_t version{coretx::storage::oldest_format_version};
          version < md::format_version; ++version) {
         for (const unsigned variant : {0U, 1U, 2U, 3U}) {
             struct Scenario {};
@@ -687,7 +687,7 @@ bool active_first_loading() {
         md::Data data{};
         data.radio = legacy_radio;
         md::Record record{};
-        for (std::size_t index = 0; index < md::count; ++index) {
+        for (std::size_t index{0}; index < md::count; ++index) {
             md::default_name(data.name, index);
             data.model.inputs[0].weight_percent = coretx::InputWeight::constant<61>();
             if (!md::encode(data, index, true, 0xFFFFFFFFU, record)) {
@@ -716,7 +716,7 @@ bool active_first_loading() {
         std::copy(directory.begin(), directory.end(), c.bytes.begin() + md::directory_base);
         Store store{};
         store.initialize(tx);
-        for (unsigned i = 0; !store.loaded() && (i < 1000); ++i) {
+        for (unsigned i{0}; !store.loaded() && (i < 1000); ++i) {
             tick(store);
             if (!store.loaded() && (store.editable() || store.take_changed() || store.save())) {
                 return false;
@@ -737,7 +737,7 @@ bool active_first_loading() {
         };
         (void)press(Key::down);
         (void)press(Key::ok);
-        for (unsigned i = 0; i < 3; ++i) {
+        for (unsigned i{0}; i < 3; ++i) {
             (void)press(Key::down);
         }
         (void)press(Key::ok);
@@ -748,7 +748,7 @@ bool active_first_loading() {
              (fw::features::crsf ? RadioOutput::external : RadioOutput::off))) {
             return false;
         }
-        for (unsigned i = 0; store.background_loading() && (i < 300); ++i) {
+        for (unsigned i{0}; store.background_loading() && (i < 300); ++i) {
             tick(store);
             if (store.take_changed() || (store.data().model.inputs[0].weight_percent.value() != 73)) {
                 return false;
@@ -795,10 +795,10 @@ bool background_loading_errors() {
         const auto before = c.bytes;
         Store store{};
         store.initialize(tx);
-        for (unsigned i = 0; !store.loaded() && (i < 1000); ++i) {
+        for (unsigned i{0}; !store.loaded() && (i < 1000); ++i) {
             tick(store);
         }
-        for (unsigned i = 0; store.background_loading() && (i < 300); ++i) {
+        for (unsigned i{0}; store.background_loading() && (i < 300); ++i) {
             tick(store);
         }
         if (!store.loaded() || store.editable() || store.busy() || store.take_changed() ||
@@ -834,14 +834,14 @@ bool multiswitch_menu_persistence() {
     };
     press(Key::down);
     press(Key::ok);
-    for (unsigned i = 0; i < 6; ++i) {
+    for (unsigned i{0}; i < 6; ++i) {
         press(Key::down);
     }
     press(Key::ok);
     if (menu.screen() != fw::MenuScreen::multiswitch) {
         return false;
     }
-    for (unsigned i = 0; i < coretx::multiswitch_page_count; ++i) {
+    for (unsigned i{0}; i < coretx::multiswitch_page_count; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -867,7 +867,7 @@ bool multiswitch_menu_persistence() {
         (diagnostics.dashboard_pages() != 3)) {
         return false;
     }
-    for (unsigned i = 0; i < 9; ++i) {
+    for (unsigned i{0}; i < 9; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -896,7 +896,7 @@ bool multiswitch_menu_persistence() {
     if (!settle(store)) {
         return false;
     }
-    for (unsigned i = 0; i < 9; ++i) {
+    for (unsigned i{0}; i < 9; ++i) {
         press(Key::up);
     }
     press(Key::down);
@@ -935,8 +935,8 @@ bool multiswitch_menu_persistence() {
         coretx::ui::Framebuffer display{}, expected{};
         menu.render(store, diagnostics, RadioOutput::off, display);
         expected.small_text(0, 58, coretx::ui::tr::multiswitch_duplicate);
-        for (int y = 58; y < 64; ++y) {
-            for (int x = 0; x < 128; ++x) {
+        for (int y{58}; y < 64; ++y) {
+            for (int x{0}; x < 128; ++x) {
                 if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     std::fprintf(stderr, "MultiSwitch duplicate notice mismatch at %d,%d\n", x, y);
                     return false;
@@ -970,8 +970,8 @@ bool multiswitch_menu_persistence() {
         const int y = fw::menu_detail::list_y + 3 * fw::menu_detail::row_height;
         expected.rectangle(0, y - 1, 128, fw::menu_detail::row_height);
         expected.text(101, y, "SA^", false);
-        for (int row = y; row < (y + 8); ++row) {
-            for (int column = 101; column < 119; ++column) {
+        for (int row{y}; row < (y + 8); ++row) {
+            for (int column{101}; column < 119; ++column) {
                 if (display.pixel_at(column, row) != expected.pixel_at(column, row)) {
                     return false;
                 }
@@ -994,7 +994,7 @@ bool multiswitch_menu_persistence() {
         return false;
     }
     press(Key::ok);
-    for (unsigned i = 0; i < (coretx::switch_count * fw::menu_detail::condition_positions); ++i) {
+    for (unsigned i{0}; i < (coretx::switch_count * fw::menu_detail::condition_positions); ++i) {
         press(Key::up);
     }
     press(Key::cancel);
@@ -1007,7 +1007,7 @@ bool multiswitch_menu_persistence() {
         return false;
     }
     press(Key::ok);
-    for (unsigned i = 0; i < (coretx::switch_count * fw::menu_detail::condition_positions); ++i) {
+    for (unsigned i{0}; i < (coretx::switch_count * fw::menu_detail::condition_positions); ++i) {
         press(Key::up);
     }
     press(Key::ok);
@@ -1020,7 +1020,7 @@ bool multiswitch_menu_persistence() {
                control.condition().inverted();
     };
     press(Key::ok);
-    for (unsigned i = 0; i < (2 * coretx::switch_count * fw::menu_detail::condition_positions); ++i) {
+    for (unsigned i{0}; i < (2 * coretx::switch_count * fw::menu_detail::condition_positions); ++i) {
         press(Key::down); // "!L1" is the last negated choice; reopening Switch must retain it.
     }
     press(Key::ok);
@@ -1035,8 +1035,8 @@ bool multiswitch_menu_persistence() {
         const auto y = fw::menu_detail::list_y + fw::menu_detail::row_height;
         expected.rectangle(0, y - 1, 128, fw::menu_detail::row_height);
         expected.text(1, y, "2@1", false);
-        for (int row = y; row < (y + 8); ++row) {
-            for (int column = 1; column < 19; ++column) {
+        for (int row{y}; row < (y + 8); ++row) {
+            for (int column{1}; column < 19; ++column) {
                 if (display.pixel_at(column, row) != expected.pixel_at(column, row)) {
                     std::fprintf(stderr, "MultiSwitch target column mismatch at %d,%d\n", column,
                                  row);
@@ -1053,7 +1053,7 @@ bool multiswitch_menu_persistence() {
     press(Key::cancel);
     press(Key::cancel);
     press(Key::cancel);
-    for (unsigned i = 0; i < 7; ++i) {
+    for (unsigned i{0}; i < 7; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -1092,14 +1092,14 @@ constexpr bool multiswitch_condition_choices() {
         choice = fw::menu_detail::change_condition(choice, direction, diagnostics);
         return fw::menu_detail::select_condition(choice);
     };
-    for (int position = 2; position <= 7; ++position) {
+    for (int position{2}; position <= 7; ++position) {
         const auto condition = step(1);
         if (!condition.enabled() || condition.inverted() || (condition.index() != 0) ||
             (static_cast<int>(condition.position()) != position)) {
             return false;
         }
     }
-    for (int position = -1; position <= 1; ++position) {
+    for (int position{-1}; position <= 1; ++position) {
         const auto condition = step(1);
         if ((condition.index() != 2) || (static_cast<int>(condition.position()) != position)) {
             return false;
@@ -1116,7 +1116,7 @@ constexpr bool multiswitch_condition_choices() {
     if (choice != last) {
         return false;
     }
-    for (unsigned i = 0; i < 10; ++i) {
+    for (unsigned i{0}; i < 10; ++i) {
         (void)step(-1);
     }
     if (choice != 0) {
@@ -1127,7 +1127,7 @@ constexpr bool multiswitch_condition_choices() {
         (negated.position() != coretx::SwitchPosition::pos1)) {
         return false;
     }
-    for (unsigned i = 0; i < 9; ++i) {
+    for (unsigned i{0}; i < 9; ++i) {
         (void)step(-1);
     }
     const auto negated_logical = fw::menu_detail::select_condition(choice);
@@ -1169,7 +1169,7 @@ bool dashboard_feature_gates() {
     };
     press(Key::down);
     press(Key::ok);
-    for (std::size_t i = 0; i < fw::menu_detail::trim_row; ++i) {
+    for (std::size_t i{0}; i < fw::menu_detail::trim_row; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -1179,7 +1179,7 @@ bool dashboard_feature_gates() {
     press(Key::cancel);
     const auto destination =
         coretx::firmware::features::crsf ? fw::menu_detail::crsf_dashboard_row : 5U;
-    for (std::size_t i = 0; i < destination; ++i) {
+    for (std::size_t i{0}; i < destination; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -1210,7 +1210,7 @@ bool dashboard_and_logical_menu_persistence() {
     };
     press(Key::down); // Model setup.
     press(Key::ok);
-    for (int i = 0; i < 4; ++i) {
+    for (int i{0}; i < 4; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -1218,7 +1218,7 @@ bool dashboard_and_logical_menu_persistence() {
         return false;
     }
     press(Key::ok);
-    for (int i = 0; i < 15; ++i) {
+    for (int i{0}; i < 15; ++i) {
         press(Key::up);
     }
     press(Key::cancel);
@@ -1226,7 +1226,7 @@ bool dashboard_and_logical_menu_persistence() {
         return false;
     }
     press(Key::ok);
-    for (int i = 0; i < 15; ++i) {
+    for (int i{0}; i < 15; ++i) {
         press(Key::up);
     }
     press(Key::ok);
@@ -1242,7 +1242,7 @@ bool dashboard_and_logical_menu_persistence() {
         return false;
     }
     press(Key::cancel);
-    for (int i = 0; i < 5; ++i) {
+    for (int i{0}; i < 5; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -1251,7 +1251,7 @@ bool dashboard_and_logical_menu_persistence() {
         return false;
     }
     press(Key::ok);
-    for (int i = 0; i < 10; ++i) {
+    for (int i{0}; i < 10; ++i) {
         press(Key::up); // SRFF.
     }
     press(Key::ok);
@@ -1261,7 +1261,7 @@ bool dashboard_and_logical_menu_persistence() {
     press(Key::ok);
     press(Key::down);
     press(Key::ok);
-    for (int i = 0; i < 3; ++i) {
+    for (int i{0}; i < 3; ++i) {
         press(Key::up); // B = SBv.
     }
     press(Key::ok_long);
@@ -1273,7 +1273,7 @@ bool dashboard_and_logical_menu_persistence() {
     press(Key::ok);
     press(Key::down);
     press(Key::ok);
-    for (std::size_t i = 0; i < coretx::switch_count; ++i) {
+    for (std::size_t i{0}; i < coretx::switch_count; ++i) {
         press(Key::up);
     }
     press(Key::ok_long);
@@ -1342,13 +1342,13 @@ bool logical_threshold_percentages() {
         };
         press(Key::down);
         press(Key::ok);
-        for (int i = 0; i < 5; ++i) {
+        for (int i{0}; i < 5; ++i) {
             press(Key::down);
         }
         press(Key::ok);
         const auto threshold = [&] {
             press(Key::ok);
-            for (int i = 0; i < 3; ++i) {
+            for (int i{0}; i < 3; ++i) {
                 press(Key::down);
             }
         };
@@ -1357,8 +1357,8 @@ bool logical_threshold_percentages() {
         menu.render(store, diagnostics, RadioOutput::off, display);
         expected.rectangle(0, 41, 128, 10);
         expected.number(127, 42, scenario.displayed, false);
-        for (int y = 42; y < 51; ++y) {
-            for (int x = 104; x < 128; ++x) {
+        for (int y{42}; y < 51; ++y) {
+            for (int x{104}; x < 128; ++x) {
                 if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     return false;
                 }
@@ -1434,7 +1434,7 @@ bool model_management() {
     if (!store.create(false) || !settle(store) || (store.active() != 0)) {
         return false;
     }
-    for (int i = 0; i < 5; ++i) {
+    for (int i{0}; i < 5; ++i) {
         if (!store.create(false) || !settle(store)) {
             return false;
         }
@@ -1456,7 +1456,7 @@ bool model_management() {
 }
 
 bool interrupted_journals() {
-    for (int operation = 0; operation < 3; ++operation) {
+    for (int operation{0}; operation < 3; ++operation) {
         struct Scenario {};
         using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
         using Store = fw::ModelStorage<Test::Board>;
@@ -1483,12 +1483,12 @@ bool interrupted_journals() {
             }
         }
         if (operation < 2) {
-            for (int i = 0; i < 10; ++i) {
+            for (int i{0}; i < 10; ++i) {
                 tick(store);
             }
         } else {
             // Target record has been loaded; interrupt directory commit after invalidation.
-            for (int i = 0; i < 13; ++i) {
+            for (int i{0}; i < 13; ++i) {
                 tick(store);
             }
         }
@@ -1524,7 +1524,7 @@ bool failures_and_wrap() {
     if (!store.save()) {
         return false;
     }
-    for (int i = 0; i < 100; ++i) {
+    for (int i{0}; i < 100; ++i) {
         tick(store);
     }
     if (store.editable() || store.save() || (store.message()[0] == 0)) {
@@ -1576,7 +1576,7 @@ bool queued_save_and_directory_version() {
     if (!store.save()) {
         return false;
     }
-    for (int i = 0; i < 6; ++i) {
+    for (int i{0}; i < 6; ++i) {
         tick(store);
     }
     store.data().radio.receiver = {0x11223344};
@@ -1629,7 +1629,7 @@ bool trim_menu_persistence() {
     };
     press(Key::down);
     press(Key::ok);
-    for (std::size_t i = 0; i < fw::menu_detail::trim_row; ++i) {
+    for (std::size_t i{0}; i < fw::menu_detail::trim_row; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -1658,7 +1658,7 @@ bool trim_menu_persistence() {
         press(Key::down);
     }
     press(Key::ok, RadioOutput::external);
-    for (unsigned i = 0; i < 10; ++i) {
+    for (unsigned i{0}; i < 10; ++i) {
         press(Key::up, RadioOutput::external);
     }
     press(Key::ok, RadioOutput::external);
@@ -1692,7 +1692,7 @@ bool rf_ui_interlocks() {
             (void)press(Key::down);
             (void)press(Key::down);
             (void)press(Key::ok);
-            for (unsigned i = 0; i < row; ++i) {
+            for (unsigned i{0}; i < row; ++i) {
                 (void)press(Key::down);
             }
             if (press(Key::ok) != (allowed ? command : fw::MenuCommand::none)) {
@@ -1708,7 +1708,7 @@ bool rf_ui_interlocks() {
             (void)press(Key::down);
             (void)press(Key::down);
             (void)press(Key::ok);
-            for (std::size_t row = 0; row < fw::menu_detail::external_module_polarity_row; ++row) {
+            for (std::size_t row{0}; row < fw::menu_detail::external_module_polarity_row; ++row) {
                 (void)press(Key::down);
             }
             (void)press(Key::ok);
@@ -1731,7 +1731,7 @@ bool rf_ui_interlocks() {
             };
             (void)press(Key::down);
             (void)press(Key::ok);
-            for (unsigned i = 0; i < 3; ++i) {
+            for (unsigned i{0}; i < 3; ++i) {
                 (void)press(Key::down);
             }
             (void)press(Key::ok);
@@ -1807,7 +1807,7 @@ bool interrupted_model_reset() {
         if (!store.can_initialize() || !store.initialize_models()) {
             return false;
         }
-        for (unsigned i = 0; i < cut; ++i) {
+        for (unsigned i{0}; i < cut; ++i) {
             tick(store);
         }
         const bool marked = std::any_of(c.bytes.begin() + fw::model_migration::address,
@@ -1837,7 +1837,7 @@ bool interrupted_model_reset() {
 }
 
 bool pending_migration_blocks_models() {
-    for (unsigned variant = 0; variant < 3; ++variant) {
+    for (unsigned variant{0}; variant < 3; ++variant) {
         struct Scenario {};
         using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
         Test::reset();
@@ -1930,15 +1930,15 @@ bool menu_scrolling() {
     };
     press(Key::ok);
     press(Key::ok);
-    for (int i = 0; i < 4; ++i) {
+    for (int i{0}; i < 4; ++i) {
         press(Key::down);
     }
     coretx::ui::Framebuffer display{}, expected{};
     menu.render(store, diagnostics, RadioOutput::off, display);
     expected.rectangle(0, 41, 128, 10);
     expected.text(1, 42, coretx::ui::tr::menu_delete, false);
-    for (int y = 41; y < 51; ++y) {
-        for (int x = 0; x < 128; ++x) {
+    for (int y{41}; y < 51; ++y) {
+        for (int x{0}; x < 128; ++x) {
             if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
             }
@@ -1996,7 +1996,7 @@ bool editor_activity_markers() {
                 now = now + coretx::DurationUs{25'000};
                 coretx::ui::Framebuffer display{};
                 menu.render(store, diagnostics, RadioOutput::off, display);
-                for (int row = 0; row < 2; ++row) {
+                for (int row{0}; row < 2; ++row) {
                     const int y = 12 + row * 10;
                     const bool ink = row != selected;
                     const bool active = row == 0 ? down : input ? !down : true;
@@ -2120,14 +2120,14 @@ bool curves_menu_persistence() {
     };
     press(Key::down);
     press(Key::ok);
-    for (std::size_t i = 0; i < fw::menu_detail::curves_row; ++i) {
+    for (std::size_t i{0}; i < fw::menu_detail::curves_row; ++i) {
         press(Key::down);
     }
     press(Key::ok);
     if (menu.screen() != fw::MenuScreen::curves) {
         return false;
     }
-    for (int i = 0; i < 3; ++i) {
+    for (int i{0}; i < 3; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -2137,7 +2137,7 @@ bool curves_menu_persistence() {
     press(Key::down);
     press(Key::down);
     press(Key::ok);
-    for (int i = 0; i < 5; ++i) {
+    for (int i{0}; i < 5; ++i) {
         press(Key::up);
     }
     press(Key::ok);
@@ -2146,7 +2146,7 @@ bool curves_menu_persistence() {
     }
     press(Key::ok_long);
     press(Key::ok);
-    for (int i = 0; i < 100; ++i) {
+    for (int i{0}; i < 100; ++i) {
         press(Key::up);
     }
     if (store.data().model.curves[3].x[1] != 49) {
@@ -2157,7 +2157,7 @@ bool curves_menu_persistence() {
         return false;
     }
     press(Key::ok);
-    for (int i = 0; i < 10; ++i) {
+    for (int i{0}; i < 10; ++i) {
         press(Key::up);
     }
     press(Key::ok);
@@ -2203,7 +2203,7 @@ bool tank_menu_persistence() {
     };
     press(Key::down);
     press(Key::ok);
-    for (std::size_t i = 0; i < fw::menu_detail::tank_row; ++i) {
+    for (std::size_t i{0}; i < fw::menu_detail::tank_row; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -2219,8 +2219,8 @@ bool tank_menu_persistence() {
     coretx::ui::Framebuffer conflict{}, expected{};
     menu.render(store, diagnostics, RadioOutput::off, conflict, false, true);
     expected.small_text(0, 58, coretx::ui::tr::tank_conflict);
-    for (int y = 58; y < 64; ++y) {
-        for (int x = 0; x < 128; ++x) {
+    for (int y{58}; y < 64; ++y) {
+        for (int x{0}; x < 128; ++x) {
             if (conflict.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
             }
@@ -2231,7 +2231,7 @@ bool tank_menu_persistence() {
     press(Key::down);
     press(Key::down);
     press(Key::ok);
-    for (int i = 0; i < 10; ++i) {
+    for (int i{0}; i < 10; ++i) {
         press(Key::up);
     }
     press(Key::ok);
@@ -2240,14 +2240,14 @@ bool tank_menu_persistence() {
     }
     press(Key::down);
     press(Key::ok);
-    for (int i = 0; i < 10; ++i) {
+    for (int i{0}; i < 10; ++i) {
         press(Key::up);
     }
     press(Key::ok);
     if (!settle(store)) {
         return false;
     }
-    for (int i = 0; i < 4; ++i) {
+    for (int i{0}; i < 4; ++i) {
         press(Key::up);
     }
     press(Key::ok);
@@ -2256,11 +2256,11 @@ bool tank_menu_persistence() {
     if (!settle(store) || !store.data().model.tank.enabled) {
         return false;
     }
-    for (int i = 0; i < 5; ++i) {
+    for (int i{0}; i < 5; ++i) {
         press(Key::down);
     }
     press(Key::ok);
-    for (int i = 0; i < 25; ++i) {
+    for (int i{0}; i < 25; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -2291,7 +2291,7 @@ bool tank_menu_persistence() {
     press(Key::down);
     press(Key::down);
     press(Key::ok);
-    for (int i = 0; i < 10; ++i) {
+    for (int i{0}; i < 10; ++i) {
         press(Key::up);
     }
     press(Key::ok);
@@ -2362,7 +2362,7 @@ bool tank_menu_persistence() {
     menu.render(reboot, diagnostics, RadioOutput::off, display);
     next(Key::cancel);
     next(Key::cancel);
-    for (std::size_t i = 1; i < fw::menu_detail::tank_row; ++i) {
+    for (std::size_t i{1}; i < fw::menu_detail::tank_row; ++i) {
         next(Key::down);
     }
     next(Key::ok);
@@ -2404,7 +2404,7 @@ bool tank_module_disabled() {
     };
     press(Key::down);
     press(Key::ok);
-    for (unsigned i = 0; i < 30; ++i) {
+    for (unsigned i{0}; i < 30; ++i) {
         press(Key::down);
     }
     press(Key::up);

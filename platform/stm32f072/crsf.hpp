@@ -387,7 +387,7 @@ class CrsfState : CrsfRegisters<Assignment> {
         const auto count = std::min(available, receive_budget);
         std::array<std::uint8_t, receive_budget> copy{};
         Io::barrier();
-        for (std::size_t i = 0; i < count; ++i) {
+        for (std::size_t i{0}; i < count; ++i) {
             copy[i] =
                 Io::read8(receive_buffer_.data() + (receive_tail_ + i) % receive_buffer_.size());
         }
@@ -417,7 +417,7 @@ class CrsfState : CrsfRegisters<Assignment> {
         }
         receive_tail_ = (receive_tail_ + count) % receive_buffer_.size();
         receive_head_ = next_head;
-        for (std::size_t i = 0; i < count; ++i) {
+        for (std::size_t i{0}; i < count; ++i) {
             telemetry_.push(copy[i], now, config_);
         }
         return error_;

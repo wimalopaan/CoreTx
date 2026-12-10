@@ -239,8 +239,8 @@ void parameter_error_identification() {
         menu.render(client, display, coretx::TimestampUs{});
         coretx::ui::Framebuffer expected{};
         expected.small_text(0, md::help_y, message);
-        for (int y = md::help_y; y < coretx::ui::Framebuffer::height; ++y) {
-            for (int x = 0; x < coretx::ui::Framebuffer::width; ++x) {
+        for (int y{md::help_y}; y < coretx::ui::Framebuffer::height; ++y) {
+            for (int x{0}; x < coretx::ui::Framebuffer::width; ++x) {
                 if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     return false;
                 }
@@ -268,26 +268,26 @@ void large_folder_cache_and_scroll() {
     Link link{};
     link.start(count);
     Bytes children{};
-    for (std::uint8_t i = 1; i <= count; ++i) {
+    for (std::uint8_t i{1}; i <= count; ++i) {
         children.push_back(i);
     }
     link.entry(0, folder(0, children));
-    for (std::uint8_t i = 1; i <= count; ++i) {
+    for (std::uint8_t i{1}; i <= count; ++i) {
         link.request(i);
         link.entry(i, number(0));
     }
     require(link.client.count() == count, "large folder tree is not cache-size limited");
-    for (std::uint8_t i = 1; i <= 4; ++i) {
+    for (std::uint8_t i{1}; i <= 4; ++i) {
         require(link.client.parameter(i).has_value(), "visible rows remain pinned");
     }
     require(!link.client.parameter(30), "background entries may be evicted");
     link.client.window(29);
-    for (std::uint8_t i = 30; i <= 33; ++i) {
+    for (std::uint8_t i{30}; i <= 33; ++i) {
         link.request(i);
         link.entry(i, number(0));
     }
     require(!link.client.busy(), "scrolling refills only missing visible rows");
-    for (std::uint8_t i = 30; i <= 33; ++i) {
+    for (std::uint8_t i{30}; i <= 33; ++i) {
         require(link.client.parameter(i).has_value(), "new viewport pinned");
     }
     // 0xFF is reserved by CRSF, so the highest usable ID is 254.
@@ -309,7 +309,7 @@ void large_folder_cache_and_scroll() {
                 "child IDs beyond the configured table size are rejected");
         Link legacy{};
         legacy.start(beyond);
-        for (unsigned retry = 0; retry < 2; ++retry) {
+        for (unsigned retry{0}; retry < 2; ++retry) {
             legacy.clock += 500'000;
             legacy.request(0);
         }
@@ -366,7 +366,7 @@ void timeout_and_legacy() {
         Link link{};
         link.clock = initial;
         link.start(2);
-        for (unsigned retry = 0; retry < 2; ++retry) {
+        for (unsigned retry{0}; retry < 2; ++retry) {
             link.clock += 500'000;
             link.request(0);
         }
@@ -379,7 +379,7 @@ void timeout_and_legacy() {
                 "legacy fallback and timer wrap");
         require(link.client.write(1, 50), "legacy write");
         (void)link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound);
-        for (unsigned retry = 0; retry < 2; ++retry) {
+        for (unsigned retry{0}; retry < 2; ++retry) {
             link.clock += 500'000;
             link.request(1);
         }
@@ -410,7 +410,7 @@ void remote_retries() {
     // Replies over the RF link may take seconds; configured retries precede a missing-reply error.
     constexpr auto retries = coretx::firmware::tuning::crsf_remote_retries;
     constexpr auto timeout = coretx::firmware::tuning::crsf_remote_timeout_ms * 1'000U;
-    for (unsigned retry = 0; retry < retries; ++retry) {
+    for (unsigned retry{0}; retry < retries; ++retry) {
         link.clock += timeout - 1;
         require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 0,
                 "receiver reply is awaited for the remote timeout");
@@ -420,7 +420,7 @@ void remote_retries() {
     entry(1, number(0));
     require(link.client.error() == cfg::Error::none, "late receiver reply still loads");
     link.request(2);
-    for (unsigned retry = 0; retry < retries; ++retry) {
+    for (unsigned retry{0}; retry < retries; ++retry) {
         link.clock += timeout;
         link.request(2);
     }
@@ -447,7 +447,7 @@ void fixed_point_and_command() {
     string(floating, "Frequency");
     const auto integer = [&](const std::int32_t value) {
         const auto raw = static_cast<std::uint32_t>(value);
-        for (unsigned i = 0; i < 4; ++i) {
+        for (unsigned i{0}; i < 4; ++i) {
             floating.push_back(static_cast<std::uint8_t>(raw >> ((3U - i) * 8U)));
         }
     };
@@ -649,7 +649,7 @@ void web_value_input() {
         string(floating, "Frequency");
         const auto integer = [&](const std::int32_t value) {
             const auto raw = static_cast<std::uint32_t>(value);
-            for (unsigned i = 0; i < 4; ++i) {
+            for (unsigned i{0}; i < 4; ++i) {
                 floating.push_back(static_cast<std::uint8_t>(raw >> ((3U - i) * 8U)));
             }
         };
@@ -691,7 +691,7 @@ void whole_percent_parameters() {
             string(floating, "Gain");
             const auto integer = [&](const std::int32_t value) {
                 const auto raw = static_cast<std::uint32_t>(value);
-                for (unsigned i = 0; i < 4; ++i) {
+                for (unsigned i{0}; i < 4; ++i) {
                     floating.push_back(static_cast<std::uint8_t>(raw >> ((3U - i) * 8U)));
                 }
             };
@@ -723,7 +723,7 @@ void whole_percent_parameters() {
             require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 11,
                     "Percent parameters retain the CRSF float wire format");
             std::uint32_t transmitted{};
-            for (std::size_t i = 6; i < 10; ++i) {
+            for (std::size_t i{6}; i < 10; ++i) {
                 transmitted = (transmitted << 8) | link.outbound[i];
             }
             require(transmitted == static_cast<std::uint32_t>(changed ? -200 : -125),
@@ -741,8 +741,8 @@ void root_uses_selected_device_name() {
     const auto title_matches = [&] {
         coretx::ui::Framebuffer display{};
         menu.render(link.client, display, coretx::TimestampUs{});
-        for (int y = 0; y < display.character_height(); ++y) {
-            for (int x = 0; x < 122; ++x) {
+        for (int y{0}; y < display.character_height(); ++y) {
+            for (int x{0}; x < 122; ++x) {
                 if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     return false;
                 }
@@ -810,8 +810,8 @@ void menu_titles_and_value_details() {
     coretx::ui::Framebuffer display{};
     const auto matches = [&](const coretx::ui::Framebuffer &expected, const int top,
                              const int bottom, const int left = 0, const int right = 128) {
-        for (int y = top; y < bottom; ++y) {
-            for (int x = left; x < right; ++x) {
+        for (int y{top}; y < bottom; ++y) {
+            for (int x{left}; x < right; ++x) {
                 if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     return false;
                 }
@@ -855,7 +855,7 @@ void menu_titles_and_value_details() {
     menu.handle(Key::ok, link.client, coretx::TimestampUs{});
     menu.render(link.client, display, coretx::TimestampUs{});
     require(value_matches("ABCDEFGHIJKLM", 1, true, 0), "string cursor is in its value row");
-    for (std::size_t i = 0; i < md::value_columns; ++i) {
+    for (std::size_t i{0}; i < md::value_columns; ++i) {
         menu.handle(Key::ok, link.client, coretx::TimestampUs{});
     }
     menu.render(link.client, display, coretx::TimestampUs{});
@@ -908,7 +908,7 @@ void progressive_menu_and_editing() {
     menu.render(link.client, progressive, coretx::TimestampUs{});
     require(progressive.bytes() != pending.bytes(), "menu updates before folder completes");
     coretx::ui::Framebuffer staged{};
-    for (std::uint8_t band = 0; band < 8; ++band) {
+    for (std::uint8_t band{0}; band < 8; ++band) {
         staged.clip_page(band);
         menu.render(link.client, staged, coretx::TimestampUs{});
     }
@@ -964,8 +964,8 @@ void dashboard_touch_rows_and_transactions() {
     footer.clear();
     footer.small_text_centered(0, 64, 58, coretx::ui::tr::touch_edit_ok);
     footer.small_text_centered(64, 64, 58, coretx::ui::tr::touch_back);
-    for (int y = 56; y < 64; ++y) {
-        for (int x = 0; x < 128; ++x) {
+    for (int y{56}; y < 64; ++y) {
+        for (int x{0}; x < 128; ++x) {
             require(display.pixel_at(x, y) == footer.pixel_at(x, y),
                     "touch footer labels the OK and Back halves");
         }
@@ -1018,15 +1018,15 @@ void dashboard_header_and_help() {
     menu.render(link.client, inactive, coretx::TimestampUs{link.clock});
     menu.render(link.client, active, coretx::TimestampUs{link.clock}, true,
                 md::tr::crsf_dashboard_active_help);
-    for (int y = 0; y < md::row_height; ++y) {
-        for (int x = 0; x < coretx::ui::Framebuffer::width; ++x) {
+    for (int y{0}; y < md::row_height; ++y) {
+        for (int x{0}; x < coretx::ui::Framebuffer::width; ++x) {
             require(inactive.pixel_at(x, y) != active.pixel_at(x, y),
                     "active dashboard inverts the entire header including spinner");
         }
     }
     footer.small_text(0, md::help_y, md::tr::crsf_dashboard_active_help);
-    for (int y = md::help_y; y < coretx::ui::Framebuffer::height; ++y) {
-        for (int x = 0; x < coretx::ui::Framebuffer::width; ++x) {
+    for (int y{md::help_y}; y < coretx::ui::Framebuffer::height; ++y) {
+        for (int x{0}; x < coretx::ui::Framebuffer::width; ++x) {
             require(footer.pixel_at(x, y) == active.pixel_at(x, y),
                     "active dashboard advertises exit rather than long-OK reload");
         }
@@ -1036,8 +1036,8 @@ void dashboard_header_and_help() {
                 md::tr::crsf_dashboard_active_help);
     footer.clear();
     footer.small_text(0, md::help_y, md::tr::crsf_link);
-    for (int y = md::help_y; y < coretx::ui::Framebuffer::height; ++y) {
-        for (int x = 0; x < coretx::ui::Framebuffer::width; ++x) {
+    for (int y{md::help_y}; y < coretx::ui::Framebuffer::height; ++y) {
+        for (int x{0}; x < coretx::ui::Framebuffer::width; ++x) {
             require(footer.pixel_at(x, y) == active.pixel_at(x, y),
                     "dashboard navigation help never masks transport errors");
         }

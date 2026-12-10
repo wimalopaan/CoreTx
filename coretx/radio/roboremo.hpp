@@ -20,7 +20,7 @@ class RoboRemo {
     }
     constexpr void configure(const std::uint32_t available) noexcept {
         analog_available_ = available;
-        for (std::size_t i = 0; i < analogs_.size(); ++i) {
+        for (std::size_t i{0}; i < analogs_.size(); ++i) {
             if ((available & (std::uint32_t{1} << bluetooth_analog_source(i))) == 0) {
                 analogs_[i] = 0;
             }

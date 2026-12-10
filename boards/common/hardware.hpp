@@ -26,7 +26,7 @@ inline constexpr std::uint8_t external_module_digital_mask = Hardware::external_
 // Digital inputs on the SWD pins; enabling them disconnects a debugger.
 inline constexpr std::uint8_t swd_digital_mask = [] {
     std::uint8_t mask{};
-    for (std::size_t i = 0; i < digital_inputs; ++i) {
+    for (std::size_t i{0}; i < digital_inputs; ++i) {
         if (Hardware::digital_inputs[i].released != DigitalInput::Released::analog) {
             mask |= static_cast<std::uint8_t>(1U << i);
         }

@@ -6,20 +6,20 @@
 namespace coretx {
 
 constexpr ControlSetup::ControlSetup() noexcept {
-    for (std::size_t i = 0; i < calibration_count; ++i) {
+    for (std::size_t i{0}; i < calibration_count; ++i) {
         mapping[i].physical_index = static_cast<std::uint8_t>(i);
     }
 }
 
 constexpr PreparationStatus validate(const ControlSetup &setup) noexcept {
-    for (std::size_t i = 0; i < calibration_count; ++i) {
+    for (std::size_t i{0}; i < calibration_count; ++i) {
         const auto &calibration = setup.calibration[i];
         if ((calibration.minimum >= calibration.center) ||
             (calibration.center >= calibration.maximum)) {
             return {PreparationError::calibration, i};
         }
     }
-    for (std::size_t i = 0; i < calibration_count; ++i) {
+    for (std::size_t i{0}; i < calibration_count; ++i) {
         if (setup.mapping[i].physical_index >= calibration_count) {
             return {PreparationError::mapping, i};
         }
@@ -32,7 +32,7 @@ constexpr PreparedControls prepare_controls(const ControlSetup &setup,
     if (const auto status = validate(setup); !status) {
         return {status, {}};
     }
-    for (std::size_t i = 0; i < switch_count; ++i) {
+    for (std::size_t i{0}; i < switch_count; ++i) {
         if (!valid_switch_position(raw.switches[i])) {
             return {{PreparationError::switch_position, i}, {}};
         }
@@ -42,7 +42,7 @@ constexpr PreparedControls prepare_controls(const ControlSetup &setup,
     result.controls.active_analogs = (std::uint32_t{1} << calibration_count) - 1U;
     result.controls.switches = raw.switches;
     result.controls.trims = raw.trims;
-    for (std::size_t i = 0; i < calibration_count; ++i) {
+    for (std::size_t i{0}; i < calibration_count; ++i) {
         const auto &mapping = setup.mapping[i];
         const auto &calibration = setup.calibration[mapping.physical_index];
         const auto sample = std::clamp<std::int32_t>(raw.analogs[mapping.physical_index],

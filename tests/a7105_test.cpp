@@ -74,7 +74,7 @@ struct Registers {
     }
 
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
-        for (std::size_t i = 0; i < count; ++i) {
+        for (std::size_t i{0}; i < count; ++i) {
             if (cells[i].address == address) {
                 return cells[i].value;
             }
@@ -242,7 +242,7 @@ struct Registers {
 };
 
 template <typename Driver> void run(Registers &, const std::uint32_t base) {
-    for (std::uint32_t elapsed = 0; elapsed < 10'000; elapsed += 10) {
+    for (std::uint32_t elapsed{0}; elapsed < 10'000; elapsed += 10) {
         Driver::service(coretx::TimestampUs{base + elapsed});
         if ((Driver::info().state == fw::A7105State::ready) ||
             (Driver::info().state == fw::A7105State::failed)) {
@@ -297,7 +297,7 @@ bool failures() {
     constexpr std::array errors{fw::A7105Error::signature, fw::A7105Error::verify,
                                 fw::A7105Error::verify,    fw::A7105Error::timeout,
                                 fw::A7105Error::timeout,   fw::A7105Error::spi};
-    for (unsigned kind = 0; kind < errors.size(); ++kind) {
+    for (unsigned kind{0}; kind < errors.size(); ++kind) {
         Test::reset_registers();
         auto &io = Test::registers;
 
@@ -344,7 +344,7 @@ constexpr bool page_selection() {
     if (fw::Diagnostics::page_count != expected_count) {
         return false;
     }
-    for (std::size_t page = 0; page < expected_count; ++page) {
+    for (std::size_t page{0}; page < expected_count; ++page) {
         if (diagnostics.page() != page) {
             return false;
         }
@@ -415,13 +415,13 @@ bool fifo_transfers(const bool delayed = false) {
     run<Driver>(io, 0);
     io.delayed_spi = delayed;
     std::array<std::uint8_t, 38> bytes{};
-    for (std::size_t i = 0; i < bytes.size(); ++i) {
+    for (std::size_t i{0}; i < bytes.size(); ++i) {
         bytes[i] = static_cast<std::uint8_t>(i + 11);
     }
     if (!Driver::command(0x05, bytes, 0, coretx::TimestampUs{10'000})) {
         return false;
     }
-    for (std::uint32_t t = 10'000; Driver::busy() && (t < 11'000); t += 10) {
+    for (std::uint32_t t{10'000}; Driver::busy() && (t < 11'000); t += 10) {
         io.clock = t;
         Driver::service(coretx::TimestampUs{t});
     }
@@ -431,7 +431,7 @@ bool fifo_transfers(const bool delayed = false) {
     if (!Driver::command(0x45, {}, 37, coretx::TimestampUs{11'000})) {
         return false;
     }
-    for (std::uint32_t t = 11'000; Driver::busy() && (t < 12'000); t += 10) {
+    for (std::uint32_t t{11'000}; Driver::busy() && (t < 12'000); t += 10) {
         io.clock = t;
         Driver::service(coretx::TimestampUs{t});
     }
@@ -495,12 +495,12 @@ constexpr bool preparation_timeout_status() {
     expected.text(0, 20, coretx::ui::tr::radio_preparation_timeout);
     expected.small_text(0, 52, coretx::ui::tr::radio_loading);
     expected.small_text(0, 58, coretx::ui::tr::radio_format);
-    for (unsigned y = 20; y < 64; ++y) {
+    for (unsigned y{20}; y < 64; ++y) {
         if ((y >= 29) && (y < 52)) {
             continue;
         }
         const auto mask = 1U << (y % 8);
-        for (unsigned x = 0; x < coretx::ui::Framebuffer::width; ++x) {
+        for (unsigned x{0}; x < coretx::ui::Framebuffer::width; ++x) {
             const auto offset = (y / 8) * coretx::ui::Framebuffer::width + x;
             if ((display.bytes()[offset] & mask) != (expected.bytes()[offset] & mask)) {
                 return false;
@@ -521,9 +521,9 @@ constexpr bool paired_link_status() {
         coretx::ui::Framebuffer expected{};
         fw::render_afhds2a(info, display, 0);
         expected.text(0, 20, linked ? coretx::ui::tr::live : coretx::ui::tr::radio_waiting_rx);
-        for (unsigned y = 20; y < 29; ++y) {
+        for (unsigned y{20}; y < 29; ++y) {
             const auto mask = 1U << (y % 8);
-            for (unsigned x = 0; x < coretx::ui::Framebuffer::width; ++x) {
+            for (unsigned x{0}; x < coretx::ui::Framebuffer::width; ++x) {
                 const auto offset = (y / 8) * coretx::ui::Framebuffer::width + x;
                 if ((display.bytes()[offset] & mask) != (expected.bytes()[offset] & mask)) {
                     return false;
@@ -552,7 +552,7 @@ bool binding_with_delayed_spi(const std::uint32_t interval = 50,
     radio.initialize({0x12345678}, {}, coretx::TimestampUs{});
     radio.activate();
     bool binding{};
-    for (std::uint32_t now = 0; now < 50'000; now += interval) {
+    for (std::uint32_t now{0}; now < 50'000; now += interval) {
         io.clock = now;
         radio.service(coretx::TimestampUs{now}, channels, false, coretx::TimestampUs{});
         if (radio.error() != fw::Afhds2aError::none) {
@@ -590,7 +590,7 @@ bool steady_radio(const std::uint32_t interval,
         coretx::afhds2a::Channels channels{};
         radio.initialize({0x12345678}, {0xCAFEBABE}, coretx::TimestampUs{base});
         radio.activate();
-        for (std::uint32_t t = 0; t < 100'000; t += interval) {
+        for (std::uint32_t t{0}; t < 100'000; t += interval) {
             io.clock = base + t;
             radio.service(coretx::TimestampUs{base + t}, channels, true,
                           coretx::TimestampUs{base + t});
@@ -768,7 +768,7 @@ bool interrupt_driven_radio() {
         unsigned stopped_count{};
         unsigned stale_count{};
         bool cadence_checked{};
-        for (std::uint32_t t = 0; t < 90'000; ++t) {
+        for (std::uint32_t t{0}; t < 90'000; ++t) {
             io.clock = base + t;
             if (((t % 1'500) == 0) && ((t < 30'000) || ((t >= 60'000) && (t < 75'000)))) {
                 channels.fill(128);
@@ -908,7 +908,7 @@ bool immediate_command_progress() {
         (io.byte != 4) || (io.pending != 4) || !Driver::busy() || Driver::completed()) {
         return false;
     }
-    for (std::uint32_t now = 10'000; (now < 12'000) && Driver::busy(); now += 25) {
+    for (std::uint32_t now{10'000}; (now < 12'000) && Driver::busy(); now += 25) {
         io.clock = now;
         Driver::service(coretx::TimestampUs{now});
     }
@@ -944,7 +944,7 @@ bool stalled_fifo_times_out() {
         return false;
     }
     std::uint32_t stalled_at{};
-    for (std::uint32_t now = 10'000; now < 13'000; now += 50) {
+    for (std::uint32_t now{10'000}; now < 13'000; now += 50) {
         io.clock = now;
         Driver::service(coretx::TimestampUs{now});
         if ((io.byte >= 6) && !io.block_receive) {

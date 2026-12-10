@@ -438,7 +438,7 @@ template <typename Test> struct ExternalRFModule {
         c.crsf_config.service(now);
         c.sampled_at = sampled_at.count();
         if (pages) {
-            for (std::size_t i = 0; i < c.multiswitch_states.size(); ++i) {
+            for (std::size_t i{0}; i < c.multiswitch_states.size(); ++i) {
                 c.multiswitch_states[i] = pages->switches(i);
             }
         }
@@ -553,7 +553,7 @@ template <typename App> void press_key(App &app, Context &c, const Key key) {
 
 template <typename App> void settle_menu(App &app, Context &c) {
     c.key = Key::none;
-    for (unsigned i = 0; i < 1000; ++i) {
+    for (unsigned i{0}; i < 1000; ++i) {
         (void)step(app, c, c.now + 1U);
     }
 }
@@ -580,7 +580,7 @@ template <typename App> void open_rf_setup(App &app, Context &c) {
     press_key(app, c, Key::ok_long);
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
-    for (unsigned i = 0; i < 3; ++i) {
+    for (unsigned i{0}; i < 3; ++i) {
         press_key(app, c, Key::down);
     }
     press_key(app, c, Key::ok);
@@ -591,7 +591,7 @@ void set_output(App &app, Context &c, const coretx::firmware::RadioOutput output
     settle_menu(app, c);
     open_rf_setup(app, c);
     press_key(app, c, Key::ok);
-    for (unsigned i = 0; (i < 3) && (app.menu().requested_output() != output); ++i) {
+    for (unsigned i{0}; (i < 3) && (app.menu().requested_output() != output); ++i) {
         press_key(app, c, Key::up);
     }
     press_key(app, c, Key::ok);
@@ -649,7 +649,7 @@ template <template <typename> typename BoardPolicy> bool model_review_interlock(
     data.model.inputs[0].source = {coretx::SourceKind::switch_position, 0, false};
     data.radio.transmitter = {0x12345678};
     data.radio.output = fw::features::a7105 ? fw::RadioOutput::internal : fw::RadioOutput::external;
-    for (std::size_t slot = 0; slot < 2; ++slot) {
+    for (std::size_t slot{0}; slot < 2; ++slot) {
         fw::models::default_name(data.name, slot);
         fw::models::Record record{};
         if (!fw::models::encode(data, slot, true, 0, record)) {
@@ -680,7 +680,7 @@ template <template <typename> typename BoardPolicy> bool model_review_interlock(
     press_key(app, c, Key::ok_long);
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
-    for (std::size_t i = 0; i < fw::menu_detail::review_row; ++i) {
+    for (std::size_t i{0}; i < fw::menu_detail::review_row; ++i) {
         press_key(app, c, Key::down);
     }
     press_key(app, c, Key::ok);
@@ -772,7 +772,7 @@ bool disabled_module_types() {
     if (app.initialize() != fw::ApplicationState::starting) {
         return false;
     }
-    for (unsigned i = 0; i < 600; ++i) {
+    for (unsigned i{0}; i < 600; ++i) {
         if (step(app, c, c.now + 1000U) != fw::ApplicationState::running) {
             return false;
         }
@@ -855,7 +855,7 @@ bool touch_lifecycle() {
         (void)step(app, c, c.now + 1U);
         c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
         (void)step(app, c, c.now + 1U);
-        for (unsigned i = 0; i < 80; ++i) {
+        for (unsigned i{0}; i < 80; ++i) {
             (void)step(app, c, c.now + 10'000U);
         }
         if (!app.menu().visible()) {
@@ -917,7 +917,7 @@ bool touch_lifecycle() {
             return false;
         }
         c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
-        for (unsigned i = 0; i < 82; ++i) {
+        for (unsigned i{0}; i < 82; ++i) {
             (void)step(app, c, c.now + 10'000U);
         }
         c.touch_sample.contacts = 0;
@@ -1052,7 +1052,7 @@ bool sender_lifecycle() {
     if constexpr (coretx::firmware::features::crsf) {
         set_output(app, c, coretx::firmware::RadioOutput::off);
         open_rf_setup(app, c);
-        for (unsigned i = 0; i < (coretx::firmware::features::a7105 ? 3U : 1U); ++i) {
+        for (unsigned i{0}; i < (coretx::firmware::features::a7105 ? 3U : 1U); ++i) {
             press_key(app, c, Key::down);
         }
         press_key(app, c, Key::ok);
@@ -1072,7 +1072,7 @@ bool sender_lifecycle() {
 }
 
 template <template <typename> typename BoardPolicy> bool sender_fatal_priority() {
-    for (unsigned kind = 0; kind < 5; ++kind) {
+    for (unsigned kind{0}; kind < 5; ++kind) {
         struct TestScenario {};
         using Test = coretx::test::FakeApplication<TestScenario, Context, BoardPolicy>;
         Test::reset();
@@ -1173,7 +1173,7 @@ bool shared_touch_menus() {
     c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
     fw::Application<Test::Board, Test::Board::Input> app{};
     (void)app.initialize();
-    for (unsigned now = 0; now <= 800000; now += 2000) {
+    for (unsigned now{0}; now <= 800000; now += 2000) {
         c.touch_event = now % 242000 == 0 ? s::TouchEvent::sample : s::TouchEvent::none;
         (void)step(app, c, now);
     }
@@ -1258,7 +1258,7 @@ bool safe_power_off() {
             (app.models().data().model.inputs[0].weight_percent.value() != 100)) {
             return false;
         }
-        for (unsigned i = 0; i < 1000; ++i) {
+        for (unsigned i{0}; i < 1000; ++i) {
             (void)step(app, c, c.now + 1000U);
         }
         if (failure) {
@@ -1339,7 +1339,7 @@ bool power_off_during_load() {
         return false;
     }
     c.probe_state = fw::StorageProbeState::found;
-    for (unsigned i = 0; i < 1000; ++i) {
+    for (unsigned i{0}; i < 1000; ++i) {
         (void)step(app, c, c.now + 1000U);
         // The farewell tones and the collapse animation finish before the supply is released.
         if ((c.power_releases != 0) && (i < 790)) {
@@ -1376,7 +1376,7 @@ template <template <typename> typename BoardPolicy> bool input_setup_recovery() 
     const auto calibration = coretx::firmware::calibration_storage::encode(legacy, 0);
     std::copy(calibration.begin(), calibration.end(),
               c.eeprom.begin() + coretx::firmware::calibration_storage::base_address);
-    for (std::size_t slot = 0; slot < 2; ++slot) {
+    for (std::size_t slot{0}; slot < 2; ++slot) {
         fw::models::Data model{};
         model.radio.transmitter = {0x12345678};
         model.hardware_revision = slot == 0 ? 3U : 7U;
@@ -1394,7 +1394,7 @@ template <template <typename> typename BoardPolicy> bool input_setup_recovery() 
         c.key = key;
         (void)step(app, c, c.now + 1000U);
     };
-    for (unsigned i = 0; i < 300; ++i) {
+    for (unsigned i{0}; i < 300; ++i) {
         press(Key::none);
     }
     const auto before = c.eeprom;
@@ -1410,7 +1410,7 @@ template <template <typename> typename BoardPolicy> bool input_setup_recovery() 
     press(Key::ok);
     press(Key::down);
     press(Key::ok);
-    for (unsigned i = 0; i < 100; ++i) {
+    for (unsigned i{0}; i < 100; ++i) {
         press(Key::none);
     }
     coretx::InputSetup restored_inputs{Board::sb_three_position};
@@ -1425,7 +1425,7 @@ template <template <typename> typename BoardPolicy> bool input_setup_recovery() 
     press(Key::ok);
     press(Key::up);
     press(Key::ok);
-    for (unsigned i = 0; i < 100; ++i) {
+    for (unsigned i{0}; i < 100; ++i) {
         press(Key::none);
     }
     return coretx::firmware::features::extended_inputs
@@ -1488,13 +1488,13 @@ bool overview_keeps_channels_live() {
     std::copy(model_record.begin(), model_record.end(), c.eeprom.begin() + fw::models::base);
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 300; ++i) {
+    for (unsigned i{0}; i < 300; ++i) {
         (void)step(app, c, c.now + 1000U);
     }
     if (!app.diagnostics().output_valid() || !c.internal_active) {
         return false;
     }
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i{0}; i < 2; ++i) {
         press_key(app, c, Key::ok);
         if ((app.output() != coretx::firmware::RadioOutput::internal) || c.internal_binding ||
             (app.diagnostics().phase() != fw::CalibrationPhase::idle) ||
@@ -1508,7 +1508,7 @@ bool overview_keeps_channels_live() {
     }
     c.key = Key::none;
     c.finish_frame = false;
-    for (unsigned i = 0; !c.busy && (i < 40); ++i) {
+    for (unsigned i{0}; !c.busy && (i < 40); ++i) {
         (void)step(app, c, c.now + 1000U);
     }
     if (!c.busy) {
@@ -1521,7 +1521,7 @@ bool overview_keeps_channels_live() {
         return false;
     }
     auto previous = c.radio_channels[1];
-    for (unsigned i = 0; i < 8; ++i) {
+    for (unsigned i{0}; i < 8; ++i) {
         c.samples[1] = static_cast<std::uint16_t>(100U + i * 100U);
         const auto calls = c.radio_calls;
         (void)step(app, c, c.now + 1000U);
@@ -1557,14 +1557,14 @@ bool overview_keeps_channels_live() {
                (c.radio_channels[1] == app.diagnostics().evaluation().frame.channels[1]) &&
                (c.radio_channels[1] != old);
     };
-    for (unsigned i = 0; i < 3; ++i) {
+    for (unsigned i{0}; i < 3; ++i) {
         if (!menu_band() || (c.draws != (draws + 1))) {
             return false;
         }
     }
     c.key = Key::down;
     (void)step(app, c, c.now + 1000U);
-    for (unsigned i = 0; i < 6; ++i) {
+    for (unsigned i{0}; i < 6; ++i) {
         if (!menu_band() || (c.draws != (draws + 1))) {
             return false;
         }
@@ -1590,7 +1590,7 @@ bool overview_keeps_channels_live() {
         return false;
     }
     c.key = Key::none;
-    for (unsigned i = 0; i < 9; ++i) {
+    for (unsigned i{0}; i < 9; ++i) {
         (void)step(app, c, c.now + 1000U);
     }
     if (c.draws != (draws + 3)) {
@@ -1604,14 +1604,14 @@ bool overview_keeps_channels_live() {
     c.key = Key::none;
     const auto input_draws = c.draws;
     (void)step(app, c, c.now + 25000U);
-    for (unsigned i = 0; i < 3; ++i) {
+    for (unsigned i{0}; i < 3; ++i) {
         if (!menu_band() || (c.draws != input_draws)) {
             return false;
         }
     }
     c.key = Key::down;
     (void)step(app, c, c.now + 1000U);
-    for (unsigned i = 0; i < 6; ++i) {
+    for (unsigned i{0}; i < 6; ++i) {
         if (!menu_band() || (c.draws != input_draws)) {
             return false;
         }
@@ -1641,7 +1641,7 @@ bool overview_keeps_channels_live() {
     (void)step(app, c, c.now + 1000U);
     c.key = Key::none;
     (void)step(app, c, c.now + 25000U);
-    for (unsigned i = 0; i < 9; ++i) {
+    for (unsigned i{0}; i < 9; ++i) {
         (void)step(app, c, c.now + 1000U);
     }
     return !app.menu().visible() && (c.draws == (input_draws + 2));
@@ -1715,7 +1715,7 @@ bool channel_mode_persistence() {
     c.eeprom.fill(0xFF);
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 1000; ++i) {
+    for (unsigned i{0}; i < 1000; ++i) {
         (void)step(app, c, i);
     }
     set_format(app, c, Mode::extended16);
@@ -1724,7 +1724,7 @@ bool channel_mode_persistence() {
         return false;
     }
     c.key = Key::none;
-    for (unsigned i = 0; i < 100; ++i) {
+    for (unsigned i{0}; i < 100; ++i) {
         (void)step(app, c, 2000 + i);
     }
     struct RebootTestScenario {};
@@ -1735,7 +1735,7 @@ bool channel_mode_persistence() {
     reboot.eeprom = c.eeprom;
     fw::Application<RebootTest::Board> restored{};
     (void)restored.initialize();
-    for (unsigned i = 0; i < 1000; ++i) {
+    for (unsigned i{0}; i < 1000; ++i) {
         (void)step(restored, reboot, i);
     }
     if (reboot.internal_mode != Mode::extended16) {
@@ -1773,12 +1773,12 @@ bool channel_mode_persistence() {
         return false;
     }
     reboot.key = Key::none;
-    for (unsigned i = 0; i < 100; ++i) {
+    for (unsigned i{0}; i < 100; ++i) {
         (void)step(restored, reboot, 3000 + i);
     }
     fw::ModelStorage<RebootTest::Board::Memory> journal{};
     journal.initialize({0x12345678});
-    for (unsigned i = 0; i < 1000; ++i) {
+    for (unsigned i{0}; i < 1000; ++i) {
         journal.service(coretx::TimestampUs{i}, RebootTest::Board::Probe::result(),
                         fw::diagnostic_model, coretx::firmware::RadioSettings{{0x12345678}});
     }
@@ -1905,7 +1905,7 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
     };
     const auto settle = [&] {
         c.key = Key::none;
-        for (unsigned i = 0; i < 1000; ++i) {
+        for (unsigned i{0}; i < 1000; ++i) {
             (void)step(app, c, c.now + 1);
         }
     };
@@ -1953,7 +1953,7 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
     press(Key::ok_long);
     press(Key::down);
     press(Key::ok);
-    for (std::size_t i = 0; i < fw::menu_detail::trim_row; ++i) {
+    for (std::size_t i{0}; i < fw::menu_detail::trim_row; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -2036,7 +2036,7 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
     reboot.eeprom = c.eeprom;
     fw::Application<typename RebootTest::Board> restored{};
     (void)restored.initialize();
-    for (unsigned i = 0; i < 1000; ++i) {
+    for (unsigned i{0}; i < 1000; ++i) {
         (void)step(restored, reboot, i);
     }
     return (restored.models().active() == 0) &&
@@ -2047,7 +2047,7 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
 }
 
 bool i6s_startup_calibration() {
-    for (unsigned scenario = 0; scenario < 3; ++scenario) {
+    for (unsigned scenario{0}; scenario < 3; ++scenario) {
         struct Scenario {};
         using Test = coretx::test::FakeApplication<Scenario, Context, SetupSenderBoard>;
         Test::reset();
@@ -2230,7 +2230,7 @@ template <template <typename> typename BoardPolicy> bool stored_adc_extension_st
               c.eeprom.begin() + coretx::firmware::input_storage::base_address);
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 1000; ++i) {
+    for (unsigned i{0}; i < 1000; ++i) {
         (void)step(app, c, c.now + 10U);
     }
     return c.extra_analog && (c.adc_error == fw::AdcError::none) &&
@@ -2255,7 +2255,7 @@ bool expanded_input_reboot() {
     std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::input_storage::base_address);
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 1000; ++i) {
+    for (unsigned i{0}; i < 1000; ++i) {
         (void)step(app, c, i);
     }
     if ((app.diagnostics().input_setup() != setup) ||
@@ -2286,7 +2286,7 @@ bool expanded_input_reboot() {
                 return false;
             }
             c.key = Key::none;
-            for (unsigned i = 0; i < 100; ++i) {
+            for (unsigned i{0}; i < 100; ++i) {
                 (void)step(app, c, ++now);
             }
             struct RebootTestScenario {};
@@ -2298,7 +2298,7 @@ bool expanded_input_reboot() {
             reboot.probe_state = fw::StorageProbeState::found;
             fw::Application<RebootTest::Board> restored{};
             (void)restored.initialize();
-            for (unsigned i = 0; i < 1000; ++i) {
+            for (unsigned i{0}; i < 1000; ++i) {
                 (void)step(restored, reboot, i);
             }
             if (reboot.extra_analog || (reboot.extra_digital != 3)) {
@@ -2333,7 +2333,7 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
     latch.b = 3;
     latch.position_a = latch.position_b = coretx::SwitchPosition::down;
     fw::models::Record model_record{};
-    for (std::size_t i = 0; i < 2; ++i) {
+    for (std::size_t i{0}; i < 2; ++i) {
         fw::models::default_name(data.name, i);
         data.model.dashboard_channels[0] = i == 0 ? 16 : 9;
         if (!fw::models::encode(data, i, true, 0, model_record)) {
@@ -2347,7 +2347,7 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
     (void)app.initialize();
     const auto settle = [&] {
         c.key = Key::none;
-        for (int i = 0; i < 1000; ++i) {
+        for (int i{0}; i < 1000; ++i) {
             (void)step(app, c, c.now + 1000);
         }
     };
@@ -2360,7 +2360,7 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
         press(Key::cancel_long);
         press(Key::ok_long);
         press(Key::ok);
-        for (std::size_t i = 0; i < index; ++i) {
+        for (std::size_t i{0}; i < index; ++i) {
             press(Key::down);
         }
         press(Key::ok);
@@ -2386,7 +2386,7 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
     press(Key::ok_long);
     press(Key::down);
     press(Key::ok);
-    for (int i = 0; i < 4; ++i) {
+    for (int i{0}; i < 4; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -2403,7 +2403,7 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
     press(Key::ok_long);
     press(Key::ok);
     press(Key::ok);
-    for (int i = 0; i < 3; ++i) {
+    for (int i{0}; i < 3; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -2438,7 +2438,7 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
     reboot.adc_event = fw::ScanEvent::complete;
     fw::Application<typename Reboot::Board> restarted{};
     (void)restarted.initialize();
-    for (int i = 0; i < 1000; ++i) {
+    for (int i{0}; i < 1000; ++i) {
         (void)step(restarted, reboot, reboot.now + 1000);
     }
     return restarted.diagnostics().output_valid() &&
@@ -2464,7 +2464,7 @@ bool dashboard_touch_configuration() {
     fw::Application<Test::Board, Test::Board::Input> app{};
     (void)app.initialize();
     const auto packet = [&] { (void)step(app, c, c.now + 20'000); };
-    for (int i = 0; i < 1000; ++i) {
+    for (int i{0}; i < 1000; ++i) {
         packet();
     }
     const auto press = [&](const Key key) {
@@ -2473,7 +2473,7 @@ bool dashboard_touch_configuration() {
         c.touch_sample.contacts = 1;
         packet();
         if (key == Key::ok_long) {
-            for (int i = 0; i < 41; ++i) {
+            for (int i{0}; i < 41; ++i) {
                 packet();
             }
         } else {
@@ -2490,7 +2490,7 @@ bool dashboard_touch_configuration() {
     press(Key::ok_long);
     press(Key::down);
     press(Key::ok);
-    for (int i = 0; i < 4; ++i) {
+    for (int i{0}; i < 4; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -2500,14 +2500,14 @@ bool dashboard_touch_configuration() {
     press(Key::ok);
     press(Key::down);
     press(Key::ok);
-    for (int i = 0; i < 100; ++i) {
+    for (int i{0}; i < 100; ++i) {
         packet();
     }
     if (app.models().data().model.dashboard_channels[0] != 0) {
         return false;
     }
     press(Key::cancel);
-    for (int i = 0; i < 5; ++i) {
+    for (int i{0}; i < 5; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -2515,7 +2515,7 @@ bool dashboard_touch_configuration() {
     press(Key::ok);
     press(Key::up); // Analog > threshold.
     press(Key::ok_long);
-    for (int i = 0; i < 100; ++i) {
+    for (int i{0}; i < 100; ++i) {
         packet();
     }
     return (app.menu().screen() == fw::MenuScreen::logical_switches) &&
@@ -2599,7 +2599,7 @@ bool crsf_configuration_menu(const bool dashboard = false) {
     std::copy(model.begin(), model.end(), c.eeprom.begin() + fw::models::base);
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 300; ++i) {
+    for (unsigned i{0}; i < 300; ++i) {
         (void)step(app, c, c.now + 1000U);
     }
     if (dashboard) {
@@ -2612,7 +2612,7 @@ bool crsf_configuration_menu(const bool dashboard = false) {
         press_key(app, c, Key::ok);
     } else {
         open_sender_setup(app, c);
-        for (unsigned i = 0; i < 2; ++i) {
+        for (unsigned i{0}; i < 2; ++i) {
             press_key(app, c, Key::down);
         }
         press_key(app, c, Key::ok);
@@ -2621,7 +2621,7 @@ bool crsf_configuration_menu(const bool dashboard = false) {
         }
         set_output(app, c, coretx::firmware::RadioOutput::external);
         open_sender_setup(app, c);
-        for (unsigned i = 0; i < 2; ++i) {
+        for (unsigned i{0}; i < 2; ++i) {
             press_key(app, c, Key::down);
         }
         press_key(app, c, Key::ok);
@@ -2634,7 +2634,7 @@ bool crsf_configuration_menu(const bool dashboard = false) {
         c.key = Key::none;
         const auto calls = c.tx_calls;
         (void)step(app, c, c.now + 25'000U);
-        for (unsigned i = 0; i < 8; ++i) {
+        for (unsigned i{0}; i < 8; ++i) {
             c.samples[1] = (i & 1U) != 0 ? 1000 : 3000;
             (void)step(app, c, c.now + 1000U);
             if (!c.tx_valid || (c.sampled_at != c.now) ||
@@ -2761,7 +2761,7 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
     std::copy(model_record.begin(), model_record.end(), c.eeprom.begin() + fw::models::base);
     fw::Application<typename Test::Board, typename Test::Board::Input> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 300; ++i) {
+    for (unsigned i{0}; i < 300; ++i) {
         (void)step(app, c, c.now + 1000U);
     }
     if (!app.diagnostics().output_valid() || !c.powered ||
@@ -2901,7 +2901,7 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
         feed(root);
         std::array<std::uint8_t, 17> value{0xEA, 15,  0x2B, 0xEA, 0xEE, 1,   0, 0,
                                            0,    'V', 0,    25,   0,    100, 0, 0};
-        for (std::uint8_t id = 1; id <= 2; ++id) {
+        for (std::uint8_t id{1}; id <= 2; ++id) {
             if (c.crsf_config.next_frame(coretx::TimestampUs{c.now}, outbound) != 8) {
                 return false;
             }
@@ -2916,7 +2916,7 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
         };
         const auto confirm = [&] {
             touch(12, 50, true);
-            for (unsigned i = 0; i < 81; ++i) {
+            for (unsigned i{0}; i < 81; ++i) {
                 (void)step(app, c, c.now + 10'000U);
             }
             touch(12, 50, false);
@@ -2945,7 +2945,7 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
     const auto hold = [&] {
         if constexpr (Test::Board::Input::touch) {
             touch(60, 56, true);
-            for (unsigned i = 0; i < 81; ++i) {
+            for (unsigned i{0}; i < 81; ++i) {
                 (void)step(app, c, c.now + 10'000U);
             }
             touch(60, 56, false);
@@ -2996,7 +2996,7 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
         swipe(s::Gesture::down);
         swipe(s::Gesture::down);
         swipe(s::Gesture::right);
-        for (unsigned i = 0; i < 2; ++i) {
+        for (unsigned i{0}; i < 2; ++i) {
             swipe(s::Gesture::down);
         }
         swipe(s::Gesture::right);
@@ -3014,7 +3014,7 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
     if constexpr (!Test::Board::Input::touch) {
         press_key(app, c, Key::down);
         press_key(app, c, Key::ok);
-        for (unsigned i = 0; i < 6; ++i) {
+        for (unsigned i{0}; i < 6; ++i) {
             press_key(app, c, Key::down);
         }
         press_key(app, c, Key::ok);
@@ -3082,7 +3082,7 @@ template <template <typename> typename BoardPolicy> bool active_model_background
     if constexpr (!fw::features::a7105 && !fw::features::crsf) {
         return true;
     }
-    for (int failure = 0; failure < 3; ++failure) {
+    for (int failure{0}; failure < 3; ++failure) {
         struct Scenario {};
         using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
         Test::reset();
@@ -3135,7 +3135,7 @@ template <template <typename> typename BoardPolicy> bool active_model_background
         fw::Application<typename Test::Board, typename Test::Board::Input> app{};
         (void)app.initialize();
         const auto before = c.eeprom;
-        for (unsigned i = 0; !app.models().loaded() && (i < 1000); ++i) {
+        for (unsigned i{0}; !app.models().loaded() && (i < 1000); ++i) {
             (void)step(app, c, c.now + 1000U);
             if (!app.models().loaded() &&
                 ((app.output() != fw::RadioOutput::off) || c.powered || c.internal_active)) {
@@ -3164,7 +3164,7 @@ template <template <typename> typename BoardPolicy> bool active_model_background
 }
 
 template <template <typename> typename BoardPolicy> bool model_recovery_dialog() {
-    for (unsigned action = 0; action < (fw::features::storage_converter ? 8U : 6U); ++action) {
+    for (unsigned action{0}; action < (fw::features::storage_converter ? 8U : 6U); ++action) {
         const bool old_format = action >= 3;
         const auto choice = action % 3;
         const bool reset = choice != 0;
@@ -3256,7 +3256,7 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
         const auto choose = [&](const unsigned selection) {
             navigate(Key::up);
             navigate(Key::up);
-            for (unsigned i = 0; i < selection; ++i) {
+            for (unsigned i{0}; i < selection; ++i) {
                 navigate(Key::down);
             }
             if constexpr (Board::Input::touch) {
@@ -3271,7 +3271,7 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
         if (action >= 6) {
             c.memory_fail_writes = action == 7;
             choose(2);
-            for (unsigned i = 0; !app.models().loaded() && (i < 3000); ++i) {
+            for (unsigned i{0}; !app.models().loaded() && (i < 3000); ++i) {
                 if (c.powered || c.internal_active || (app.output() != fw::RadioOutput::off)) {
                     return false;
                 }
@@ -3336,7 +3336,7 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
                 !std::equal(c.eeprom.begin(), c.eeprom.begin() + fw::models::base, before.begin())) {
                 return false;
             }
-            for (std::size_t i = 1; i < fw::models::count; ++i) {
+            for (std::size_t i{1}; i < fw::models::count; ++i) {
                 if (app.models().entries()[i].present) {
                     return false;
                 }
@@ -3361,7 +3361,7 @@ bool trim_application() {
     if constexpr (coretx::firmware::features::i6s) {
         return true;
     }
-    for (int mode = 0; mode < 12; ++mode) {
+    for (int mode{0}; mode < 12; ++mode) {
         const bool trim_sound = ((mode / 3) % 2) == 0;
         const bool multiswitch_sound = mode < 6;
         const bool switches = (mode % 3) != 0;
@@ -3418,7 +3418,7 @@ bool trim_application() {
         std::copy(model_record.begin(), model_record.end(), c.eeprom.begin() + fw::models::base);
         fw::Application<Test::Board> app{};
         (void)app.initialize();
-        for (unsigned i = 0; i < 300; ++i) {
+        for (unsigned i{0}; i < 300; ++i) {
             (void)step(app, c, c.now + 1000U);
         }
         if (!app.diagnostics().output_valid()) {
@@ -3444,7 +3444,7 @@ bool trim_application() {
         }
         c.trim_buttons = 0;
         (void)step(app, c, c.now + 1000U);
-        for (unsigned i = 0; i < 300; ++i) {
+        for (unsigned i{0}; i < 300; ++i) {
             (void)step(app, c, c.now + 1000U);
         }
         if ((c.eeprom != before) ||
@@ -3455,7 +3455,7 @@ bool trim_application() {
             (c.multiswitch_states[0] != 0)) {
             return false;
         }
-        for (unsigned i = 0; i < 400; ++i) {
+        for (unsigned i{0}; i < 400; ++i) {
             (void)step(app, c, c.now + 1000U);
         }
         const auto offset =
@@ -3480,7 +3480,7 @@ bool trim_application() {
             press(Key::down);
             press(Key::down);
             press(Key::ok);
-            for (unsigned i = 0; i < fw::menu_detail::trim_beep_row; ++i) {
+            for (unsigned i{0}; i < fw::menu_detail::trim_beep_row; ++i) {
                 press(Key::down);
             }
             press(Key::ok);
@@ -3494,7 +3494,7 @@ bool trim_application() {
             if (app.diagnostics().input_setup().trim_beep == trim_sound) {
                 return false;
             }
-            for (unsigned i = 0; i < 300; ++i) {
+            for (unsigned i{0}; i < 300; ++i) {
                 (void)step(app, c, c.now + 1000U);
             }
             fw::input_storage::Record saved_inputs{};
@@ -3511,7 +3511,7 @@ bool trim_application() {
             if (app.diagnostics().input_setup().trim_beep != trim_sound) {
                 return false;
             }
-            for (unsigned i = 0; i < 300; ++i) {
+            for (unsigned i{0}; i < 300; ++i) {
                 (void)step(app, c, c.now + 1000U);
             }
             press(Key::cancel_long);
@@ -3525,7 +3525,7 @@ bool trim_application() {
                 return false;
             }
             c.trim_buttons = 1;
-            for (unsigned i = 0; i < 6; ++i) {
+            for (unsigned i{0}; i < 6; ++i) {
                 (void)step(app, c, c.now + 100'000U);
             }
             if ((app.models().data().model.trims[0].value() != 1) || (c.eeprom != saved)) {
@@ -3564,7 +3564,7 @@ bool external_module_polarity() {
     (void)app.initialize();
     settle_menu(app, c);
     open_sender_setup(app, c);
-    for (std::size_t row = 0; row < fw::menu_detail::external_module_polarity_row; ++row) {
+    for (std::size_t row{0}; row < fw::menu_detail::external_module_polarity_row; ++row) {
         press_key(app, c, Key::down);
     }
     press_key(app, c, Key::ok);
@@ -3625,7 +3625,7 @@ bool external_module_inputs() {
     std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::models::base);
     fw::Application<Test::Board> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 1000; ++i) {
+    for (unsigned i{0}; i < 1000; ++i) {
         (void)step(app, c, c.now + 1000U);
     }
     if ((app.output() != fw::RadioOutput::off) || c.powered || (c.extra_digital != 0x1C)) {
@@ -3640,7 +3640,7 @@ bool external_module_inputs() {
         press(Key::down);
         press(Key::down);
         press(Key::ok);
-        for (std::size_t i = 0; i < fw::menu_detail::external_module_row; ++i) {
+        for (std::size_t i{0}; i < fw::menu_detail::external_module_row; ++i) {
             press(Key::down);
         }
         press(Key::ok);
@@ -3653,7 +3653,7 @@ bool external_module_inputs() {
         return false;
     }
     c.key = Key::none;
-    for (unsigned i = 0; i < 1000; ++i) {
+    for (unsigned i{0}; i < 1000; ++i) {
         (void)step(app, c, c.now + 1000U);
     }
     struct RebootScenario {};
@@ -3666,7 +3666,7 @@ bool external_module_inputs() {
     reboot.samples.fill(2048);
     fw::Application<Reboot::Board> restored{};
     (void)restored.initialize();
-    for (unsigned i = 0; i < 1000; ++i) {
+    for (unsigned i{0}; i < 1000; ++i) {
         (void)step(restored, reboot, reboot.now + 1000U);
     }
     if (!restored.diagnostics().input_setup().external_module ||
@@ -3710,7 +3710,7 @@ bool setup_controls() {
     model.radio.output = fw::features::crsf ? fw::RadioOutput::external : fw::RadioOutput::off;
     model.model = fw::diagnostic_model;
     model.model.mixes.resize<12>();
-    for (std::size_t i = 0; i < 2; ++i) {
+    for (std::size_t i{0}; i < 2; ++i) {
         model.model.mixes[10 + i].destination = static_cast<std::uint8_t>(10 + i);
         model.model.mixes[10 + i].source = {
             coretx::SourceKind::switch_position,
@@ -3724,7 +3724,7 @@ bool setup_controls() {
     std::copy(model_record.begin(), model_record.end(), c.eeprom.begin() + fw::models::base);
     fw::Application<Test::Board, Test::Board::Input> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 300; ++i) {
+    for (unsigned i{0}; i < 300; ++i) {
         (void)step(app, c, c.now + 1000U);
     }
     if (!app.diagnostics().output_valid() || c.setup_active || !c.setup_leds) {
@@ -3743,7 +3743,7 @@ bool setup_controls() {
     }
     c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
     (void)step(app, c, c.now + 1000U);
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i{0}; i < 4; ++i) {
         (void)step(app, c, c.now + 200'000U);
     }
     if ((app.menu().screen() != fw::MenuScreen::root) || !c.setup_active) {
@@ -3808,7 +3808,7 @@ bool setup_controls() {
         c.touch_event = s::TouchEvent::sample;
         c.touch_sample = {};
         (void)step(app, c, c.now + 1000U);
-        for (unsigned i = 0; i < 2; ++i) {
+        for (unsigned i{0}; i < 2; ++i) {
             c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::left};
             (void)step(app, c, c.now + 1000U);
             c.touch_sample = {};
@@ -3877,7 +3877,7 @@ bool bluetooth_feedback_backpressure() {
     if (pages.set_manual(0, 0, true) != coretx::multiswitch::Pages::SetResult::ok) {
         return false;
     }
-    for (unsigned i = 1; i <= 50; ++i) {
+    for (unsigned i{1}; i <= 50; ++i) {
         if ((i % 10) == 0) {
             queue("alive\n");
         }
@@ -3986,7 +3986,7 @@ template <template <typename> typename BoardPolicy> bool bluetooth_control() {
         return false;
     }
     (void)send("sync\n");
-    for (unsigned i = 0; i < 45; ++i) {
+    for (unsigned i{0}; i < 45; ++i) {
         (void)step(app, c, c.now + 20'000U);
     }
     for (const auto status :
@@ -4003,7 +4003,7 @@ template <template <typename> typename BoardPolicy> bool bluetooth_control() {
     }
 
     open_sender_setup(app, c);
-    for (unsigned i = 0; i < fw::menu_detail::bluetooth_baud_row; ++i) {
+    for (unsigned i{0}; i < fw::menu_detail::bluetooth_baud_row; ++i) {
         press_key(app, c, Key::down);
     }
     press_key(app, c, Key::ok);
@@ -4132,14 +4132,14 @@ bool usb_idle_touch_menu() {
             session.service(app, coretx::TimestampUs{c.now});
             (void)step(app, c, c.now);
         };
-        for (unsigned i = 0; i < 1000; ++i) {
+        for (unsigned i{0}; i < 1000; ++i) {
             pump();
         }
         if (!app.diagnostics().calibrated() || app.menu().visible()) {
             return false;
         }
         c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
-        for (unsigned i = 0; i < 42; ++i) {
+        for (unsigned i{0}; i < 42; ++i) {
             pump();
         }
         c.touch_sample.contacts = 0;
@@ -4148,7 +4148,7 @@ bool usb_idle_touch_menu() {
             return false;
         }
         const auto draws = c.draws;
-        for (unsigned i = 0; i < 32; ++i) {
+        for (unsigned i{0}; i < 32; ++i) {
             pump();
         }
         if (c.draws == draws) {
@@ -4193,7 +4193,7 @@ bool usb_model_session() {
     const auto send = [&](const std::string &line, const std::string_view expected) {
         UsbTestLink::input += line;
         const auto start = UsbTestLink::output.size();
-        for (unsigned i = 0; i < 5000 && UsbTestLink::output.size() < start + expected.size(); ++i) {
+        for (unsigned i{0}; i < 5000 && UsbTestLink::output.size() < start + expected.size(); ++i) {
             pump();
         }
         return UsbTestLink::output.substr(start) == expected;
@@ -4220,7 +4220,7 @@ bool usb_model_session() {
     if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok)) {
         return false;
     }
-    for (std::size_t offset = 0; offset < record.size(); offset += 32) {
+    for (std::size_t offset{0}; offset < record.size(); offset += 32) {
         std::array<std::uint8_t, 34> data{};
         usb::put_word(data.data(), static_cast<std::uint16_t>(offset));
         std::copy_n(record.begin() + static_cast<std::ptrdiff_t>(offset), 32, data.begin() + 2);
@@ -4249,7 +4249,7 @@ bool usb_model_session() {
     }
     const auto start = UsbTestLink::output.size();
     const auto saved = frame(static_cast<std::uint8_t>(usb::Reply::saved));
-    for (unsigned i = 0; i < 5000 && UsbTestLink::output.size() < start + saved.size(); ++i) {
+    for (unsigned i{0}; i < 5000 && UsbTestLink::output.size() < start + saved.size(); ++i) {
         pump();
     }
     if ((UsbTestLink::output.substr(start) != saved) ||
@@ -4272,11 +4272,11 @@ bool usb_model_session() {
     }
     const auto sent = UsbTestLink::output.size();
     const auto end = frame(static_cast<std::uint8_t>(usb::Reply::end));
-    for (unsigned i = 0; i < 10000 && !UsbTestLink::output.ends_with(end); ++i) {
+    for (unsigned i{0}; i < 10000 && !UsbTestLink::output.ends_with(end); ++i) {
         pump();
     }
     auto expected = std::string{};
-    for (std::size_t offset = 0; offset < exported.size(); offset += 32) {
+    for (std::size_t offset{0}; offset < exported.size(); offset += 32) {
         std::array<std::uint8_t, 34> data{};
         usb::put_word(data.data(), static_cast<std::uint16_t>(offset));
         std::copy_n(exported.begin() + static_cast<std::ptrdiff_t>(offset), 32, data.begin() + 2);
@@ -4318,7 +4318,7 @@ bool usb_model_session() {
     const std::array<std::uint8_t, 1> timeout{static_cast<std::uint8_t>(usb::Error::timeout)};
     const auto timeout_reply = frame(static_cast<std::uint8_t>(usb::Reply::error), timeout);
     const auto timeout_start = UsbTestLink::output.size();
-    for (unsigned i = 0;
+    for (unsigned i{0};
          i < 100 && UsbTestLink::output.size() < timeout_start + timeout_reply.size(); ++i) {
         pump();
     }

@@ -23,9 +23,9 @@ struct A7105Pins {
 
 template <typename Io> [[nodiscard]] constexpr afhds2a::TxId transmitter_id() noexcept {
     std::array<std::uint8_t, 12> bytes{};
-    for (std::size_t word = 0; word < 3; ++word) {
+    for (std::size_t word{0}; word < 3; ++word) {
         const auto value = Io::read(stm32f072::Uid::word(word));
-        for (std::size_t byte = 0; byte < sizeof(value); ++byte) {
+        for (std::size_t byte{0}; byte < sizeof(value); ++byte) {
             bytes[word * sizeof(value) + byte] = static_cast<std::uint8_t>(value >> (byte * 8));
         }
     }
