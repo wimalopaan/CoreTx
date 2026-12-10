@@ -49,32 +49,28 @@ This does not imply compatibility with EdgeTX model files or firmware.
 
 See link:COMPATIBILITY.adoc[the reference revision and detailed differences].
 
-== Releases, building and flashing
+== Firmware updates
 
-Download board-specific binaries from the
+=== Flash with the CoreTX browser simulator
+
+To update a transmitter, open the https://wimalopaan.github.io/CoreTx/[CoreTX browser simulator]
+in a WebUSB-capable Chromium browser and choose *Flash firmware ...* in the header.
+Select a release image for the correct transmitter and language, or load your
+own `.bin`. No local build is needed for the official images.
+
+With compatible CoreTX USB CDC firmware, the flasher can detect the running
+transmitter and request a restart into ROM DFU after confirmation on the device.
+For a first installation, follow the
+link:BUILDING.adoc#first-flash[hardware preparation instructions].
+For backups, USB permissions and manual DFU entry, see
+link:BUILDING.adoc#coretx-flasher[the CoreTX flasher guide].
+
+=== Download or build firmware separately
+
+If you need a `.bin` file, download the board-specific image from
 https://github.com/wimalopaan/CoreTx/releases[GitHub releases].
-If no image is available for your board, build it locally; never substitute an i6X
-image for an i6S image.
-
-Build both menu languages with CMake >= 3.30, Ninja and an ARM GCC toolchain
-supporting C++26:
-
-[source,shell]
-----
-cmake --preset i6x
-cmake --build --preset i6x
-cmake --preset i6s
-cmake --build --preset i6s
-----
-
-Flash the matching `.bin` as a *local firmware file* with the
-https://ferroxrc.com/flasher[Ferrox Web Flasher] in a WebUSB-capable browser.
-Do not select a Ferrox firmware download instead of the CoreTX file.
-See link:BUILDING.adoc#first-flash[first-installation hardware preparation] and
-link:BUILDING.adoc[building, all CMake options and flashing]
-for prerequisites, backups, `dfu-util` and `rdfu`.
-For subsequent updates, hold both horizontal trims inward (i6X) or both rear
-buttons SE/SF (i6S) while switching on to enter ROM DFU without opening the case.
+For custom images and CMake options, see link:BUILDING.adoc[the build guide].
+Never flash an i6X image on an i6S or vice versa.
 
 == Browser simulator with USB hardware
 

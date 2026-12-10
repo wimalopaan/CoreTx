@@ -814,7 +814,7 @@ weder Öffnen noch Boot-Brücke erforderlich:
    Mit dem normalen Schalter beziehungsweise den Einschalttasten einschalten.
    Kombination halten, bis *STM32 BOOTLOADER / `0483:df11`* erscheint.
 3. Tasten loslassen, Versorgung/USB stabil halten und die passende Board-BIN
-   mit Web Flasher, `dfu-util` oder `rdfu` wie unten beschrieben übertragen.
+   mit dem <<coretx-flasher,Web-Flasher im CoreTX-Simulator>> übertragen.
 4. Nach dem Flashen mit losgelassenen DFU-Tasten normal neu starten.
 
 CoreTX tastet die Tasten beim Kaltstart entprellt ab, hält HF aus und wechselt
@@ -851,12 +851,15 @@ Funkdatensatz nicht mehr gelesen. Nach einem Update von einem älteren CoreTX-St
 die Geber einmal neu kalibrieren; Modelle, Eingangseinstellungen und
 Empfängerbindungen bleiben erhalten.
 
+[[coretx-flasher]]
 === Web-Flasher im CoreTX-Simulator
 
-Im Simulator oben *Firmware flashen ...* öffnen. Benötigt werden ein
-Chromium-Browser und HTTPS oder localhost. GitHub Pages und das Release-ZIP
-enthalten die offiziellen i6X- und i6S-Abbilder in beiden Sprachen; lokal
-kompiliert werden muss nichts. Eine eigene BIN kann separat geladen werden.
+Im https://wimalopaan.github.io/CoreTx/[CoreTX-Browser-Simulator] oben
+*Firmware flashen ...* öffnen. Benötigt werden ein Chromium-Browser und HTTPS
+oder localhost. GitHub Pages und das Release-ZIP enthalten die offiziellen
+i6X- und i6S-Abbilder in beiden Sprachen; lokal kompiliert werden muss nichts.
+Eine eigene BIN kann separat geladen werden. Falls der automatische Einstieg
+nicht verfügbar ist, den <<dfu-update,manuellen DFU-Einstieg>> verwenden.
 
 *Laufenden Sender erkennen* liest über Web Serial bei kompatibler CoreTX-Firmware
 mit USB-CDC Sendermodell, installierte Version und Sprache. Bei ausgeschalteter
@@ -870,16 +873,8 @@ Das ROM-DFU-Gerät separat über WebUSB auswählen. Der Bootloader meldet das
 Sendermodell nicht: Vor dem Schreiben Board und Zielabbild bestätigen. Der
 Flasher prüft Größe und SHA-256 der Release-Abbilder und liest die geschriebenen
 Bytes zur Kontrolle zurück. Erst nach erfolgreicher Prüfung normal neu starten.
-Die unten beschriebenen Treiber und USB-Berechtigungen gelten auch hier.
 
-=== Ferrox Web Flasher
-
-https://ferroxrc.com/flasher in Chrome, Edge oder Brave mit WebUSB-Unterstützung
-öffnen. Den passenden Sender auswählen und die lokal gebaute/heruntergeladene
-CoreTX-`.bin` als *lokale Datei* laden. Nicht stattdessen ein angebotenes
-Ferrox-Release auswählen.
-ROM-DFU-Gerät verbinden, USB-Zugriff im Browser erlauben und Schreibvorgang
-abschließen. Anschließend den normalen Startvorgang des Senders verwenden.
+==== USB-Treiber und Berechtigungen
 
 Windows benötigt einen geeigneten Treiber für *STM32 BOOTLOADER*, etwa WinUSB
 über Zadig. Linux benötigt USB-Zugriffsrechte; auf einem systemd-logind-Desktop
@@ -894,6 +889,12 @@ Die Regel mit Administratorrechten in `/etc/udev/rules.d/` ablegen, Regeln neu
 laden und das Gerät neu verbinden. Auf anderen Systemen die örtliche
 Rechteverwaltung beachten.
 macOS benötigt einen WebUSB-fähigen Browser, aber keinen separaten STM32-Treiber.
+
+=== Ferrox Web Flasher (Alternative)
+
+Wer den https://ferroxrc.com/flasher[Ferrox Web Flasher] verwendet, startet
+ROM-DFU manuell und lädt die passende CoreTX-`.bin` als *lokale Datei*.
+Kein Ferrox-Firmware-Release auswählen.
 
 === dfu-util
 

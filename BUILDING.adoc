@@ -772,7 +772,7 @@ bridge is needed for routine updates:
    Turn on using the normal power switch/buttons and keep the combination held
    until *STM32 BOOTLOADER / `0483:df11`* appears.
 3. Release the keys, keep power/USB stable, and write the matching board BIN
-   using Web Flasher, `dfu-util` or `rdfu` below.
+   using the <<coretx-flasher,CoreTX simulator flasher>>.
 4. After flashing, restart normally with the DFU keys released.
 
 CoreTX samples and debounces the keys at cold startup, keeps RF off and enters the
@@ -808,12 +808,15 @@ Since the compact calibration record (two 64-byte journal pages at EEPROM offset
 are no longer read. After updating from an older CoreTX build, calibrate the
 controls once; models, input settings and receiver bindings are kept.
 
+[[coretx-flasher]]
 === CoreTX simulator flasher
 
-Open *Flash firmware ...* in the simulator header using a Chromium browser on
-HTTPS or localhost. GitHub Pages and the release ZIP provide the official i6X
-and i6S images in both languages; no local compilation is needed. For a custom
-build, choose a local BIN and verify that it matches the physical board.
+Use the https://wimalopaan.github.io/CoreTx/[CoreTX browser simulator] and select
+*Flash firmware ...* in the header. Use a Chromium browser on HTTPS or localhost.
+GitHub Pages and the release ZIP provide the official i6X and i6S images in
+both languages; no local compilation is needed. For a custom build, choose a
+local BIN and verify that it matches the physical board. See the
+<<dfu-update,manual DFU entry procedure>> if automatic entry is unavailable.
 
 *Detect running transmitter* uses Web Serial with a compatible CoreTX USB CDC
 build to read board, installed version and language. With RF off, menus
@@ -825,16 +828,9 @@ and select the board yourself. Raw Serial is not used for this operation.
 Select the ROM DFU device separately through WebUSB. It does not report the
 physical board model. Confirm the board and target image before writing.
 The flasher checks release image size and SHA-256 and reads back the written
-bytes. Restart normally only after successful verification. The same USB
-driver/permission requirements below apply.
+bytes. Restart normally only after successful verification.
 
-=== Ferrox Web Flasher
-
-Open https://ferroxrc.com/flasher in Chrome, Edge or Brave with WebUSB support.
-Choose the matching transmitter and load the locally built/downloaded CoreTX
-`.bin` as a *local file*. Do not select an offered Ferrox release instead.
-Connect the ROM DFU device, authorize browser USB access and complete the write.
-Use the board's normal boot procedure afterward.
+==== USB drivers and permissions
 
 Windows needs a suitable driver for *STM32 BOOTLOADER*, for example WinUSB via
 Zadig. Linux needs USB permissions; on a systemd-logind desktop a local udev rule
@@ -848,6 +844,12 @@ SUBSYSTEM=="usb", ATTR{idVendor}=="0483", ATTR{idProduct}=="df11", TAG+="uaccess
 Install the rule in `/etc/udev/rules.d/` with administrator rights, reload rules
 and reconnect the device. Follow local policy on other systems.
 macOS needs a WebUSB-capable browser but no separate STM32 driver.
+
+=== Ferrox Web Flasher (alternative)
+
+If using the https://ferroxrc.com/flasher[Ferrox Web Flasher], enter ROM DFU
+manually and load the matching CoreTX `.bin` as a *local file*. Do not select a
+Ferrox firmware release.
 
 === dfu-util
 

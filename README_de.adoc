@@ -51,32 +51,30 @@ Modelldateien oder Firmware.
 
 Details stehen unter link:COMPATIBILITY.adoc[Referenzrevision und dokumentierte Abweichungen (EN)].
 
-== Releases, Bauen und Flashen
+== Firmware aktualisieren
 
-Senderspezifische Binärdateien stehen unter
+=== Mit dem CoreTX-Browser-Simulator flashen
+
+Für ein Sender-Update den https://wimalopaan.github.io/CoreTx/[CoreTX-Browser-Simulator]
+in einem WebUSB-fähigen Chromium-Browser öffnen und in der Kopfzeile
+*Firmware flashen ...* wählen. Das Release-Abbild für das passende Sendermodell
+und die gewünschte Sprache wählen oder eine eigene `.bin` laden. Für offizielle
+Abbilder ist kein lokaler Build nötig.
+
+Bei kompatibler CoreTX-Firmware mit USB-CDC kann der Flasher den laufenden
+Sender erkennen und nach Bestätigung am Gerät in ROM-DFU neu starten.
+Für die Erstinstallation gilt die
+link:BUILDING_de.adoc#first-flash[Hardware-Vorbereitung].
+Sicherungen, USB-Berechtigungen und manueller DFU-Einstieg sind in der
+link:BUILDING_de.adoc#coretx-flasher[Anleitung zum CoreTX-Flasher] beschrieben.
+
+=== Firmware separat herunterladen oder bauen
+
+Wer eine `.bin`-Datei benötigt, findet die senderspezifischen Abbilder auf
 https://github.com/wimalopaan/CoreTx/releases[GitHub Releases].
-Falls für einen Sender kein Abbild angeboten wird, lokal bauen; niemals eine
-i6X-Firmware auf einen i6S übertragen.
-
-Beide Menüsprachen mit CMake >= 3.30, Ninja und einer ARM-GCC-Toolchain mit
-C++26-Unterstützung bauen:
-
-[source,shell]
-----
-cmake --preset i6x
-cmake --build --preset i6x
-cmake --preset i6s
-cmake --build --preset i6s
-----
-
-Die passende `.bin` als *lokale Firmwaredatei* mit dem
-https://ferroxrc.com/flasher[Ferrox Web Flasher] in einem WebUSB-fähigen Browser
-übertragen. Nicht stattdessen einen Ferrox-Firmwaredownload auswählen.
-Siehe link:BUILDING_de.adoc#first-flash[Hardware-Vorbereitung zum Erstflash].
-Voraussetzungen, Sicherungen sowie `dfu-util` und `rdfu`:
-link:BUILDING_de.adoc[Bauen, alle CMake-Optionen und Flashen].
-Für spätere Updates beim Einschalten beide horizontalen Trimmungen nach innen
-(i6X) beziehungsweise beide Rücktasten SE/SF (i6S) halten: ROM-DFU ohne Öffnen.
+Eigene Abbilder und CMake-Optionen sind in der
+link:BUILDING_de.adoc[Build-Anleitung] beschrieben.
+Niemals eine i6X-Firmware auf einen i6S übertragen oder umgekehrt.
 
 == Sticks und Trimmungen
 
