@@ -8,7 +8,7 @@ namespace coretx::stm32f2 {
     Board::Hardware::safe_pins();
     for (;;) {
         for (unsigned phase = 0; phase < 12; ++phase) {
-            drive<NativeIo>(t12::backlight, phase >= 6 || (phase & 1U) != 0);
+            drive<NativeIo>(t12::backlight, phase < 6 && (phase & 1U) == 0);
             for (std::uint32_t delay = 0; delay < 800'000; ++delay) {
                 asm volatile("nop");
             }

@@ -27,7 +27,7 @@ template <typename Io> struct Driver {
         input<Io>(internal_rx);
         output<Io>(external_tx, false);
         output<Io>(haptic, false);
-        output<Io>(backlight, true);
+        output<Io>(backlight, false);
     }
 
     [[nodiscard]] static bool initialize_clock() noexcept {
@@ -71,7 +71,7 @@ template <typename Io> struct Driver {
 
     static void lcd_initialize() noexcept {
         Lcd::initialize();
-        stm32f2::drive<Io>(backlight, false);
+        stm32f2::drive<Io>(backlight, true);
     }
 
     static void lcd_page(const ui::Framebuffer& display, const std::size_t page) noexcept {
@@ -84,7 +84,7 @@ template <typename Io> struct Driver {
         drive<Io>(internal_power, false);
         drive<Io>(external_power, false);
         Lcd::power_off();
-        drive<Io>(backlight, true);
+        drive<Io>(backlight, false);
         drive<Io>(power_hold, false);
     }
 

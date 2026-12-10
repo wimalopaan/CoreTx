@@ -134,6 +134,10 @@ void clock_and_adc_failures_are_reported() {
 void inputs_and_lcd_do_not_enable_rf_or_access_storage() {
     FakeIo::reset();
     Board::safe_pins();
+    const auto backlight_on = [] {
+        return (FakeIo::values[gpio(backlight) + 0x14U] & (1U << backlight.number)) != 0;
+    };
+    CHECK(!backlight_on());
     Board::initialize_inputs();
     FakeIo::values[gpio({Port::d, 0}) + 0x10U] &= ~((1U << 2) | (1U << 15));
     FakeIo::values[gpio({Port::e, 0}) + 0x10U] &= ~((1U << 13) | (1U << 14));
@@ -145,6 +149,7 @@ void inputs_and_lcd_do_not_enable_rf_or_access_storage() {
     CHECK(snapshot.binary_switches == 1);
     CHECK(!snapshot.power_pressed);
     Board::lcd_initialize();
+    CHECK(backlight_on());
     CHECK(FakeIo::lcd_bytes.front() == std::pair(false, std::uint8_t{0xE2}));
     CHECK(FakeIo::lcd_bytes[1] == std::pair(false, std::uint8_t{0xA0}));
     CHECK(FakeIo::lcd_bytes[2] == std::pair(false, std::uint8_t{0xC8}));
@@ -163,6 +168,7 @@ void inputs_and_lcd_do_not_enable_rf_or_access_storage() {
     CHECK(FakeIo::lcd_bytes[3] == std::pair(true, std::uint8_t{1}));
     CHECK(FakeIo::lcd_bytes.back() == std::pair(true, std::uint8_t{128}));
     Board::power_off();
+    CHECK(!backlight_on());
     CHECK(FakeIo::lcd_bytes.back() == std::pair(false, std::uint8_t{0xAE}));
     CHECK((FakeIo::values[gpio(power_hold) + 0x14U] & 1U) == 0);
     for (const auto &[address, value] : FakeIo::writes) {
