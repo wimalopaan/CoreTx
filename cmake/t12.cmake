@@ -47,6 +47,13 @@ add_custom_command(TARGET ${target} POST_BUILD
     VERBATIM)
 target_compile_definitions(coretx-t12 PRIVATE CORETX_T12=1)
 target_link_libraries(coretx-t12 PRIVATE coretx_stm32f072_cmsis)
+set(CORETX_T12_BATTERY_OFFSET_MV "0" CACHE STRING "T12 battery display correction in mV (-1000..1000)")
+if(NOT CORETX_T12_BATTERY_OFFSET_MV MATCHES "^(0|-?[1-9][0-9]*)$"
+    OR CORETX_T12_BATTERY_OFFSET_MV LESS -1000 OR CORETX_T12_BATTERY_OFFSET_MV GREATER 1000)
+    message(FATAL_ERROR "CORETX_T12_BATTERY_OFFSET_MV must be an integer in -1000..1000")
+endif()
+target_compile_definitions(coretx-t12 PRIVATE
+    CORETX_T12_BATTERY_OFFSET_MV=${CORETX_T12_BATTERY_OFFSET_MV})
 if(CORETX_T12_SD_STORAGE)
     include(cmake/t12_fatfs.cmake)
     target_compile_options(coretx_t12_fatfs PRIVATE -ffreestanding -ffunction-sections -fdata-sections)

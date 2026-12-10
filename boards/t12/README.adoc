@@ -54,7 +54,11 @@ power-button state machine are also shared through `boards/common/`.
 For three-position switches, both contacts high mean middle; high-contact low
 means down, low-contact low means up. Both contacts low are reported as an error.
 Optional SI/SJ inputs and the internal RTC battery channel are not enabled.
-The battery display is an unscaled raw ADC reading, not a voltage or battery alarm.
+The overview shows the transmitter battery voltage; the ADC page still shows raw readings.
+The voltage uses the stock divider and offset. For a one-point calibration, measure the
+connected battery with a multimeter while the radio is on. Set
+`-DCORETX_T12_BATTERY_OFFSET_MV=<measured minus displayed in mV>` at configure time
+(default `0`), then rebuild. This does not enable a battery warning.
 
 == Build and operation
 
@@ -108,8 +112,7 @@ With fresh storage, wait for initialization and the calibration screen.
 Center the sticks and pots, confirm with ENTER, then move them through their full
 ranges and confirm again. Hold ENTER to open the normal menu; UP/LEFT and
 DOWN/RIGHT navigate, ENTER confirms and EXIT goes back. The power button requests
-normal shutdown and waits for storage to finish. Battery voltage is not shown
-until the T12 divider has been validated.
+normal shutdown and waits for storage to finish.
 
 === External CRSF
 

@@ -36,6 +36,15 @@ inline constexpr Pin backlight{d, 13}; // Active low.
 inline constexpr Pin haptic{b, 8};
 inline constexpr Pin audio_mute{e, 12};
 inline constexpr Pin audio_output{a, 4};
+
+[[nodiscard]] constexpr std::int32_t battery_millivolts(const std::uint16_t raw,
+                                                       const std::int32_t offset = 0) noexcept {
+    // Nominal stock circuit: 3.3 V reference, 499k/160k divider and 500 mV MOSFET offset.
+    constexpr auto denominator = 4096U * 8U;
+    const auto millivolts = (std::uint64_t{raw} * (165U * 659U) + denominator / 2U) / denominator;
+    const auto adjusted = static_cast<std::int32_t>(millivolts) + 500 + offset;
+    return raw != 0 && adjusted > 0 ? adjusted : 0;
+}
 namespace lcd {
 inline constexpr Pin select{a, 15};
 inline constexpr Pin reset{d, 12};

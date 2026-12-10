@@ -459,7 +459,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             sampled_at_ = now;
             const auto& samples = Adc::samples();
             diagnostics_.observe(std::span{samples}, now);
-            if constexpr (!features::t12) {
+            if constexpr (requires { Board::battery_millivolts(samples[battery_index]); }) {
+                telemetry_.publish(telemetry::transmitter_battery,
+                                   Board::battery_millivolts(samples[battery_index]), now);
+            } else {
                 telemetry_.publish(telemetry::transmitter_battery,
                                    battery_millivolts(samples[battery_index]), now);
             }

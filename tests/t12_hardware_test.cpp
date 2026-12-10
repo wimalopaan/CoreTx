@@ -218,6 +218,13 @@ void application_controls() {
     CHECK(keys.service(TimestampUs{910'000}, 0, 0) == Key::ok);
 }
 
+void battery_scaling_uses_the_stock_divider_and_calibration() {
+    CHECK(battery_millivolts(0, 100) == 0);
+    CHECK(battery_millivolts(2048) == 7'296);
+    CHECK(battery_millivolts(2048, -96) == 7'200);
+    CHECK(battery_millivolts(4095) == 14'089);
+}
+
 void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
     using namespace coretx;
     using Module = t12::Board<FakeIo>::CrsfModule;
@@ -280,6 +287,7 @@ void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
 } // namespace
 
 int main() {
+    battery_scaling_uses_the_stock_divider_and_calibration();
     buzzer_plays_click_and_stops_at_midscale();
     safety_preloads_power_and_rf_before_output_mode();
     clock_and_adc_failures_are_reported();

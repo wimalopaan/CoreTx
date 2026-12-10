@@ -153,6 +153,13 @@ template <typename Io> struct Board {
     static fw::stm32f072::HardwareError initialize() noexcept {
         return fw::stm32f072::HardwareError::none;
     }
+    [[nodiscard]] static constexpr std::int32_t battery_millivolts(std::uint16_t raw) noexcept {
+#ifdef CORETX_T12_BATTERY_OFFSET_MV
+        return t12::battery_millivolts(raw, CORETX_T12_BATTERY_OFFSET_MV);
+#else
+        return t12::battery_millivolts(raw);
+#endif
+    }
     [[nodiscard]] static TimestampUs now_us() noexcept { return TimestampUs{Io::now_us()}; }
     [[nodiscard]] static afhds2a::TxId transmitter_id() noexcept {
         return {Io::read32(0x1FFF7A10U) ^ Io::read32(0x1FFF7A14U) ^ Io::read32(0x1FFF7A18U)};
