@@ -1270,10 +1270,8 @@ class Menu {
                         display.number(127, y, address, ink);
                     }
                 } else {
-                    auto condition = control.condition();
-                    if (editing) {
-                        condition = menu_detail::select_condition(draft_value_);
-                    }
+                    const auto condition = editing ? menu_detail::select_condition(draft_value_)
+                                                   : control.condition();
                     if (condition.enabled()) {
                         menu_detail::condition(display, 101, y, condition, ink);
                     } else {

@@ -287,10 +287,13 @@ enum class OverviewSection : std::uint8_t { all, header, channel, footer };
         if (!mix.carry_trim || mix.weight_percent.value() == 0) {
             continue;
         }
-        int candidate = -1;
-        if ((mix.source.kind == SourceKind::analog) && (mix.source.index < trim_count)) {
-            candidate = mix.source.index;
-        } else if (mix.source.kind == SourceKind::input) {
+        const int candidate = [&mix, &model, &controls, &frame]() -> int {
+            if ((mix.source.kind == SourceKind::analog) && (mix.source.index < trim_count)) {
+                return mix.source.index;
+            }
+            if (mix.source.kind != SourceKind::input) {
+                return -1;
+            }
             for (const auto &input : model.inputs) {
                 if ((input.destination != mix.source.index) ||
                     !coretx::detail::matches(input.condition, controls, frame.logical)) {
@@ -301,10 +304,10 @@ enum class OverviewSection : std::uint8_t { all, header, channel, footer };
                     ((input.side == InputSide::positive) && (value < 0))) {
                     continue;
                 }
-                candidate = coretx::detail::trim_origin(input);
-                break;
+                return coretx::detail::trim_origin(input);
             }
-        }
+            return -1;
+        }();
         if (candidate < 0) {
             continue;
         }
