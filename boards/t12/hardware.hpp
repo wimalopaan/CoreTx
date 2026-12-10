@@ -36,6 +36,8 @@ inline constexpr Pin backlight{d, 13}; // Active low.
 inline constexpr Pin haptic{b, 8};
 inline constexpr Pin audio_mute{e, 12};
 inline constexpr Pin audio_output{a, 4};
+inline constexpr Pin usb_vbus{a, 9}, usb_dm{a, 11}, usb_dp{a, 12};
+inline constexpr std::uint32_t hse_mhz = 12;
 
 [[nodiscard]] constexpr std::int32_t battery_millivolts(const std::uint16_t raw,
                                                        const std::int32_t offset = 0) noexcept {

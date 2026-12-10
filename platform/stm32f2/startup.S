@@ -12,7 +12,11 @@ vector_table:
     .word Default_Handler
     .endr
     .word USART2_IRQHandler
-    .rept 42
+    .rept 28
+    .word Default_Handler
+    .endr
+    .word OTG_FS_IRQHandler
+    .rept 13
     .word Default_Handler
     .endr
 
@@ -75,5 +79,7 @@ Default_Handler:
 
 .weak USART2_IRQHandler
 .thumb_set USART2_IRQHandler, Default_Handler
+.weak OTG_FS_IRQHandler
+.thumb_set OTG_FS_IRQHandler, Default_Handler
 
 .section .note.GNU-stack, "", %progbits

@@ -6,7 +6,7 @@
 #include "boards/common/usb_session.hpp"
 #include "platform/stm32f072/mmio.hpp"
 #include "platform/stm32f072/raw_serial.hpp"
-#include "platform/stm32f072/usb/device.hpp"
+#include "platform/usb/device.hpp"
 
 #include <optional>
 #include <type_traits>

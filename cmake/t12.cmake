@@ -3,8 +3,8 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 enable_language(ASM)
 
 if(CORETX_A7105 OR CORETX_MULTISWITCH OR CORETX_BLUETOOTH
-   OR CORETX_USB OR CORETX_STORAGE_CONVERTER OR CORETX_EXTENDED_INPUTS)
-    message(FATAL_ERROR "The T12 supports external CRSF only, without MultiSwitch, Bluetooth, USB, storage conversion or i6 hardware extensions; use preset t12")
+   OR CORETX_STORAGE_CONVERTER OR CORETX_EXTENDED_INPUTS)
+    message(FATAL_ERROR "The T12 supports external CRSF only, without MultiSwitch, Bluetooth, storage conversion or i6 hardware extensions; use preset t12")
 endif()
 
 include(cmake/cmsis.cmake)
@@ -54,6 +54,13 @@ if(NOT CORETX_T12_BATTERY_OFFSET_MV MATCHES "^(0|-?[1-9][0-9]*)$"
 endif()
 target_compile_definitions(coretx-t12 PRIVATE
     CORETX_T12_BATTERY_OFFSET_MV=${CORETX_T12_BATTERY_OFFSET_MV})
+if(CORETX_USB)
+    enable_language(C)
+    include(cmake/tinyusb.cmake)
+    target_sources(coretx-t12 PRIVATE platform/usb/device.cpp platform/stm32f2/usb/device.cpp)
+    target_link_libraries(coretx-t12 PRIVATE coretx_usb_stack)
+    target_compile_definitions(coretx-t12 PRIVATE CORETX_USB=1 CORETX_MODEL_TRANSFER=1)
+endif()
 if(CORETX_T12_SD_STORAGE)
     include(cmake/t12_fatfs.cmake)
     target_compile_options(coretx_t12_fatfs PRIVATE -ffreestanding -ffunction-sections -fdata-sections)
@@ -67,5 +74,6 @@ include(CTest)
 if(BUILD_TESTING)
     add_test(NAME coretx_t12_application_image
         COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/t12_image_test.py"
-            "${CMAKE_CXX_COMPILER}" "${PROJECT_BINARY_DIR}/coretx-t12.bin" "$<BOOL:${CORETX_CRSF}>")
+            "${CMAKE_CXX_COMPILER}" "${PROJECT_BINARY_DIR}/coretx-t12.bin" "$<BOOL:${CORETX_CRSF}>"
+            "$<BOOL:${CORETX_USB}>")
 endif()

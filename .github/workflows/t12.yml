@@ -45,6 +45,11 @@ jobs:
           cmake --preset t12 -B build-t12-sd -DCORETX_T12_SD_STORAGE=ON
           cmake --build build-t12-sd --parallel 2
           ctest --test-dir build-t12-sd -R '^coretx_t12_application_image$' --output-on-failure
+      - name: Build and check the optional USB model transfer
+        run: |
+          cmake --preset t12 -B build-t12-usb -DCORETX_USB=ON
+          cmake --build build-t12-usb --parallel 2
+          ctest --test-dir build-t12-usb --output-on-failure
       - uses: actions/upload-artifact@v7
         with:
           name: coretx-t12-experimental

@@ -37,6 +37,7 @@ power-button state machine are also shared through `boards/common/`.
 |LCD 128x64 |PC10 clock, PC12 data, PC11 A0, PA15 chip select, PD12 reset
 |Backlight / haptic / audio mute |PD13 active low / PB8 active high / PE12 high = mute
 |Speaker signal |PA4 DAC1, triggered by TIM6 and fed by DMA1 stream 5
+|USB FS |PA9 VBUS sense, PA11 D-, PA12 D+ (AF10)
 |LH / LV / RV / RH |PA3 ADC3 inverted / PA2 ADC2 / PA0 ADC0 inverted / PA1 ADC1
 |S1 / S2 / battery divider |PB0 ADC8 / PA6 ADC6 / PC0 ADC10
 |EXIT / ENTER / UP / DOWN / LEFT / RIGHT |PD2 / PE10 / PE9 / PE11 / PD7 / PD3, active low
@@ -85,7 +86,7 @@ sectors. Verify the actual erase/write range before programming.
 
 The firmware runs on the internal 16 MHz HSI, not the final 120 MHz system clock.
 Both module power enables start low. Inherited DMA, timers and serial peripherals
-are reset; audio starts muted and haptic remains disabled. USB and model conversion are not enabled.
+are reset; audio starts muted and haptic remains disabled. Model conversion is not enabled.
 The DAC plays CoreTX control clicks and shutdown tones; voice playback is not supported.
 
 === Application and storage
@@ -114,6 +115,14 @@ ranges and confirm again. Hold ENTER to open the normal menu; UP/LEFT and
 DOWN/RIGHT navigate, ENTER confirms and EXIT goes back. The power button requests
 normal shutdown and waits for storage to finish.
 
+=== USB model transfer
+
+Configure with `cmake --preset t12 -DCORETX_USB=ON`, then build as above.
+With the radio running and RF off, connect USB and use the browser simulator's
+model transfer via Web Serial. It uses the same protocol and confirmation
+flow as the i6X/i6S. This does not provide automatic DFU entry or T12 flashing
+through the browser. USB enumeration and transfer still need a hardware check.
+
 === External CRSF
 
 The external bay supports only CRSF. The internal module output and the bay
@@ -131,4 +140,4 @@ that cannot transmit, configure T12 with `-DCORETX_CRSF=OFF`.
 
 Verify the application on real T12 hardware: EEPROM and optional SD initialization, calibration,
 model edits, storage errors and persistence across a normal shutdown/restart.
-Other RF protocols, voice playback, trainer and USB remain unimplemented.
+Other RF protocols, voice playback and trainer remain unimplemented.

@@ -3,6 +3,10 @@
 
 #include "boards/t12/board.hpp"
 #include "platform/stm32f2/native_io.hpp"
+#if CORETX_USB
+#include "boards/common/usb_session.hpp"
+#include "platform/usb/device.hpp"
+#endif
 
 #if !defined(__ARM_ARCH_7M__) || !defined(__thumb__) || __STDC_HOSTED__
 #error "The T12 application requires a freestanding Cortex-M3 Thumb build"
@@ -28,11 +32,21 @@ struct SenderRuntime {
     static Sender& application() noexcept { return storage_; }
 
     static void start() noexcept {
-#if CORETX_CRSF
+#if CORETX_USB
+        if (!firmware::usb::Link::initialize()) {
+            halt();
+        }
+#endif
+#if CORETX_CRSF || CORETX_USB
         asm volatile("cpsie i" ::: "memory");
 #endif
     }
-    static void before_service(Sender&) noexcept {}
+    static void before_service([[maybe_unused]] Sender& sender) noexcept {
+#if CORETX_USB
+        firmware::usb::Link::service();
+        usb_session_.service(sender, Board::now_us());
+#endif
+    }
     static void after_service() noexcept {}
     [[noreturn]] static void powered_off() noexcept {
         for (;;) {
@@ -42,6 +56,9 @@ struct SenderRuntime {
 
   private:
     inline static constinit Sender storage_{};
+#if CORETX_USB
+    inline static constinit firmware::usb::Session<firmware::usb::Link> usb_session_{};
+#endif
 };
 
 } // namespace coretx::stm32f2
