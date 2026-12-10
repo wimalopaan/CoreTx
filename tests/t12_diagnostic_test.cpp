@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "boards/t12/board.hpp"
 #include "boards/t12/diagnostic.hpp"
 #include "boards/t12/driver.hpp"
 
@@ -214,6 +215,28 @@ void core_evaluation_inverts_axes_and_debounces_navigation() {
         lit = lit || byte != 0;
     CHECK(lit);
 }
+void application_controls() {
+    using namespace coretx;
+    using coretx::firmware::Key;
+    t12::Snapshot sample{};
+    sample.adc = {100, 200, 300, 400, 500, 600, 700};
+    sample.switch_contacts = {0, 1, 2, 0};
+    const auto converted = t12::stock_samples(sample);
+    CHECK((converted == decltype(converted){3695, 300, 200, 3995, 2048, 4095,
+                                             500, 600, 0, 2048, 700}));
+    t12::Navigation keys{};
+    CHECK(keys.service(TimestampUs{0}, 2, 1) == Key::none);
+    CHECK(keys.service(TimestampUs{20'000}, 2, 1) == Key::none);
+    CHECK(keys.ok_held());
+    CHECK(keys.trims() == 0x40);
+    CHECK(keys.service(TimestampUs{820'000}, 2, 1) == Key::ok_long);
+    CHECK(keys.service(TimestampUs{830'000}, 0, 0) == Key::none);
+    CHECK(keys.service(TimestampUs{850'000}, 0, 0) == Key::none);
+    CHECK(keys.service(TimestampUs{860'000}, 2, 0) == Key::none);
+    CHECK(keys.service(TimestampUs{880'000}, 2, 0) == Key::none);
+    CHECK(keys.service(TimestampUs{890'000}, 0, 0) == Key::none);
+    CHECK(keys.service(TimestampUs{910'000}, 0, 0) == Key::ok);
+}
 } // namespace
 
 int main() {
@@ -221,4 +244,5 @@ int main() {
     clock_and_adc_failures_are_reported();
     inputs_and_lcd_do_not_enable_rf_or_access_storage();
     core_evaluation_inverts_axes_and_debounces_navigation();
+    application_controls();
 }

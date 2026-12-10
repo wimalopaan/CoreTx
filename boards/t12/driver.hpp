@@ -125,11 +125,16 @@ template <typename Io> struct Driver {
 
     static void lcd_frame(const ui::Framebuffer &display) noexcept {
         for (std::size_t page = 0; page < 8; ++page) {
-            lcd_byte(0x10, false);
-            lcd_byte(static_cast<std::uint8_t>(0xB0U | page), false);
-            lcd_byte(0, false);
-            for (std::size_t x = 0; x < 128; ++x)
-                lcd_byte(display.bytes()[page * 128 + x], true);
+            lcd_page(display, page);
+        }
+    }
+
+    static void lcd_page(const ui::Framebuffer& display, const std::size_t page) noexcept {
+        lcd_byte(0x10, false);
+        lcd_byte(static_cast<std::uint8_t>(0xB0U | page), false);
+        lcd_byte(0, false);
+        for (std::size_t x = 0; x < 128; ++x) {
+            lcd_byte(display.bytes()[page * 128 + x], true);
         }
     }
 

@@ -165,7 +165,7 @@ class InputMenu {
                 : item.kind == Kind::analog_enable  ? tr::menu_extra_analog
                 : item.kind == Kind::virtual_analog ? virtual_analog_names[item.index]
                 : item.kind == Kind::digital        ? switch_names[auxiliary_count + item.index]
-                                                    : auxiliary_names[item.index];
+                                                    : auxiliary_input_name(item.index);
             display.text(0, y, label, ink);
             if (!calibration) {
                 const int field = editing_ && (selected_ == i) ? draft_ : value(diagnostics, i);

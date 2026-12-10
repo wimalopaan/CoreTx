@@ -178,6 +178,7 @@ class InputStorage : public SettingsStorage<Memory, input_storage::Codec> {
   public:
     constexpr explicit InputStorage(const bool sb_three_position = false) noexcept
         : Base(InputSetup{sb_three_position}) {}
+    constexpr explicit InputStorage(const InputSetup& defaults) noexcept : Base(defaults) {}
     [[nodiscard]] constexpr const InputSetup& setup() const noexcept { return Base::value(); }
     [[nodiscard]] constexpr bool recover(const std::uint32_t revision) noexcept {
         auto setup = Base::value();

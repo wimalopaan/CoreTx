@@ -19,14 +19,15 @@ inline constexpr std::size_t extra_adc_count = sender_inputs.size() - stock_inpu
 
 // Board differences used by the shared firmware; derived from the selected Hardware.
 namespace board {
-inline constexpr std::size_t digital_inputs = Hardware::digital_inputs.size();
+inline constexpr std::size_t digital_inputs = features::t12 ? 2 : Hardware::digital_inputs.size();
 static_assert(digital_inputs <= digital_input_count);
 inline constexpr bool trim_buttons = Hardware::trim_buttons;
-inline constexpr std::uint8_t external_module_digital_mask = Hardware::external_module_digital_mask;
+inline constexpr std::uint8_t external_module_digital_mask =
+    features::t12 ? 0 : Hardware::external_module_digital_mask;
 // Digital inputs on the SWD pins; enabling them disconnects a debugger.
 inline constexpr std::uint8_t swd_digital_mask = [] {
     std::uint8_t mask{};
-    for (std::size_t i{0}; i < digital_inputs; ++i) {
+    for (std::size_t i{0}; !features::t12 && (i < digital_inputs); ++i) {
         if (Hardware::digital_inputs[i].released != DigitalInput::Released::analog) {
             mask |= static_cast<std::uint8_t>(1U << i);
         }

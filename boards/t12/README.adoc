@@ -2,8 +2,9 @@
 
 This port targets the *original Jumper T12 / STM32F205xE*, not the T12 MAX,
 RadioMaster TX12, or another similarly named transmitter.
-It is an *RF-OFF hardware diagnostic*, not usable transmitter firmware.
-No hardware verification has been performed yet.
+The hardware diagnostic has been exercised on an original T12: LCD, controls
+and power-off worked. The separate application image adds the normal CoreTX menu,
+calibration and model storage. It is still *RF OFF* and has not yet run on hardware.
 
 == Source of the hardware assignments
 
@@ -38,6 +39,8 @@ no EdgeTX HAL or runtime is linked.
 |SA / SB contacts high, low |PE13, PE7 / PA5, PE15
 |SC / SD contacts high, low |PE0, PD11 / PE2, PE1
 |SG / SH |PE14 / PD14, active low = down
+|SD card |PB12 CS, PB13 SCK, PB14 MISO, PB15 MOSI (SPI2); PD9 card detect, active low
+|EEPROM |PB6 SCL, PB7 SDA, PB9 write protect (active high); 7-bit address `0x51`
 |===
 
 For three-position switches, both contacts high mean middle; high-contact low
@@ -54,8 +57,10 @@ cmake --build --preset t12
 ctest --test-dir build-t12 --output-on-failure
 ----
 
-The output is `build-t12/coretx-t12-diagnostic.{elf,bin,hex}`, plus a map and
-resource report. The application starts at *`0x08008000`*, reserves the first
+`build-t12/coretx-t12.{elf,bin,hex}` is the RF-OFF application.
+`build-t12/coretx-t12-diagnostic.{elf,bin,hex}` is the independent diagnostic,
+which does not access storage. Both have a map and resource report.
+Both images start at *`0x08008000`* and reserve the first
 32 KiB for the existing bootloader and reserves 8 KiB SRAM for the stack.
 The BIN is *application-only*, not an EdgeTX full-flash/update file.
 Do not flash it at `0x08000000`, prepend a dummy bootloader, mass-erase the MCU,
@@ -68,10 +73,39 @@ disconnect model power and arrange SWD recovery. Use an address-aware SWD
 programmer with the ELF/HEX application region only, preserving the bootloader
 sectors. Verify the actual erase/write range before programming.
 
-The diagnostic runs on the internal 16 MHz HSI, not the final 120 MHz system
-clock. Both module power enables stay low. Inherited DMA, timers and serial
-peripherals are reset; audio is muted and haptic disabled. No storage driver,
-RF protocol, USB, SD card or model conversion is enabled.
+Both images run on the internal 16 MHz HSI, not the final 120 MHz system clock.
+Both module power enables stay low. Inherited DMA, timers and serial peripherals
+are reset; audio is muted and haptic disabled. USB, RF and model conversion are
+not enabled.
+
+=== Application and storage
+
+By default, the application uses the onboard 32 KiB I²C EEPROM. It uses the
+same CoreTX layout and eight model slots as the i6X, not the OpenTX format.
+Back up existing OpenTX settings and models before starting CoreTX. They are
+not imported, and CoreTX writes may overwrite them. If CoreTX offers to reset
+the models, confirm only after backing them up.
+
+To use the SD card *instead* of the EEPROM, configure with
+`cmake --preset t12 -DCORETX_T12_SD_STORAGE=ON` before building (default `OFF`).
+The application uses only the selected backend; it does not copy data between
+them. Back up the SD card before the first hardware test. Insert a FAT16/FAT32-formatted
+SDHC/SDXC card (not exFAT) before turning on the radio. The application creates
+`CORETX.BIN` in the root directory. It uses the shared CoreTX record format for
+calibration, input settings and eight model slots, but never opens EdgeTX model
+or radio files. An existing `CORETX.BIN` with invalid size or signature is not
+overwritten. If initialization of a new file is interrupted, back up or rename
+the incomplete file on a PC before trying again. Do not remove the card while
+the radio is on; restart after changing cards.
+
+With fresh storage, wait for initialization and the calibration screen.
+Center the sticks and pots, confirm with ENTER, then move them through their full
+ranges and confirm again. Hold ENTER to open the normal menu; UP/LEFT and
+DOWN/RIGHT navigate, ENTER confirms and EXIT goes back. The power button requests
+normal shutdown and waits for storage to finish. Battery voltage is not shown
+until the T12 divider has been validated.
+
+=== Diagnostic
 
 Four pages display raw ADC values, key/trim/contact bitmasks, six uncalibrated
 CoreTX passthrough channels and an LCD grid. Arrow keys / ENTER change pages;
@@ -85,8 +119,7 @@ RF remains disabled.
 
 == Remaining port work
 
-Verify power, LCD orientation/contrast, input polarities, ADC ranges and battery
-divider on real T12 hardware first. Then integrate calibrated controls, the normal
-CoreTX menu/application and non-destructive T12 storage. Internal MULTI and
-external module protocols, telemetry, audio, trainer, USB and SD support are not
-implemented. The existing i6X/i6S EEPROM layout must not be assumed for this board.
+Verify the application on real T12 hardware: EEPROM and optional SD initialization, calibration,
+model edits, storage errors and persistence across a normal shutdown/restart.
+Internal MULTI and external module protocols, telemetry, audio, trainer and USB
+remain unimplemented.

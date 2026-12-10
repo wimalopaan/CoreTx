@@ -25,6 +25,16 @@ inline constexpr bool bluetooth = CORETX_BLUETOOTH != 0;
 inline constexpr bool tankmix = CORETX_MODUL_TANKMIX != 0;
 inline constexpr bool storage_converter = CORETX_STORAGE_CONVERTER != 0;
 inline constexpr bool i6s = CORETX_I6S != 0;
+#if defined(CORETX_T12) && CORETX_T12
+inline constexpr bool t12 = true;
+#else
+inline constexpr bool t12 = false;
+#endif
+#if defined(CORETX_T12_SD_STORAGE) && CORETX_T12_SD_STORAGE
+inline constexpr bool t12_sd_storage = t12;
+#else
+inline constexpr bool t12_sd_storage = false;
+#endif
 inline constexpr bool extended_inputs = CORETX_EXTENDED_INPUTS != 0;
 inline constexpr bool secure_ui = CORETX_SECURE_UI != 0;
 inline constexpr bool i2c_fast_mode = CORETX_I2C_FAST_MODE != 0;

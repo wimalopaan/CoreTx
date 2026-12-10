@@ -13,6 +13,7 @@ namespace coretx::firmware {
 template <typename Memory, typename Probe> struct StorageSet {
     explicit constexpr StorageSet(const bool sb_three_position) noexcept
         : input{sb_three_position} {}
+    explicit constexpr StorageSet(const InputSetup& defaults) noexcept : input{defaults} {}
 
     constexpr void initialize(const afhds2a::TxId transmitter_id) noexcept {
         Probe::initialize();
@@ -49,6 +50,11 @@ template <typename Memory, typename Probe> struct StorageSet {
         return !calibration.busy() && !input.busy() && !Memory::busy() && !models.busy();
     }
     [[nodiscard]] constexpr const char* shutdown_error() const noexcept {
+        if constexpr (requires { Probe::message(); }) {
+            if (const auto message = Probe::message()) {
+                return message;
+            }
+        }
         if (Memory::error() != I2cError::none) {
             return error_message(Memory::error());
         }

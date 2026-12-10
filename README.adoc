@@ -74,8 +74,9 @@ Never flash an i6X image on an i6S or vice versa.
 
 === Experimental Jumper T12 port
 
-The *Jumper T12* port starts with the `t12` preset, an RF-OFF hardware diagnostic
-using EdgeTX's pin assignments, not operational transmitter firmware.
+The `t12` preset builds an RF-OFF application with the normal menu, calibration and
+EEPROM model storage (optionally SD card), plus a standalone hardware diagnostic.
+Neither can transmit.
 See link:boards/t12/README.adoc[T12 status and application-only flashing precautions].
 
 == Browser simulator with USB hardware

@@ -427,7 +427,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             model_applied_ = true;
             select_output(selected_output, Board::now_us());
         }
-        if constexpr (Input::touch) {
+        if constexpr (Input::touch || features::t12) {
             if (!startup_calibration_checked_ && input_applied_ &&
                 storage_.calibration.loaded() && storage_.models.editable() &&
                 !storage_.memory_busy() && (recovery_ == Recovery::none) && !shutting_down()) {
@@ -453,8 +453,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             sampled_at_ = now;
             const auto& samples = Adc::samples();
             diagnostics_.observe(std::span{samples}, now);
-            telemetry_.publish(telemetry::transmitter_battery,
-                               battery_millivolts(samples[battery_index]), now);
+            if constexpr (!features::t12) {
+                telemetry_.publish(telemetry::transmitter_battery,
+                                   battery_millivolts(samples[battery_index]), now);
+            }
             state_ = ApplicationState::running;
         }
         diagnostics_.observe_digital(Inputs::read(), now);
@@ -641,7 +643,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if (const auto tone = power_.next_tone(now); tone.hz != 0) {
             Inputs::play(now, tone.hz, tone.duration);
         }
-        if (shutting_down() && !shutdown_error() && shutdown_ready() &&
+        if (shutting_down() && shutdown_ready() &&
+            (!shutdown_error() || can_shutdown_without_storage()) &&
             power_.animation_done(now)) {
             state_ = ApplicationState::powered_off;
             Inputs::stop();
@@ -659,6 +662,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     [[nodiscard]] constexpr const char* shutdown_error() const noexcept {
         return storage_.shutdown_error();
+    }
+    [[nodiscard]] static constexpr bool can_shutdown_without_storage() noexcept {
+        if constexpr (requires { Probe::unavailable_since_startup(); }) {
+            return Probe::unavailable_since_startup();
+        }
+        return false;
     }
     [[no_unique_address]] std::conditional_t<has_touch_trace, Key, DisabledFeature> trace_key_{};
     [[nodiscard]] constexpr SenderInputContext input_context() const noexcept {
@@ -1131,6 +1140,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     };
     [[nodiscard]] constexpr ModelView model_view() const noexcept {
         const auto& models = storage_.models;
+        if constexpr (requires { Probe::message(); }) {
+            if (const auto message = Probe::message()) {
+                return {"--", message, false};
+            }
+        }
         return {models.loaded() ? std::string_view{models.data().name.data()} : "--",
                 !models.loaded() || !models.editable() ? models.message() : nullptr,
                 models.loaded() && models.busy() && !models.background_loading()};
@@ -1476,7 +1490,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     std::uint8_t overview_model_{};
     [[no_unique_address]] Input input_{};
     [[no_unique_address]] std::conditional_t<Input::touch, DisabledFeature, TrimKeys> trim_keys_{};
-    StorageSet<Memory, Probe> storage_{Board::sb_three_position};
+    StorageSet<Memory, Probe> storage_{[] {
+        if constexpr (requires { Board::input_defaults(); }) {
+            return Board::input_defaults();
+        } else {
+            return InputSetup{Board::sb_three_position};
+        }
+    }()};
     InputMenu input_menu_{};
     // Declared after storage_ so that it can refer to the model storage's active model.
     Diagnostics diagnostics_{Board::sb_three_position, storage_.models.data().model};

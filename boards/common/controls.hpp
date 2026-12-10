@@ -2,6 +2,7 @@
 #pragma once
 
 #include "boards/common/hardware.hpp"
+#include "boards/common/switch_names.hpp"
 #include "boards/common/trims.hpp"
 #include "coretx/core/controls.hpp"
 #include "coretx/core/input_setup.hpp"
@@ -21,6 +22,10 @@ inline constexpr std::array<std::string_view, 10> control_names{"RH",  "RV", "LV
                                                                 "VRB", "SA", "SB", "SC", "SD"};
 static_assert((analog_indices.size() <= calibration_count) &&
               (switch_indices.size() <= switch_count));
+
+[[nodiscard]] constexpr std::string_view auxiliary_input_name(const std::size_t index) noexcept {
+    return features::t12 ? switch_names[index] : auxiliary_names[index];
+}
 
 [[nodiscard]] constexpr SwitchPosition decode_switch(const std::uint16_t raw,
                                                      const bool three_position) noexcept {
@@ -444,7 +449,7 @@ class Diagnostics {
                 continue;
             }
             if (row == 0) {
-                return CalibrationRow{auxiliary_names[i], auxiliary_samples_[i], input_draft_[i]};
+                return CalibrationRow{auxiliary_input_name(i), auxiliary_samples_[i], input_draft_[i]};
             }
             --row;
         }
@@ -464,7 +469,7 @@ class Diagnostics {
         return digital_pin_mask() != 0;
     }
     [[nodiscard]] constexpr bool digital_enabled(const std::size_t index) const noexcept {
-        return features::extended_inputs && (index < board::digital_inputs) &&
+        return (features::extended_inputs || features::t12) && (index < board::digital_inputs) &&
                (input_setup_.digital_mode(index) != DigitalInputMode::off) &&
                !(board::external_module_input(index) && input_setup_.external_module);
     }
@@ -605,7 +610,7 @@ class Diagnostics {
         }
         for (std::size_t i{0}; i < auxiliary_count; ++i) {
             if (auxiliary_analog_indices[i] == bad_axis_) {
-                return auxiliary_names[i];
+                return auxiliary_input_name(i);
             }
         }
         return "?";
