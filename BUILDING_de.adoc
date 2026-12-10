@@ -718,8 +718,7 @@ Board-Abbild und ein USB-Datenkabel verwenden. Flashen ersetzt die Originalanwen
 Diese Abbilder gelten für STM32F072 mit 128 KiB, nicht für beliebige Flysky-Sender.
 
 Den STM32-*ROM-DFU-Bootloader* nach dem Verfahren für den konkreten Sender und
-die jeweilige Platinenrevision aktivieren. CoreTX implementiert keinen
-USB-DFU-Neustart aus der laufenden Anwendung; normaler USB-Betrieb beweist
+die jeweilige Platinenrevision aktivieren. Normaler USB-Betrieb beweist
 keinen aktiven ROM-DFU-Modus.
 Vor dem Schreiben die Gerätekennung *`0483:df11`* prüfen.
 Nur das beabsichtigte DFU-Gerät anschließen.
@@ -832,9 +831,8 @@ Auch beim normalen i6S-Kaltstart müssen beide vorderen Einschalttasten durchgeh
 3 s gedrückt bleiben. Loslassen einer Taste setzt die Wartezeit zurück; HF und LCD
 bleiben bis zum Ablauf aus. Watchdog-/Software-Resets wiederholen diese Einschaltverzögerung nicht.
 
-Dies ist ein Sprung in das MCU-ROM, kein eigener CoreTX-Flash-Bootloader und kein
-USB-Neustartbefehl aus der laufenden Anwendung. Bei Werksfirmware, älteren
-CoreTX-Builds ohne diese Funktion oder beschädigter Anwendung bleibt der
+Dies ist ein Sprung in das MCU-ROM, kein eigener CoreTX-Flash-Bootloader.
+Bei Werksfirmware, älteren CoreTX-Builds ohne Einschalt-DFU oder beschädigter Anwendung bleibt der
 <<first-flash,Hardware-DFU-Einstieg>> erforderlich.
 R53/R60 im normalen Betrieb nicht überbrückt lassen.
 
@@ -852,6 +850,27 @@ Seit dem kompakten Kalibrierdatensatz (zwei 64-Byte-Journalseiten ab EEPROM-Adre
 Funkdatensatz nicht mehr gelesen. Nach einem Update von einem älteren CoreTX-Stand
 die Geber einmal neu kalibrieren; Modelle, Eingangseinstellungen und
 Empfängerbindungen bleiben erhalten.
+
+=== Web-Flasher im CoreTX-Simulator
+
+Im Simulator oben *Firmware flashen ...* öffnen. Benötigt werden ein
+Chromium-Browser und HTTPS oder localhost. GitHub Pages und das Release-ZIP
+enthalten die offiziellen i6X- und i6S-Abbilder in beiden Sprachen; lokal
+kompiliert werden muss nichts. Eine eigene BIN kann separat geladen werden.
+
+*Laufenden Sender erkennen* liest über Web Serial bei kompatibler CoreTX-Firmware
+mit USB-CDC Sendermodell, installierte Version und Sprache. Bei ausgeschalteter
+HF, geschlossenen Menüs und ohne laufenden Speicherzugriff *In DFU-Modus neu
+starten* wählen und am Sender bestätigen. Der einmalige Software-Neustart
+wechselt vor dem Watchdog-Start in ROM-DFU. Falls Erkennung oder Neustart
+nicht verfügbar sind, DFU manuell starten und das Modell selbst wählen.
+Raw Serial wird dafür nicht verwendet.
+
+Das ROM-DFU-Gerät separat über WebUSB auswählen. Der Bootloader meldet das
+Sendermodell nicht: Vor dem Schreiben Board und Zielabbild bestätigen. Der
+Flasher prüft Größe und SHA-256 der Release-Abbilder und liest die geschriebenen
+Bytes zur Kontrolle zurück. Erst nach erfolgreicher Prüfung normal neu starten.
+Die unten beschriebenen Treiber und USB-Berechtigungen gelten auch hier.
 
 === Ferrox Web Flasher
 

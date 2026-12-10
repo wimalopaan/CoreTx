@@ -4101,6 +4101,16 @@ struct UsbTestLink {
     }
 };
 
+struct UsbTestDevice {
+    static constexpr std::uint8_t board = 1, language = 2;
+    inline static unsigned resets{};
+    static bool dfu_supported() noexcept { return true; }
+    static bool enter_dfu() noexcept {
+        ++resets;
+        return true;
+    }
+};
+
 bool usb_idle_touch_menu() {
     for (const bool connected : {false, true}) {
         struct Scenario {};
@@ -4174,7 +4184,8 @@ bool usb_model_session() {
     if (!app.transfer_ready(0)) {
         return false;
     }
-    fw::usb::Session<UsbTestLink> session{};
+    fw::usb::Session<UsbTestLink, UsbTestDevice> session{};
+    UsbTestDevice::resets = 0;
     UsbTestLink::input.clear();
     UsbTestLink::output.clear();
     UsbTestLink::position = 0;
@@ -4322,8 +4333,41 @@ bool usb_model_session() {
          i < 100 && UsbTestLink::output.size() < timeout_start + timeout_reply.size(); ++i) {
         pump();
     }
-    return UsbTestLink::output.substr(timeout_start) == timeout_reply &&
-           app.usb_transfer_state() == fw::UsbTransferState::idle;
+    if ((UsbTestLink::output.substr(timeout_start) != timeout_reply) ||
+        (app.usb_transfer_state() != fw::UsbTransferState::idle)) {
+        return false;
+    }
+    const auto command = [&](const usb::Command type) {
+        return frame(static_cast<std::uint8_t>(type));
+    };
+    std::array<std::uint8_t, 5> device{1, 2, 0, 0, 1};
+    usb::put_word(device.data() + 2, coretx::firmware_version);
+    const auto waiting = frame(static_cast<std::uint8_t>(usb::Reply::wait));
+    const auto refused = frame(static_cast<std::uint8_t>(usb::Reply::error), unavailable);
+    if (!send(command(usb::Command::device_info),
+              frame(static_cast<std::uint8_t>(usb::Reply::device_info), device)) ||
+        !send(command(usb::Command::dfu_reset), refused) ||
+        !send(command(usb::Command::dfu_prepare), waiting) ||
+        !send(command(usb::Command::dfu_reset), refused) || (UsbTestDevice::resets != 0)) {
+        return false;
+    }
+    UsbTestLink::online = false;
+    pump();
+    UsbTestLink::online = true;
+    if (!send(command(usb::Command::dfu_reset), refused) ||
+        !send(command(usb::Command::dfu_prepare), waiting)) {
+        return false;
+    }
+    (void)step(app, c, c.now + 25'000U);
+    (void)step(app, c, c.now + 25'000U);
+    press_key(app, c, Key::ok);
+    c.key = Key::none;
+    if (!send({}, ok) || (UsbTestDevice::resets != 0)) {
+        return false;
+    }
+    UsbTestLink::input += command(usb::Command::dfu_reset);
+    pump();
+    return UsbTestDevice::resets == 1;
 }
 
 } // namespace

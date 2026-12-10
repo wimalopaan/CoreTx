@@ -201,11 +201,14 @@ template <typename Io, typename Assignment = Hardware> struct SenderBoard {
         }
         return false;
     }
-    [[nodiscard]] static bool bootloader_startup() noexcept {
+    [[nodiscard]] static bool bootloader_startup(const bool software_dfu = false) noexcept {
         if (!power_on_startup()) {
             return false;
         }
-        const auto request = bootloader_request();
+        const auto software =
+            software_dfu ? Bootloader::take_software_dfu() : stm32f072::BootloaderRequest::none;
+        const auto request =
+            software == stm32f072::BootloaderRequest::none ? bootloader_request() : software;
         if (request == stm32f072::BootloaderRequest::error) {
             return false;
         }

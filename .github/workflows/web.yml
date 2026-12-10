@@ -58,28 +58,94 @@ jobs:
           name: coretx-browser-simulator
           path: _site/
           if-no-files-found: error
+
+  site:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: coretx-browser-simulator
+          path: _site
+      - name: Mirror latest released firmware for same-origin WebUSB flashing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" = tag ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag=$(gh release view --json tagName --jq .tagName)
+          fi
+          if [[ ! "$tag" =~ ^v[1-9][0-9]*$ ]]; then
+            echo "::error::Unexpected CoreTX release tag: $tag"
+            exit 1
+          fi
+          mkdir -p "_site/firmware/$tag"
+          for attempt in {1..20}; do
+            if gh release download "$tag" --dir "_site/firmware/$tag" --clobber \
+              --pattern coretx-i6x-de.bin --pattern coretx-i6x-en.bin \
+              --pattern coretx-i6s-de.bin --pattern coretx-i6s-en.bin &&
+              test -s "_site/firmware/$tag/coretx-i6x-de.bin" &&
+              test -s "_site/firmware/$tag/coretx-i6x-en.bin" &&
+              test -s "_site/firmware/$tag/coretx-i6s-de.bin" &&
+              test -s "_site/firmware/$tag/coretx-i6s-en.bin"; then
+              break
+            fi
+            if [[ "$attempt" = 20 ]]; then
+              echo "::error::Release $tag does not contain all four firmware images"
+              exit 1
+            fi
+            sleep 30
+          done
+          python3 - "$tag" <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          import sys
+
+          tag = sys.argv[1]
+          root = Path("_site/firmware")
+          images = {}
+          for board in ("i6x", "i6s"):
+              for language in ("de", "en"):
+                  image = f"{board}-{language}"
+                  data = (root / tag / f"coretx-{image}.bin").read_bytes()
+                  if not 8 <= len(data) <= 128 * 1024:
+                      raise SystemExit(f"Invalid size for {image}: {len(data)}")
+                  images[image] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+          (root / "latest.json").write_text(json.dumps({"tag": tag, "images": images}) + "\n")
+          PY
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         with:
           path: _site
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: coretx-release-site
+          path: _site/
+          if-no-files-found: error
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: site
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - name: Download browser simulator
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
-          name: coretx-browser-simulator
+          name: coretx-release-site
           path: simulator
       - name: Package browser simulator
         working-directory: simulator
         run: |
           python3 -m zipfile -c ../coretx-browser-simulator.zip \
-            index.html simulator.js simulator.css logo.png \
+            index.html simulator.js simulator.css logo.png firmware \
             coretx-i6x.js coretx-i6x.wasm coretx-i6x.json \
             coretx-i6s.js coretx-i6s.wasm coretx-i6s.json \
             coretx-i6x-en.js coretx-i6x-en.wasm coretx-i6x-en.json \
@@ -89,22 +155,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            # The firmware workflows may create the shared release concurrently.
-            gh release create "$RELEASE_TAG" \
-              --verify-tag \
-              --title "CoreTX $RELEASE_TAG" \
-              --notes "Experimental firmware for Flysky FS-i6X and FS-i6S (STM32F072). Board-specific German/English main firmware and English RF-OFF converter BIN/HEX images are attached, together with coretx-browser-simulator.zip from the same source version. Extract the simulator ZIP and serve it over HTTP; it is not flashable firmware. Standard transmitter firmware includes UART Bluetooth/RoboRemo support for an external module; Bluetooth is initially disabled in radio setup. Back up firmware and EEPROM first. For native model formats 6/7/8/9/10/11/12/13/14, flash the matching board's converter, confirm conversion to format 15, then switch off and flash the matching main firmware. Converted models and models affected by hardware configuration changes require individual review and explicit confirmation before RF can be enabled. Recalibrate the controls after updating from v7 or older. Converter images are maintenance tools, not transmitter firmware; unsupported or corrupt data requires recovery/reset. Never use another board's image. Flash start address: 0x08000000." \
-              || gh release view "$RELEASE_TAG" >/dev/null
-          fi
-          gh release upload "$RELEASE_TAG" coretx-browser-simulator.zip --clobber
+        run: gh release upload "$RELEASE_TAG" coretx-browser-simulator.zip --clobber
 
   deploy:
     if: >-
-      always() && needs.build.result == 'success' &&
+      always() && needs.site.result == 'success' &&
       (github.event_name == 'workflow_dispatch' || needs.release.result == 'success')
-    needs: [build, release]
+    needs: [site, release]
     runs-on: ubuntu-24.04
     concurrency:
       group: github-pages

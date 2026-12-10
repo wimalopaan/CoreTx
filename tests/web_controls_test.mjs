@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
 const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs, inputRawValue,
   modelCRC32, encodeUSBFrame, ModelSerial, receiveUSBModel, sendUSBModel,
+  readTransmitterInfo, Stm32Dfu, releaseFirmwareEntry,
   gamepadAnalog, defaultGamepadSettings, validateGamepadSettings, GamepadInput,
   parseModelTemplate, encodeModelTemplate, decodeModelTemplate, stringifyModelTemplate, validateTemplateCatalog, translate } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
@@ -135,9 +136,99 @@ test("USB model protocol handles complete uploads and rejects corrupt or misorde
   assert.equal(confirmed, true);
   assert.equal(upload.writes[1].type, 3);
   assert.equal(upload.writes[1].payload[0], 3);
+  assert.equal(new DataView(upload.writes[1].payload.buffer).getUint16(1, true), bytes.length);
   assert.equal(new DataView(upload.writes[1].payload.buffer).getUint32(3, true), modelCRC32(bytes));
   assert.equal(upload.writes.at(-1).type, 5);
   assert.equal(upload.writes.length, 27);
+});
+
+test("sender detection decodes the physical board and selects only its released image", async () => {
+  const link = {
+    async write(command) { assert.equal(command, 7); },
+    async expect(type, _timeout, length) {
+      assert.equal(type, 0x86);
+      assert.equal(length, 5);
+      return Uint8Array.of(2, 2, 23, 0, 1);
+    },
+  };
+  const info = await readTransmitterInfo(link);
+  assert.deepEqual(info, { board: "i6s", language: "en", version: 23, dfu: true });
+  const catalog = { tag: "v23", images: { "i6s-en": { size: 124300, sha256: "a".repeat(64) } } };
+  assert.equal(releaseFirmwareEntry(catalog, info.board, info.language).path,
+    "./firmware/v23/coretx-i6s-en.bin");
+  assert.throws(() => releaseFirmwareEntry(catalog, "i6x", "en"), /Firmware-Katalog/);
+  assert.throws(() => releaseFirmwareEntry({ ...catalog, tag: "../other" }, "i6s", "en"));
+  await assert.rejects(readTransmitterInfo({ ...link, async expect() { return Uint8Array.of(3, 2, 23, 0, 1); } }),
+    /Senderkennung/);
+});
+
+test("STM32 DFU erases only touched pages and writes and verifies a partial final block", async () => {
+  const descriptor = Uint8Array.of(9, 2, 27, 0, 1, 1, 0, 0x80, 50,
+    9, 4, 0, 0, 0, 0xfe, 1, 2, 4, 9, 0x21, 0x0b, 0, 0, 0, 4, 0x1a, 1);
+  const alternate = { alternateSetting: 0, interfaceClass: 0xfe, interfaceSubclass: 1,
+    interfaceProtocol: 2, interfaceName: "@Internal Flash  /0x08000000/064*002Kg" };
+  const configuration = { configurationValue: 1, interfaces: [{ interfaceNumber: 0, alternates: [alternate] }] };
+  const flash = new Uint8Array(131072);
+  const erased = [];
+  let state = 2;
+  let address = 0x08000000;
+  let corrupt = false;
+  const transfer = bytes => ({ status: "ok", data: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength) });
+  const device = {
+    vendorId: 0x0483, productId: 0xdf11, configuration, configurations: [configuration],
+    async open() { this.opened = true; },
+    async claimInterface(index) { assert.equal(index, 0); },
+    async selectAlternateInterface(index, alt) { assert.deepEqual([index, alt], [0, 0]); },
+    async controlTransferOut(setup, bytes) {
+      if (setup.request === 1) {
+        assert.ok(state === 2 || state === 5);
+        if (setup.value === 0) {
+          const target = new DataView(bytes.buffer, bytes.byteOffset).getUint32(1, true);
+          if (bytes[0] === 0x41) { erased.push(target); flash.fill(255, target - 0x08000000, target - 0x08000000 + 2048); }
+          else { assert.equal(bytes[0], 0x21); address = target; }
+        } else flash.set(bytes, address - 0x08000000 + (setup.value - 2) * 1024);
+        state = 4;
+      } else {
+        assert.equal(setup.request, 6);
+        state = 2;
+      }
+      return { status: "ok", bytesWritten: bytes.length };
+    },
+    async controlTransferIn(setup, length) {
+      if (setup.requestType === "standard") return transfer(descriptor.subarray(0, length));
+      if (setup.request === 3) {
+        const response = transfer(Uint8Array.of(0, 1, 0, 0, state, 0));
+        if (state === 4) state = 5;
+        return response;
+      }
+      assert.equal(setup.request, 2);
+      assert.ok(state === 2 || state === 9);
+      state = 9;
+      const start = address - 0x08000000 + (setup.value - 2) * 1024;
+      const data = flash.slice(start, start + length);
+      if (corrupt) data[0] ^= 1;
+      return transfer(data);
+    },
+    async close() { this.opened = false; },
+  };
+  const dfu = new Stm32Dfu();
+  await dfu.open(device);
+  const image = Uint8Array.from({ length: 2101 }, (_, i) => i % 251);
+  const vectors = new DataView(image.buffer);
+  vectors.setUint32(0, 0x20004000, true);
+  vectors.setUint32(4, 0x08000009, true);
+  const progress = [];
+  await assert.rejects(dfu.flash(new Uint8Array(8), () => {}), /Firmware-BIN/);
+  assert.equal(erased.length, 0);
+  await dfu.flash(image, (value, stage) => progress.push([value, stage]));
+  assert.deepEqual(erased, [0x08000000, 0x08000800]);
+  assert.deepEqual(flash.slice(0, image.length), image);
+  assert.equal(flash[image.length], 255);
+  assert.equal(flash[4096], 0);
+  assert.deepEqual(progress.at(-1), [1, "verify"]);
+  corrupt = true;
+  await assert.rejects(dfu.flash(image, () => {}), /Lesepruefung.*Offset 0/);
+  await dfu.close();
 });
 
 test("USB serial frames tolerate fragmented input and release both stream locks", async () => {

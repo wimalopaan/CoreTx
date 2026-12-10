@@ -284,7 +284,8 @@ export class ModelSerial {
               t("Am Sender abgebrochen"), t("Zeitlimit abgelaufen"), t("Modellimport abgelehnt"),
               t("EEPROM-Speicherfehler"), t("Befehl ungueltig"), t("Transferfehler")];
             const code = payload.length === 1 ? payload[0] : 0;
-            throw new Error(t`Sender meldet Transferfehler ${code}: ${errors[code] || t("unbekannt")}`);
+            throw Object.assign(new Error(t`Sender meldet Transferfehler ${code}: ${errors[code] || t("unbekannt")}`),
+              { transferCode: code });
           }
           return { type, payload };
         }
@@ -324,6 +325,212 @@ export class ModelSerial {
     const errors = result.filter(item => item.status === "rejected");
     if (errors.length) throw new AggregateError(errors.map(item => item.reason), t("Transferport konnte nicht geschlossen werden"));
   }
+}
+
+const FLASH_START = 0x08000000;
+const FLASH_SIZE = 128 * 1024;
+const DFU_FILTER = { vendorId: 0x0483, productId: 0xdf11 };
+const DFU = { download: 1, upload: 2, status: 3, clear: 4, abort: 6 };
+
+export async function readTransmitterInfo(link) {
+  await link.write(7);
+  const info = await link.expect(0x86, undefined, 5);
+  const board = [null, "i6x", "i6s"][info[0]];
+  const language = [null, "de", "en"][info[1]];
+  const version = info[2] | (info[3] << 8);
+  if (!board || !language || !version || (info[4] & ~1))
+    throw new Error(t("Ungueltige Senderkennung"));
+  return { board, language, version, dfu: Boolean(info[4] & 1) };
+}
+
+export function validateFirmwareImage(bytes) {
+  if (bytes.length < 8 || bytes.length > FLASH_SIZE)
+    throw new Error(t("Ungueltige Firmwaregroesse"));
+  const vectors = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const stack = vectors.getUint32(0, true);
+  const reset = vectors.getUint32(4, true);
+  if (stack <= 0x20000000 || stack > 0x20004000 || stack % 8 ||
+      !(reset & 1) || reset < FLASH_START + 8 || reset >= FLASH_START + bytes.length)
+    throw new Error(t("Keine gueltige STM32F072-Firmware-BIN"));
+}
+
+export function dfuFlashPages(name) {
+  const match = /^@Internal Flash\s*\/0x08000000\/(.+)$/.exec(name);
+  const invalid = () => new Error(t("DFU meldet keinen kompatiblen internen 128-KiB-Flash"));
+  if (!match) throw invalid();
+  let offset = 0;
+  const pages = [];
+  for (const region of match[1].split(",")) {
+    const geometry = /^(\d{1,3})\*(\d{1,3})([ BK])g$/.exec(region.trimEnd());
+    if (!geometry) throw invalid();
+    const size = Number(geometry[2]) * (geometry[3] === "K" ? 1024 : 1);
+    const count = Number(geometry[1]);
+    if (!size || !count || size * count + offset > FLASH_SIZE) throw invalid();
+    for (let i = 0; i < count; ++i) {
+      pages.push(FLASH_START + offset);
+      offset += size;
+    }
+  }
+  if (offset !== FLASH_SIZE) throw invalid();
+  return pages;
+}
+
+function binaryDescriptorLength(view, offset) {
+  const length = view.getUint8(offset);
+  if (length < 2 || length + offset > view.byteLength)
+    throw new Error(t("Ungueltiger DFU-USB-Deskriptor"));
+  return length;
+}
+
+export class Stm32Dfu {
+  async open(device) {
+    this.device = device;
+    if (device.vendorId !== DFU_FILTER.vendorId || device.productId !== DFU_FILTER.productId)
+      throw new Error(t("Kein STM32-ROM-DFU-Geraet"));
+    await device.open();
+    if (!device.configuration) await device.selectConfiguration(1);
+    const iface = device.configuration.interfaces.find(entry => entry.alternates.some(alt =>
+      alt.alternateSetting === 0 && alt.interfaceClass === 0xfe &&
+      alt.interfaceSubclass === 1 && alt.interfaceProtocol === 2));
+    if (!iface) throw new Error(t("Kein STM32-ROM-DFU-Geraet"));
+    this.index = iface.interfaceNumber;
+    this.pages = dfuFlashPages(iface.alternates.find(alt => alt.alternateSetting === 0).interfaceName);
+    const configuration = device.configurations.findIndex(entry =>
+      entry.configurationValue === device.configuration.configurationValue);
+    const descriptor = { requestType: "standard", recipient: "device", request: 6,
+      value: 0x0200 | configuration, index: 0 };
+    const header = await this.read(descriptor, 9);
+    const total = header.getUint16(2, true);
+    if (configuration < 0 || header.getUint8(1) !== 2 || total < 9 || total > 4096)
+      throw new Error(t("Ungueltiger DFU-USB-Deskriptor"));
+    const all = await this.read(descriptor, total);
+    let active = false;
+    for (let offset = 0; offset < total;) {
+      const length = binaryDescriptorLength(all, offset);
+      const type = all.getUint8(offset + 1);
+      if (type === 4) active = length >= 9 &&
+        all.getUint8(offset + 2) === this.index;
+      if (active && type === 0x21 && length >= 9) {
+        const attributes = all.getUint8(offset + 2);
+        this.blockSize = all.getUint16(offset + 5, true);
+        if ((attributes & 3) !== 3 || this.blockSize < 64 || this.blockSize > 4096 ||
+            all.getUint16(offset + 7, true) !== 0x011a)
+          throw new Error(t("Ungueltiger DFU-USB-Deskriptor"));
+        break;
+      }
+      offset += length;
+    }
+    if (!this.blockSize) throw new Error(t("Ungueltiger DFU-USB-Deskriptor"));
+    await device.claimInterface(this.index);
+    await device.selectAlternateInterface(this.index, 0);
+    const state = await this.status();
+    if (state.state === 10) await this.send(DFU.clear);
+    else if (state.state === 5 || state.state === 9) await this.send(DFU.abort);
+    await this.requireIdle();
+  }
+
+  request(request, value = 0) {
+    return { requestType: "class", recipient: "interface", request, value, index: this.index };
+  }
+
+  async read(setup, length) {
+    const result = await this.device.controlTransferIn(setup, length);
+    if (result.status !== "ok" || result.data?.byteLength !== length)
+      throw new Error(t`DFU-Lesefehler bei USB-Anfrage ${setup.request}`);
+    return result.data;
+  }
+
+  async send(request, value = 0, bytes = new Uint8Array()) {
+    const result = await this.device.controlTransferOut(this.request(request, value), bytes);
+    if (result.status !== "ok" || result.bytesWritten !== bytes.length)
+      throw new Error(t`DFU-Schreibfehler bei USB-Anfrage ${request}`);
+  }
+
+  async status() {
+    const data = await this.read(this.request(DFU.status), 6);
+    const delay = data.getUint16(1, true) | (data.getUint8(3) << 16);
+    return { error: data.getUint8(0), delay, state: data.getUint8(4) };
+  }
+
+  async requireIdle() {
+    const { error, state } = await this.status();
+    if (error || state !== 2) throw new Error(t`DFU nicht bereit (Status ${error}, Zustand ${state})`);
+  }
+
+  async download(block, bytes) {
+    await this.send(DFU.download, block, bytes);
+    const deadline = Date.now() + 15000;
+    for (;;) {
+      const { error, delay, state } = await this.status();
+      if (!error && state === 5) return;
+      if (error || state !== 4 || Date.now() + delay >= deadline)
+        throw new Error(t`DFU-Schreiben fehlgeschlagen (Status ${error}, Zustand ${state})`);
+      await new Promise(resolve => setTimeout(resolve, Math.max(delay, 1)));
+    }
+  }
+
+  async address(command, address) {
+    const bytes = new Uint8Array(5);
+    bytes[0] = command;
+    new DataView(bytes.buffer).setUint32(1, address, true);
+    await this.download(0, bytes);
+  }
+
+  async flash(bytes, progress) {
+    validateFirmwareImage(bytes);
+    await this.requireIdle();
+    const pages = this.pages.filter(address => address - FLASH_START < bytes.length);
+    for (const [index, address] of pages.entries()) {
+      await this.address(0x41, address);
+      progress(0.2 * (index + 1) / pages.length, "erase");
+    }
+    await this.address(0x21, FLASH_START);
+    for (let offset = 0, block = 2; offset < bytes.length; offset += this.blockSize, ++block) {
+      await this.download(block, bytes.subarray(offset, offset + this.blockSize));
+      progress(0.2 + 0.5 * Math.min(offset + this.blockSize, bytes.length) / bytes.length, "write");
+    }
+    await this.send(DFU.abort);
+    await this.requireIdle();
+    await this.address(0x21, FLASH_START);
+    await this.send(DFU.abort);
+    for (let offset = 0, block = 2; offset < bytes.length; offset += this.blockSize, ++block) {
+      const length = Math.min(this.blockSize, bytes.length - offset);
+      const actual = await this.read(this.request(DFU.upload, block), length);
+      for (let byte = 0; byte < length; ++byte) {
+        if (actual.getUint8(byte) !== bytes[offset + byte])
+          throw new Error(t`Firmware-Lesepruefung fehlgeschlagen bei Offset ${offset + byte}`);
+      }
+      progress(0.7 + 0.3 * (offset + length) / bytes.length, "verify");
+    }
+    await this.send(DFU.abort);
+    await this.requireIdle();
+  }
+
+  async close() {
+    if (this.device?.opened) await this.device.close();
+  }
+}
+
+export function releaseFirmwareEntry(manifest, board, language) {
+  const tag = manifest?.tag;
+  const entry = manifest?.images?.[`${board}-${language}`];
+  if (!/^v[1-9]\d*$/.test(tag) || !entry || !Number.isInteger(entry.size) ||
+      entry.size < 8 || entry.size > FLASH_SIZE || !/^[a-f0-9]{64}$/.test(entry.sha256) ||
+      !["i6x", "i6s"].includes(board) || !["de", "en"].includes(language))
+    throw new Error(t("Ungueltiger Firmware-Katalog"));
+  return { tag, size: entry.size, sha256: entry.sha256,
+    path: `./firmware/${tag}/coretx-${board}-${language}.bin` };
+}
+
+async function fetchReleaseFirmware(entry) {
+  const response = await fetch(entry.path, { signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error(t`Firmware-Download fehlgeschlagen: HTTP ${response.status}`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const hash = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+  if (bytes.length !== entry.size || hash !== entry.sha256)
+    throw new Error(t("Firmware-Pruefsumme oder Groesse stimmt nicht"));
+  return bytes;
 }
 
 export async function receiveUSBModel(link, slot) {
@@ -682,6 +889,43 @@ export function validateTemplateCatalog(value) {
 }
 
 const ENGLISH = {
+  "Ungueltige Senderkennung": "Invalid transmitter identification",
+  "Ungueltige Firmwaregroesse": "Invalid firmware size",
+  "Keine gueltige STM32F072-Firmware-BIN": "Not a valid STM32F072 firmware BIN",
+  "DFU meldet keinen kompatiblen internen 128-KiB-Flash": "DFU does not report compatible 128 KiB internal flash",
+  "Ungueltiger DFU-USB-Deskriptor": "Invalid DFU USB descriptor",
+  "Kein STM32-ROM-DFU-Geraet": "Not an STM32 ROM DFU device",
+  "DFU-Lesefehler bei USB-Anfrage {0}": "DFU read error on USB request {0}",
+  "DFU-Schreibfehler bei USB-Anfrage {0}": "DFU write error on USB request {0}",
+  "DFU nicht bereit (Status {0}, Zustand {1})": "DFU not ready (status {0}, state {1})",
+  "DFU-Schreiben fehlgeschlagen (Status {0}, Zustand {1})": "DFU write failed (status {0}, state {1})",
+  "Firmware-Lesepruefung fehlgeschlagen bei Offset {0}": "Firmware read-back verification failed at offset {0}",
+  "Ungueltiger Firmware-Katalog": "Invalid firmware catalog",
+  "Firmware-Download fehlgeschlagen: HTTP {0}": "Firmware download failed: HTTP {0}",
+  "Firmware-Pruefsumme oder Groesse stimmt nicht": "Firmware checksum or size mismatch",
+  "Kein Sender erkannt. Board bei manuellem DFU-Einstieg selbst waehlen.": "No transmitter detected. Select the board yourself when entering DFU manually.",
+  "Erkannt: {0}, CoreTX v{1}, {2}.": "Detected: {0}, CoreTX v{1}, {2}.",
+  "Automatischer DFU-Neustart nicht verfuegbar.": "Automatic DFU restart unavailable.",
+  "Release {0}.": "Release {0}.",
+  "Kein Release-Katalog verfuegbar ({0}). Eine lokale BIN kann geladen werden.": "Release catalog unavailable ({0}). A local BIN can be loaded.",
+  "WebUSB erfordert Chromium und HTTPS oder localhost.": "WebUSB requires Chromium and HTTPS or localhost.",
+  "Diese CoreTX-Firmware meldet kein Sendermodell. DFU manuell starten.": "This CoreTX firmware does not report its board. Enter DFU manually.",
+  "Am Sender DFU bestaetigen. HF muss ausgeschaltet und der Sender im Hauptbildschirm sein.": "Confirm DFU on the transmitter. RF must be off and the transmitter must be on its home screen.",
+  "Senderidentitaet hat sich geaendert. Sender erneut erkennen.": "Transmitter identity changed. Detect the transmitter again.",
+  "DFU-Neustart nicht erkannt. Sender pruefen oder DFU manuell starten.": "DFU restart not detected. Check the transmitter or enter DFU manually.",
+  "Sender getrennt. Jetzt das STM32-ROM-DFU-Geraet auswaehlen.": "Transmitter disconnected. Now select the STM32 ROM DFU device.",
+  "DFU verbunden. Sendermodell vor dem Schreiben pruefen.": "DFU connected. Check the transmitter model before writing.",
+  "DFU-Geraet getrennt.": "DFU device disconnected.",
+  "Interner Flash wird geloescht ...": "Erasing internal flash ...",
+  "Firmware wird geschrieben ...": "Writing firmware ...",
+  "Firmware wird zur Kontrolle zurueckgelesen ...": "Reading firmware back to verify ...",
+  "Firmware geschrieben und verifiziert. Sender normal neu starten.": "Firmware written and verified. Restart the transmitter normally.",
+  "Flashen fehlgeschlagen. Sender in DFU lassen und erneut verbinden: {0}": "Flashing failed. Leave the transmitter in DFU mode and reconnect: {0}",
+  "Nicht abgeschlossen: {0}": "Not completed: {0}",
+  "{0} auf {1} schreiben? Die Auswahl muss zum angeschlossenen DFU-Sender passen. Die aktuelle Firmware wird ersetzt.": "Write {0} to {1}? The selection must match the connected DFU transmitter. This replaces its current firmware.",
+  "Der Browser kann bei einer lokalen BIN weder Board noch Sprache verifizieren.": "The browser cannot verify the board or language of a local BIN.",
+  "Deutsch": "German",
+  "Englisch": "English",
   "Poti": "Potentiometer",
   "Poti mit Mittelrastung": "Potentiometer with center detent",
   "2-Stufen-Schalter": "Two-position switch",
@@ -1189,6 +1433,8 @@ function startBrowser() {
   let serialMessage = "";
   let usbBusy = false;
   const serialSupported = Boolean(navigator.serial && window.isSecureContext);
+  const firmwareDialog = $("firmware-dialog");
+  let firmwareWriting = false;
   let gamepadSettings = defaultGamepadSettings();
   let gamepadActive = null;
   let gamepadBefore = null;
@@ -1616,6 +1862,7 @@ function startBrowser() {
     elements["usb-write-model"].disabled = usbUnavailable;
     elements["usb-slot"].disabled = usbUnavailable;
     elements["usb-transport"].disabled = usbUnavailable;
+    $("firmware-open").disabled = usbBusy || serialTransition || Boolean(serialLink);
     elements["commit-import"].hidden = !staged;
     elements["commit-import"].disabled = !active ||
       !(flags & STATUS.loaded) || Boolean(flags & (STATUS.recovery | STATUS.fatal | STATUS.off)) ||
@@ -3319,7 +3566,7 @@ function startBrowser() {
   }
 
   document.addEventListener("keydown", event => {
-    if (elements["model-view"].value === "editor") return;
+    if (firmwareDialog.open || elements["model-view"].value === "editor") return;
     if (event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
       isFormEdit(event.target) || !initialized || failed || changing || usbBusy) return;
     const control = navigationKeys.get(event.key);
@@ -3371,6 +3618,215 @@ function startBrowser() {
   });
   elements.profile.addEventListener("change", () => changeProfile(elements.profile.value));
   elements.language.addEventListener("change", () => void changeProfile(profile, false, elements.language.value));
+
+  const flashUI = Object.fromEntries(["open", "close", "detect", "reboot", "board", "language",
+    "source", "file", "connect", "write", "progress", "device", "release", "status"]
+    .map(name => [name, $(`firmware-${name}`)]));
+  const boardLabels = { i6x: "FlySky FS-i6X", i6s: "FlySky FS-i6S" };
+  const webUSB = Boolean(window.isSecureContext && navigator.usb);
+  let flasherBusy = false;
+  let detected = null;
+  let dfu = null;
+  let firmwareCatalog = null;
+
+  function updateFlasher() {
+    const local = flashUI.source.value === "local";
+    flashUI.close.disabled = flasherBusy;
+    flashUI.detect.disabled = flasherBusy || !serialSupported || Boolean(dfu);
+    flashUI.reboot.disabled = flashUI.detect.disabled || !detected?.dfu;
+    flashUI.connect.disabled = flasherBusy || !webUSB || Boolean(dfu);
+    flashUI.board.disabled = flasherBusy || Boolean(detected);
+    flashUI.language.disabled = flashUI.source.disabled = flashUI.file.disabled = flasherBusy;
+    flashUI.file.hidden = !local;
+    flashUI.release.hidden = local;
+    flashUI.write.disabled = flasherBusy || !dfu || !flashUI.board.value ||
+      !(local ? flashUI.file.files.length : firmwareCatalog);
+    flashUI.device.textContent = detected ? t`Erkannt: ${boardLabels[detected.board]}, CoreTX v${detected.version}, ${t(detected.language === "de" ? "Deutsch" : "Englisch")}.` +
+      (detected.dfu ? "" : ` ${t("Automatischer DFU-Neustart nicht verfuegbar.")}`) :
+      t("Kein Sender erkannt. Board bei manuellem DFU-Einstieg selbst waehlen.");
+  }
+
+  async function flashOperation(operation) {
+    if (flasherBusy) return;
+    flasherBusy = true;
+    updateFlasher();
+    try {
+      await operation();
+    } catch (error) {
+      flashUI.status.textContent = t`Nicht abgeschlossen: ${error.message}`;
+    } finally {
+      flasherBusy = false;
+      updateFlasher();
+    }
+  }
+
+  async function withTransmitter(port, operation, hasDisconnected = () => false) {
+    await port.open({ baudRate: 115200 });
+    let link;
+    try {
+      link = new ModelSerial(port);
+      await port.setSignals({ dataTerminalReady: true });
+      return await operation(link);
+    } finally {
+      try {
+        if (link) await link.close();
+        else await port.close();
+      } catch (error) {
+        if (!hasDisconnected()) throw error;
+      }
+    }
+  }
+
+  flashUI.open.addEventListener("click", () => {
+    if (flasherBusy) return;
+    releaseAll();
+    flashUI.language.value = interfaceLanguage;
+    flashUI.status.textContent = webUSB ? "" : t("WebUSB erfordert Chromium und HTTPS oder localhost.");
+    firmwareDialog.showModal();
+    void flashOperation(async () => {
+      try {
+        const response = await fetch("./firmware/latest.json", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const catalog = await response.json();
+        for (const board of Object.keys(boardLabels))
+          for (const language of ["en", "de"]) releaseFirmwareEntry(catalog, board, language);
+        firmwareCatalog = catalog;
+        flashUI.release.textContent = t`Release ${catalog.tag}.`;
+      } catch (error) {
+        flashUI.release.textContent = t`Kein Release-Katalog verfuegbar (${error.message}). Eine lokale BIN kann geladen werden.`;
+      }
+    });
+  });
+  flashUI.close.addEventListener("click", () => firmwareDialog.close());
+  firmwareDialog.addEventListener("cancel", event => {
+    if (flasherBusy) event.preventDefault();
+  });
+  firmwareDialog.addEventListener("close", () => {
+    detected = firmwareCatalog = null;
+    flashUI.board.value = flashUI.file.value = "";
+    flashUI.source.value = "release";
+    flashUI.progress.hidden = true;
+    flashUI.release.textContent = "";
+    const device = dfu;
+    dfu = null;
+    if (device) void flashOperation(() => device.close());
+  });
+  for (const field of [flashUI.board, flashUI.language, flashUI.source, flashUI.file])
+    field.addEventListener("change", updateFlasher);
+
+  flashUI.detect.addEventListener("click", () => void flashOperation(async () => {
+    detected = null;
+    flashUI.board.value = "";
+    flashUI.status.textContent = "";
+    const port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0xcafe, usbProductId: 0x4001 }] });
+    try {
+      detected = { ...await withTransmitter(port, readTransmitterInfo), port };
+      flashUI.board.value = detected.board;
+      flashUI.language.value = detected.language;
+    } catch (error) {
+      if (error.transferCode !== 10) throw error;
+      flashUI.status.textContent = t("Diese CoreTX-Firmware meldet kein Sendermodell. DFU manuell starten.");
+    }
+  }));
+
+  flashUI.reboot.addEventListener("click", () => void flashOperation(async () => {
+    const sender = detected;
+    let disconnected = false;
+    await withTransmitter(sender.port, async link => {
+      const current = await readTransmitterInfo(link);
+      if (!current.dfu || current.board !== sender.board || current.language !== sender.language ||
+          current.version !== sender.version) {
+        detected = null;
+        flashUI.board.value = "";
+        throw new Error(t("Senderidentitaet hat sich geaendert. Sender erneut erkennen."));
+      }
+      flashUI.status.textContent = t("Am Sender DFU bestaetigen. HF muss ausgeschaltet und der Sender im Hauptbildschirm sein.");
+      await link.write(8);
+      await link.expect(0x84);
+      await link.expect(0x80, 62000);
+
+      const listener = new AbortController();
+      let timeout;
+      const transition = new Promise((resolve, reject) => {
+        navigator.serial.addEventListener("disconnect", event => {
+          if ((event.port ?? event.target) === sender.port) {
+            disconnected = true;
+            resolve();
+          }
+        }, { signal: listener.signal });
+        timeout = setTimeout(() => reject(new Error(t("DFU-Neustart nicht erkannt. Sender pruefen oder DFU manuell starten."))), 6000);
+      });
+      try {
+        await link.write(9);
+        const unexpectedReply = link.frame(7000).then(() => {
+          throw new Error(t("DFU-Neustart nicht erkannt. Sender pruefen oder DFU manuell starten."));
+        }, error => {
+          if (error.name === "NetworkError" || error.message === t("Transferverbindung beendet"))
+            return transition;
+          throw error;
+        });
+        await Promise.race([transition, unexpectedReply]);
+      } finally {
+        clearTimeout(timeout);
+        listener.abort();
+      }
+    }, () => disconnected);
+    detected.dfu = false;
+    flashUI.status.textContent = t("Sender getrennt. Jetzt das STM32-ROM-DFU-Geraet auswaehlen.");
+  }));
+
+  flashUI.connect.addEventListener("click", () => void flashOperation(async () => {
+    const device = await navigator.usb.requestDevice({ filters: [DFU_FILTER] });
+    const session = new Stm32Dfu();
+    try {
+      await session.open(device);
+    } catch (error) {
+      await session.close();
+      throw error;
+    }
+    dfu = session;
+    flashUI.progress.hidden = true;
+    flashUI.status.textContent = t("DFU verbunden. Sendermodell vor dem Schreiben pruefen.");
+  }));
+  navigator.usb?.addEventListener("disconnect", event => {
+    if (event.device !== dfu?.device) return;
+    dfu = null;
+    if (!flasherBusy) flashUI.status.textContent = t("DFU-Geraet getrennt.");
+    updateFlasher();
+  });
+  flashUI.write.addEventListener("click", () => void flashOperation(async () => {
+    const session = dfu;
+    const board = flashUI.board.value;
+    const language = flashUI.language.value;
+    const file = flashUI.source.value === "local" ? flashUI.file.files[0] : null;
+    const entry = file ? null : releaseFirmwareEntry(firmwareCatalog, board, language);
+    if (file && file.size > FLASH_SIZE) throw new Error(t("Ungueltige Firmwaregroesse"));
+    const bytes = file ? new Uint8Array(await file.arrayBuffer()) : await fetchReleaseFirmware(entry);
+    validateFirmwareImage(bytes);
+    const image = file?.name ?? `CoreTX ${entry.tag} (${language.toUpperCase()})`;
+    let confirmation = t`${image} auf ${boardLabels[board]} schreiben? Die Auswahl muss zum angeschlossenen DFU-Sender passen. Die aktuelle Firmware wird ersetzt.`;
+    if (file) confirmation += `\n\n${t("Der Browser kann bei einer lokalen BIN weder Board noch Sprache verifizieren.")}`;
+    if (!window.confirm(confirmation)) return;
+    flashUI.progress.value = 0;
+    flashUI.progress.hidden = false;
+    firmwareWriting = true;
+    const messages = { erase: "Interner Flash wird geloescht ...", write: "Firmware wird geschrieben ...",
+      verify: "Firmware wird zur Kontrolle zurueckgelesen ..." };
+    try {
+      await session.flash(bytes, (value, stage) => {
+        flashUI.progress.value = value;
+        flashUI.status.textContent = t(messages[stage]);
+      });
+      flashUI.status.textContent = t("Firmware geschrieben und verifiziert. Sender normal neu starten.");
+    } catch (error) {
+      flashUI.status.textContent = t`Flashen fehlgeschlagen. Sender in DFU lassen und erneut verbinden: ${error.message}`;
+    } finally {
+      firmwareWriting = false;
+      dfu = null;
+      await session.close();
+    }
+  }));
+
   async function transferUSBModel(toSender) {
     if (usbBusy || !initialized || changing || failed || serialLink || serialOpening || serialClosing)
       return;
@@ -3617,7 +4073,7 @@ function startBrowser() {
   window.addEventListener("pageshow", startFrames);
   window.addEventListener("beforeunload", event => {
     if (initialized && !busy() && !staged && !protectedStorage) save(performance.now());
-    if ((initialized && (busy() || isDirty() || hardwareDirty)) || persistentWarning) {
+    if (firmwareWriting || (initialized && (busy() || isDirty() || hardwareDirty)) || persistentWarning) {
       event.preventDefault();
       event.returnValue = "";
     }

@@ -19,6 +19,27 @@ template <typename Io> struct Bootloader {
         return ((flags & RCC_CSR_PORRSTF) != 0) &&
                ((flags & (RCC_CSR_IWDGRSTF | RCC_CSR_WWDGRSTF | RCC_CSR_SFTRSTF)) == 0);
     }
+    [[nodiscard]] static bool software_dfu_supported() noexcept {
+        return (Io::read(Flash::obr) & FLASH_OBR_IWDG_SW) != 0;
+    }
+    [[nodiscard]] static bool request_software_dfu() noexcept {
+        return software_dfu_supported() && write_request(software_dfu_marker);
+    }
+    [[nodiscard]] static BootloaderRequest take_software_dfu() noexcept {
+        Io::write(Rcc::apb1enr, Io::read(Rcc::apb1enr) | RCC_APB1ENR_PWREN);
+        (void)Io::read(Rcc::apb1enr);
+        if (Io::read(Rtc::bkp4r) != software_dfu_marker) {
+            return BootloaderRequest::none;
+        }
+        if (!write_request(0)) {
+            return BootloaderRequest::error;
+        }
+        constexpr auto reset_mask =
+            RCC_CSR_SFTRSTF | RCC_CSR_PORRSTF | RCC_CSR_IWDGRSTF | RCC_CSR_WWDGRSTF;
+        return ((Io::read(Rcc::csr) & reset_mask) == RCC_CSR_SFTRSTF) && software_dfu_supported()
+                   ? BootloaderRequest::requested
+                   : BootloaderRequest::none;
+    }
     static void start_sampling() noexcept {
         Io::write(Systick::ctrl, 0);
         Io::write(Systick::load, 8'000U - 1U);
@@ -71,6 +92,22 @@ template <typename Io> struct Bootloader {
                                      SYSCFG_CFGR1_MEM_MODE_0);
         Io::barrier();
         return true;
+    }
+
+  private:
+    static constexpr std::uint32_t software_dfu_marker = 0x44465531;
+
+    [[nodiscard]] static bool write_request(const std::uint32_t value) noexcept {
+        const auto power = Io::read(Pwr::cr);
+        Io::write(Pwr::cr, power | PWR_CR_DBP);
+        if (!wait_for<Io>(Pwr::cr, PWR_CR_DBP, PWR_CR_DBP, ready_timeout)) {
+            Io::write(Pwr::cr, power);
+            return false;
+        }
+        Io::write(Rtc::bkp4r, value);
+        const bool written = Io::read(Rtc::bkp4r) == value;
+        Io::write(Pwr::cr, power);
+        return written;
     }
 };
 

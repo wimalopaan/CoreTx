@@ -22,6 +22,9 @@ enum class Command : std::uint8_t {
     data = 4,
     commit = 5,
     abort = 6,
+    device_info = 7,
+    dfu_prepare = 8,
+    dfu_reset = 9,
     invalid = 255
 };
 enum class Reply : std::uint8_t {
@@ -31,6 +34,7 @@ enum class Reply : std::uint8_t {
     end = 0x83,
     wait = 0x84,
     saved = 0x85,
+    device_info = 0x86,
     error = 0xff
 };
 enum class Error : std::uint8_t {
@@ -129,7 +133,8 @@ class Parser {
         const auto length = word(buffer_.data() + 4);
         const auto* const payload = buffer_.data() + header_size;
         if (((command == Command::hello) || (command == Command::commit) ||
-             (command == Command::abort)) &&
+             (command == Command::abort) || (command == Command::device_info) ||
+             (command == Command::dfu_prepare) || (command == Command::dfu_reset)) &&
             (length == 0)) {
             return {command};
         }

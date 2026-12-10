@@ -23,7 +23,24 @@ using Sender = hw::Application<Board, Board::Input>;
 // Construct in place in main, after startup hardware initialization.
 constinit std::optional<Sender> application_storage{};
 using ModelLink = std::conditional_t<hw::features::raw_serial, hw::raw_serial::Link, hw::usb::Link>;
-template <typename Link> constinit hw::usb::Session<Link> model_session{};
+inline constexpr bool usb_cdc = hw::features::model_transfer && !hw::features::raw_serial;
+struct UsbDevice {
+    static constexpr std::uint8_t board = hw::features::i6s ? 2 : 1;
+#ifdef CORETX_LANGUAGE_DE
+    static constexpr std::uint8_t language = 1;
+#else
+    static constexpr std::uint8_t language = 2;
+#endif
+    static bool dfu_supported() noexcept { return Board::Bootloader::software_dfu_supported(); }
+    static bool enter_dfu() noexcept {
+        if (!Board::Bootloader::request_software_dfu()) {
+            return false;
+        }
+        NVIC_SystemReset();
+    }
+};
+template <typename Link>
+constinit hw::usb::Session<Link, std::conditional_t<usb_cdc, UsbDevice, void>> model_session{};
 
 template <typename Link> void service_model_transfer(Sender& application) noexcept {
     if constexpr (hw::features::model_transfer) {
@@ -46,7 +63,7 @@ template <typename Link> void service_model_transfer(Sender& application) noexce
 extern "C" [[noreturn]] int main() noexcept {
     Board::prepare_power();
     Board::power_off();
-    const auto boot_ready = Board::bootloader_startup();
+    const auto boot_ready = Board::bootloader_startup(usb_cdc);
     if ((Board::Watchdog::initialize() != hw::WatchdogError::none) || !boot_ready) {
         halt();
     }

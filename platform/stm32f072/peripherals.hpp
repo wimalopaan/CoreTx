@@ -98,6 +98,7 @@ struct Rcc {
 
 struct Flash {
     static constexpr auto acr = FLASH_R_BASE + offsetof(FLASH_TypeDef, ACR);
+    static constexpr auto obr = FLASH_R_BASE + offsetof(FLASH_TypeDef, OBR);
 };
 
 struct DbgMcu {
@@ -121,6 +122,7 @@ struct Rtc {
     static constexpr auto bkp1r = RTC_BASE + offsetof(RTC_TypeDef, BKP1R);
     static constexpr auto bkp2r = RTC_BASE + offsetof(RTC_TypeDef, BKP2R);
     static constexpr auto bkp3r = RTC_BASE + offsetof(RTC_TypeDef, BKP3R);
+    static constexpr auto bkp4r = RTC_BASE + offsetof(RTC_TypeDef, BKP4R);
 };
 
 struct Systick {

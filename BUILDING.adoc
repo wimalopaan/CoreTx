@@ -679,8 +679,7 @@ board image and a USB data cable. Flashing replaces the original application.
 These are STM32F072 128 KiB images, not firmware for other Flysky transmitters.
 
 Enter the STM32 *ROM DFU bootloader* using the procedure appropriate for the exact
-transmitter/PCB revision. CoreTX does not implement a USB DFU runtime reboot;
-normal USB operation is not evidence that ROM DFU is active.
+transmitter/PCB revision. Normal USB operation is not evidence that ROM DFU is active.
 Verify that the device identifies as *`0483:df11`* before writing.
 Connect only the intended DFU device.
 
@@ -790,8 +789,8 @@ Normal i6S cold startup also requires both front power buttons to be held contin
 for 3 s. Releasing either button restarts the delay; RF and the LCD remain off until
 the delay has elapsed. Watchdog/software resets do not repeat the power-on delay.
 
-This is a jump into the MCU's ROM, not a separate CoreTX flash bootloader or a
-USB runtime reboot command. Factory firmware, older CoreTX builds without this
+This is a jump into the MCU's ROM, not a separate CoreTX flash bootloader.
+Factory firmware, older CoreTX builds without power-on DFU,
 feature, or a damaged application still require the <<first-flash,hardware DFU
 procedure>>. Keep R53/R60 unbridged during normal operation.
 
@@ -808,6 +807,26 @@ Since the compact calibration record (two 64-byte journal pages at EEPROM offset
 1920/1984), the former 1 KiB calibration record and the separate radio record
 are no longer read. After updating from an older CoreTX build, calibrate the
 controls once; models, input settings and receiver bindings are kept.
+
+=== CoreTX simulator flasher
+
+Open *Flash firmware ...* in the simulator header using a Chromium browser on
+HTTPS or localhost. GitHub Pages and the release ZIP provide the official i6X
+and i6S images in both languages; no local compilation is needed. For a custom
+build, choose a local BIN and verify that it matches the physical board.
+
+*Detect running transmitter* uses Web Serial with a compatible CoreTX USB CDC
+build to read board, installed version and language. With RF off, menus
+closed and storage idle, select *Restart in DFU mode* and confirm on the
+transmitter. This requests a one-shot software reset into ROM DFU before the
+watchdog starts. If identification or reboot is unavailable, enter DFU manually
+and select the board yourself. Raw Serial is not used for this operation.
+
+Select the ROM DFU device separately through WebUSB. It does not report the
+physical board model. Confirm the board and target image before writing.
+The flasher checks release image size and SHA-256 and reads back the written
+bytes. Restart normally only after successful verification. The same USB
+driver/permission requirements below apply.
 
 === Ferrox Web Flasher
 

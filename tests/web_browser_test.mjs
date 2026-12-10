@@ -56,6 +56,61 @@ try {
   assert.equal(await page.locator("#firmware-version").textContent(), firmwareVersion,
                "The page header shows the loaded firmware version");
   assert.ok(await page.locator("#firmware-version").isVisible());
+  await page.route("**/firmware/latest.json", route => route.fulfill({
+    json: { tag: "v23", images: Object.fromEntries(["i6x-de", "i6x-en", "i6s-de", "i6s-en"]
+      .map(key => [key, { size: 124300, sha256: "a".repeat(64) }])) },
+  }));
+  await page.locator("#firmware-open").click();
+  await page.waitForFunction(() => document.querySelector("#firmware-release").textContent === "Release v23.");
+  assert.ok(await page.locator("#firmware-dialog").isVisible());
+  assert.equal(await page.locator("#firmware-board").inputValue(), "", "physical board must not default to the simulator profile");
+  assert.ok(await page.locator("#firmware-write").isDisabled(), "flashing requires a separately selected DFU device");
+  await page.evaluate(async () => {
+    const { ui } = await (await fetch("./coretx-i6x.json")).json();
+    const { encodeUSBFrame } = await import(`./simulator.js?build=${ui}`);
+    const serial = navigator.serial;
+    let input;
+    window.flasherCommands = [];
+    const port = {
+      async open() {
+        this.readable = new ReadableStream({ start(controller) { input = controller; } });
+        this.writable = new WritableStream({ write(frame) {
+          const command = frame[3];
+          window.flasherCommands.push(command);
+          if (command === 7) input.enqueue(encodeUSBFrame(0x86, Uint8Array.of(2, 2, 23, 0, 1)));
+          if (command === 8) {
+            input.enqueue(encodeUSBFrame(0x84));
+            window.confirmTransmitterDfu = () => input.enqueue(encodeUSBFrame(0x80));
+          }
+          if (command === 9) setTimeout(() => {
+            const event = new Event("disconnect");
+            Object.defineProperty(event, "port", { value: port });
+            serial.dispatchEvent(event);
+          }, 0);
+        } });
+      },
+      async setSignals() {},
+      async close() {},
+    };
+    serial.requestPort = async () => port;
+  });
+  await page.locator("#firmware-detect").click();
+  await page.waitForFunction(() => document.querySelector("#firmware-device").textContent.includes("FS-i6S"));
+  assert.equal(await page.locator("#profile").inputValue(), "i6x");
+  assert.equal(await page.locator("#firmware-board").inputValue(), "i6s");
+  assert.ok(await page.locator("#firmware-board").isDisabled());
+  assert.equal(await page.locator("#firmware-language").inputValue(), "en");
+  await page.locator("#firmware-reboot").click();
+  await page.waitForFunction(() => typeof window.confirmTransmitterDfu === "function");
+  assert.deepEqual(await page.evaluate(() => window.flasherCommands), [7, 7, 8]);
+  await page.evaluate(() => window.confirmTransmitterDfu());
+  await page.waitForFunction(() => document.querySelector("#firmware-status").textContent.startsWith("Sender getrennt."));
+  assert.deepEqual(await page.evaluate(() => window.flasherCommands), [7, 7, 8, 9]);
+  await page.evaluate(() => { delete navigator.serial.requestPort; });
+  await page.locator("#firmware-source").selectOption("local");
+  assert.ok(await page.locator("#firmware-file").isVisible());
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#firmware-dialog").isVisible(), false);
   const profileLabelBesideSelector = () => page.evaluate(() => {
     const label = document.querySelector("label[for='profile'] span").getBoundingClientRect();
     const select = document.querySelector("#profile").getBoundingClientRect();

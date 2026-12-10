@@ -51,6 +51,7 @@
       <label class="expert-toggle"><input id="expert-mode" type="checkbox" aria-controls="analog-panel storage-panel"><span data-en="Expert mode">Expertenmodus</span></label>
       <label class="expert-toggle"><input id="external-devices" type="checkbox" aria-controls="serial-panel gamepad-panel"><span data-en="External devices">Externe Geraete</span></label>
       <label class="expert-toggle"><input id="input-help" type="checkbox" aria-controls="text-help"><span data-en="Input assistance">Eingabehilfe</span></label>
+      <button id="firmware-open" type="button" data-en="Flash firmware ...">Firmware flashen ...</button>
     </div>
   </header>
 
@@ -314,6 +315,46 @@
         Speichermangel koennen ihn verlieren lassen. Sichere wichtige Modelle als Datei.</p>
     </section>
   </main>
+  <dialog id="firmware-dialog" class="panel firmware-dialog" aria-labelledby="firmware-heading">
+    <div class="section-heading">
+      <h2 id="firmware-heading" data-en="Flash transmitter firmware">Sender-Firmware flashen</h2>
+      <button id="firmware-close" type="button" data-en="Close">Schliessen</button>
+    </div>
+    <p data-en="This updates a physical transmitter, not the simulator. Turn RF off, disconnect motors/remove propellers and back up firmware and EEPROM separately before writing.">Dies aktualisiert einen echten Sender, nicht den Simulator. HF ausschalten, Motoren abklemmen/Propeller entfernen und Firmware und EEPROM vor dem Schreiben getrennt sichern.</p>
+    <div class="storage-actions">
+      <button id="firmware-detect" type="button" data-en="Detect running transmitter">Laufenden Sender erkennen</button>
+      <button id="firmware-reboot" type="button" data-en="Restart in DFU mode" disabled>In DFU-Modus neu starten</button>
+    </div>
+    <p id="firmware-device" class="hint" role="status"></p>
+    <div class="storage-actions">
+      <label for="firmware-board"><span data-en="Physical transmitter">Physischer Sender</span>
+        <select id="firmware-board">
+          <option value="" data-en="Select transmitter">Sender waehlen</option>
+          <option value="i6x">FlySky FS-i6X</option><option value="i6s">FlySky FS-i6S</option>
+        </select>
+      </label>
+      <label for="firmware-language"><span data-en="Firmware language">Firmware-Sprache</span>
+        <select id="firmware-language"><option value="de">Deutsch</option><option value="en">English</option></select>
+      </label>
+      <label for="firmware-source"><span data-en="Image">Abbild</span>
+        <select id="firmware-source">
+          <option value="release" data-en="Published CoreTX release">Veroeffentlichtes CoreTX-Release</option>
+          <option value="local" data-en="Local BIN file">Lokale BIN-Datei</option>
+        </select>
+      </label>
+      <input id="firmware-file" type="file" accept=".bin,application/octet-stream" aria-label="Lokale BIN-Datei" data-en-aria-label="Local BIN file" hidden>
+    </div>
+    <p id="firmware-release" class="hint" role="status"></p>
+    <p class="hint" data-en="If detection or restart is unavailable, enter ROM DFU manually. Connect only the intended DFU device: the STM32 bootloader does not identify the transmitter model.">Falls Erkennung oder Neustart nicht verfuegbar sind, ROM-DFU manuell starten. Nur das beabsichtigte DFU-Geraet anschliessen: Der STM32-Bootloader identifiziert das Sendermodell nicht.</p>
+    <p><a href="https://github.com/wimalopaan/CoreTx/releases/latest" target="_blank" rel="noopener noreferrer" data-en="CoreTX downloads">CoreTX-Downloads</a> ·
+      <a href="https://github.com/wimalopaan/CoreTx/blob/main/BUILDING_de.adoc#dfu-update" target="_blank" rel="noopener noreferrer" data-en="DFU instructions">DFU-Anleitung</a></p>
+    <div class="storage-actions">
+      <button id="firmware-connect" type="button" data-en="Select DFU device">DFU-Geraet auswaehlen</button>
+      <button id="firmware-write" class="danger" type="button" data-en="Write firmware" disabled>Firmware schreiben</button>
+    </div>
+    <progress id="firmware-progress" max="1" value="0" aria-label="Flash-Fortschritt" data-en-aria-label="Flash progress" hidden></progress>
+    <p id="firmware-status" class="hint" role="status"></p>
+  </dialog>
   <footer><span data-en="CoreTX &middot; Native transmitter firmware in the browser &middot; Optional CRSF hardware connection via Web Serial">CoreTX &middot; Native Sender-Firmware im Browser &middot; Optionale CRSF-Hardwareverbindung ueber Web Serial</span><br>
     <a href="https://github.com/wimalopaan/CoreTx" data-en="Source code and license (GPL-2.0-or-later)">Quellcode und Lizenz (GPL-2.0-or-later)</a></footer>
 </body>

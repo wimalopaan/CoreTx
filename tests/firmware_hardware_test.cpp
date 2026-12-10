@@ -296,6 +296,9 @@ struct BootRegisters {
                                           chip::Rcc::apb1rstr,
                                           chip::Rcc::apb2enr,
                                           chip::Flash::acr,
+                                          chip::Flash::obr,
+                                          chip::Pwr::cr,
+                                          chip::Rtc::bkp4r,
                                           chip::Systick::ctrl,
                                           chip::Scb::icsr,
                                           chip::TimerRegisters<TIM2_BASE>::cr1,
@@ -668,6 +671,30 @@ bool bootloader_keys() {
             if ((request() != Request::none) || (io.write_count != 0)) {
                 return false;
             }
+        }
+    }
+    return true;
+}
+
+bool bootloader_software_request() {
+    using Test = coretx::test::RegisterFixture<BootPreparation, BootRegisters>;
+    using Bootloader = chip::Bootloader<Test::Io>;
+    using Request = chip::BootloaderRequest;
+    Test::reset_registers();
+    auto& io = Test::registers;
+    if (Bootloader::request_software_dfu() || (Bootloader::take_software_dfu() != Request::none)) {
+        return false;
+    }
+    io.cell(chip::Flash::obr) = FLASH_OBR_IWDG_SW;
+    for (const auto flags : {std::uint32_t{RCC_CSR_SFTRSTF}, std::uint32_t{RCC_CSR_PORRSTF},
+                             std::uint32_t{RCC_CSR_IWDGRSTF | RCC_CSR_SFTRSTF}}) {
+        io.cell(chip::Rcc::csr) = flags;
+        if (!Bootloader::request_software_dfu() ||
+            (Bootloader::take_software_dfu() !=
+             (flags == RCC_CSR_SFTRSTF ? Request::requested : Request::none)) ||
+            (Bootloader::take_software_dfu() != Request::none) ||
+            ((io.cell(chip::Pwr::cr) & PWR_CR_DBP) != 0)) {
+            return false;
         }
     }
     return true;
@@ -1373,7 +1400,7 @@ int main() {
         std::fputs("FAIL: i6S power-on delay checks\n", stderr);
         return EXIT_FAILURE;
     }
-    if (!bootloader_keys() || !bootloader_preparation()) {
+    if (!bootloader_keys() || !bootloader_preparation() || !bootloader_software_request()) {
         std::fputs("FAIL: bootloader keys/handoff checks\n", stderr);
         return EXIT_FAILURE;
     }

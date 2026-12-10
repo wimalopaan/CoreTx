@@ -3,10 +3,11 @@
 
 #include "boards/common/application.hpp"
 #include "boards/common/usb_protocol.hpp"
+#include "coretx/version.hpp"
 
 namespace coretx::firmware::usb {
 
-template <typename Link> class Session {
+template <typename Link, typename Device = void> class Session {
   public:
     template <typename App> void service(App& app, const TimestampUs now) noexcept {
         if (!Link::connected()) {
@@ -16,6 +17,7 @@ template <typename Link> class Session {
             output_size_ = output_sent_ = 0;
             pending_error_ = 0;
             sending_ = false;
+            dfu_notified_ = false;
             if ((app.usb_transfer_state() != UsbTransferState::saving) || !app.models().busy()) {
                 app.usb_end();
             }
@@ -32,7 +34,9 @@ template <typename Link> class Session {
             cancel(app, Error::cancelled);
         }
         if ((app.usb_transfer_state() == UsbTransferState::receiving ||
-             app.usb_transfer_state() == UsbTransferState::confirm) &&
+             app.usb_transfer_state() == UsbTransferState::confirm ||
+             app.usb_transfer_state() == UsbTransferState::dfu_confirm ||
+             app.usb_transfer_state() == UsbTransferState::dfu_approved) &&
             (now - last_activity_) >= 60'000'000_us) {
             cancel(app, Error::timeout);
         }
@@ -65,6 +69,13 @@ template <typename Link> class Session {
             pending_error_ = 0;
             return;
         }
+        if constexpr (!std::is_void_v<Device>) {
+            if ((app.usb_transfer_state() == UsbTransferState::dfu_approved) && !dfu_notified_) {
+                dfu_notified_ = true;
+                reply(Reply::ok);
+                return;
+            }
+        }
         if (sending_) {
             next_data(app);
             return;
@@ -87,6 +98,7 @@ template <typename Link> class Session {
         upload_.abort();
         export_record_ = nullptr;
         sending_ = false;
+        dfu_notified_ = false;
         app.usb_end();
         pending_error_ = static_cast<std::uint8_t>(cause);
     }
@@ -98,12 +110,57 @@ template <typename Link> class Session {
             error(Error::busy);
             return;
         }
+        if (((state == UsbTransferState::dfu_confirm) ||
+             (state == UsbTransferState::dfu_approved)) &&
+            (request.command != Command::abort) && (request.command != Command::dfu_reset)) {
+            error(Error::busy);
+            return;
+        }
         switch (request.command) {
         case Command::hello:
             if (state == UsbTransferState::idle) {
                 reply(Reply::ok);
             } else {
                 error(Error::busy);
+            }
+            break;
+        case Command::device_info:
+            if constexpr (!std::is_void_v<Device>) {
+                if (state == UsbTransferState::idle) {
+                    std::array<std::uint8_t, 5> info{
+                        Device::board, Device::language, 0, 0,
+                        static_cast<std::uint8_t>(Device::dfu_supported())};
+                    put_word(info.data() + 2, coretx::firmware_version);
+                    reply(Reply::device_info, info);
+                } else {
+                    error(Error::busy);
+                }
+            } else {
+                error(Error::command);
+            }
+            break;
+        case Command::dfu_prepare:
+            if constexpr (!std::is_void_v<Device>) {
+                if (Device::dfu_supported() && app.usb_confirm_dfu()) {
+                    dfu_notified_ = false;
+                    reply(Reply::wait);
+                } else {
+                    error(Error::unavailable);
+                }
+            } else {
+                error(Error::command);
+            }
+            break;
+        case Command::dfu_reset:
+            if constexpr (!std::is_void_v<Device>) {
+                if ((state != UsbTransferState::dfu_approved) || !dfu_notified_ ||
+                    !app.usb_dfu_ready()) {
+                    error(Error::unavailable);
+                } else if (!Device::enter_dfu()) {
+                    cancel(app, Error::transfer);
+                }
+            } else {
+                error(Error::command);
             }
             break;
         case Command::get: {
@@ -208,5 +265,6 @@ template <typename Link> class Session {
     std::size_t output_size_{}, output_sent_{}, offset_{};
     std::uint8_t pending_error_{};
     bool sending_{};
+    bool dfu_notified_{};
 };
 } // namespace coretx::firmware::usb

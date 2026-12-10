@@ -26,6 +26,8 @@ enum class UsbTransferState : std::uint8_t {
     confirm,
     approved,
     saving,
+    dfu_confirm,
+    dfu_approved,
     cancelled
 };
 
@@ -286,6 +288,21 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         drawn_at_ = Board::now_us() - redraw_interval;
         return true;
     }
+    constexpr bool usb_confirm_dfu() noexcept
+        requires(features::model_transfer)
+    {
+        if ((transfer_.state != UsbTransferState::idle) || !usb_dfu_ready()) {
+            return false;
+        }
+        transfer_.state = UsbTransferState::dfu_confirm;
+        transfer_.confirm_drawn = false;
+        overview_phase_ = 0;
+        drawn_at_ = Board::now_us() - redraw_interval;
+        return true;
+    }
+    [[nodiscard]] constexpr bool usb_dfu_ready() const noexcept {
+        return transfer_ready(storage_.models.active());
+    }
     [[nodiscard]] constexpr models::Record* usb_buffer() noexcept
         requires(features::model_transfer)
     {
@@ -335,7 +352,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             if constexpr (features::model_transfer) {
                 if ((transfer_.state == UsbTransferState::receiving) ||
                     (transfer_.state == UsbTransferState::confirm) ||
-                    (transfer_.state == UsbTransferState::approved)) {
+                    (transfer_.state == UsbTransferState::approved) ||
+                    (transfer_.state == UsbTransferState::dfu_confirm) ||
+                    (transfer_.state == UsbTransferState::dfu_approved)) {
                     transfer_.state = UsbTransferState::cancelled;
                 }
             }
@@ -473,13 +492,19 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 if (transfer_active) {
                     if ((key == Key::cancel) || (key == Key::cancel_long)) {
                         if ((transfer_.state == UsbTransferState::receiving) ||
-                            (transfer_.state == UsbTransferState::confirm)) {
+                            (transfer_.state == UsbTransferState::confirm) ||
+                            (transfer_.state == UsbTransferState::dfu_confirm) ||
+                            (transfer_.state == UsbTransferState::dfu_approved)) {
                             transfer_.state = UsbTransferState::cancelled;
                         }
                     }
                     if ((key == Key::ok) && (transfer_.state == UsbTransferState::confirm) &&
                         transfer_.confirm_drawn && !Display::busy()) {
                         transfer_.state = UsbTransferState::approved;
+                    }
+                    if ((key == Key::ok) && (transfer_.state == UsbTransferState::dfu_confirm) &&
+                        transfer_.confirm_drawn && !Display::busy() && usb_dfu_ready()) {
+                        transfer_.state = UsbTransferState::dfu_approved;
                     }
                 }
             }
@@ -1154,12 +1179,17 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 framebuffer_.text(0, 0, features::raw_serial ? "UART" : "USB");
                 constexpr auto receiving = features::raw_serial ? coretx::ui::tr::uart_receiving
                                                                 : coretx::ui::tr::usb_receiving;
-                framebuffer_.text(
-                    0, 20,
-                    transfer_.state == UsbTransferState::confirm ? coretx::ui::tr::usb_replace_model
-                    : transfer_.state == UsbTransferState::saving ? coretx::ui::tr::models_saving
-                                                                  : receiving);
-                if (transfer_.state == UsbTransferState::confirm) {
+                const bool dfu = (transfer_.state == UsbTransferState::dfu_confirm) ||
+                                 (transfer_.state == UsbTransferState::dfu_approved);
+                framebuffer_.text(0, 20,
+                                  dfu ? coretx::ui::tr::usb_start_dfu
+                                  : transfer_.state == UsbTransferState::confirm
+                                      ? coretx::ui::tr::usb_replace_model
+                                  : transfer_.state == UsbTransferState::saving
+                                      ? coretx::ui::tr::models_saving
+                                      : receiving);
+                if ((transfer_.state == UsbTransferState::confirm) ||
+                    (transfer_.state == UsbTransferState::dfu_confirm)) {
                     framebuffer_.text(0, 50, "OK");
                     framebuffer_.text(72, 50, coretx::ui::tr::touch_cancel);
                     transfer_.confirm_drawn = true;
