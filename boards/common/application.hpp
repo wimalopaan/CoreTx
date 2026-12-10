@@ -1296,12 +1296,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         if (menu_.visible()) {
             begin_menu_band();
-            const bool binding = [this] {
-                if constexpr (has_internal_rf) {
-                    return internal_.session().binding();
-                }
-                return false;
-            }();
+            bool binding = false;
+            if constexpr (has_internal_rf) {
+                binding = internal_.session().binding();
+            }
             menu_.render(storage_.models, diagnostics_, output_, framebuffer_, binding,
                          Input::touch);
             const auto input_error = input_notice();

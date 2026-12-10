@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "platform/web/simulator.hpp"
+#include "boards/t12/hardware.hpp"
+#include "boards/t12/input_setup.hpp"
+#include "boards/t12/keys.hpp"
 #include "platform/web/model_editor.hpp"
 
 #include "boards/i6s/setup_controls.hpp"
@@ -15,10 +18,17 @@
 #include <memory>
 #include <string>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#else
+#define EMSCRIPTEN_KEEPALIVE
+#endif
+
 namespace {
 namespace fw = coretx::firmware;
 using coretx::TimestampUs;
 using coretx::web::translate;
+inline constexpr auto extra_analog_count = fw::features::t12 ? 0U : fw::extra_adc_count;
 
 struct Peripherals {
     std::array<std::uint8_t, fw::models::memory_size> eeprom{};
@@ -42,7 +52,7 @@ struct Peripherals {
     std::size_t touch_read{}, touch_write{};
     std::uint8_t trims{}, digital{}, rear{};
     fw::I2cError memory_error{};
-    bool extended{}, display_busy{}, started{};
+    bool extended{}, display_busy{}, started{}, backlight{true};
 };
 Peripherals io{};
 const char* bridge_error{};
@@ -82,6 +92,23 @@ struct Keys {
     }
     static bool ok_held() { return io.keys[5]; }
     static std::uint8_t trim_buttons() { return io.trims; }
+};
+
+struct T12Keys {
+    inline static coretx::t12::Navigation navigation{};
+    static std::uint8_t buttons() {
+        return static_cast<std::uint8_t>((io.keys[6] ? 1U : 0U) | (io.keys[5] ? 2U : 0U) |
+                                         (io.keys[1] ? 4U : 0U) | (io.keys[2] ? 8U : 0U) |
+                                         (io.keys[3] ? 16U : 0U) | (io.keys[4] ? 32U : 0U));
+    }
+    static void initialize() { navigation = {}; }
+    static fw::Key service(TimestampUs now) {
+        // The bridge uses logical trim order; Navigation expects the physical T12 bit order.
+        return navigation.service(now, buttons(), coretx::t12::trim_buttons(io.trims));
+    }
+    static bool ok_held() { return navigation.ok_held(); }
+    static std::uint8_t trim_buttons() { return navigation.trims(); }
+    static bool active() { return buttons() != 0 || trim_buttons() != 0; }
 };
 
 struct Touch {
@@ -135,7 +162,15 @@ struct Adc {
 struct Display {
     inline static coretx::ui::Framebuffer frame{};
     static coretx::ui::Framebuffer& framebuffer() { return frame; }
-    static fw::LcdError initialize() { return {}; }
+    static fw::LcdError initialize() {
+        io.backlight = true;
+        return {};
+    }
+    template <bool T12 = fw::features::t12>
+        requires T12
+    static void set_backlight(const bool enabled) {
+        io.backlight = enabled;
+    }
     static fw::LcdError service() {
         if (!io.display_busy) {
             return {};
@@ -318,8 +353,9 @@ struct External {
 };
 
 struct Board {
-    inline static constexpr auto name = fw::Hardware::name;
-    inline static constexpr bool sb_three_position = fw::Hardware::sb_three_position;
+    inline static constexpr auto name = fw::features::t12 ? "Jumper T12" : fw::Hardware::name;
+    inline static constexpr bool sb_three_position =
+        fw::features::t12 || fw::Hardware::sb_three_position;
     using Adc = ::Adc;
     using Display = ::Display;
     using Inputs = ::Inputs;
@@ -328,8 +364,18 @@ struct Board {
     using Radio = ::Radio;
     using InternalRFModule = std::conditional_t<fw::features::a7105, Internal, void>;
     using ExternalRFModule = std::conditional_t<fw::features::crsf, External, void>;
-    using Input = std::conditional_t<fw::features::i6s, fw::TouchInput<Touch, SetupControls>,
-                                     fw::PhysicalInput<Keys>>;
+    using Input =
+        std::conditional_t<fw::features::i6s, fw::TouchInput<Touch, SetupControls>,
+                           fw::PhysicalInput<std::conditional_t<fw::features::t12, T12Keys, Keys>>>;
+    static constexpr coretx::InputSetup input_defaults() {
+        return fw::features::t12 ? coretx::t12::input_defaults()
+                                 : coretx::InputSetup{sb_three_position};
+    }
+    template <bool T12 = fw::features::t12>
+        requires T12
+    static std::int32_t battery_millivolts(const std::uint16_t raw) {
+        return coretx::t12::battery_millivolts(raw);
+    }
     struct Watchdog {
         static std::uint32_t resets() { return 0; }
         static std::uint32_t last_fault() { return 0; }
@@ -432,8 +478,8 @@ bool defaults() {
     if (!fw::models::encode(data, 0, true, 0, model)) {
         return false;
     }
-    std::copy(model.begin(), model.end(), io.eeprom.begin() + fw::models::base);
-    const auto inputs = fw::input_storage::encode(coretx::InputSetup{Board::sb_three_position}, 0);
+    std::copy(model.begin(), model.end(), io.eeprom.begin() + fw::models::bank_address(0, 0));
+    const auto inputs = fw::input_storage::encode(Board::input_defaults(), 0);
     std::copy(inputs.begin(), inputs.end(), io.eeprom.begin() + fw::input_storage::base_address);
     ++io.revision;
     return true;
@@ -442,6 +488,20 @@ bool defaults() {
 
 extern "C" {
 int sim_version() { return coretx::firmware_version; }
+EMSCRIPTEN_KEEPALIVE const char* sim_profile() {
+    static const std::string json =
+        std::string{"{\"id\":\""} +
+        (fw::features::t12   ? "t12"
+         : fw::features::i6s ? "i6s"
+                             : "i6x") +
+        "\",\"eepromSize\":" + std::to_string(fw::models::memory_size) +
+        ",\"recordSize\":" + std::to_string(fw::models::record_size) +
+        ",\"inputLines\":" + std::to_string(coretx::max_input_lines) +
+        ",\"mixLines\":" + std::to_string(coretx::max_mix_lines) +
+        ",\"logicalSwitches\":" + std::to_string(coretx::logical_switch_count) + "}";
+    return json.c_str();
+}
+EMSCRIPTEN_KEEPALIVE int sim_backlight() { return io.backlight ? 1 : 0; }
 const char* sim_hardware_state() {
     hardware.refresh();
     const auto& setup = app.diagnostics().input_setup();
@@ -458,9 +518,9 @@ const char* sim_hardware_state() {
             json += ',';
         }
         json += "{\"name\":";
-        coretx::web::editor_detail::quote(json, coretx::auxiliary_names[i]);
+        coretx::web::editor_detail::quote(json, fw::auxiliary_input_name(i));
         json += ",\"mode\":" + std::to_string(static_cast<unsigned>(setup.modes[i])) +
-                ",\"available\":" + std::to_string(i < 6 + fw::extra_adc_count) +
+                ",\"available\":" + std::to_string(i < 6 + extra_analog_count) +
                 ",\"enabled\":" + std::to_string(app.diagnostics().auxiliary_enabled(i)) +
                 ",\"choices\":[";
         for (unsigned mode{0}; mode <= static_cast<unsigned>(coretx::InputMode::six_position);
@@ -520,7 +580,7 @@ int sim_hardware_apply(const std::uint32_t token, const int length) {
     for (std::size_t i{0}; i < coretx::auxiliary_count; ++i) {
         const auto mode = values[2 + i];
         if (mode < 0 || mode > static_cast<int>(coretx::InputMode::bluetooth) ||
-            (i >= 6 + fw::extra_adc_count && mode != static_cast<int>(setup.modes[i])) ||
+            (i >= 6 + extra_analog_count && mode != static_cast<int>(setup.modes[i])) ||
             (mode == static_cast<int>(coretx::InputMode::bluetooth) &&
              (!fw::features::bluetooth || i < 6) && mode != static_cast<int>(setup.modes[i]))) {
             return hardware.fail(coretx::ui::tr::bad_request);
@@ -544,7 +604,7 @@ int sim_hardware_apply(const std::uint32_t token, const int length) {
     return 0;
 }
 int sim_set_auxiliary(const int index, const int raw) {
-    if (index < 0 || index >= static_cast<int>(6 + fw::extra_adc_count) || raw < 0 || raw > 4095) {
+    if (index < 0 || index >= static_cast<int>(6 + extra_analog_count) || raw < 0 || raw > 4095) {
         return hardware.fail(coretx::ui::tr::bad_request);
     }
     const auto i = static_cast<std::size_t>(index);
@@ -758,7 +818,7 @@ std::uint32_t sim_crsf_receive_errors() {
     return io.telemetry.crc_errors() + io.telemetry.framing_errors();
 }
 // Analog indices: sticks 0..3, VRA/VRB 4..5, then the additional inputs VRC.. of the board.
-int sim_analog_count() { return static_cast<int>(6 + fw::extra_adc_count); }
+int sim_analog_count() { return static_cast<int>(6 + extra_analog_count); }
 void sim_set_analog(int index, int raw) {
     if ((index < 0) || (index >= sim_analog_count()) || (raw < 0) || (raw > 4095)) {
         return;
@@ -797,6 +857,12 @@ int sim_digital_inputs() {
 }
 void sim_key(int key, int down) {
     if constexpr (fw::features::i6s) {
+        return;
+    }
+    if constexpr (fw::features::t12) {
+        if (key >= 1 && key <= 6) {
+            io.keys[static_cast<std::size_t>(key)] = down != 0;
+        }
         return;
     }
     if ((key != 1) && (key != 2) && (key != 5) && (key != 6)) {

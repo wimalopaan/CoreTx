@@ -8,7 +8,7 @@
 #include <type_traits>
 
 namespace coretx::web::model_template {
-inline constexpr std::size_t capacity = 2048;
+inline constexpr std::size_t capacity = firmware::features::t12 ? 4096 : 2048;
 
 // Separate typed transport for complete models; this is not an EEPROM record.
 template <bool Reading> struct Archive {
@@ -86,8 +86,9 @@ template <bool Reading> struct Archive {
 };
 
 template <bool Reading> bool transfer(Archive<Reading>& archive, Model& model, TankMixer& tank) {
-    int version{1};
-    archive.field(version, 1, 1);
+    constexpr int transport_version = firmware::features::t12 ? 2 : 1;
+    int version{transport_version};
+    archive.field(version, transport_version, transport_version);
     archive.lines(model.inputs, max_input_lines);
     archive.lines(model.mixes, max_mix_lines);
     for (auto& output : model.outputs) {

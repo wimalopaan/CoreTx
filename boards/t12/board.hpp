@@ -7,6 +7,7 @@
 #include "boards/common/power_button.hpp"
 #include "boards/common/sd_storage.hpp"
 #include "boards/t12/driver.hpp"
+#include "boards/t12/input_setup.hpp"
 #include "boards/t12/keys.hpp"
 #include "platform/stm32f2/buzzer.hpp"
 #include "platform/stm32f2/crsf.hpp"
@@ -55,12 +56,7 @@ template <typename Io> struct Board {
     inline static constexpr std::uint32_t stack_marker = 0xC012A5F2;
 
     [[nodiscard]] static constexpr InputSetup input_defaults() noexcept {
-        InputSetup setup{sb_three_position};
-        setup.modes[0] = setup.modes[3] = InputMode::three_position;
-        setup.set_digital_mode(0, DigitalInputMode::two_position);
-        setup.set_digital_mode(1, DigitalInputMode::two_position);
-        setup.external_module = false;
-        return setup;
+        return t12::input_defaults();
     }
 
     struct Adc {

@@ -24,9 +24,9 @@ jobs:
           version: '7.0.1'
       - name: Install build tools
         run: python3 -m pip install --user 'cmake>=3.30,<5' ninja
-      - name: Build both virtual senders
+      - name: Build all virtual transmitters
         run: |
-          for profile in i6x i6s; do
+          for profile in i6x i6s t12; do
             for language in DE EN; do
               directory="build-web-$profile"
               if [ "$language" = EN ]; then directory="$directory-en"; fi
@@ -39,13 +39,16 @@ jobs:
       - name: Test WebAssembly and controls
         run: |
           node --test tests/web_controls_test.mjs
-          node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en
+          node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en
       - name: Assemble website
         run: |
           mkdir _site
           cp platform/web/index.html platform/web/simulator.js platform/web/simulator.css platform/web/logo.png _site/
-          cp build-web-i6x/coretx-i6x.{js,wasm,json} build-web-i6s/coretx-i6s.{js,wasm,json} _site/
-          cp build-web-i6x-en/coretx-i6x-en.{js,wasm,json} build-web-i6s-en/coretx-i6s-en.{js,wasm,json} _site/
+          for profile in i6x i6s t12; do
+            for suffix in "" -en; do
+              cp "build-web-$profile$suffix/coretx-$profile$suffix".{js,wasm,json} _site/
+            done
+          done
           touch _site/.nojekyll
       - name: Test real browser
         run: |
@@ -149,7 +152,9 @@ jobs:
             coretx-i6x.js coretx-i6x.wasm coretx-i6x.json \
             coretx-i6s.js coretx-i6s.wasm coretx-i6s.json \
             coretx-i6x-en.js coretx-i6x-en.wasm coretx-i6x-en.json \
-            coretx-i6s-en.js coretx-i6s-en.wasm coretx-i6s-en.json
+            coretx-i6s-en.js coretx-i6s-en.wasm coretx-i6s-en.json \
+            coretx-t12.js coretx-t12.wasm coretx-t12.json \
+            coretx-t12-en.js coretx-t12-en.wasm coretx-t12-en.json
       - name: Publish with firmware release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -943,6 +943,56 @@ try {
     assert.equal(await weight.inputValue(), "37", "Switching back preserves model settings");
     await languageContext.close();
   }
+  const t12Context = await browser.newContext({ acceptDownloads: true });
+  const t12 = await t12Context.newPage();
+  t12.on("pageerror", error => errors.push(error.message));
+  t12.on("dialog", dialog => dialog.accept());
+  await t12.goto(url);
+  const ready = () => t12.waitForFunction(() =>
+    document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+  await ready();
+  await t12.locator("#profile").selectOption("t12");
+  await t12.waitForFunction(() => document.querySelector("#profile").value === "t12" &&
+    document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+  assert.deepEqual(await t12.locator(".navigation [data-key]").evaluateAll(
+    buttons => buttons.map(button => button.textContent)), ["Hoch", "Runter", "Links", "Rechts", "ENTER", "EXIT"]);
+  assert.equal(await t12.locator(".navigation [data-touch]").count(), 0);
+  assert.equal(await t12.locator(".trim-pair button").count(), 8);
+  const t12Trim = t12.getByRole("button", { name: "Trimmung RH erhoehen", exact: true });
+  await t12Trim.hover();
+  await t12.mouse.down();
+  await t12.waitForFunction(() => document.querySelector(".channel-value").textContent !== "0%");
+  await t12.mouse.up();
+  await t12.waitForFunction(storageKey => localStorage.getItem(storageKey) !== null, key + "t12");
+  assert.equal(await t12.evaluate(storageKey => localStorage.getItem(storageKey), key + "i6x"), null);
+  await t12.locator("#expert-mode").check();
+  assert.equal(await t12.locator("#eeprom-size").textContent(), "32 KiB");
+  assert.ok(await t12.locator("#firmware-open").isDisabled());
+  const getDownload = async selector => {
+    const [download] = await Promise.all([t12.waitForEvent("download"), t12.locator(selector).click()]);
+    return readFile(await download.path());
+  };
+  const t12EEPROM = await getDownload("#download");
+  assert.equal(t12EEPROM.length, 32768);
+  const t12Model = await getDownload("#t12-model-export");
+  assert.equal(t12Model.length, 1792);
+  const importFile = (selector, buffer) => t12.locator(selector).setInputFiles({
+    name: "model.bin", mimeType: "application/octet-stream", buffer,
+  });
+  await importFile("#t12-model-input", Buffer.alloc(768));
+  await t12.waitForFunction(() => document.querySelector("#notice").textContent.includes("Ungueltige Modellgroesse"));
+  await importFile("#t12-model-input", t12Model);
+  await t12.waitForFunction(() => document.querySelector("#notice").textContent.includes("T12-Modell aus Datei gespeichert"));
+  await t12.locator("#language").selectOption("en");
+  await t12.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Valid"));
+  assert.equal(await t12.locator("#profile").inputValue(), "t12");
+  await t12.locator("#profile").selectOption("i6x");
+  await t12.waitForFunction(() => document.querySelector("#eeprom-size").textContent === "16 KiB" &&
+    document.querySelector("#output-state").textContent.startsWith("Valid"));
+  assert.ok(await t12.locator("#t12-model-files").isHidden());
+  await importFile("#import-file", t12EEPROM);
+  await t12.waitForFunction(() => document.querySelector("#notice").textContent.includes("32768 bytes instead of exactly 16384"));
+  await t12Context.close();
   assert.deepEqual(errors, []);
   await page.close();
 

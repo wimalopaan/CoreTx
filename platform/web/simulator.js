@@ -16,6 +16,8 @@ function t(text, ...values) {
 }
 
 export const EEPROM_SIZE = 16384;
+const PROFILE_EEPROM = { i6x: EEPROM_SIZE, i6s: EEPROM_SIZE, t12: 32768 };
+const BOARD_LABELS = { i6x: "FlySky FS-i6X", i6s: "FlySky FS-i6S", t12: "Jumper T12" };
 export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 export function inputRawValue(value, decimals) {
@@ -31,21 +33,21 @@ export function inputRawValue(value, decimals) {
   return raw;
 }
 
-export function decodeEEPROM(encoded) {
+export function decodeEEPROM(encoded, size = EEPROM_SIZE) {
   // Reject partial decodes, whitespace and noncanonical padding, not just wrong lengths.
-  if (typeof encoded !== "string" || encoded.length !== 21848 ||
-      !/^[A-Za-z0-9+/]{21846}==$/.test(encoded)) {
+  if (typeof encoded !== "string" || encoded.length !== 4 * Math.ceil(size / 3) ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
     throw new Error(t("Ungueltige EEPROM-Daten im Browser-Speicher."));
   }
   const binary = atob(encoded);
-  if (binary.length !== EEPROM_SIZE || btoa(binary) !== encoded) {
+  if (binary.length !== size || btoa(binary) !== encoded) {
     throw new Error(t("Ungueltige EEPROM-Groesse oder Base64-Kodierung."));
   }
   return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
 
-export function encodeEEPROM(bytes) {
-  if (bytes.length !== EEPROM_SIZE) throw new Error(t("EEPROM muss genau 16384 Bytes enthalten."));
+export function encodeEEPROM(bytes, size = EEPROM_SIZE) {
+  if (bytes.length !== size) throw new Error(t`EEPROM muss genau ${size} Bytes enthalten.`);
   return btoa(String.fromCharCode(...bytes));
 }
 
@@ -88,7 +90,7 @@ export class CrsfPacketClock {
 }
 
 export function firmwareURLs(profile, manifest, baseURL, language = "de") {
-  if (!["i6x", "i6s"].includes(profile) || !manifest ||
+  if (!Object.hasOwn(PROFILE_EEPROM, profile) || !manifest ||
       !["de", "en"].includes(language) ||
       ![manifest.javascript, manifest.wasm].every(hash => typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash))) {
     throw new Error(t("Ungueltiges Firmware-Build-Manifest."));
@@ -234,6 +236,7 @@ export class SerialLink {
 
 export const MODEL_RECORD_SIZE = 768;
 export const T12_MODEL_RECORD_SIZE = 1792;
+const modelRecordSize = profile => profile === "t12" ? T12_MODEL_RECORD_SIZE : MODEL_RECORD_SIZE;
 
 export function modelCRC32(bytes) {
   let crc = 0xffffffff;
@@ -747,7 +750,7 @@ const AXES = [
 const STICK_AXES = 4;
 const PANEL_AXES = 6;
 const DIGITAL_INPUTS = 5;
-const DIGITAL_NAMES = { i6x: ["SE", "SF"], i6s: ["SG", "SH", "SN", "SO", "SP"] };
+const DIGITAL_NAMES = { i6x: ["SE", "SF"], i6s: ["SG", "SH", "SN", "SO", "SP"], t12: ["SG", "SH"] };
 const STATUS = { loaded: 1, editable: 2, valid: 4, busy: 8, recovery: 16, off: 32, fatal: 64 };
 const STORAGE_PREFIX = "coretx.simulator.eeprom.v1.";
 const SETTINGS_PREFIX = "coretx.simulator.controls.v1.";
@@ -767,6 +770,8 @@ const TEMPLATE_SWITCHES = {
     "SE", "SF", "SG", "SH", "SI", "TRH", "TRV", "TLV", "TLH"],
   i6s: ["SA", "SB", "SC", "SD", "VRA", "VRB", "SWI", "SWJ", "SWK", "SWL", "SWM",
     "SG", "SH", "SN", "SO", "SP", "SE", "SF", "T3", "T4"],
+  t12: ["SA", "SB", "SC", "SD", "S1", "S2", "VRC", "VRD", "VRE", "VRF", "VRG",
+    "SG", "SH", "reserved13", "reserved14", "reserved15", "TRH", "TRV", "TLV", "TLH"],
 };
 const TEMPLATE_POSITIONS = ["up", "middle", "down", "pos1", "pos2", "pos3", "pos4", "pos5", "pos6"];
 const TEMPLATE_FUNCTIONS = ["disabled", "greater", "less", "equal", "not_equal",
@@ -807,11 +812,16 @@ export function parseModelTemplate(text) {
 // Both directions share one field traversal. Native code owns model validation and module creation.
 function templateCodec(native, document, profile) {
   const reading = native !== null;
+  const t12 = profile === "t12";
+  const version = t12 ? 2 : 1;
+  const analogs = t12 ? TEMPLATE_ANALOGS.map((name, i) => i === 4 ? "S1" : i === 5 ? "S2" : name)
+    : TEMPLATE_ANALOGS;
   const switches = TEMPLATE_SWITCHES[profile];
   if (!switches) throw new Error(t("Unbekanntes Senderprofil."));
-  const conditions = [...switches, ...templateNames("L", 8),
+  const logicalCount = t12 ? 64 : 8;
+  const conditions = [...switches, ...templateNames("L", logicalCount),
     ...Array.from({ length: 32 }, (_, i) => `M${Math.floor(i / 8) + 1}${i % 8 + 1}`)];
-  const analogSources = [...TEMPLATE_ANALOGS, ...switches.map(name => `switch:${name}`)];
+  const analogSources = [...analogs, ...switches.map(name => `switch:${name}`)];
   const result = [];
   let position = 0;
   const word = (value, min, max, path) => {
@@ -882,21 +892,21 @@ function templateCodec(native, document, profile) {
   const source = parent => {
     const value = object(parent, "source", ["kind", "name", "inverted"]);
     const kind = choice(value, "kind", ["analog", "input", "switch", "maximum"]);
-    choice(value, "name", kind === 0 ? TEMPLATE_ANALOGS : kind === 1 ? templateNames("I", 8)
+    choice(value, "name", kind === 0 ? analogs : kind === 1 ? templateNames("I", 8)
       : kind === 2 ? conditions : ["MAX"]);
     flag(value, "inverted");
   };
   const rootKeys = ["format", "version", "name", "description", "inputs", "mixers", "outputs",
     "logical_switches", "curves", "dashboard", "multiswitch", "trims", "tank"];
   if (!reading) templateObject(document, rootKeys);
-  if (document.format !== "coretx-template" || document.version !== 1)
+  if (document.format !== "coretx-template" || document.version !== version)
     throw new Error(t("Unbekanntes Template-Format oder nicht unterstuetzte Formatversion."));
   for (const [key, maximum] of [["name", 80], ["description", 2048]]) {
     if (typeof document[key] !== "string" || document[key].length > maximum || (key === "name" && !document[key].trim()))
       throw new Error(t`${key}: Gueltigen Text mit hoechstens ${maximum} Zeichen angeben.`);
   }
-  word(1, 1, 1, "transport.version");
-  for (const [section, maximum] of [["inputs", 16], ["mixers", 24]]) {
+  word(version, version, version, "transport.version");
+  for (const [section, maximum] of [["inputs", t12 ? 64 : 16], ["mixers", t12 ? 64 : 24]]) {
     if (!reading && (!Array.isArray(document[section]) || document[section].length > maximum))
       throw new Error(t`${section}: Hoechstens ${maximum} Zeilen erlaubt.`);
     const count = word(reading ? 0 : document[section].length, 0, maximum, section);
@@ -929,7 +939,7 @@ function templateCodec(native, document, profile) {
     percent(line, "subtrim_percent", "subtrim_permille", 10, 100);
     flag(line, "reversed");
   });
-  list(document, "logical_switches", 8).forEach((line, index) => {
+  list(document, "logical_switches", logicalCount).forEach((line, index) => {
     if (!reading) templateObject(line, ["function", "a", "b", "position_a", "position_b",
       "threshold_percent", "inverted_a", "inverted_b", "inverted"],
       ["threshold_raw"], `logical_switches[${index + 1}]`);
@@ -1005,7 +1015,7 @@ function templateCodec(native, document, profile) {
 }
 
 export function decodeModelTemplate(values, profile, name = t("CoreTX Modell")) {
-  return templateCodec(values, { format: "coretx-template", version: 1, name,
+  return templateCodec(values, { format: "coretx-template", version: profile === "t12" ? 2 : 1, name,
     description: t("Vollstaendige Modellkonfiguration; keine Funk- oder Sendereinstellungen.") }, profile);
 }
 
@@ -1119,7 +1129,11 @@ const ENGLISH = {
   "Ungueltiger Zahlenwert oder zu viele Nachkommastellen.": "Invalid numeric value or too many decimal places.",
   "Ungueltige EEPROM-Daten im Browser-Speicher.": "Invalid EEPROM data in browser storage.",
   "Ungueltige EEPROM-Groesse oder Base64-Kodierung.": "Invalid EEPROM size or Base64 encoding.",
-  "EEPROM muss genau 16384 Bytes enthalten.": "EEPROM must contain exactly 16384 bytes.",
+  "EEPROM muss genau {0} Bytes enthalten.": "EEPROM must contain exactly {0} bytes.",
+  "WASM passt nicht zum Senderprofil.": "WASM does not match the transmitter profile.",
+  "Modelldatei ungueltig oder Simulator nicht bereit.": "Invalid model file or simulator not ready.",
+  "T12-Modell aus Datei gespeichert; HF bleibt aus.": "T12 model saved from file; RF remains off.",
+  "Aktives T12-Modell durch die Datei ersetzen? Vorher das EEPROM sichern.": "Replace the active T12 model from this file? Back up the EEPROM first.",
   "Ungueltige CRSF-Paketrate.": "Invalid CRSF packet rate.",
   "Ungueltiges Firmware-Build-Manifest.": "Invalid firmware build manifest.",
   "Ungueltiger Gamepad-Achsenwert oder Totzone.": "Invalid gamepad axis value or deadzone.",
@@ -1281,7 +1295,10 @@ const ENGLISH = {
   "Senderprofil wechseln": "Change transmitter profile",
   "Senderprofil gewechselt; Gamepad erneut aktivieren.": "Transmitter profile changed; activate the gamepad again.",
   "Senderprofil gewechselt; CRSF getrennt.": "Transmitter profile changed; CRSF disconnected.",
-  "Lade FS-{0}{1} WebAssembly ...": "Loading FS-{0}{1} WebAssembly ...",
+  "Lade {0} WebAssembly ...": "Loading {0} WebAssembly ...",
+  "Links": "Left",
+  "Rechts": "Right",
+  "T12: Pfeiltasten fuer die Navigation, Enter und Escape fuer ENTER und EXIT. Fuer Langdruck gedrueckt halten.": "T12: Use the arrow keys to navigate, Enter for ENTER, and Escape for EXIT. Hold to long-press.",
   "Firmware-Build-Manifest: HTTP {0}": "Firmware build manifest: HTTP {0}",
   "WASM-Export fehlt: {0}": "Missing WASM export: {0}",
   "Touch-LCD: Antippen, Wischen und Halten wie am Sender; Zusatzknoepfe beruehren die LCD-Touchleisten.": "Touch LCD: tap, swipe and hold as on the transmitter; auxiliary buttons touch the LCD strips.",
@@ -1434,7 +1451,7 @@ const ENGLISH = {
   "Modelltransfer fehlgeschlagen: {0}": "Model transfer failed: {0}",
   "EEPROM-Download angefordert. Datei im Download-Ordner pruefen; Browser-Speicher bleibt unveraendert.": "EEPROM download requested. Check your downloads folder; browser storage is unchanged.",
   "Kein Download: {0}": "Download unavailable: {0}",
-  "Import abgelehnt: {0} Bytes statt genau 16384 Bytes. Aktueller Stand bleibt unveraendert.": "Import rejected: {0} bytes instead of exactly 16384. Current data is unchanged.",
+  "Import abgelehnt: {0} Bytes statt genau {1} Bytes. Aktueller Stand bleibt unveraendert.": "Import rejected: {0} bytes instead of exactly {1}. Current data is unchanged.",
   "Datei konnte nicht gelesen werden: {0}": "Could not read file: {0}",
   "Import abgebrochen, weil das Senderprofil oder die Sprache inzwischen gewechselt wurde.": "Import cancelled because the transmitter profile or language changed.",
   "EEPROM-Datei \"{0}\" als Teststand fuer {1} laden?\n\n": "Load EEPROM file \"{0}\" as staged data for {1}?\n\n",
@@ -1709,7 +1726,7 @@ function startBrowser() {
       const row = document.createElement("div");
       row.className = "gamepad-row";
       const name = document.createElement("span");
-      name.textContent = AXES[index][0];
+      name.textContent = profile === "t12" && (index === 4 || index === 5) ? `S${index - 3}` : AXES[index][0];
       const source = select(t`Gamepad ${name.textContent} Quelle`, axisOptions, mapping.source,
         value => { mapping.source = value; });
       const label = document.createElement("label");
@@ -1814,7 +1831,7 @@ function startBrowser() {
   }
 
   function sampleGamepad() {
-    if (!gamepadActive) return;
+    if (!gamepadActive || usbBusy) return;
     if (document.hidden || !document.hasFocus()) {
       stopGamepad(t("Fokus verloren. Gamepad bewusst erneut aktivieren."));
       return;
@@ -2044,7 +2061,7 @@ function startBrowser() {
     elements.restore.disabled = !module || changing || usbBusy;
     const usbUnavailable = !serialSupported || !active || serialTransition || Boolean(serialLink);
     elements["usb-read-model"].disabled = usbUnavailable;
-    const t12FileMode = elements["usb-transport"].value === "t12";
+    const t12FileMode = elements["usb-transport"].value === "t12" && profile !== "t12";
     const modelFile = $("usb-model-file");
     modelFile.hidden = !t12FileMode;
     modelFile.disabled = usbUnavailable;
@@ -2055,7 +2072,9 @@ function startBrowser() {
       t("Datei → T12") : t("Simulator → Sender");
     elements["usb-slot"].disabled = usbUnavailable;
     elements["usb-transport"].disabled = usbUnavailable;
-    $("firmware-open").disabled = usbBusy || serialTransition || Boolean(serialLink);
+    $("t12-model-import").disabled = $("t12-model-export").disabled =
+      !active || busy() || staged || protectedStorage;
+    $("firmware-open").disabled = profile === "t12" || usbBusy || serialTransition || Boolean(serialLink);
     elements["commit-import"].hidden = !staged;
     elements["commit-import"].disabled = !active ||
       !(flags & STATUS.loaded) || Boolean(flags & (STATUS.recovery | STATUS.fatal | STATUS.off)) ||
@@ -2072,18 +2091,19 @@ function startBrowser() {
   }
 
   function readStored(nextProfile) {
+    const size = PROFILE_EEPROM[nextProfile];
     let encoded;
     try {
       encoded = localStorage.getItem(STORAGE_PREFIX + nextProfile);
     } catch (error) {
-      return { bytes: new Uint8Array(EEPROM_SIZE).fill(255),
+      return { bytes: new Uint8Array(size).fill(255),
         warning: t`Browser-Speicher nicht lesbar: ${error.message}. ` +
           t("Diese Sitzung startet mit leerem EEPROM. Unbedingt eine Datei als Backup herunterladen."),
         protect: true };
     }
-    if (encoded === null) return { bytes: new Uint8Array(EEPROM_SIZE).fill(255), encoded: null };
+    if (encoded === null) return { bytes: new Uint8Array(size).fill(255), encoded: null };
     try {
-      return { bytes: decodeEEPROM(encoded), encoded };
+      return { bytes: decodeEEPROM(encoded, size), encoded };
     } catch (error) {
       return { error: t`${error.message} Der gespeicherte Inhalt wird nicht veraendert. ` +
         t("Eine gueltige EEPROM-Datei importieren oder bewusst mit leerem EEPROM starten.") };
@@ -2093,7 +2113,7 @@ function startBrowser() {
   function snapshot() {
     if (!initialized) throw new Error(t("EEPROM ist noch nicht gestartet."));
     if (busy()) throw new Error(t("Firmware ist beschaeftigt oder ein Menue-Edit ist offen. Erst abschliessen."));
-    return module.HEAPU8.slice(module._sim_eeprom(), module._sim_eeprom() + EEPROM_SIZE);
+    return module.HEAPU8.slice(module._sim_eeprom(), module._sim_eeprom() + PROFILE_EEPROM[profile]);
   }
 
   function loadControlSettings() {
@@ -2126,7 +2146,7 @@ function startBrowser() {
           t("Autosicherung angehalten. Laufendes EEPROM herunterladen oder Browser-Stand neu laden."));
         return false;
       }
-      const encoded = encodeEEPROM(snapshot());
+      const encoded = encodeEEPROM(snapshot(), PROFILE_EEPROM[profile]);
       localStorage.setItem(STORAGE_PREFIX + profile, encoded);
       savedEncoded = encoded;
       savedRevision = revision;
@@ -2146,6 +2166,7 @@ function startBrowser() {
   }
 
   function startEEPROM(bytes, asStaged = false) {
+    if (bytes.length !== PROFILE_EEPROM[profile]) throw new Error(t("Ungueltige EEPROM-Groesse oder Base64-Kodierung."));
     hardwareState = null;
     hardwareDirty = false;
     hardwarePollAt = 0;
@@ -2210,7 +2231,7 @@ function startBrowser() {
     releaseAll();
     stopFrames();
     updateEnabled();
-    notice(t`Lade FS-${nextProfile.slice(0, 2)}${nextProfile.slice(2).toUpperCase()} WebAssembly ...`);
+    notice(t`Lade ${BOARD_LABELS[nextProfile]} WebAssembly ...`);
     try {
       const base = `coretx-${nextProfile}${nextLanguage === "en" ? "-en" : ""}`;
       const response = await fetch(new URL(`./${base}.json`, import.meta.url), { cache: "no-store" });
@@ -2220,7 +2241,7 @@ function startBrowser() {
       const nextModule = await createCoreTX({
         locateFile: path => path.endsWith(".wasm") ? urls.wasm : new URL(path, urls.javascript).href,
       });
-      for (const name of ["_sim_version", "_sim_init", "_sim_step", "_sim_analog_count", "_sim_set_analog", "_sim_set_switch", "_sim_digital_inputs",
+      for (const name of ["_sim_version", "_sim_profile", "_sim_backlight", "_sim_init", "_sim_step", "_sim_analog_count", "_sim_set_analog", "_sim_set_switch", "_sim_digital_inputs",
         "_sim_key", "_sim_trim", "_sim_touch", "_sim_eeprom", "_sim_model_buffer",
         "_sim_model_slot", "_sim_model_export", "_sim_model_import", "_sim_revision", "_sim_busy",
         "_sim_status", "_sim_lcd", "_sim_channels", "_sim_error", "_sim_output", "UTF8ToString"]) {
@@ -2245,11 +2266,23 @@ function startBrowser() {
         "_sim_crsf_received_frames", "_sim_crsf_receive_errors"]) {
         if (typeof nextModule[name] !== "function") throw new Error(t`WASM-Export fehlt: ${name}`);
       }
+      const metadata = JSON.parse(nextModule.UTF8ToString(nextModule._sim_profile()));
+      const t12 = nextProfile === "t12";
+      if (metadata.id !== nextProfile || metadata.eepromSize !== PROFILE_EEPROM[nextProfile] ||
+          metadata.recordSize !== modelRecordSize(nextProfile) || metadata.inputLines !== (t12 ? 64 : 16) ||
+          metadata.mixLines !== (t12 ? 64 : 24) || metadata.logicalSwitches !== (t12 ? 64 : 8)) {
+        throw new Error(t("WASM passt nicht zum Senderprofil."));
+      }
       interfaceLanguage = nextLanguage;
       applyInterfaceLanguage();
       const stored = languageSnapshot || readStored(nextProfile);
       module = nextModule;
       profile = nextProfile;
+      $("eeprom-size").textContent = `${metadata.eepromSize / 1024} KiB`;
+      $("t12-model-files").hidden = !t12;
+      if (!languageChange) elements["usb-transport"].value = t12 ? "t12" : "usb";
+      elements["usb-transport"].querySelector('[value="raw"]').disabled = t12;
+      elements["usb-transport"].querySelector('[value="usb"]').disabled = t12;
       hardwareState = null;
       hardwareDirty = false;
       hardwarePollAt = 0;
@@ -2278,6 +2311,7 @@ function startBrowser() {
       elements["control-hint"].textContent = profile === "i6s"
         ? t("LCD-Touchleisten: Oben, OK und Zurueck. OK halten oeffnet das Sendermenue. ") +
           t("Tastatur: Pfeil hoch / Enter / Escape beruehren dieselben LCD-Flaechen.")
+        : t12 ? t("T12: Pfeiltasten fuer die Navigation, Enter und Escape fuer ENTER und EXIT. Fuer Langdruck gedrueckt halten.")
         : t("Sendertasten: Hoch, Runter, OK und Zurueck. OK oder Zurueck halten fuer Langdruck. ") +
           t("Tastatur: Pfeil hoch / runter, Enter / Escape; ebenfalls halten statt zusaetzlicher Langdruck-Tasten.");
       elements.lcd.setAttribute("aria-label", profile === "i6s"
@@ -2953,7 +2987,7 @@ function startBrowser() {
     elements["trims-right"].replaceChildren();
     elements["trims-left"].hidden = profile === "i6s";
     elements["trims-right"].hidden = profile === "i6s";
-    elements["lcd-controls"].classList.toggle("has-trims", profile === "i6x");
+    elements["lcd-controls"].classList.toggle("has-trims", profile !== "i6s");
     elements.navigation.replaceChildren();
     navigationKeys.clear();
     elements.navigation.classList.toggle("touch-controls", profile === "i6s");
@@ -2965,8 +2999,12 @@ function startBrowser() {
     ] : [
       { label: t("Hoch"), shortcut: "ArrowUp", key: 1 },
       { label: t("Runter"), shortcut: "ArrowDown", key: 2 },
-      { label: "OK", shortcut: "Enter", key: 5 },
-      { label: t("Zurueck"), shortcut: "Escape", key: 6 },
+      ...(profile === "t12" ? [
+        { label: t("Links"), shortcut: "ArrowLeft", key: 3 },
+        { label: t("Rechts"), shortcut: "ArrowRight", key: 4 },
+      ] : []),
+      { label: profile === "t12" ? "ENTER" : "OK", shortcut: "Enter", key: 5 },
+      { label: profile === "t12" ? "EXIT" : t("Zurueck"), shortcut: "Escape", key: 6 },
     ];
     for (const control of controls) {
       const button = document.createElement("button");
@@ -3106,14 +3144,21 @@ function startBrowser() {
     const canLoad = available && editorState.ready && !editorState.conflict && !templateBusy;
     elements["template-local"].disabled = !canLoad;
     elements["template-file"].disabled = !canLoad;
-    elements["template-load"].disabled = !canLoad || templateEntries.length === 0;
+    elements["template-load"].disabled = profile === "t12" || !canLoad || templateEntries.length === 0;
+    if (profile === "t12") elements["template-repository"].hidden = true;
     elements["template-choice"].disabled = templateBusy;
     elements["template-export"].disabled = !available || templateBusy ||
       Boolean(editorState.validation.message || editorError);
-    elements["template-catalog"].disabled = !available || templateBusy;
+    elements["template-catalog"].disabled = profile === "t12" || !available || templateBusy;
     if (editorState?.dirty) {
       elements["usb-read-model"].disabled = true;
       elements["usb-write-model"].disabled = true;
+    }
+    if (editorState?.active || templateBusy || hardwareDirty) {
+      $("t12-model-import").disabled = $("t12-model-export").disabled = true;
+      if (profile === "t12") {
+        elements["usb-read-model"].disabled = elements["usb-write-model"].disabled = true;
+      }
     }
   }
 
@@ -3436,9 +3481,11 @@ function startBrowser() {
     for (const cell of elements["model-editor-tables"].querySelectorAll("[data-live-section]")) {
       const section = Number(cell.dataset.liveSection);
       const row = Number(cell.dataset.liveRow);
+      const logical = state.logicalStates?.[row] ??
+        ((state.logicalAvailable & (1 << row)) === 0 ? -1 : Number((state.logicalActive & (1 << row)) !== 0));
       const active = section === 0 ? state.inputsActive[row] : section === 1 ? state.mixesActive[row]
-        : section === 3 ? (state.logicalActive & (1 << row)) !== 0 : false;
-      const available = section !== 3 || (state.logicalAvailable & (1 << row)) !== 0;
+        : section === 3 && logical === 1;
+      const available = section !== 3 || logical >= 0;
       cell.textContent = !state.valid || !available ? "--"
         : section === 2 ? `${state.channels[row]}%` : active ? t("AN") : t("AUS");
       cell.parentElement.classList.toggle("is-active", Boolean(state.valid && active));
@@ -3506,12 +3553,13 @@ function startBrowser() {
     flags = module._sim_status();
     if (context && image) {
       const base = module._sim_lcd();
+      const lit = module._sim_backlight();
       for (let i = 0; i < 8192; i++) {
         const on = module.HEAPU8[base + i] !== 0;
         const offset = i * 4;
-        image.data[offset] = on ? 30 : 182;
-        image.data[offset + 1] = on ? 48 : 201;
-        image.data[offset + 2] = on ? 32 : 155;
+        image.data[offset] = on ? 30 : lit ? 182 : 120;
+        image.data[offset + 1] = on ? 48 : lit ? 201 : 136;
+        image.data[offset + 2] = on ? 32 : lit ? 155 : 108;
         image.data[offset + 3] = 255;
       }
       context.putImageData(image, 0, 0);
@@ -4127,11 +4175,73 @@ function startBrowser() {
     }
   }));
 
+  async function waitForModelSave() {
+    const started = performance.now();
+    while (module._sim_busy()) {
+      if (performance.now() - started > 10000)
+        throw new Error(t("Simulator speichert noch; Ergebnis bitte am LCD pruefen"));
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    if (module._sim_model_export() !== 0)
+      throw new Error(t("Simulator-Modell konnte nicht gespeichert werden"));
+  }
+
+  function downloadModel(bytes, filename) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+    const download = document.createElement("a");
+    download.href = url;
+    download.download = filename;
+    download.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  $("t12-model-export").addEventListener("click", () => {
+    if (profile !== "t12" || $("t12-model-export").disabled) return;
+    if (module._sim_model_export() !== 0) {
+      notice(t("Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten."), true);
+      return;
+    }
+    const base = module._sim_model_buffer();
+    downloadModel(module.HEAPU8.slice(base, base + T12_MODEL_RECORD_SIZE),
+      `coretx-t12-model-${module._sim_model_slot() + 1}.bin`);
+  });
+  $("t12-model-import").addEventListener("click", () => $("t12-model-input").click());
+  $("t12-model-input").addEventListener("change", async event => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file || profile !== "t12" || $("t12-model-import").disabled) return;
+    if (file.size !== T12_MODEL_RECORD_SIZE) {
+      notice(t("Ungueltige Modellgroesse"), true);
+      return;
+    }
+    if (module._sim_model_export() !== 0) {
+      notice(t("Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten."), true);
+      return;
+    }
+    if (!window.confirm(t("Aktives T12-Modell durch die Datei ersetzen? Vorher das EEPROM sichern."))) return;
+    usbBusy = true;
+    releaseAll();
+    updateEnabled();
+    try {
+      module.HEAPU8.set(new Uint8Array(await file.arrayBuffer()), module._sim_model_buffer());
+      if (module._sim_model_import() !== 0)
+        throw new Error(t("Modelldatei ungueltig oder Simulator nicht bereit."));
+      await waitForModelSave();
+      notice(t("T12-Modell aus Datei gespeichert; HF bleibt aus."));
+    } catch (error) {
+      notice(t`Modelltransfer fehlgeschlagen: ${error.message}`, true);
+    } finally {
+      usbBusy = false;
+      updateEnabled();
+    }
+  });
+
   async function transferUSBModel(toSender) {
     if (usbBusy || !initialized || changing || failed || serialLink || serialOpening || serialClosing)
       return;
     const transport = elements["usb-transport"].value;
-    const t12FileMode = transport === "t12";
+    const t12FileMode = transport === "t12" && profile !== "t12";
+    const recordSize = modelRecordSize(profile);
     if (!t12FileMode && (staged || protectedStorage)) {
       notice(t("Modelltransfer gesperrt: Teststand erst uebernehmen oder Browser-Stand wiederherstellen."), true);
       return;
@@ -4146,13 +4256,14 @@ function startBrowser() {
     const activeModule = module;
     const activeProfile = profile;
     const source = t12FileMode ? null : module.HEAPU8.slice(module._sim_model_buffer(),
-      module._sim_model_buffer() + MODEL_RECORD_SIZE);
+      module._sim_model_buffer() + recordSize);
     const t12File = t12FileMode && toSender ? $("usb-model-file").files[0] : null;
     const action = toSender ? t("Das aktive Sender-Modell ersetzen") :
       t12FileMode ? t("T12-Modell herunterladen") : t("Das aktive Simulator-Modell ersetzen");
     if (!window.confirm(t`${action}?\n\nVorher das EEPROM sichern. HF muss ausgeschaltet sein. ` +
       (t12FileMode ? "" : t("Sender und Simulator muessen jeweils das gewuenschte Modell aktiv haben.")))) return;
     usbBusy = true;
+    releaseAll();
     updateEnabled();
     let port;
     let link;
@@ -4182,33 +4293,21 @@ function startBrowser() {
         elements["usb-model-status"].textContent = t("Modell auf dem Sender gespeichert; HF bleibt aus.");
       } else if (t12FileMode) {
         const received = await receiveUSBModel(link, senderSlot, T12_MODEL_RECORD_SIZE);
-        const url = URL.createObjectURL(new Blob([received], { type: "application/octet-stream" }));
-        const download = document.createElement("a");
-        download.href = url;
-        download.download = `coretx-t12-model-${senderSlot + 1}.bin`;
-        download.click();
-        setTimeout(() => URL.revokeObjectURL(url), 0);
+        downloadModel(received, `coretx-t12-model-${senderSlot + 1}.bin`);
         elements["usb-model-status"].textContent = t("T12-Modell heruntergeladen.");
       } else {
-        const received = await receiveUSBModel(link, senderSlot);
+        const received = await receiveUSBModel(link, senderSlot, recordSize);
         if (module !== activeModule || profile !== activeProfile || module._sim_model_slot() !== target ||
             module._sim_model_export() !== 0)
           throw new Error(t("Simulatorzustand hat sich geaendert; Modell wurde nicht ersetzt"));
         const current = module.HEAPU8.subarray(module._sim_model_buffer(),
-          module._sim_model_buffer() + MODEL_RECORD_SIZE);
+          module._sim_model_buffer() + recordSize);
         if (!source.every((byte, index) => byte === current[index]))
           throw new Error(t("Simulator-Modell hat sich geaendert; Modell wurde nicht ersetzt"));
         module.HEAPU8.set(received, module._sim_model_buffer());
         if (module._sim_model_import() !== 0)
           throw new Error(t("Sender-Modell ungueltig oder Simulator nicht bereit"));
-        const started = performance.now();
-        while (module._sim_busy()) {
-          if (performance.now() - started > 10000)
-            throw new Error(t("Simulator speichert noch; Ergebnis bitte am LCD pruefen"));
-          await new Promise(resolve => setTimeout(resolve, 20));
-        }
-        if (module._sim_model_export() !== 0)
-          throw new Error(t("Simulator-Modell konnte nicht gespeichert werden"));
+        await waitForModelSave();
         elements["usb-model-status"].textContent = t("Sender-Modell im Simulator gespeichert; HF bleibt aus.");
       }
     } catch (caught) {
@@ -4253,8 +4352,8 @@ function startBrowser() {
     const file = elements["import-file"].files[0];
     elements["import-file"].value = "";
     if (!file || !module || changing) return;
-    if (file.size !== EEPROM_SIZE) {
-      notice(t`Import abgelehnt: ${file.size} Bytes statt genau 16384 Bytes. Aktueller Stand bleibt unveraendert.`, true);
+    if (file.size !== PROFILE_EEPROM[profile]) {
+      notice(t`Import abgelehnt: ${file.size} Bytes statt genau ${PROFILE_EEPROM[profile]} Bytes. Aktueller Stand bleibt unveraendert.`, true);
       return;
     }
     const importingProfile = profile;
@@ -4296,7 +4395,7 @@ function startBrowser() {
       t("Der Simulator erstellt ein Vierkanalmodell und passende Kalibrierwerte fuer seine virtuellen Geber. ") +
       t("Der bisherige Browser-Stand bleibt bis zum bewussten Uebernehmen des neuen Teststands erhalten."))) return;
     try {
-      startEEPROM(new Uint8Array(EEPROM_SIZE).fill(255), true);
+      startEEPROM(new Uint8Array(PROFILE_EEPROM[profile]).fill(255), true);
       notice(t("Neuer Vierkanal-Teststand mit kalibrierten virtuellen Gebern gestartet. ") +
         t("Anschliessend bewusst im Browser uebernehmen."));
     } catch (error) { fatal(error); }

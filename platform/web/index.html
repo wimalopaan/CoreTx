@@ -39,7 +39,7 @@
         <select id="language"><option value="de">Deutsch</option><option value="en">English</option></select>
       </label>
       <label class="profile-label" for="profile"><span data-en="Transmitter profile">Senderprofil</span>
-        <select id="profile"><option value="i6x">FlySky FS-i6X</option><option value="i6s">FlySky FS-i6S</option></select>
+        <select id="profile"><option value="i6x">FlySky FS-i6X</option><option value="i6s">FlySky FS-i6S</option><option value="t12">Jumper T12</option></select>
       </label>
       <label class="profile-label" for="model-view"><span data-en="View">Ansicht</span>
         <select id="model-view">
@@ -278,9 +278,9 @@
     </section>
 
     <section id="storage-panel" class="panel storage-panel" aria-labelledby="storage-heading" hidden>
-      <div class="section-heading"><h2 id="storage-heading" data-en="Models &amp; EEPROM">Modelle &amp; EEPROM</h2><span class="badge" data-en="16 KiB / profile">16 KiB / Profil</span></div>
-      <p data-en="Automatically saved locally in this browser as soon as the firmware can safely write. i6X and i6S remain separate. No model data is uploaded.">Automatisch lokal in diesem Browser gespeichert, sobald die Firmware sicher schreiben kann.
-        i6X und i6S bleiben getrennt. Es werden keine Modelldaten hochgeladen.</p>
+      <div class="section-heading"><h2 id="storage-heading" data-en="Models &amp; EEPROM">Modelle &amp; EEPROM</h2><span id="eeprom-size" class="badge">16 KiB</span></div>
+      <p data-en="Automatically saved locally in this browser as soon as the firmware can safely write. Each profile has separate storage. No model data is uploaded.">Automatisch lokal in diesem Browser gespeichert, sobald die Firmware sicher schreiben kann.
+        Jedes Senderprofil hat seinen eigenen Speicher. Es werden keine Modelldaten hochgeladen.</p>
       <div class="storage-actions">
         <button id="download" type="button" data-en="Download EEPROM" disabled>EEPROM herunterladen</button>
         <label class="file-button" for="import-file" data-en="Import EEPROM (.bin)">EEPROM importieren (.bin)</label>
@@ -288,6 +288,11 @@
         <button id="commit-import" type="button" class="primary" data-en="Save trial state in browser" hidden>Teststand im Browser uebernehmen</button>
         <button id="restore" type="button" data-en="Reload browser state" disabled>Browser-Stand neu laden</button>
         <button id="reset" type="button" class="danger" data-en="Simulator factory defaults" disabled>Simulator-Werkseinstellungen</button>
+      </div>
+      <div id="t12-model-files" class="storage-actions" hidden>
+        <button id="t12-model-export" type="button" disabled data-en="Export active T12 model">Aktives T12-Modell exportieren</button>
+        <button id="t12-model-import" type="button" disabled data-en="Import T12 model (.bin)">T12-Modell importieren (.bin)</button>
+        <input id="t12-model-input" type="file" accept=".bin,application/octet-stream" hidden>
       </div>
       <p data-en="Model transfer (experimental): turn RF off on both transmitters and activate the desired model on both. Save an EEPROM backup before overwriting.">Modelltransfer (experimentell): HF an beiden Sendern ausschalten und auf beiden
         das gewuenschte Modell aktivieren. Vor dem Ueberschreiben ein EEPROM-Backup speichern.</p>

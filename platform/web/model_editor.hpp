@@ -100,7 +100,7 @@ inline ui::detail::SwitchChoices model_switch_choices(const firmware::Diagnostic
     choices.logical = 0;
     for (std::size_t i{0}; i < logical_switch_count; ++i) {
         if (model.logical_switches[i].function != LogicalFunction::disabled) {
-            choices.logical |= static_cast<std::uint8_t>(1U << i);
+            choices.logical |= logical_bit(i);
         }
     }
     return choices;
@@ -419,8 +419,24 @@ class ModelEditor {
             }
             json_ += std::to_string(evaluation.frame.active_mix_lines[i]);
         }
-        json_ += "],\"logicalAvailable\":" + std::to_string(evaluation.frame.logical.available) +
-                 ",\"logicalActive\":" + std::to_string(evaluation.frame.logical.active) + "}";
+        if constexpr (firmware::features::t12) {
+            const auto& logical = evaluation.frame.logical;
+            json_ += "],\"logicalStates\":[";
+            for (std::size_t i{0}; i < logical_switch_count; ++i) {
+                if (i != 0) {
+                    json_ += ',';
+                }
+                const auto bit = logical_bit(i);
+                json_ += (logical.available & bit) == 0 ? "-1"
+                         : (logical.active & bit) != 0  ? "1"
+                                                        : "0";
+            }
+            json_ += "]}";
+        } else {
+            json_ +=
+                "],\"logicalAvailable\":" + std::to_string(evaluation.frame.logical.available) +
+                ",\"logicalActive\":" + std::to_string(evaluation.frame.logical.active) + "}";
+        }
         return json_.c_str();
     }
 
@@ -687,7 +703,8 @@ class ModelEditor {
                 field.value = ui::detail::condition_choice(
                     {true, index, column == 1 ? line.position_a : line.position_b, inverted});
                 auto choices = editor_detail::model_switch_choices(diagnostics, model);
-                choices.logical &= static_cast<std::uint8_t>(~(1U << row));
+                choices.logical &=
+                    static_cast<LogicalMask>(~logical_bit(static_cast<std::size_t>(row)));
                 ui::detail::condition_options(field, choices, condition_count,
                                               &firmware::switch_names, false);
             } else if (column == 1) {

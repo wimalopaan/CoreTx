@@ -506,12 +506,12 @@ transmitter firmware and storage formats do not change.
 
 === Building and running
 
-Build both profiles in both languages with Emscripten 7.x, CMake >= 3.30 and Ninja, then serve them
+Build all three profiles in both languages with Emscripten 7.x, CMake >= 3.30 and Ninja, then serve them
 together over HTTP (not `file://`). These commands use Bash:
 
 [source,shell]
 ----
-for profile in i6x i6s; do
+for profile in i6x i6s t12; do
   for language in DE EN; do
     directory="build-web-$profile"
     if [ "$language" = EN ]; then directory="$directory-en"; fi
@@ -523,8 +523,11 @@ for profile in i6x i6s; do
 done
 mkdir -p build-web-site
 cp platform/web/{index.html,simulator.js,simulator.css,logo.png} build-web-site/
-cp build-web-i6x/coretx-i6x.{js,wasm,json} build-web-i6s/coretx-i6s.{js,wasm,json} build-web-site/
-cp build-web-i6x-en/coretx-i6x-en.{js,wasm,json} build-web-i6s-en/coretx-i6s-en.{js,wasm,json} build-web-site/
+for profile in i6x i6s t12; do
+  for suffix in "" -en; do
+    cp "build-web-$profile$suffix/coretx-$profile$suffix".{js,wasm,json} build-web-site/
+  done
+done
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build-web-site
 ----
 
@@ -533,14 +536,14 @@ some distributions install its tools in `/usr/lib/emscripten` without updating
 `PATH`.
 
 The *Language* selector switches the entire website and native transmitter LCD
-between German and English. The browser remembers this choice for both profiles.
+between German and English. The browser remembers this choice across profiles.
 Switching reloads the matching firmware without changing saved EEPROM data.
 Turn RF off, finish LCD edits and apply or discard model drafts first; staged imports and
 storage warnings must also be resolved. Gamepad and CRSF connections are stopped
 and require explicit reactivation. User model names and template contents are
 not translated.
 
-Each profile automatically saves its native 16-KiB EEPROM image locally after
+Each profile automatically saves its native EEPROM image (16 KiB for i6X/i6S, 32 KiB for T12) locally after
 edits and writes finish, including models, calibration and radio settings.
 Concurrent browser tabs cannot silently overwrite a changed saved image.
 Download important EEPROMs as files: browser storage is not a backup.
@@ -553,7 +556,15 @@ firmware BINs or legacy 1-/2-KiB desktop-simulator state files. EEPROM downloads
 are *not flashable firmware*. Always calibrate real hardware separately; do not
 reuse virtual calibration values on a physical transmitter without verification.
 
-The `Browser simulator` Action builds/tests both profiles in both languages on pushes/PRs and
+The original *Jumper T12* profile has physical navigation keys, trims, and
+64 input lines, 64 mixer lines and 64 logical switches per model. The expert
+panel imports and exports the active T12 model as a 1792-byte format-16 file,
+or transfers it directly to/from compatible T12 USB CDC firmware with RF off.
+T12 JSON templates use version 2 and are not interchangeable with i6 templates.
+Browser flashing is not available for T12. Convert old T12 storage separately
+as described in link:boards/t12/README.adoc[the T12 hardware guide].
+
+The `Browser simulator` Action builds/tests all three profiles in both languages on pushes/PRs and
 uploads a website artifact. Version tags (`v...`) and manual runs additionally
 deploy to GitHub Pages. The same version tags build the firmware and attach
 `coretx-browser-simulator.zip` to the shared GitHub release. Extract the ZIP and
@@ -564,7 +575,7 @@ in the `github-pages` environment if required.
 After deployment, https://wimalopaan.github.io/CoreTx/[open the simulator on GitHub Pages].
 
 CTest includes the native engine tests. Run `node --test tests/web_controls_test.mjs`
-and `node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en` for the frontend
+and `node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en` for the frontend
 helpers and compiled modules. CI additionally exercises the actual website
 using Playwright/Chromium.
 

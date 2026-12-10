@@ -12,7 +12,7 @@ const jetTemplate = parseModelTemplate(await readFile(new URL("../templates/drei
 const emptyTemplate = parseModelTemplate(await readFile(new URL("../templates/leeres-modell.coretx.json", import.meta.url), "utf8"));
 
 for (const directory of process.argv.slice(2)) {
-  const profile = directory.includes("i6s") ? "i6s" : "i6x";
+  const profile = directory.includes("t12") ? "t12" : directory.includes("i6s") ? "i6s" : "i6x";
   const cache = await readFile(resolve(directory, "CMakeCache.txt"), "utf8");
   const converterEnabled = /^CORETX_STORAGE_CONVERTER:BOOL=ON$/m.test(cache);
   const tankmixEnabled = /^CORETX_MODUL_TANKMIX:BOOL=ON$/m.test(cache);
@@ -20,12 +20,83 @@ for (const directory of process.argv.slice(2)) {
   const { default: create } = await import(pathToFileURL(resolve(directory, `coretx-${profile}${english ? "-en" : ""}.js`)));
   const module = await create();
   const address = module._sim_eeprom();
-  module.HEAPU8.fill(255, address, address + 16384);
+  const metadata = JSON.parse(module.UTF8ToString(module._sim_profile()));
+  assert.equal(metadata.id, profile);
+  module.HEAPU8.fill(255, address, address + metadata.eepromSize);
   module._sim_init();
   assert.equal(module._sim_status() & 4, 0, "Startup blocks outputs");
   for (let i = 0; i < 50; i++) module._sim_step(100);
   assert.equal(module._sim_status() & 7, 7, module.UTF8ToString(module._sim_error()));
   assert.equal(module._sim_busy(), 0);
+  if (profile === "t12") {
+    const readJSON = pointer => JSON.parse(module.UTF8ToString(pointer));
+    const state = () => readJSON(module._sim_editor_state());
+    const snapshot = () => readJSON(module._sim_editor_snapshot());
+    const step = (count = 1) => { for (let i = 0; i < count; ++i) module._sim_step(100); };
+    const words = () => {
+      const length = module._sim_template_export();
+      assert.ok(length > 0, module.UTF8ToString(module._sim_editor_error()));
+      return new Int32Array(module.HEAPU8.buffer, module._sim_template_buffer(), length).slice();
+    };
+    assert.deepEqual(metadata, { id: "t12", eepromSize: 32768, recordSize: 1792,
+      inputLines: 64, mixLines: 64, logicalSwitches: 64 });
+    const hardware = readJSON(module._sim_hardware_state());
+    assert.deepEqual(hardware.aux.filter(input => input.available).map(input => input.name),
+      ["SA", "SB", "SC", "SD", "S1", "S2"]);
+    assert.deepEqual(hardware.digital.filter(input => input.available).map(input => input.name), ["SG", "SH"]);
+    assert.equal(module._sim_digital_inputs(), 5);
+    assert.equal(module._sim_output(), 0);
+    step(310);
+    assert.equal(module._sim_backlight(), 0);
+    module._sim_key(5, 1);
+    step(10);
+    module._sim_key(5, 0);
+    step();
+    assert.equal(module._sim_backlight(), 1);
+    assert.equal(module._sim_model_export(), -1, "Held ENTER opens the physical menu");
+    module._sim_key(6, 1);
+    step();
+    module._sim_key(6, 0);
+    step();
+    assert.equal(module._sim_model_export(), 0, "Short EXIT closes the physical menu");
+    const model = decodeModelTemplate(words(), profile);
+    model.inputs = Array.from({ length: 64 }, () => structuredClone(model.inputs[0]));
+    model.mixers = Array.from({ length: 64 }, () => structuredClone(model.mixers[0]));
+    model.inputs[63].weight_percent = 47;
+    model.mixers[63].weight_percent = 49;
+    Object.assign(model.logical_switches[63], { function: "greater", a: "RH", threshold_percent: -20 });
+    Object.assign(model.logical_switches[0], { function: "and", a: "L64", b: "L64",
+      position_a: "down", position_b: "down" });
+    assert.throws(() => encodeModelTemplate(model, "i6x"), /Format|version/i);
+    assert.throws(() => encodeModelTemplate(basicTemplate, profile), /Format|version/i);
+    const encoded = encodeModelTemplate(model, profile);
+    new Int32Array(module.HEAPU8.buffer, module._sim_template_buffer(), encoded.length).set(encoded);
+    assert.equal(module._sim_template_load(state().token, state().stamp, encoded.length), 0,
+      module.UTF8ToString(module._sim_editor_error()));
+    assert.deepEqual(snapshot().sections.map(section => section.rows.length), [64, 64, 16, 64]);
+    assert.ok(snapshot().sections[3].rows[0].fields[1].options.some(([, label]) => label === "L64"));
+    step();
+    assert.equal(state().logicalStates[63], 1);
+    assert.equal(state().logicalStates[0], 1);
+    assert.equal(state().logicalStates[62], -1);
+    assert.equal(module._sim_editor_apply(state().token), 0);
+    step(50);
+    assert.deepEqual(words(), encoded);
+    assert.equal(module._sim_model_export(), 0);
+    const base = module._sim_model_buffer();
+    const record = module.HEAPU8.slice(base, base + metadata.recordSize);
+    module._sim_init();
+    step(50);
+    assert.deepEqual(words(), encoded);
+    module.HEAPU8.set(record, base);
+    module.HEAPU8[base + metadata.recordSize - 1] ^= 1;
+    assert.equal(module._sim_model_import(), -1, "Corrupt native model rejected");
+    module.HEAPU8.set(record, base);
+    assert.equal(module._sim_model_import(), 0);
+    step(50);
+    assert.deepEqual(words(), encoded);
+    continue;
+  }
   if (english) {
     const state = () => JSON.parse(module.UTF8ToString(module._sim_editor_state()));
     assert.equal(module._sim_template_load(state().token, state().stamp, 0), -1);

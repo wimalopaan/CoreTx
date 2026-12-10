@@ -771,13 +771,13 @@ template <typename Memory> class ModelStorage {
     models::Record record_{};
     [[no_unique_address]]
     std::conditional_t<features::storage_converter, ModelConversion<Memory>, DisabledFeature>
-        conversion_{[this] {
+        conversion_{[](auto& storage) {
             if constexpr (features::storage_converter) {
-                return ModelConversion<Memory>{record_, scratch_};
+                return ModelConversion<Memory>{storage.record_, storage.scratch_};
             } else {
                 return DisabledFeature{};
             }
-        }()};
+        }(*this)};
     std::array<models::Info, models::count> entries_{};
     Transfer transfer_{};
     afhds2a::TxId transmitter_{};

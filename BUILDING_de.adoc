@@ -541,12 +541,12 @@ Sender-Firmware und Speicherformat werden durch diese Browser-Funktion nicht gea
 
 === Bauen und starten
 
-Mit Emscripten 7.x, CMake >= 3.30 und Ninja beide Profile in beiden Sprachen bauen und gemeinsam
+Mit Emscripten 7.x, CMake >= 3.30 und Ninja alle drei Profile in beiden Sprachen bauen und gemeinsam
 ueber HTTP ausliefern; direktes Oeffnen per `file://` funktioniert nicht:
 
 [source,shell]
 ----
-for profile in i6x i6s; do
+for profile in i6x i6s t12; do
   for language in DE EN; do
     directory="build-web-$profile"
     if [ "$language" = EN ]; then directory="$directory-en"; fi
@@ -558,8 +558,11 @@ for profile in i6x i6s; do
 done
 mkdir -p build-web-site
 cp platform/web/{index.html,simulator.js,simulator.css,logo.png} build-web-site/
-cp build-web-i6x/coretx-i6x.{js,wasm,json} build-web-i6s/coretx-i6s.{js,wasm,json} build-web-site/
-cp build-web-i6x-en/coretx-i6x-en.{js,wasm,json} build-web-i6s-en/coretx-i6s-en.{js,wasm,json} build-web-site/
+for profile in i6x i6s t12; do
+  for suffix in "" -en; do
+    cp "build-web-$profile$suffix/coretx-$profile$suffix".{js,wasm,json} build-web-site/
+  done
+done
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build-web-site
 ----
 
@@ -569,15 +572,15 @@ Umgebung aktivieren beziehungsweise beispielsweise `/usr/lib/emscripten` zu `PAT
 hinzufuegen.
 
 Die Auswahl *Sprache* schaltet die gesamte Website und das native Sender-LCD
-zwischen Deutsch und Englisch um. Der Browser merkt sich die Auswahl fuer beide
-Profile. Dabei wird die passende Firmware mit unveraendertem EEPROM neu gestartet.
+zwischen Deutsch und Englisch um. Der Browser merkt sich die Auswahl profiluebergreifend.
+Dabei wird die passende Firmware mit unveraendertem EEPROM neu gestartet.
 Zuerst HF ausschalten, offene LCD-Eingaben abschliessen und Modell-Entwuerfe uebernehmen oder
 verwerfen; auch Testimporte und Speicherwarnungen muessen geklaert sein.
 Gamepad und CRSF werden getrennt und muessen bewusst erneut aktiviert werden.
 Eigene Modellnamen und Template-Inhalte werden nicht uebersetzt.
 
 Modelle, Kalibrierung und Sendereinstellungen werden pro Senderprofil als natives
-16-KiB-EEPROM-Abbild im lokalen Browser-Speicher gesichert, erst nach Abschluss
+EEPROM-Abbild (16 KiB fuer i6X/i6S, 32 KiB fuer T12) im lokalen Browser-Speicher gesichert, erst nach Abschluss
 offener Edits und Schreibvorgaenge. Weitere Tabs duerfen diesen Stand nicht
 unbemerkt ueberschreiben. Browser-Speicher ist kein Backup: wichtige Daten ueber
 *EEPROM herunterladen* sichern. Beim Import bleibt der bisherige Browser-Stand
@@ -591,7 +594,16 @@ Desktop-Simulators. Ein EEPROM-Download ist *keine flashbare Firmware*. Physisch
 Sender immer separat kalibrieren; virtuelle Standardwerte nicht ungeprueft
 auf Hardware uebertragen.
 
-Die Action `Browser simulator` baut und prueft beide Profile in beiden Sprachen auf Push/PR und
+Das Profil *Jumper T12* bildet den Originalsender mit physischen Navigationstasten
+und Trimmungen ab. Pro Modell stehen je 64 Inputzeilen, Mischerzeilen und
+logische Schalter bereit. Im Expertenmodus laesst sich das aktive T12-Modell
+als 1792-Byte-Datei (Format 16) laden und speichern oder bei HF AUS direkt mit
+passender T12-USB-CDC-Firmware austauschen. T12-JSON-Templates verwenden Version 2
+und sind nicht mit i6-Templates austauschbar. Die T12 laesst sich nicht im Browser
+flashen. Alte T12-Speicher mit dem separaten Konverter aus der
+link:boards/t12/README.adoc[T12-Anleitung] umwandeln.
+
+Die Action `Browser simulator` baut und prueft alle drei Profile in beiden Sprachen auf Push/PR und
 stellt die Website als Artefakt bereit. Bei `v...`-Tags sowie manuellem Start
 wird sie auch nach GitHub Pages veroeffentlicht. Derselbe Versions-Tag startet
 die Firmware-Builds; der Simulator wird als `coretx-browser-simulator.zip`
@@ -603,7 +615,7 @@ freigeben. Danach ist der
 https://wimalopaan.github.io/CoreTx/[Browser-Simulator auf GitHub Pages] erreichbar.
 
 Native Engine-Tests laufen mit CTest. Die WebAssembly-/Gebertests lassen sich mit
-`node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en` und
+`node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en` und
 `node --test tests/web_controls_test.mjs` starten. Die Action prueft zusaetzlich
 die reale Browserbedienung mit Playwright/Chromium.
 
