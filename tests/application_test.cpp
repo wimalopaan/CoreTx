@@ -3380,7 +3380,7 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
         if (action >= 6) {
             c.memory_fail_writes = action == 7;
             choose(2);
-            for (unsigned i{0}; !app.models().loaded() && (i < 3000); ++i) {
+            for (unsigned i{0}; app.models().busy() && (i < 3000); ++i) {
                 if (c.powered || c.internal_active || (app.output() != fw::RadioOutput::off)) {
                     return false;
                 }
