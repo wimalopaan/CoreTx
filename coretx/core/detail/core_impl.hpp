@@ -681,8 +681,8 @@ constexpr Status validate(const Model &model) noexcept {
         }
     }
     for (std::size_t i{0}; i < channel_count; ++i) {
-        const auto &output = model.outputs[i];
-        if (output.minimum_permille > output.maximum_permille) {
+        if (const auto &output = model.outputs[i];
+            output.minimum_permille > output.maximum_permille) {
             return {ErrorCode::output_settings, Stage::outputs, i};
         }
     }

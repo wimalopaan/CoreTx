@@ -108,8 +108,7 @@ class TouchState : TouchRegisters<Assignment> {
             if ((step != 0) && (elapsed >= 300_us)) {
                 break;
             }
-            const auto event = advance(now);
-            if ((event != TouchEvent::none) || !transfer_) {
+            if (const auto event = advance(now); (event != TouchEvent::none) || !transfer_) {
                 return event;
             }
         }

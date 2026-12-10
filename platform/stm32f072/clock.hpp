@@ -18,8 +18,7 @@ template <typename Io, unsigned Timer = 2> class Clock {
         using namespace stm32f072;
         Io::write(stm32f072::Systick::ctrl, 0);
         Io::write(stm32f072::Scb::icsr, SCB_ICSR_PENDSTCLR_Msk);
-        const auto error = stm32f072::initialize<Io>(attempts);
-        if (error != HardwareError::none) {
+        if (const auto error = stm32f072::initialize<Io>(attempts); error != HardwareError::none) {
             return error;
         }
         return initialize_timer(cpu_hz, attempts);

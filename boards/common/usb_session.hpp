@@ -74,8 +74,7 @@ template <typename Link> class Session {
             if (Link::read(&byte, 1) != 1) {
                 return;
             }
-            const auto request = parser_.receive(byte);
-            if (request.command != Command::none) {
+            if (const auto request = parser_.receive(byte); request.command != Command::none) {
                 last_activity_ = now;
                 handle(app, request);
                 return;

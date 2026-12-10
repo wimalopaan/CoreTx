@@ -141,8 +141,7 @@ class Diagnostics {
                 (phase_ == CalibrationPhase::idle) && calibrated_) {
                 const auto value =
                     decode_pot(auxiliary_samples_[i], input_setup_.calibration[i], true);
-                const int side = value < -20 ? -1 : value > 20 ? 1 : 0;
-                if (side != 0) {
+                if (const int side = value < -20 ? -1 : value > 20 ? 1 : 0; side != 0) {
                     if ((detent_side_[i] != 0) && (side != detent_side_[i]) &&
                         ((now - last_click_) >= 100'000_us)) {
                         click_ = true;
@@ -659,8 +658,7 @@ class Diagnostics {
             if (!auxiliary_enabled(i)) {
                 continue;
             }
-            const auto mode = input_setup_.modes[i];
-            if (is_pot(mode)) {
+            if (const auto mode = input_setup_.modes[i]; is_pot(mode)) {
                 controls.analogs[index] =
                     decode_pot(setup_frozen_ && ((i == 4) || (i == 5)) ? frozen_pots_[i - 4]
                                                                        : auxiliary_samples_[i],

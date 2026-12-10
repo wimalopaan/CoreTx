@@ -425,8 +425,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
     }
     constexpr void sample_inputs(const TimestampUs now) noexcept {
-        const auto event = Adc::service(now);
-        if ((event == ScanEvent::failed) || (Adc::error() != AdcError::none)) {
+        if (const auto event = Adc::service(now);
+            (event == ScanEvent::failed) || (Adc::error() != AdcError::none)) {
             diagnostics_.invalidate();
             telemetry_.invalidate(telemetry::transmitter_battery);
             state_ = ApplicationState::input_error;

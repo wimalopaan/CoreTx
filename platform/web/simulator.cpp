@@ -48,8 +48,7 @@ Peripherals io{};
 const char *bridge_error{};
 
 void queue(const fw::Key key) {
-    const auto next = (io.event_write + 1) % io.events.size();
-    if (next != io.event_read) {
+    if (const auto next = (io.event_write + 1) % io.events.size(); next != io.event_read) {
         io.events[io.event_write] = key;
         io.event_write = next;
     } else {

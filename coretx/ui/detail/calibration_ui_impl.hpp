@@ -186,8 +186,7 @@ constexpr void Interface::handle(const PointerEvent &event, Model &model, RawCon
     if (pointer_dragged_) {
         return;
     }
-    const auto selected = zone(event.x, event.y);
-    if (selected < 2) {
+    if (const auto selected = zone(event.x, event.y); selected < 2) {
         if (!calibration_.editing) {
             if (selected == 0) {
                 calibration_.analog =
@@ -222,8 +221,7 @@ constexpr void Interface::render_calibration(const RawControls &raw,
     detail::indexed_label(display, 1, 17, "P", mapping.physical_index, true);
     display.number(62, 17, raw.analogs[mapping.physical_index]);
     display.text(70, 17, "N");
-    const auto preview = prepare_controls(calibration_.draft, raw);
-    if (preview) {
+    if (const auto preview = prepare_controls(calibration_.draft, raw)) {
         display.number(126, 17, preview.controls.analogs[calibration_.analog]);
     } else {
         display.text(104, 17, "---");

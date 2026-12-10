@@ -248,8 +248,7 @@ extern "C" [[noreturn]] int main() noexcept {
         } else if (!stroke.active) {
             registers.service(now);
         }
-        const auto key = navigation.service(now, sample, healthy);
-        if (key != fw::Key::none) {
+        if (const auto key = navigation.service(now, sample, healthy); key != fw::Key::none) {
             last_key = key;
             ++actions;
         }

@@ -162,8 +162,7 @@ class CrsfState : CrsfRegisters<Assignment> {
                                 const bool valid, const TimestampUs sampled_at,
                                 coretx::multiswitch::Pages *const multiswitch = nullptr) noexcept {
         constexpr auto interval = crsf_uart::receive_error_window;
-        const auto elapsed = now - error_window_started_;
-        if (elapsed >= interval) {
+        if (const auto elapsed = now - error_window_started_; elapsed >= interval) {
             // After a service gap, publish only the latest completed window.
             receive_errors_per_second_ = elapsed < (2U * interval) ? error_window_count_ : 0U;
             error_window_count_ = 0;
@@ -176,8 +175,7 @@ class CrsfState : CrsfRegisters<Assignment> {
             return error_;
         }
         const auto flags = Io::read(Uart::isr);
-        const auto dma_flags = Io::read(Rx::isr);
-        if ((dma_flags & (Rx::error | Tx::error)) != 0) {
+        if (const auto dma_flags = Io::read(Rx::isr); (dma_flags & (Rx::error | Tx::error)) != 0) {
             return fail(CrsfError::dma);
         }
         const auto rx_error = acknowledge_receive_errors(flags);

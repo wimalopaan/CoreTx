@@ -515,8 +515,7 @@ class Menu {
             } else if (key == Key::ok_long) {
                 const auto old = model.logical_switches[logical_slot_];
                 model.logical_switches[logical_slot_] = logical_draft_;
-                const auto status = coretx::validate(model);
-                if (!status || !store.save()) {
+                if (const auto status = coretx::validate(model); !status || !store.save()) {
                     model.logical_switches[logical_slot_] = old;
                     notice_ = !status ? coretx::error_message(status.code) : store.message();
                 } else {
@@ -1183,8 +1182,7 @@ class Menu {
                 }
                 display.text(1, y, "MS", ink);
                 display.number(30, y, static_cast<std::int32_t>(i + 1), ink);
-                const auto address = model.multiswitch[i].address;
-                if (address < 0) {
+                if (const auto address = model.multiswitch[i].address; address < 0) {
                     display.text(128 - static_cast<int>(std::string_view{tr::radio_off}.size()) * 6,
                                  y, tr::radio_off, ink);
                 } else {
@@ -1195,8 +1193,8 @@ class Menu {
             const auto &page = model.multiswitch[multiswitch_slot_];
             if ((screen_ == MenuScreen::multiswitch_page) && (i == 0)) {
                 display.text(1, y, tr::multiswitch_address, ink);
-                const int address = editing_ && (selected_ == 0) ? draft_value_ : page.address;
-                if (address < 0) {
+                if (const int address = editing_ && (selected_ == 0) ? draft_value_ : page.address;
+                    address < 0) {
                     display.text(128 - static_cast<int>(std::string_view{tr::radio_off}.size()) * 6,
                                  y, tr::radio_off, ink);
                 } else {
@@ -1366,8 +1364,7 @@ class Menu {
             }
         } else if (selected_ == 3) {
             const auto current = coretx::ui::detail::to_percent(line.threshold);
-            const auto next = change(current, -100, 100);
-            if (next != current) {
+            if (const auto next = change(current, -100, 100); next != current) {
                 line.threshold = static_cast<std::int16_t>(coretx::ui::detail::from_percent(next));
             }
         } else {

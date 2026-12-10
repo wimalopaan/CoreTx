@@ -66,8 +66,8 @@ template <typename Transport> class BluetoothControl {
             if (!uart_.read(byte)) {
                 break;
             }
-            const auto response = protocol_.receive(byte, now, pages, operable);
-            if (!response.empty()) {
+            if (const auto response = protocol_.receive(byte, now, pages, operable);
+                !response.empty()) {
                 std::copy(response.begin(), response.end(), pending_reply_.begin());
                 if (!uart_.write(std::span{pending_reply_}.first(response.size()))) {
                     pending_size_ = static_cast<std::uint8_t>(response.size());

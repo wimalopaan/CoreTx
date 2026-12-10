@@ -353,14 +353,15 @@ constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer
         }
         const bool quality = output == RadioOutput::internal;
         display.text(Layout::signal_label_x, Layout::voltage_y, quality ? "LQ" : "RSSI");
-        const auto signal =
-            output == RadioOutput::off
-                ? nullptr
-                : pool.find(
-                      {source,
-                       quality ? telemetry::Quantity::receiver_error : telemetry::Quantity::rssi,
-                       source == telemetry::Source::crsf ? std::uint8_t{1} : std::uint8_t{0}});
-        if (!signal || !signal->fresh(now)) {
+        if (const auto signal =
+                output == RadioOutput::off
+                    ? nullptr
+                    : pool.find(
+                          {source,
+                           quality ? telemetry::Quantity::receiver_error
+                                   : telemetry::Quantity::rssi,
+                           source == telemetry::Source::crsf ? std::uint8_t{1} : std::uint8_t{0}});
+            !signal || !signal->fresh(now)) {
             display.text(Layout::right - Layout::unavailable_width, Layout::voltage_y, "--");
         } else if (quality) {
             display.number(Layout::percent_x, Layout::voltage_y, 100 - signal->value);
@@ -407,8 +408,7 @@ constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer
                                   Layout::bar_height);
                 display.rectangle(x + Layout::bar_left, Layout::zero_y, Layout::bar_width,
                                   Layout::border_width);
-                const auto origin = overview_trim_origin(state, channel - 1);
-                if (origin >= 0) {
+                if (const auto origin = overview_trim_origin(state, channel - 1); origin >= 0) {
                     const auto trim =
                         state.prepared().controls.trims[static_cast<std::size_t>(origin)].value();
                     constexpr int trim_max = TrimSteps::maximum;

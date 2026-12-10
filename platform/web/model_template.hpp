@@ -22,8 +22,7 @@ template <bool Reading> struct Archive {
             return;
         }
         if constexpr (Reading) {
-            const auto number = values[position++];
-            if (number < minimum || number > maximum) {
+            if (const auto number = values[position++]; number < minimum || number > maximum) {
                 good = false;
             } else if constexpr (requires { value.try_set(number); }) {
                 good = value.try_set(number);

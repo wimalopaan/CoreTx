@@ -246,8 +246,9 @@ class Pages {
                         return index;
                     }
                 } else {
-                    const auto elapsed = (now.count() - groups_[index].sent_at()) & timestamp_mask;
-                    if (elapsed >= repeat_interval.count()) {
+                    if (const auto elapsed =
+                            (now.count() - groups_[index].sent_at()) & timestamp_mask;
+                        elapsed >= repeat_interval.count()) {
                         return index;
                     }
                 }
@@ -318,8 +319,7 @@ class Pages {
                         address == page.address ? page_index : multiswitch_page_count;
                     for (std::size_t i{0}; i < groups_.size(); ++i) {
                         const auto candidate = (preferred + i) % groups_.size();
-                        const auto bit = std::uint32_t{1} << candidate;
-                        if ((valid_ & bit) == 0) {
+                        if (const auto bit = std::uint32_t{1} << candidate; (valid_ & bit) == 0) {
                             index = candidate;
                             groups_[candidate] = {};
                             groups_[candidate].address = address;

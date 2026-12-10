@@ -1263,8 +1263,7 @@ constexpr void ModelEditor::handle_pointer(Editor &editor, const PointerEvent &e
     if (pointer_dragged_ && !editing_ && (dialog_ == Dialog::none) &&
         (pointer_y_ >= detail::header_height) && (pointer_y_ < detail::footer_y) &&
         (event.y >= detail::header_height) && (event.y < detail::footer_y)) {
-        const int steps = (scroll_y_ - event.y) / detail::row_height;
-        if (steps != 0) {
+        if (const int steps = (scroll_y_ - event.y) / detail::row_height; steps != 0) {
             const auto count = row_count(model);
             const int maximum =
                 count > detail::visible_rows ? static_cast<int>(count - detail::visible_rows) : 0;
