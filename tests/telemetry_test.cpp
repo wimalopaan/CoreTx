@@ -24,7 +24,7 @@ constexpr bool sources_and_capacity() {
         return false;
     const tm::Key overflow{tm::Source::local, tm::Quantity::rpm};
     pool.publish(overflow, 1000, TimestampUs{5});
-    if (!pool.full() || (pool.find(overflow) != nullptr) || (pool.find(remote)->value != 300))
+    if (!pool.full() || pool.find(overflow) || (pool.find(remote)->value != 300))
         return false;
     coretx::ui::Framebuffer display{};
     coretx::ui::Framebuffer expected{};
@@ -63,7 +63,7 @@ constexpr bool independent_freshness() {
         pool.publish(tm::transmitter_battery, 6000, TimestampUs{base + 2'000'102});
         pool.clear(tm::Source::crsf);
         if (!pool.find(tm::transmitter_battery)->fresh(TimestampUs{base + 2'000'102}) ||
-            (pool.find(remote) != nullptr))
+            pool.find(remote))
             return false;
     }
     return true;
@@ -104,7 +104,7 @@ constexpr bool decoder_adapters() {
         return false;
     fw::publish_telemetry(afhds.telemetry(), pool);
     const tm::Key errors{tm::Source::afhds2a, tm::Quantity::receiver_error};
-    if (pool.find(errors) != nullptr)
+    if (pool.find(errors))
         return false;
     coretx::afhds2a::Received packet{};
     packet.fill(0xFF);
@@ -150,12 +150,12 @@ constexpr bool crsf_battery_voltage() {
         corrupt.back() ^= 1;
         push(corrupt, 50);
         const tm::Key voltage{tm::Source::crsf, tm::Quantity::flight_battery_voltage};
-        if ((pool.find(voltage) != nullptr) || (decoder.crc_errors() == 0))
+        if (pool.find(voltage) || (decoder.crc_errors() == 0))
             return false;
         decoder.reset_stream();
         push(frame, 100);
         const auto *entry = pool.find(voltage);
-        if ((entry == nullptr) || (entry->value != 5200) ||
+        if (!entry || (entry->value != 5200) ||
             (entry->updated_at != TimestampUs{base + 100}) ||
             !entry->fresh(TimestampUs{base + 100}) || decoder.fresh(TimestampUs{base + 100}))
             return false;
@@ -194,7 +194,7 @@ constexpr bool crsf_battery_voltage() {
         sensor.back() = coretx::crsf::crc8(std::span{sensor}.subspan(2, 10));
         push(sensor, 3'000'003);
         const tm::Key numbered{tm::Source::crsf, tm::Quantity::flight_battery_voltage, 4};
-        if ((pool.find(numbered) == nullptr) || (pool.find(numbered)->value != 25'800) ||
+        if (!pool.find(numbered) || (pool.find(numbered)->value != 25'800) ||
             !pool.find(numbered)->valid)
             return false;
     }
@@ -299,7 +299,7 @@ constexpr bool receiver_voltage() {
             return false;
         fw::publish_telemetry(session.telemetry(), pool);
         const auto *entry = pool.find(voltage);
-        if ((entry == nullptr) || (entry->value != 5120) ||
+        if (!entry || (entry->value != 5120) ||
             (entry->updated_at != TimestampUs{100}) ||
             (pool.find(tm::transmitter_battery)->value != 6200))
             return false;

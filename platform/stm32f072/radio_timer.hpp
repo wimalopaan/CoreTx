@@ -77,7 +77,7 @@ template <typename Io, typename Guard, typename Assignment> class RadioTimer {
         if ((Io::read(Timer::sr) & TIM_SR_CC1IF) == 0)
             return;
         Io::write(Timer::sr, ~std::uint32_t{TIM_SR_CC1IF});
-        if (handler_ == nullptr)
+        if (!handler_)
             return;
         dispatch(false);
     }
@@ -86,7 +86,7 @@ template <typename Io, typename Guard, typename Assignment> class RadioTimer {
         if ((Io::read(stm32f072::Exti::pr) & gio2_line) == 0)
             return;
         Io::write(stm32f072::Exti::pr, gio2_line);
-        if (handler_ != nullptr)
+        if (handler_)
             dispatch(true);
     }
 

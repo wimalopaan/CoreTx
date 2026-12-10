@@ -142,7 +142,7 @@ class InputMenu {
                 display.rectangle(0, 36, 128, 10);
                 display.text(0, 37, tr::inputs_reset, false);
             }
-            display.small_text(0, 58, notice_ != nullptr ? notice_ : tr::inputs_reset_help);
+            display.small_text(0, 58, notice_ ? notice_ : tr::inputs_reset_help);
             return;
         }
         const auto first = selected_ >= 4 ? selected_ - 3 : 0;
@@ -174,15 +174,15 @@ class InputMenu {
         display.small_text(0, 52, tr::menu_input_setup);
         const auto selected = entry(diagnostics, selected_);
         display.small_text(0, 58,
-                           notice_ != nullptr ? notice_
+                           notice_ ? notice_
                            : editing_ && (selected.kind == Kind::digital) &&
                                    board::swd_input(selected.index) && (draft_ != 0)
                                ? tr::inputs_swd_warning
                            : editing_ && (selected.kind == Kind::digital) &&
                                    (draft_ == static_cast<int>(DigitalInputMode::three_position))
                                ? tr::inputs_pair_warning
-                           : storage_message != nullptr ? storage_message
-                                                        : tr::menu_help);
+                           : storage_message ? storage_message
+                                             : tr::menu_help);
     }
 
   private:

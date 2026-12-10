@@ -45,7 +45,7 @@ class MultiSwitchTouch {
                 }
             }
         }
-        if (!healthy || (sample == nullptr))
+        if (!healthy || !sample)
             return Key::none;
         const auto previous = last_packet_;
         last_packet_ = now;

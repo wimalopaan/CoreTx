@@ -194,8 +194,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if (!model_review_ready())
             return coretx::ui::tr::bad_request;
         if (!storage_.models.confirm_review(storage_.input.setup().hardware_revision))
-            return storage_.models.message() != nullptr ? storage_.models.message()
-                                                        : coretx::ui::tr::bad_request;
+            return storage_.models.message() ? storage_.models.message()
+                                             : coretx::ui::tr::bad_request;
         drawn_at_ = Board::now_us() - redraw_interval;
         return nullptr;
     }
@@ -568,7 +568,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     constexpr void finish_shutdown(const TimestampUs now) noexcept {
         if (const auto tone = power_.next_tone(now); tone.hz != 0)
             Inputs::play(now, tone.hz, tone.duration);
-        if (shutting_down() && (shutdown_error() == nullptr) && shutdown_ready() &&
+        if (shutting_down() && !shutdown_error() && shutdown_ready() &&
             power_.animation_done(now)) {
             state_ = ApplicationState::powered_off;
             Inputs::stop();
@@ -661,7 +661,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     [[nodiscard]] constexpr bool multiswitch_signal_operable() const noexcept {
         if constexpr (has_multiswitch)
             return (state_ == ApplicationState::running) && diagnostics_.output_valid() &&
-                   storage_.models.loaded() && (input_.message() == nullptr);
+                   storage_.models.loaded() && !input_.message();
         return false;
     }
     constexpr void apply_inputs() noexcept {
@@ -825,8 +825,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             storage_.input.message(), storage_.input.can_recover());
         if (command == InputMenuCommand::save) {
             if (!storage_.input.save(diagnostics_.input_setup())) {
-                radio_message_ = storage_.input.message() != nullptr ? storage_.input.message()
-                                                                     : coretx::ui::tr::bad_request;
+                radio_message_ = storage_.input.message() ? storage_.input.message()
+                                                          : coretx::ui::tr::bad_request;
                 (void)diagnostics_.set_input_setup(storage_.input.setup());
             }
             apply_inputs();
@@ -835,8 +835,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 input_applied_ = false;
                 radio_message_ = nullptr;
             } else
-                radio_message_ = storage_.input.message() != nullptr ? storage_.input.message()
-                                                                     : coretx::ui::tr::bad_request;
+                radio_message_ = storage_.input.message() ? storage_.input.message()
+                                                          : coretx::ui::tr::bad_request;
         } else if (command == InputMenuCommand::calibrate) {
             diagnostics_.begin_calibration();
             menu_.handle(Key::cancel_long, storage_.models, diagnostics_, output_);
@@ -869,7 +869,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                                      ? coretx::ui::tr::radio_select_internal
                                  : !internal_.bind(now) ? coretx::ui::tr::not_initialized
                                                         : nullptr;
-                if (radio_message_ == nullptr) {
+                if (!radio_message_) {
                     telemetry_.clear(telemetry::Source::afhds2a);
                 }
             } else {
@@ -902,8 +902,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             if (storage_.input.save(setup))
                 diagnostics_.set_trim_beep(setup.trim_beep);
             else
-                radio_message_ = storage_.input.message() != nullptr ? storage_.input.message()
-                                                                     : coretx::ui::tr::bad_request;
+                radio_message_ = storage_.input.message() ? storage_.input.message()
+                                                          : coretx::ui::tr::bad_request;
             break;
         }
         case MenuCommand::external_module:
@@ -920,8 +920,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             else if (diagnostics_.phase() != CalibrationPhase::idle)
                 radio_message_ = coretx::ui::tr::bad_request;
             else if (!storage_.input.save(setup))
-                radio_message_ = storage_.input.message() != nullptr ? storage_.input.message()
-                                                                     : coretx::ui::tr::bad_request;
+                radio_message_ = storage_.input.message() ? storage_.input.message()
+                                                          : coretx::ui::tr::bad_request;
             else if (!diagnostics_.set_input_setup(setup))
                 radio_message_ = coretx::ui::tr::bad_request;
             else {
@@ -942,9 +942,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 if (diagnostics_.phase() != CalibrationPhase::idle)
                     radio_message_ = coretx::ui::tr::bad_request;
                 else if (!storage_.input.save(setup))
-                    radio_message_ = storage_.input.message() != nullptr
-                                         ? storage_.input.message()
-                                         : coretx::ui::tr::bad_request;
+                    radio_message_ = storage_.input.message() ? storage_.input.message()
+                                                              : coretx::ui::tr::bad_request;
                 else if (!diagnostics_.set_bluetooth(setup.bluetooth, setup.bluetooth_baud))
                     radio_message_ = coretx::ui::tr::bad_request;
                 else
@@ -956,7 +955,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         case MenuCommand::crsf_config:
             if constexpr (has_external_rf) {
                 radio_message_ = crsf_.unavailable(output_ == RadioOutput::external);
-                if (radio_message_ == nullptr)
+                if (!radio_message_)
                     crsf_.menu.open(ExternalRFModule::config(), now);
             } else {
                 radio_message_ = coretx::ui::tr::radio_not_built;
@@ -1046,7 +1045,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if constexpr (has_bluetooth)
             if (const auto message = bluetooth_.message())
                 return message;
-        return radio_message_ != nullptr ? radio_message_
+        return radio_message_ ? radio_message_
                : model_review_required() && diagnostics_.phase() == CalibrationPhase::idle
                    ? coretx::ui::tr::model_review_blocked
                    : nullptr;
@@ -1114,7 +1113,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             menu_.render(storage_.models, diagnostics_, output_, framebuffer_, binding,
                          Input::touch);
             const auto input_error = input_notice();
-            if (const auto notice = input_error != nullptr ? input_error : radio_notice())
+            if (const auto notice = input_error ? input_error : radio_notice())
                 draw_notice(notice);
             finish_menu_band();
             return;
@@ -1129,8 +1128,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
         }
         if ((diagnostics_.page() == Diagnostics::overview_page) &&
-            (diagnostics_.phase() == CalibrationPhase::idle) && (input_notice() == nullptr) &&
-            (model.error == nullptr) && diagnostics_.calibrated() && diagnostics_.output_valid()) {
+            (diagnostics_.phase() == CalibrationPhase::idle) && !input_notice() &&
+            !model.error && diagnostics_.calibrated() && diagnostics_.output_valid()) {
             render_overview_page(model.name);
             return;
         }
@@ -1208,15 +1207,15 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         framebuffer_.clear();
         const auto error = shutdown_error();
         if constexpr (has_power) {
-            if ((error == nullptr) && !power_.animation_done(Board::now_us())) {
+            if (!error && !power_.animation_done(Board::now_us())) {
                 power_.render(framebuffer_, Board::now_us());
                 return;
             }
         }
         framebuffer_.compact();
         framebuffer_.text(0, 0, coretx::ui::tr::power_off);
-        framebuffer_.text(0, 20, error != nullptr ? error : coretx::ui::tr::saving);
-        if ((error != nullptr) && (error != coretx::ui::tr::power_off_error))
+        framebuffer_.text(0, 20, error ? error : coretx::ui::tr::saving);
+        if (error && (error != coretx::ui::tr::power_off_error))
             framebuffer_.text(0, 48, coretx::ui::tr::power_off_error);
         framebuffer_.compact(false);
     }
@@ -1232,9 +1231,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         const auto input_error = input_notice();
         const auto notice = dashboard && (output_ != RadioOutput::external)
                                 ? coretx::ui::tr::crsf_select_external
-                            : input_error != nullptr ? input_error
-                                                     : pending_notice();
-        if (notice != nullptr)
+                            : input_error ? input_error
+                                          : pending_notice();
+        if (notice)
             draw_notice(notice);
     }
     constexpr void render_multiswitch_page(const std::size_t slot,
@@ -1251,12 +1250,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         const auto input_error = input_notice();
         const auto message = radio_notice();
         const auto notice =
-            input_error != nullptr    ? input_error
-            : model.error != nullptr  ? model.error
+            input_error               ? input_error
+            : model.error             ? model.error
             : model_review_required() ? coretx::ui::tr::model_review_blocked
             : (output_ == RadioOutput::external) && (ExternalRFModule::error() != CrsfError::none)
                 ? coretx::ui::tr::crsf_link
-            : message != nullptr           ? message
+            : message                     ? message
             : !diagnostics_.calibrated()   ? coretx::ui::tr::need_cal
             : !diagnostics_.valid()        ? coretx::ui::tr::wait_for_adc
             : !diagnostics_.output_valid() ? coretx::ui::tr::control_error
@@ -1289,7 +1288,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         render_overview(diagnostics_, framebuffer_, telemetry_, output_, Board::now_us(),
                         model_name, nullptr, OverviewSection::footer);
         overview_phase_ = 0;
-        if (storage_.input.message() != nullptr)
+        if (storage_.input.message())
             draw_notice(storage_.input.message());
         else if (model_review_required())
             draw_notice(coretx::ui::tr::model_review_blocked);
@@ -1306,15 +1305,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                           : storage_.calibration.label(diagnostics_.calibrated()),
              Watchdog::resets(), storage_.input.message(), Board::name, Watchdog::last_fault()},
             telemetry_, output_, input_.message(), Board::now_us(), model.name, model.error);
-        if ((diagnostics_.page() != Diagnostics::system_page) &&
-            (storage_.input.message() != nullptr))
+        if ((diagnostics_.page() != Diagnostics::system_page) && storage_.input.message())
             draw_notice(storage_.input.message());
-        else if (model_review_required() && input_notice() == nullptr &&
+        else if (model_review_required() && !input_notice() &&
                  diagnostics_.phase() == CalibrationPhase::idle)
             draw_notice(coretx::ui::tr::model_review_blocked);
         if constexpr (has_bluetooth)
-            if ((bluetooth_.message() != nullptr) && (input_notice() == nullptr) &&
-                (storage_.input.message() == nullptr))
+            if (bluetooth_.message() && !input_notice() && !storage_.input.message())
                 draw_notice(bluetooth_.message());
     }
     constexpr void draw_notice(const char *const notice) noexcept {

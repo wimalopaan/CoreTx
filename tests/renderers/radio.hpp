@@ -72,7 +72,7 @@ constexpr void render_radio(const RadioInfo &info, coretx::ui::Framebuffer &disp
                                                         : tr::radio_off);
     display.text(0, 30, storage_message(info.storage));
     render_receiver(info.receiver, display, 40);
-    if (info.message != nullptr)
+    if (info.message)
         display.small_text(0, 52, info.message);
     display.small_text(0, 58, tr::radio_change);
 }
@@ -88,7 +88,7 @@ constexpr void render_afhds2a(const RadioInfo &info, coretx::ui::Framebuffer &di
     display.text(0, 10, tr::watchdog_resets);
     display.unsigned_number(127, 10, watchdog_resets);
     display.text(0, 20,
-                 info.message != nullptr                   ? info.message
+                 info.message                             ? info.message
                  : !info.ready                             ? tr::a7105_start
                  : info.binding                            ? tr::radio_binding
                  : !afhds2a::valid_id(info.receiver.value) ? tr::radio_unbound

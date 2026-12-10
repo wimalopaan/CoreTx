@@ -139,7 +139,7 @@ struct SwitchChoices {
                                                          std::array<char, 6> &buffer,
                                                          const SwitchNames *const names) noexcept {
     constexpr SwitchNames unnamed{};
-    return condition_label(condition, buffer, names != nullptr ? *names : unnamed);
+    return condition_label(condition, buffer, names ? *names : unnamed);
 }
 
 } // namespace detail

@@ -61,7 +61,7 @@ template <typename Memory, typename Probe> struct StorageSet {
         if (failed(input.status()))
             return input.message();
         if (models.loaded() && !models.editable())
-            return models.message() != nullptr ? models.message() : coretx::ui::tr::power_off_error;
+            return models.message() ? models.message() : coretx::ui::tr::power_off_error;
         return nullptr;
     }
 

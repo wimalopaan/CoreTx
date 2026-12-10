@@ -552,13 +552,13 @@ void web_text_input() {
     const auto field = menu.text_input(link.client);
     require(field.id != 0 && field.label == "Name" && field.value == "A" && field.limit == 20,
             "selected CRSF string exposes its native metadata without opening an edit");
-    require(menu.submit_text("Not allowed!", link.client, {}) != nullptr && !menu.editing() &&
+    require(menu.submit_text("Not allowed!", link.client, {}) && !menu.editing() &&
                 !link.client.pending_write(),
             "invalid characters do not begin an edit or a remote write");
-    require(menu.submit_text(std::string(21, 'A'), link.client, {}) != nullptr,
+    require(menu.submit_text(std::string(21, 'A'), link.client, {}),
             "remote string limit is enforced");
     const std::string value = "Abc-_.:/;01234567890";
-    require(value.size() == 20 && menu.submit_text(value, link.client, {}) == nullptr,
+    require(value.size() == 20 && !menu.submit_text(value, link.client, {}),
             "maximum-length CRSF string uses the existing write transaction");
     require(menu.text_input(link.client).id == 0, "pending writes have no input help");
     require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 28 &&
@@ -577,7 +577,7 @@ void web_text_input() {
     require(menu.text_input(link.client).value == "A", "open native text edit exposes its draft");
     link.client.transport_lost();
     require(menu.text_input(link.client).id == 0 &&
-                menu.submit_text("Lost", link.client, {}) != nullptr &&
+                menu.submit_text("Lost", link.client, {}) &&
                 !link.client.pending_write() && link.client.error() == cfg::Error::link,
             "disconnected CRSF fields cannot be changed by web text input");
 }
@@ -597,10 +597,10 @@ void web_value_input() {
         require(field.kind == InputKind::number && field.value == 12 && field.minimum == 0 &&
                     field.maximum == 100 && field.step == 1,
                 "CRSF numeric metadata comes from the remote parameter");
-        require(menu.submit_value(101, link.client, {}) != nullptr &&
+        require(menu.submit_value(101, link.client, {}) &&
                     !link.client.pending_write() && !menu.editing(),
                 "invalid CRSF numeric values do not begin an edit");
-        require(menu.submit_value(99, link.client, {}) == nullptr &&
+        require(!menu.submit_value(99, link.client, {}) &&
                     menu.value_input(link.client).id == 0,
                 "numeric submission waits for native remote verification");
         require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 8 &&
@@ -624,9 +624,9 @@ void web_value_input() {
                     field.options[0].value == 1 && field.options[0].label == "Medium" &&
                     field.options[1].value == 2 && field.options[1].label == "High",
                 "CRSF dropdown respects nonzero minimum and native option indices");
-        require(menu.submit_value(0, link.client, {}) != nullptr,
+        require(menu.submit_value(0, link.client, {}),
                 "unavailable CRSF options cannot be injected");
-        require(menu.submit_value(2, link.client, {}) == nullptr,
+        require(!menu.submit_value(2, link.client, {}),
                 "CRSF selection uses the existing write transaction");
     }
     {
@@ -655,10 +655,10 @@ void web_value_input() {
         require(field.decimals == 2 && field.value == -125 && field.step == 5 &&
                     field.unit == "MHz",
                 "fixed-point CRSF metadata preserves decimals, step and unit");
-        require(menu.submit_value(126, link.client, {}) != nullptr,
+        require(menu.submit_value(126, link.client, {}),
                 "fixed-point step is enforced before a remote write");
         menu.handle(Key::ok, link.client, {});
-        require(menu.submit_value(125, link.client, {}) == nullptr,
+        require(!menu.submit_value(125, link.client, {}),
                 "web assistance can confirm an already open native numeric edit");
         require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 11 &&
                     link.outbound[6] == 0 && link.outbound[7] == 0 && link.outbound[8] == 0 &&
@@ -696,7 +696,7 @@ void whole_percent_parameters() {
             require(field.unit == "%" && field.decimals == 0 && field.step == 1 &&
                         field.value == -1 && field.minimum == -2 && field.maximum == 2,
                     "CRSF percent parameters expose whole percentages, not scaled decimals");
-            require(menu.submit_value(3, link.client, {}) != nullptr &&
+            require(menu.submit_value(3, link.client, {}) &&
                         !link.client.pending_write(),
                     "Whole-percent CRSF bounds are enforced before sending");
             if (native) {
@@ -705,7 +705,7 @@ void whole_percent_parameters() {
                     menu.handle(Key::down, link.client, {});
                 menu.handle(Key::ok, link.client, {});
             } else
-                require(menu.submit_value(changed ? -2 : -1, link.client, {}) == nullptr,
+                require(!menu.submit_value(changed ? -2 : -1, link.client, {}),
                         "Whole-percent web CRSF edits use native confirmation");
             require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 11,
                     "Percent parameters retain the CRSF float wire format");

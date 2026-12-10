@@ -2048,7 +2048,7 @@ bool storage_errors() {
                               : flag == I2C_ISR_ARLO ? hw::I2cError::arbitration
                                                      : hw::I2cError::overrun;
         if ((Probe::state() != hw::StorageProbeState::failed) || (Probe::error() != expected) ||
-            (hw::error_message(Probe::error()) == nullptr) || (io.cell(i2c::cr1) != 0)) {
+            !hw::error_message(Probe::error()) || (io.cell(i2c::cr1) != 0)) {
             return false;
         }
         Probe::initialize();

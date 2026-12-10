@@ -71,7 +71,7 @@ void journal() {
     Store failed;
     failed.service(TimestampUs{0}, {fw::StorageProbeState::failed, fw::I2cError::bus, 0});
     CHECK(failed.loaded() && (failed.status() == fw::SettingsStatus::io_error) &&
-          !failed.writable() && (failed.message() != nullptr));
+          !failed.writable() && failed.message());
     Store store{features::i6s};
     service(store);
     CHECK((store.status() == fw::SettingsStatus::empty) && store.writable());

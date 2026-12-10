@@ -1142,7 +1142,7 @@ constexpr void ModelEditor::handle_key(const Key &key, Model &model, Controls *c
     } else if ((key == Key::left) || (key == Key::right)) {
         const int direction = key == Key::right ? 1 : -1;
         if (page_ == Page::controls) {
-            if (controls != nullptr)
+            if (controls)
                 adjust_control(*controls, direction, coarse);
         } else {
             const int fields = detail::field_count(page_);
@@ -1154,7 +1154,7 @@ constexpr void ModelEditor::handle_key(const Key &key, Model &model, Controls *c
         if (page_ == Page::controls) {
             const auto selected = row(model);
             const auto analogs = control_analog_count();
-            if (controls != nullptr) {
+            if (controls) {
                 if (selected < analogs) {
                     controls->analogs[selected] = selected == 2 ? -resolution : 0;
                 } else if (selected < (analogs + switch_count)) {

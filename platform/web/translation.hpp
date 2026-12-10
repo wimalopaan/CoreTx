@@ -17,7 +17,7 @@ namespace coretx::web {
 // Some low-level editor errors are language-independent firmware diagnostics.
 [[nodiscard]] inline const char *localize_error(const char *message) noexcept {
 #if defined(CORETX_LANGUAGE_DE)
-    if (message == nullptr)
+    if (!message)
         return nullptr;
     constexpr const char *messages[][2]{
         {"TANK READ ONLY", "Kettenmischer-Zeilen sind schreibgeschuetzt."},

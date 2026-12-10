@@ -138,7 +138,7 @@ void render(const coretx::TimestampUs now, const fw::Key key, const std::uint32_
     framebuffer.text(0, 0, "TOUCH DIAG RF OFF");
     framebuffer.unsigned_number(127, 0, now.count() / 1'000'000U);
     const auto error = fw::i6s::error_message(Touch::error());
-    framebuffer.text(0, 8, error != nullptr ? error : Touch::ready() ? "READY" : "START");
+    framebuffer.text(0, 8, error ? error : Touch::ready() ? "READY" : "START");
     framebuffer.text(64, 8, "P");
     framebuffer.unsigned_number(95, 8, Touch::frames());
     framebuffer.text(100, 8, "A");

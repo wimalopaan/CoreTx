@@ -181,7 +181,7 @@ class TouchNavigation {
             active_ = false;
             blocked_ = true;
         }
-        if (!healthy || (sample == nullptr)) {
+        if (!healthy || !sample) {
             return healthy ? long_press(now) : Key::none;
         }
         const auto previous = last_packet_;

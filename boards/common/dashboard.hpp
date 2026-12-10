@@ -166,11 +166,11 @@ constexpr void render_system(const SystemInfo &system, coretx::ui::Framebuffer &
     }
     display.text(Layout::label_x, Layout::calibration_y, coretx::ui::tr::calibration_status);
     display.text(Layout::calibration_value_x, Layout::calibration_y,
-                 system.calibration_label == nullptr ? coretx::ui::tr::need_cal
+                 !system.calibration_label ? coretx::ui::tr::need_cal
                                                      : system.calibration_label);
     display.text(Layout::label_x, Layout::input_y, coretx::ui::tr::input_status);
     display.text(Layout::value_x, Layout::input_y,
-                 system.input_label == nullptr ? coretx::ui::tr::status_ok : system.input_label);
+                 !system.input_label ? coretx::ui::tr::status_ok : system.input_label);
     display.text(Layout::label_x, Layout::watchdog_y, coretx::ui::tr::watchdog_resets);
     display.unsigned_number(Layout::number_right, Layout::watchdog_y, system.watchdog_resets);
     display.compact(false);
@@ -187,13 +187,13 @@ constexpr void overview_voltage(const telemetry::Pool &pool, const telemetry::Ke
             for (const auto &candidate : pool.entries()) {
                 if ((candidate.key.source == key.source) &&
                     (candidate.key.quantity == key.quantity) &&
-                    ((selected == nullptr) || (candidate.key.instance < selected->key.instance)))
+                    (!selected || (candidate.key.instance < selected->key.instance)))
                     selected = &candidate;
             }
         }
         return selected;
     }();
-    if ((entry == nullptr) || !entry->fresh(now)) {
+    if (!entry || !entry->fresh(now)) {
         display.text(right - Layout::unavailable_width, Layout::voltage_y, "--");
         return;
     }
@@ -344,7 +344,7 @@ constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer
                       {source,
                        quality ? telemetry::Quantity::receiver_error : telemetry::Quantity::rssi,
                        source == telemetry::Source::crsf ? std::uint8_t{1} : std::uint8_t{0}});
-        if ((signal == nullptr) || !signal->fresh(now))
+        if (!signal || !signal->fresh(now))
             display.text(Layout::right - Layout::unavailable_width, Layout::voltage_y, "--");
         else if (quality) {
             display.number(Layout::percent_x, Layout::voltage_y, 100 - signal->value);
@@ -359,7 +359,7 @@ constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer
                      Layout::model_y, name);
     }
     if ((section == OverviewSection::all) || (section == OverviewSection::channel)) {
-        if (model_error != nullptr)
+        if (model_error)
             display.text(Layout::left, Layout::message_y, model_error);
         else if (!state.calibrated())
             display.text(Layout::left, Layout::message_y, coretx::ui::tr::need_cal);
@@ -450,12 +450,12 @@ constexpr void render_dashboard(const Diagnostics &state, const char *const adc_
         render_system(system, display);
         return;
     }
-    if (input_error != nullptr) {
+    if (input_error) {
         display.text(MessageLayout::input_x, MessageLayout::title_y, coretx::ui::tr::input_error);
         display.text(MessageLayout::input_x, MessageLayout::detail_y, input_error);
         return;
     }
-    if (adc_error != nullptr) {
+    if (adc_error) {
         display.text(MessageLayout::left, MessageLayout::title_y, coretx::ui::tr::adc_error);
         display.text(MessageLayout::left, MessageLayout::detail_y, adc_error);
         return;

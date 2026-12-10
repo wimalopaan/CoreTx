@@ -276,7 +276,7 @@ struct External {
         }
         std::optional<std::size_t> slot{};
         if constexpr (fw::features::multiswitch)
-            if (pages_ != nullptr)
+            if (pages_)
                 slot = pages_->due(now);
         if (last_multiswitch_ && io.crsf.next_frame_size() != 0)
             slot.reset();
@@ -472,7 +472,7 @@ const char *sim_hardware_state() {
     return json.c_str();
 }
 std::int32_t *sim_hardware_buffer() { return hardware.buffer.data(); }
-const char *sim_hardware_error() { return hardware.error != nullptr ? hardware.error : ""; }
+const char *sim_hardware_error() { return hardware.error ? hardware.error : ""; }
 int sim_hardware_apply(const std::uint32_t token, const int length) {
     hardware.error = nullptr;
     hardware.refresh();
@@ -600,7 +600,7 @@ void sim_init() {
         ++text.token;
 }
 int sim_step(int elapsed_ms) {
-    if (io.started && bridge_error == nullptr) {
+    if (io.started && !bridge_error) {
         for (int ms = 0; ms < std::clamp(elapsed_ms, 0, 100); ++ms) {
             io.now += 1000;
             (void)app.service(TimestampUs{io.now});
@@ -814,7 +814,7 @@ int sim_model_import() {
 int sim_status() {
     if (!io.started)
         return 0;
-    const bool fatal = bridge_error != nullptr || app.state() == fw::ApplicationState::fatal;
+    const bool fatal = bridge_error || app.state() == fw::ApplicationState::fatal;
     const bool valid = !fatal && app.models().editable() && app.diagnostics().output_valid() &&
                        app.state() == fw::ApplicationState::running;
     return (app.models().loaded() ? 1 : 0) | (app.models().editable() ? 2 : 0) | (valid ? 4 : 0) |

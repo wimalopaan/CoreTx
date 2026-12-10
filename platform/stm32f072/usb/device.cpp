@@ -34,7 +34,7 @@ extern "C" const std::uint16_t *tud_descriptor_string_cb(std::uint8_t index, std
         return string_descriptor.data();
     }
     const char *text = index == 1 ? "CoreTX" : index == 2 ? "CoreTX USB test" : nullptr;
-    if (text == nullptr)
+    if (!text)
         return nullptr;
     std::size_t count{};
     while ((text[count] != '\0') && (count < string_descriptor.size() - 1)) {

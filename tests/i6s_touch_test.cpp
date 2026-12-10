@@ -1017,24 +1017,24 @@ bool recovering_reports() {
         io.cell(reg::isr) = I2C_ISR_BUSY;
         (void)service(110'000);
         (void)service(120'000);
-        if ((Driver::error() != hw::TouchError::timeout) || (input.message() == nullptr) ||
+        if ((Driver::error() != hw::TouchError::timeout) || !input.message() ||
             (Driver::sample().contacts != 0))
             return false;
         io.cell(reg::isr) = 0;
         const auto writes = io.writes;
         for (std::uint32_t now = 121'000; now < 370'000; now += 1000)
-            if ((service(now) != Key::none) || (input.message() == nullptr) ||
+            if ((service(now) != Key::none) || !input.message() ||
                 (io.writes != writes))
                 return false;
         io.packet[1] = 0x14;
         for (std::uint32_t now = 370'000; now < 470'000 + boot_shift; now += 100) {
             if (service(now) != Key::none)
                 return false;
-            if ((Driver::frames() == 1) && (input.message() == nullptr))
+            if ((Driver::frames() == 1) && !input.message())
                 return false;
         }
         if (!Driver::ready() || (Driver::error() != hw::TouchError::none) ||
-            (Driver::frames() < 2) || (input.message() != nullptr))
+            (Driver::frames() < 2) || input.message())
             return false;
         io.packet[2] = 0;
         for (std::uint32_t now = 470'000 + boot_shift; now < 480'000 + boot_shift; now += 100)
@@ -1060,7 +1060,7 @@ bool recovering_reports() {
         (void)service(510'000 + boot_shift);
         for (std::uint32_t now = 520'000 + boot_shift; now < 1'520'000 + boot_shift; now += 1000) {
             io.cell(reg::isr) = I2C_ISR_BUSY;
-            if ((service(now) != Key::none) || (input.message() == nullptr))
+            if ((service(now) != Key::none) || !input.message())
                 return false;
         }
     }

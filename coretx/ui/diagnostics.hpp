@@ -14,7 +14,7 @@ constexpr void render_adc_dashboard(const std::array<std::string_view, Count> &l
     display.clear();
     display.rectangle(0, 0, Framebuffer::width, 13);
     display.text(3, 3, "ADC RAW", false);
-    if (error != nullptr) {
+    if (error) {
         display.text(3, 20, "ADC ERROR");
         display.text(3, 34, error);
         return;

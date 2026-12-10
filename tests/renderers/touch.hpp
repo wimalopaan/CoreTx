@@ -37,7 +37,7 @@ constexpr void render_touch(coretx::ui::Framebuffer &display, const TouchSample 
     display.text(0, 9, tr::watchdog_resets);
     display.unsigned_number(127, 9, watchdog_resets);
     const auto message = error_message(error);
-    display.text(0, 18, message != nullptr ? message : ready ? tr::touch_ready : tr::touch_start);
+    display.text(0, 18, message ? message : ready ? tr::touch_ready : tr::touch_start);
     display.text(0, 27, tr::raw);
     display.text(0, 36, "LCD");
     for (const int y : {27, 36}) {

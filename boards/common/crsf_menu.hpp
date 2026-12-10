@@ -350,21 +350,20 @@ class CrsfMenu {
                                   y + md::row_height - 2, 3, 1, ink);
         }
         const auto error = md::error(client.error());
-        const bool footer = touch && (error == nullptr) && (notice_ == nullptr) &&
-                            !client.pending_write() &&
+        const bool footer = touch && !error && !notice_ && !client.pending_write() &&
                             ((client.command() == cfg::Command::idle) ||
                              (client.command() == cfg::Command::confirmation));
-        const auto help = error != nullptr                                 ? error
-                          : notice_ != nullptr                             ? notice_
+        const auto help = error                                          ? error
+                          : notice_                                       ? notice_
                           : client.command() == cfg::Command::confirmation ? md::tr::crsf_confirm
                           : client.command() != cfg::Command::idle         ? md::tr::crsf_running
                           : client.pending_write()                         ? md::tr::saving
                           : editing_ && (editing_type_ == coretx::crsf::CRSF_STRING)
                               ? md::tr::menu_name_help
-                          : editing_                   ? md::tr::menu_help
-                          : navigation_help != nullptr ? navigation_help
-                                                       : md::tr::crsf_help;
-        if ((error != nullptr) && client.error_parameter()) {
+                          : editing_        ? md::tr::menu_help
+                          : navigation_help ? navigation_help
+                                            : md::tr::crsf_help;
+        if (error && client.error_parameter()) {
             std::array<char, 24> buffer{};
             const auto id = md::number(buffer, *client.error_parameter(), 0);
             std::array<char, 32> message{};

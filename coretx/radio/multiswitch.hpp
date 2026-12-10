@@ -114,7 +114,7 @@ class Pages {
 
     [[nodiscard]] constexpr SetResult set_manual(const std::size_t page, const std::size_t button,
                                                  const bool on) noexcept {
-        if ((model_ == nullptr) || (page >= model_->multiswitch.size()))
+        if (!model_ || (page >= model_->multiswitch.size()))
             return SetResult::unavailable;
         const auto &settings = model_->multiswitch[page];
         if (!enabled(settings) || (button >= multiswitch_buttons(settings.layout)))
@@ -168,7 +168,7 @@ class Pages {
     update(const std::optional<std::size_t> active, const std::optional<std::size_t> held,
            const std::optional<std::size_t> tapped, const Controls *const controls = nullptr,
            const LogicalFrame &logical = {}, const std::uint32_t remote_held = 0) noexcept {
-        if (model_ == nullptr)
+        if (!model_)
             return false;
         bool changed{};
         for (std::size_t i = 0; i < states_.size(); ++i) {
@@ -191,7 +191,7 @@ class Pages {
                 const auto bit = static_cast<std::uint8_t>(1U << button);
                 manual_[i] &= static_cast<std::uint8_t>(~bit);
                 value &= static_cast<std::uint8_t>(~bit);
-                if (enabled(page) && (controls != nullptr) &&
+                if (enabled(page) && controls &&
                     coretx::detail::matches(condition, *controls, logical))
                     value |= bit;
             }
@@ -254,14 +254,14 @@ class Pages {
         return result;
     }
     [[nodiscard]] constexpr std::uint32_t available() const noexcept {
-        return model_ != nullptr ? multiswitch::available(*model_) : 0;
+        return model_ ? multiswitch::available(*model_) : 0;
     }
 
   private:
     enum class Priority : std::uint8_t { release, change, repeat };
 
     constexpr void refresh_groups() noexcept {
-        if (model_ == nullptr)
+        if (!model_)
             return;
         std::array<std::uint8_t, maximum_addresses> desired{};
         present_ = 0;

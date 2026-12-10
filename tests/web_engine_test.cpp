@@ -43,10 +43,10 @@ void whole_percent_input_help() {
                                     : field == 1 ? 100
                                                  : -2),
                 "Output assistance exposes whole percentages with symmetric rounding");
-        require(editor.submit_value(model, input.value) == nullptr &&
+        require(!editor.submit_value(model, input.value) &&
                     editor.field_value(model) == original && !editor.take_changed(),
                 "Submitting a rounded legacy output preserves its exact stored value");
-        require(editor.submit_value(model, input.value + 1) == nullptr &&
+        require(!editor.submit_value(model, input.value + 1) &&
                     editor.field_value(model) == (input.value + 1) * 10 && editor.take_changed(),
                 "Output assistance converts edited percentages back to native permille");
     }
@@ -56,9 +56,9 @@ void whole_percent_input_help() {
     model.outputs[0].maximum_permille = TravelPermille::constant<-991>();
     ui::Interface editor{};
     editor.open(ui::Page::outputs);
-    require(editor.submit_value(model, -99) != nullptr &&
+    require(editor.submit_value(model, -99) &&
                 model.outputs[0].minimum_permille.value() == -995 &&
-                editor.submit_value(model, -100) == nullptr && !editor.take_changed(),
+                !editor.submit_value(model, -100) && !editor.take_changed(),
             "Whole-percent assistance preserves narrow fractional limits and rejects crossing");
 }
 

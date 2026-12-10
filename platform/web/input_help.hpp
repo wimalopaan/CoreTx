@@ -391,14 +391,13 @@ inline const char *Application<Board, Input>::apply_input_setup(const InputSetup
     if (!input_setup_ready() || !valid_input_setup(setup))
         return coretx::ui::tr::bad_request;
     if (!storage_.input.save(setup))
-        return storage_.input.message() != nullptr ? storage_.input.message()
-                                                   : coretx::ui::tr::bad_request;
+        return storage_.input.message() ? storage_.input.message() : coretx::ui::tr::bad_request;
     if (!diagnostics_.set_input_setup(storage_.input.setup()))
         return coretx::ui::tr::bad_request;
     apply_inputs();
     drawn_at_ = Board::now_us() - redraw_interval;
     return state_ == ApplicationState::running ? nullptr
-           : radio_message_ != nullptr         ? radio_message_
+           : radio_message_                   ? radio_message_
                                                : coretx::ui::tr::bad_request;
 }
 

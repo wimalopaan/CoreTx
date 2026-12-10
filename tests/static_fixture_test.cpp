@@ -88,11 +88,11 @@ bool register_isolation() {
         (First::Io::read8(bytes.data() + 1) != 0xC3) ||
         (First::Io::read16(First::registers.dma_destination + 1) != 4321) ||
         (First::registers.barriers != 1) || (Second::registers.barriers != 0) ||
-        (Second::registers.dma_destination != nullptr))
+        Second::registers.dma_destination)
         return false;
 
     First::reset_registers();
-    return (First::registers.dma_destination == nullptr) && (First::registers.barriers == 0) &&
+    return !First::registers.dma_destination && (First::registers.barriers == 0) &&
            (First::Io::read(Registers::output_address) == 0) &&
            (First::Io::read8(Registers::output_address) == 0) &&
            (fw::Clock<First::Io>::sample() == coretx::TimestampUs{}) &&
@@ -159,7 +159,7 @@ bool application_isolation() {
     Sender::context.error = touch::TouchError::nack;
     if ((input.service(coretx::TimestampUs{3}, true) != fw::Key::none) ||
         (input.message() != touch::error_message(touch::TouchError::nack)) ||
-        (other.message() != nullptr))
+        other.message())
         return false;
 
     OtherSender::context.sample = {0, 0, 64, 32, 1, touch::Gesture::none};

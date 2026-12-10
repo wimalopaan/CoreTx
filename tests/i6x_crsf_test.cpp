@@ -69,7 +69,7 @@ struct Registers {
     }
 
     constexpr void feed(const std::uint8_t byte) {
-        if ((receive == nullptr) || ((cell(reg::rx_ccr) & DMA_CCR_EN) == 0)) {
+        if (!receive || ((cell(reg::rx_ccr) & DMA_CCR_EN) == 0)) {
             std::abort();
         }
         auto &remaining = cell(reg::rx_cndtr);
@@ -476,8 +476,8 @@ bool wiring_and_baudrates() {
         ((io.cell(chip::Gpio::moder(GPIOA_BASE)) & 0xFFFFU) != 0xFFFFU) ||
         (io.cell(reg::tx_cpar) != reg::tdr) || (io.cell(reg::rx_cpar) != reg::rdr) ||
         (io.cell(reg::rx_ccr) != (DMA_CCR_MINC | DMA_CCR_CIRC | DMA_CCR_EN)) ||
-        (io.cell(reg::rx_cndtr) != Limits::receive_buffer_size) || (io.receive == nullptr) ||
-        (io.transmit == nullptr) || ((io.cell(reg::cr3) & USART_CR3_HDSEL) != 0)) {
+        (io.cell(reg::rx_cndtr) != Limits::receive_buffer_size) || !io.receive ||
+        !io.transmit || ((io.cell(reg::cr3) & USART_CR3_HDSEL) != 0)) {
         return false;
     }
     if constexpr (coretx::firmware::features::i6s) {

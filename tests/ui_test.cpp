@@ -1045,7 +1045,7 @@ void tank_mixer() {
     press(ui, model, controls, Key::enter);
     press(ui, model, controls, Key::right);
     press(ui, model, controls, Key::enter);
-    check(!model.tank.enabled && ui.editing() && ui.notice() != nullptr &&
+    check(!model.tank.enabled && ui.editing() && ui.notice() &&
               std::string_view{ui.notice()} == coretx::ui::tr::tank_conflict &&
               (model.mixes.size() == 8),
           "tank activation reports occupied channels without changing model");
@@ -1082,36 +1082,35 @@ void tank_mixer() {
     press(ui, model, controls, Key::down, 8);
     for (int field = 0; field < coretx::ui::detail::field_count(Page::mixes); ++field) {
         press(ui, model, controls, Key::enter);
-        check(!ui.editing() && ui.notice() != nullptr, "all managed mix fields are read-only");
+        check(!ui.editing() && ui.notice(), "all managed mix fields are read-only");
         press(ui, model, controls, Key::right);
     }
     for (const auto action :
          {LineAction::duplicate, LineAction::erase, LineAction::move_up, LineAction::move_down}) {
         const auto result = coretx::ui::detail::edit_lines(model.mixes, 8, action);
-        check(result.error != nullptr && (model.mixes.size() == 14),
+        check(result.error && (model.mixes.size() == 14),
               "line mutation helper rejects managed rows");
     }
     const auto added = coretx::ui::detail::edit_lines(model.mixes, 8, LineAction::add);
-    check(added.error == nullptr && (model.mixes.size() == 15) &&
+    check(!added.error && (model.mixes.size() == 15) &&
               (model.mixes[added.selected].role == coretx::MixRole::manual) &&
               (model.mixes[added.selected].destination == 0) &&
               static_cast<bool>(coretx::validate(model)),
           "adding from a managed row chooses an unreserved channel");
-    check(coretx::ui::detail::edit_lines(model.mixes, added.selected, LineAction::erase).error ==
-              nullptr,
+    check(!coretx::ui::detail::edit_lines(model.mixes, added.selected, LineAction::erase).error,
           "new manual row remains independently removable");
     const auto retarget = coretx::ui::detail::retarget(model.mixes, 8, 15);
-    check(retarget.error != nullptr && (model.mixes[8].destination == 8),
+    check(retarget.error && (model.mixes[8].destination == 8),
           "retarget helper rejects managed row");
     const auto reserved = coretx::ui::detail::retarget(model.mixes, 0, 8);
-    check(reserved.error != nullptr && (model.mixes[0].destination == 0),
+    check(reserved.error && (model.mixes[0].destination == 0),
           "manual rows cannot enter reserved tank channels");
     ui.open(Page::mixes);
     press(ui, model, controls, Key::right, 6);
     press(ui, model, controls, Key::enter);
     press(ui, model, controls, Key::right, 8);
     press(ui, model, controls, Key::enter);
-    check(ui.editing() && (model.mixes[0].destination == 0) && ui.notice() != nullptr,
+    check(ui.editing() && (model.mixes[0].destination == 0) && ui.notice(),
           "target editor reports channel reservation without mutating list");
     press(ui, model, controls, Key::back);
     press(ui, model, controls, Key::down, 9);
@@ -1181,7 +1180,7 @@ void tank_module_disabled() {
     editor.handle(Key::right, model);
     const auto pending = model.outputs[0].minimum_permille;
     editor.open(Page::tank);
-    check(editor.page() == Page::outputs && editor.editing() && editor.notice() != nullptr &&
+    check(editor.page() == Page::outputs && editor.editing() && editor.notice() &&
               std::string_view{editor.notice()} ==
                   coretx::error_message(coretx::ErrorCode::tank_unavailable) &&
               model.outputs[0].minimum_permille == pending,

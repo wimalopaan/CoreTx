@@ -422,7 +422,7 @@ template <typename Test> struct ExternalRFModule {
         c.tx_channels = channels;
         c.crsf_config.service(now);
         c.sampled_at = sampled_at.count();
-        if (pages != nullptr)
+        if (pages)
             for (std::size_t i = 0; i < c.multiswitch_states.size(); ++i)
                 c.multiswitch_states[i] = pages->switches(i);
         return CrsfError::none;
@@ -696,7 +696,7 @@ template <template <typename> typename BoardPolicy> bool model_review_interlock(
         reboot.output() != fw::RadioOutput::off)
         return false;
     c.memory_fail_writes = true;
-    if (reboot.confirm_model_review() != nullptr)
+    if (reboot.confirm_model_review())
         return false;
     settle_menu(reboot, c);
     return reboot.model_review_required() && !reboot.models().editable() &&
@@ -1636,7 +1636,7 @@ bool unified_sender_telemetry() {
     (void)app.initialize();
     (void)step(app, c, 100);
     const auto *battery = app.telemetry().find(tm::transmitter_battery);
-    if ((battery == nullptr) || (battery->value != 6200) ||
+    if (!battery || (battery->value != 6200) ||
         (battery->updated_at != coretx::TimestampUs{100}))
         return false;
     c.adc_event = fw::ScanEvent::pending;
@@ -1654,7 +1654,7 @@ bool unified_sender_telemetry() {
             return false;
         set_output(app, c, coretx::firmware::RadioOutput::off);
         if ((app.output() != coretx::firmware::RadioOutput::off) ||
-            (app.telemetry().find(quality) != nullptr))
+            app.telemetry().find(quality))
             return false;
     }
     battery = app.telemetry().find(tm::transmitter_battery);
@@ -3303,7 +3303,7 @@ bool external_module_inputs() {
         !restored.model_review_required() || (restored.output() != fw::RadioOutput::off) ||
         reboot.powered || (reboot.extra_digital != 0x10))
         return false;
-    if (restored.confirm_model_review() != nullptr)
+    if (restored.confirm_model_review())
         return false;
     settle_menu(restored, reboot);
     if (restored.model_review_required() || restored.output() != fw::RadioOutput::off)
@@ -3474,10 +3474,10 @@ bool bluetooth_feedback_backpressure() {
     c.bluetooth_backpressure = true;
     queue("M12 1\nVRM -1024\n");
     tick(1);
-    if ((control.held() != 2) || !c.bluetooth_tx.empty() || (control.message() != nullptr))
+    if ((control.held() != 2) || !c.bluetooth_tx.empty() || control.message())
         return false;
     tick(1'000'001);
-    if ((control.held() != 0) || (control.message() != nullptr))
+    if ((control.held() != 0) || control.message())
         return false;
     c.bluetooth_backpressure = false;
     tick(1'000'002);
@@ -3494,7 +3494,7 @@ bool bluetooth_feedback_backpressure() {
          {"M11 1\n", "M12 0\n", "M13 1\n", "M48 0\n", "VRC 0\n", "VRH 0\n", "VRM -1024\n"})
         if (c.bluetooth_tx.find(status) == std::string::npos)
             return false;
-    if ((control.message() != nullptr) || !c.bluetooth_running)
+    if (control.message() || !c.bluetooth_running)
         return false;
     control.model_changed(coretx::TimestampUs{2'000'003});
     if (control.analogs() != coretx::BluetoothAnalogs{})

@@ -990,7 +990,7 @@ class Menu {
                     display.small_text(0, 42, tr::model_review_controls);
                     display.small_text(0, 50, tr::model_review_conditions);
                 }
-                row(display, i, selected_, first, label == nullptr ? "" : label);
+                row(display, i, selected_, first, label ? label : "");
                 const int y =
                     menu_detail::list_y + static_cast<int>(i - first) * menu_detail::row_height;
                 const bool ink = i != selected_;
@@ -1078,10 +1078,10 @@ class Menu {
                                           ? store.entries()[model_slot_].name.data()
                                           : tr::menu_empty)
                                    : store.data().name.data());
-        const auto notice = notice_ != nullptr              ? notice_
+        const auto notice = notice_                        ? notice_
                             : screen_ == MenuScreen::editor ? editor_.notice()
                                                             : nullptr;
-        if (touch && (notice == nullptr) && !store.busy() && store.editable()) {
+        if (touch && !notice && !store.busy() && store.editable()) {
             display.small_text_centered(0, menu_detail::footer_split, 58, tr::touch_select_ok);
             display.small_text_centered(menu_detail::footer_split,
                                         coretx::ui::Framebuffer::width - menu_detail::footer_split,
@@ -1089,7 +1089,7 @@ class Menu {
         } else
             display.small_text(
                 0, 58,
-                notice != nullptr                   ? notice
+                notice                            ? notice
                 : store.busy() || !store.editable() ? store.message()
                 : managed                           ? tr::tank_readonly
                 : features::tankmix && (screen_ == MenuScreen::editor) &&
@@ -1459,7 +1459,7 @@ class Menu {
                 row(display, 0, editor_.confirm_delete() ? 1 : 0, 0, tr::menu_no);
                 row(display, 1, editor_.confirm_delete() ? 1 : 0, 0, tr::menu_yes);
             }
-            if (editor_.notice() != nullptr)
+            if (editor_.notice())
                 display.small_text(64, 52, editor_.notice());
             return;
         }

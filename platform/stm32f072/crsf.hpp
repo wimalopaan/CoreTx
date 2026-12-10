@@ -268,7 +268,7 @@ class CrsfState : CrsfRegisters<Assignment> {
         } else {
             const auto preparation_started = Io::now_us();
             if constexpr (features::multiswitch)
-                multiswitch_slot = multiswitch == nullptr ? std::nullopt : multiswitch->due(now);
+                multiswitch_slot = multiswitch ? multiswitch->due(now) : std::nullopt;
             const auto config_size = config_.next_frame_size();
             if ((config_size != 0) && last_aux_multiswitch_)
                 multiswitch_slot.reset();

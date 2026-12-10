@@ -34,7 +34,7 @@ template <typename Link> class Session {
             (now - last_activity_) >= 60'000'000_us)
             cancel(app, Error::timeout);
         if ((app.usb_transfer_state() == UsbTransferState::approved) && (output_size_ == 0)) {
-            if (upload_.record() == nullptr || !app.usb_import(*upload_.record())) {
+            if (!upload_.record() || !app.usb_import(*upload_.record())) {
                 upload_.abort();
                 app.usb_end();
                 error(Error::import);
@@ -106,7 +106,7 @@ template <typename Link> class Session {
                 break;
             }
             auto *const record = app.usb_buffer();
-            if ((record == nullptr) || !app.export_active_model(request.slot, *record)) {
+            if (!record || !app.export_active_model(request.slot, *record)) {
                 app.usb_end();
                 error(Error::unavailable);
                 break;
@@ -124,7 +124,7 @@ template <typename Link> class Session {
             if ((state != UsbTransferState::idle) || !app.usb_begin(request.slot))
                 error(Error::unavailable);
             else if (auto *const buffer = app.usb_buffer();
-                     (buffer == nullptr) || !upload_.begin(request, *buffer)) {
+                     !buffer || !upload_.begin(request, *buffer)) {
                 app.usb_end();
                 error(Error::put);
             } else
@@ -162,7 +162,7 @@ template <typename Link> class Session {
     }
 
     template <typename App> void next_data(App &app) noexcept {
-        if (export_record_ == nullptr) {
+        if (!export_record_) {
             sending_ = false;
             error(Error::transfer);
             return;
