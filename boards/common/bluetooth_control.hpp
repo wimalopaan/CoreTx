@@ -9,7 +9,7 @@ namespace coretx::firmware {
 
 template <typename Transport> class BluetoothControl {
   public:
-    constexpr void configure(const InputSetup &setup, const TimestampUs now) noexcept {
+    constexpr void configure(const InputSetup& setup, const TimestampUs now) noexcept {
         if ((enabled_ == setup.bluetooth) && (baud_ == setup.bluetooth_baud)) {
             return;
         }
@@ -41,7 +41,7 @@ template <typename Transport> class BluetoothControl {
         }
     }
 
-    constexpr void service(const TimestampUs now, multiswitch::Pages &pages, const bool operable,
+    constexpr void service(const TimestampUs now, multiswitch::Pages& pages, const bool operable,
                            const std::uint32_t analog_available = 0) noexcept {
         if (!enabled_ || failed_) {
             return;
@@ -77,7 +77,7 @@ template <typename Transport> class BluetoothControl {
         }
     }
 
-    constexpr void publish(const TimestampUs now, const multiswitch::Pages &pages,
+    constexpr void publish(const TimestampUs now, const multiswitch::Pages& pages,
                            const std::uint32_t analog_available) noexcept {
         if (!enabled_ || failed_) {
             return;
@@ -160,11 +160,11 @@ template <typename Transport> class BluetoothControl {
     }
 
     [[nodiscard]] constexpr std::uint32_t held() const noexcept { return protocol_.held(); }
-    [[nodiscard]] constexpr const BluetoothAnalogs &analogs() const noexcept {
+    [[nodiscard]] constexpr const BluetoothAnalogs& analogs() const noexcept {
         return protocol_.analogs();
     }
     constexpr void release(const std::uint32_t mask) noexcept { protocol_.release(mask); }
-    [[nodiscard]] constexpr const char *message() const noexcept {
+    [[nodiscard]] constexpr const char* message() const noexcept {
         return failed_ ? coretx::ui::tr::bluetooth_error : nullptr;
     }
 

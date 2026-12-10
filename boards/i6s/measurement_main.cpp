@@ -48,7 +48,7 @@ using Clock = coretx::firmware::Clock<Mmio, Hardware::clock_timer>;
 
 // Keep a generic runtime entry point instead of specializing for the fixed demo model.
 [[gnu::noinline, gnu::noclone]] constexpr coretx::Evaluation
-evaluate_runtime(const coretx::Model &model, const coretx::Controls &controls) noexcept {
+evaluate_runtime(const coretx::Model& model, const coretx::Controls& controls) noexcept {
     return coretx::evaluate(model, controls);
 }
 
@@ -99,7 +99,7 @@ extern "C" [[noreturn]] int main() noexcept {
             coretx_eval_us_max = elapsed.count();
         }
         const auto stack = coretx::firmware::inspect_stack(
-            reinterpret_cast<const volatile std::uint32_t *>(stack_begin), stack_words);
+            reinterpret_cast<const volatile std::uint32_t*>(stack_begin), stack_words);
         coretx_stack_guard_ok = stack.guard_intact;
         if (stack.used_bytes > coretx_stack_used_bytes) {
             coretx_stack_used_bytes = stack.used_bytes;

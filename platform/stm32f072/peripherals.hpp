@@ -39,7 +39,7 @@ struct Pin {
 }
 
 template <typename Range>
-[[nodiscard]] constexpr std::uint32_t gpio_clocks(const Range &pins) noexcept {
+[[nodiscard]] constexpr std::uint32_t gpio_clocks(const Range& pins) noexcept {
     std::uint32_t clocks{};
     for (const auto pin : pins) {
         clocks |= gpio_clock(pin);

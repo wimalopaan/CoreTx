@@ -34,7 +34,7 @@ struct Writer {
 
     template <typename Enum>
         requires std::is_enum_v<Enum>
-    constexpr void field(const Enum &value) noexcept {
+    constexpr void field(const Enum& value) noexcept {
         field(static_cast<std::uint8_t>(value));
     }
     template <typename Value>
@@ -68,20 +68,20 @@ struct Reader {
         }
         return bytes[position++];
     }
-    constexpr void field(std::uint8_t &value) noexcept { value = byte(); }
-    constexpr void field(std::uint16_t &value) noexcept {
+    constexpr void field(std::uint8_t& value) noexcept { value = byte(); }
+    constexpr void field(std::uint16_t& value) noexcept {
         const auto low = byte();
         const auto high = byte();
         value = static_cast<std::uint16_t>(low | (static_cast<std::uint16_t>(high) << 8));
     }
-    constexpr void word(std::uint32_t &value) noexcept {
+    constexpr void word(std::uint32_t& value) noexcept {
         std::uint16_t low{};
         std::uint16_t high{};
         field(low);
         field(high);
         value = low | (static_cast<std::uint32_t>(high) << 16);
     }
-    constexpr void field(bool &value) noexcept {
+    constexpr void field(bool& value) noexcept {
         const auto raw = byte();
         if (raw > 1) {
             reject(position - 1);
@@ -90,7 +90,7 @@ struct Reader {
     }
     template <typename Enum>
         requires std::is_enum_v<Enum>
-    constexpr void field(Enum &value) noexcept {
+    constexpr void field(Enum& value) noexcept {
         const auto raw = byte();
         if constexpr (std::is_signed_v<std::underlying_type_t<Enum>>) {
             const auto signed_value =
@@ -102,7 +102,7 @@ struct Reader {
     }
     template <typename Value>
         requires requires { Value::minimum; }
-    constexpr void field(Value &value) noexcept {
+    constexpr void field(Value& value) noexcept {
         static_assert(sizeof(value.value()) <= 2);
         const auto offset = position;
         std::uint16_t raw{};
@@ -122,8 +122,8 @@ struct Reader {
 
 // Lets the codec use model and setup objects that do not live in one State.
 template <typename ModelType, typename SetupType> struct StateView {
-    ModelType &model;
-    SetupType &setup;
+    ModelType& model;
+    SetupType& setup;
 };
 
 namespace packed_model {
@@ -168,7 +168,7 @@ static_assert((header_size + maximum_payload) <= slot_size);
 
 template <typename Archive> class PackedFields {
   public:
-    constexpr PackedFields(Archive &archive, const std::size_t bytes) noexcept
+    constexpr PackedFields(Archive& archive, const std::size_t bytes) noexcept
         : archive_(archive), start_(archive.position), bytes_(bytes) {
         if constexpr (std::is_same_v<Archive, Reader>) {
             for (std::size_t i{0}; i < bytes_; ++i) {
@@ -176,7 +176,7 @@ template <typename Archive> class PackedFields {
             }
         }
     }
-    template <typename Value> constexpr void field(const unsigned width, Value &value) noexcept {
+    template <typename Value> constexpr void field(const unsigned width, Value& value) noexcept {
         using Type = std::remove_cv_t<Value>;
         if constexpr (std::is_same_v<Archive, Reader>) {
             const auto raw = get(width);
@@ -197,7 +197,7 @@ template <typename Archive> class PackedFields {
     }
     template <typename Value>
         requires requires { std::remove_cv_t<Value>::minimum; }
-    constexpr void field(Value &value) noexcept {
+    constexpr void field(Value& value) noexcept {
         using Type = std::remove_cv_t<Value>;
         constexpr auto range = static_cast<std::uint32_t>(Type::maximum - Type::minimum);
         field(std::bit_width(range), value);
@@ -231,7 +231,7 @@ template <typename Archive> class PackedFields {
         word_ |= (raw & mask) << used_;
         used_ += width;
     }
-    Archive &archive_;
+    Archive& archive_;
     const std::size_t start_;
     const std::size_t bytes_;
     std::uint64_t word_{};
@@ -247,7 +247,7 @@ constexpr std::uint8_t source_maximum_code(const std::uint16_t version) noexcept
 }
 
 template <bool CurrentOnly = false>
-constexpr std::uint8_t source_code(const Source &source,
+constexpr std::uint8_t source_code(const Source& source,
                                    const std::uint16_t version = format_version) noexcept {
     namespace bits = packed_model;
     const auto format = CurrentOnly ? format_version : version;
@@ -276,7 +276,7 @@ constexpr std::uint8_t source_code(const Source &source,
 }
 
 template <bool CurrentOnly = false>
-constexpr void decode_source(const std::uint8_t code, Source &source,
+constexpr void decode_source(const std::uint8_t code, Source& source,
                              const std::uint16_t version = format_version) noexcept {
     namespace bits = packed_model;
     const auto format = CurrentOnly ? format_version : version;
@@ -296,7 +296,7 @@ constexpr void decode_source(const std::uint8_t code, Source &source,
     source.index = static_cast<std::uint8_t>(code - base);
 }
 
-constexpr std::uint16_t condition_code(const Condition &condition) noexcept {
+constexpr std::uint16_t condition_code(const Condition& condition) noexcept {
     namespace bits = packed_model;
     const auto position = static_cast<int>(condition.position()) + 1;
     if ((condition.index() < switch_count) && (position >= 0) &&
@@ -315,7 +315,7 @@ constexpr std::uint16_t condition_code(const Condition &condition) noexcept {
     return 1U << bits::condition_code_bits;
 }
 
-constexpr void decode_condition(const std::uint16_t code, Condition &condition) noexcept {
+constexpr void decode_condition(const std::uint16_t code, Condition& condition) noexcept {
     namespace bits = packed_model;
     if (code < bits::binary_condition_code) {
         condition.set_index(static_cast<std::uint8_t>(code / bits::switch_positions));
@@ -332,12 +332,12 @@ constexpr void decode_condition(const std::uint16_t code, Condition &condition) 
 }
 
 template <bool CurrentOnly = false, typename Archive, typename ModelType>
-constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
+constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
                                     const bool packed_curves = false,
                                     const bool multiswitch_switches = true,
                                     const std::uint16_t source_format = format_version) noexcept {
     namespace bits = packed_model;
-    const auto common = [&](auto &fields, auto &line, const unsigned destination_bits) constexpr {
+    const auto common = [&](auto& fields, auto& line, const unsigned destination_bits) constexpr {
         fields.field(destination_bits, line.destination);
         if (CurrentOnly || multiswitch_switches) {
             auto code = source_code<CurrentOnly>(line.source, source_format);
@@ -398,7 +398,7 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
             }
         }
     };
-    for (auto &line : model.inputs) {
+    for (auto& line : model.inputs) {
         PackedFields fields{archive, bits::input_bytes};
         common(fields, line, bits::input_destination_bits);
         fields.field(bits::side_bits, line.side);
@@ -413,7 +413,7 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
             return false;
         }
     }
-    for (auto &line : model.mixes) {
+    for (auto& line : model.mixes) {
         PackedFields fields{archive, bits::mix_bytes};
         common(fields, line, bits::output_destination_bits);
         fields.field(bits::multiplex_bits, line.multiplex);
@@ -431,7 +431,7 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
             return false;
         }
     }
-    for (auto &output : model.outputs) {
+    for (auto& output : model.outputs) {
         PackedFields fields{archive, bits::output_bytes};
         fields.field(output.minimum_permille);
         fields.field(output.maximum_permille);
@@ -445,7 +445,7 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
 }
 
 template <typename Archive, typename Snapshot>
-constexpr bool transfer_multiswitch(Archive &archive, Snapshot &model,
+constexpr bool transfer_multiswitch(Archive& archive, Snapshot& model,
                                     const bool packed_labels = false,
                                     const bool layouts = false) noexcept {
     static_assert(multiswitch_function_count == 8 && multiswitch_label_length == 6,
@@ -453,7 +453,7 @@ constexpr bool transfer_multiswitch(Archive &archive, Snapshot &model,
     constexpr std::size_t characters_per_group = 8;
     constexpr auto label_group_count =
         multiswitch_function_count * multiswitch_label_length / characters_per_group;
-    for (auto &page : model.multiswitch) {
+    for (auto& page : model.multiswitch) {
         auto address = static_cast<std::uint16_t>(page.address);
         // Format 12: 9-bit address (256 = disabled), then two layout bits.
         if constexpr (std::is_const_v<Snapshot>) {
@@ -469,7 +469,7 @@ constexpr bool transfer_multiswitch(Archive &archive, Snapshot &model,
                 PackedFields fields{archive, 7};
                 for (std::size_t i{0}; i < characters_per_group; ++i) {
                     const auto index = group * characters_per_group + i;
-                    auto &label = page.labels[index / multiswitch_label_length];
+                    auto& label = page.labels[index / multiswitch_label_length];
                     fields.field(7, label[index % multiswitch_label_length]);
                 }
                 if (!fields.finish()) {
@@ -477,8 +477,8 @@ constexpr bool transfer_multiswitch(Archive &archive, Snapshot &model,
                 }
             }
         } else {
-            for (auto &label : page.labels) {
-                for (auto &character : label) {
+            for (auto& label : page.labels) {
+                for (auto& character : label) {
                     auto byte = static_cast<std::uint8_t>(character);
                     archive.field(byte);
                     if constexpr (!std::is_const_v<Snapshot>) {
@@ -505,7 +505,7 @@ constexpr bool transfer_multiswitch(Archive &archive, Snapshot &model,
 }
 
 template <typename Archive, typename ModelType>
-constexpr bool transfer_model_counts(Archive &archive, ModelType &model) noexcept {
+constexpr bool transfer_model_counts(Archive& archive, ModelType& model) noexcept {
     auto inputs = static_cast<std::uint8_t>(model.inputs.size());
     auto mixes = static_cast<std::uint8_t>(model.mixes.size());
     archive.field(inputs);
@@ -520,12 +520,12 @@ constexpr bool transfer_model_counts(Archive &archive, ModelType &model) noexcep
 
 template <bool CurrentOnly = false, typename Archive, typename Snapshot>
 constexpr bool
-transfer_model_extension(Archive &archive, Snapshot &model,
+transfer_model_extension(Archive& archive, Snapshot& model,
                          const std::uint16_t source_format = format_version) noexcept {
-    for (auto &channel : model.dashboard_channels) {
+    for (auto& channel : model.dashboard_channels) {
         archive.field(channel);
     }
-    for (auto &line : model.logical_switches) {
+    for (auto& line : model.logical_switches) {
         auto function = static_cast<std::uint8_t>(static_cast<unsigned>(line.function) |
                                                   (line.inverted ? 0x80U : 0U));
         auto flags_a =
@@ -534,7 +534,7 @@ transfer_model_extension(Archive &archive, Snapshot &model,
         auto flags_b =
             static_cast<std::uint8_t>(static_cast<unsigned>(static_cast<int>(line.position_b) + 1) |
                                       (line.inverted_b ? 0x10U : 0U));
-        const auto operand = [&](auto &index) constexpr {
+        const auto operand = [&](auto& index) constexpr {
             auto stored = index;
             if constexpr (!std::is_same_v<Archive, Reader>) {
                 if (!CurrentOnly && (source_format < 13) &&
@@ -585,15 +585,15 @@ transfer_model_extension(Archive &archive, Snapshot &model,
 }
 
 template <typename Archive, typename Snapshot>
-constexpr bool transfer_multiswitch_controls(Archive &archive, Snapshot &model) noexcept {
-    for (auto &page : model.multiswitch) {
-        for (auto &control : page.controls) {
-            for (auto &byte : control.bytes) {
+constexpr bool transfer_multiswitch_controls(Archive& archive, Snapshot& model) noexcept {
+    for (auto& page : model.multiswitch) {
+        for (auto& control : page.controls) {
+            for (auto& byte : control.bytes) {
                 archive.field(byte);
             }
         }
     }
-    for (auto &trim : model.trims) {
+    for (auto& trim : model.trims) {
         archive.field(trim);
     }
     archive.field(model.trim_switches);
@@ -601,7 +601,7 @@ constexpr bool transfer_multiswitch_controls(Archive &archive, Snapshot &model) 
 }
 
 template <typename Archive, typename Snapshot>
-constexpr bool transfer_dashboard_options(Archive &archive, Snapshot &model,
+constexpr bool transfer_dashboard_options(Archive& archive, Snapshot& model,
                                           const bool sound_options = true) noexcept {
     // Format 6 has no mute bit, so its feedback remains enabled.
     auto flags = static_cast<std::uint8_t>((model.crsf_dashboard ? 1U : 0U) |
@@ -618,22 +618,22 @@ constexpr bool transfer_dashboard_options(Archive &archive, Snapshot &model,
 }
 
 template <typename Archive, typename Snapshot>
-constexpr bool transfer_curves(Archive &archive, Snapshot &model, const bool curve_options,
+constexpr bool transfer_curves(Archive& archive, Snapshot& model, const bool curve_options,
                                const bool line_selections = true) noexcept {
     if (!curve_options) {
         if constexpr (!std::is_const_v<Snapshot>) {
             model.curves.fill(Curve{});
-            for (auto &line : model.inputs) {
+            for (auto& line : model.inputs) {
                 line.curve = 0;
             }
-            for (auto &line : model.mixes) {
+            for (auto& line : model.mixes) {
                 line.curve = 0;
             }
         }
         return archive.good;
     }
-    for (auto &curve : model.curves) {
-        const auto coordinate = [&](auto &value) constexpr {
+    for (auto& curve : model.curves) {
+        const auto coordinate = [&](auto& value) constexpr {
             auto byte = static_cast<std::uint8_t>(value);
             archive.field(byte);
             if constexpr (!std::is_const_v<Snapshot>) {
@@ -641,18 +641,18 @@ constexpr bool transfer_curves(Archive &archive, Snapshot &model, const bool cur
                                                             : static_cast<int>(byte) - 256);
             }
         };
-        for (auto &x : curve.x) {
+        for (auto& x : curve.x) {
             coordinate(x);
         }
-        for (auto &y : curve.y) {
+        for (auto& y : curve.y) {
             coordinate(y);
         }
     }
     if (line_selections) {
-        for (auto &line : model.inputs) {
+        for (auto& line : model.inputs) {
             archive.field(line.curve);
         }
-        for (auto &line : model.mixes) {
+        for (auto& line : model.mixes) {
             archive.field(line.curve);
         }
     }
@@ -660,12 +660,12 @@ constexpr bool transfer_curves(Archive &archive, Snapshot &model, const bool cur
 }
 
 template <typename Archive, typename Snapshot>
-constexpr bool transfer_tank(Archive &archive, Snapshot &model, const bool enabled = true,
+constexpr bool transfer_tank(Archive& archive, Snapshot& model, const bool enabled = true,
                              const bool third_motor = true) noexcept {
     if (!enabled) {
         if constexpr (!std::is_const_v<Snapshot>) {
             model.tank = {};
-            for (auto &line : model.mixes) {
+            for (auto& line : model.mixes) {
                 line.role = MixRole::manual;
             }
         }
@@ -727,7 +727,7 @@ constexpr bool transfer_tank(Archive &archive, Snapshot &model, const bool enabl
 }
 
 template <typename Archive, typename Snapshot>
-constexpr bool transfer(Archive &archive, Snapshot &state, const bool sound_options = true,
+constexpr bool transfer(Archive& archive, Snapshot& state, const bool sound_options = true,
                         const bool curve_options = true, const bool tank_options = true,
                         const bool third_motor = true, const bool multiswitch_switches = true,
                         const bool multiswitch_layouts = true,
@@ -735,12 +735,12 @@ constexpr bool transfer(Archive &archive, Snapshot &state, const bool sound_opti
     if (!transfer_model_counts(archive, state.model)) {
         return false;
     }
-    for (auto &calibration : state.setup.calibration) {
+    for (auto& calibration : state.setup.calibration) {
         archive.field(calibration.minimum);
         archive.field(calibration.center);
         archive.field(calibration.maximum);
     }
-    for (auto &mapping : state.setup.mapping) {
+    for (auto& mapping : state.setup.mapping) {
         archive.field(mapping.physical_index);
         archive.field(mapping.reversed);
     }
@@ -763,7 +763,7 @@ constexpr bool transfer(Archive &archive, Snapshot &state, const bool sound_opti
 }
 
 [[nodiscard]] constexpr std::uint32_t
-record_crc(const std::span<const std::uint8_t> &record) noexcept {
+record_crc(const std::span<const std::uint8_t>& record) noexcept {
     std::uint32_t crc = 0xFFFFFFFFU;
     for (std::size_t i{0}; i < record.size(); ++i) {
         if ((i < checksum_offset) || (i >= (checksum_offset + 4))) {
@@ -774,8 +774,8 @@ record_crc(const std::span<const std::uint8_t> &record) noexcept {
 }
 
 template <typename Snapshot>
-[[nodiscard]] constexpr SlotInfo decode_into(const std::span<const std::uint8_t> &record,
-                                             Snapshot &state) noexcept {
+[[nodiscard]] constexpr SlotInfo decode_into(const std::span<const std::uint8_t>& record,
+                                             Snapshot& state) noexcept {
     if (record.empty()) {
         return {{Error::empty}, 0};
     }
@@ -826,7 +826,7 @@ template <typename Snapshot>
 
 } // namespace detail
 
-constexpr Status validate(const Model &model, const ControlSetup &setup) noexcept {
+constexpr Status validate(const Model& model, const ControlSetup& setup) noexcept {
     if (const auto status = coretx::validate(model); !status) {
         return {status.code == ErrorCode::tank_unavailable ? Error::module_unavailable
                                                            : Error::model};
@@ -837,11 +837,11 @@ constexpr Status validate(const Model &model, const ControlSetup &setup) noexcep
     return {};
 }
 
-constexpr Status validate(const State &state) noexcept {
+constexpr Status validate(const State& state) noexcept {
     return validate(state.model, state.setup);
 }
 
-constexpr std::uint32_t crc32(const std::span<const std::uint8_t> &data) noexcept {
+constexpr std::uint32_t crc32(const std::span<const std::uint8_t>& data) noexcept {
     std::uint32_t crc = 0xFFFFFFFFU;
     for (const auto byte : data) {
         crc = detail::crc_byte(crc, byte);
@@ -849,8 +849,8 @@ constexpr std::uint32_t crc32(const std::span<const std::uint8_t> &data) noexcep
     return ~crc;
 }
 
-constexpr Status encode(const Model &model, const ControlSetup &setup,
-                        const std::uint32_t generation, Record &record) noexcept {
+constexpr Status encode(const Model& model, const ControlSetup& setup,
+                        const std::uint32_t generation, Record& record) noexcept {
     if (const auto status = validate(model, setup); !status) {
         return status;
     }
@@ -871,18 +871,18 @@ constexpr Status encode(const Model &model, const ControlSetup &setup,
     return {};
 }
 
-constexpr Status encode(const State &state, const std::uint32_t generation,
-                        Record &record) noexcept {
+constexpr Status encode(const State& state, const std::uint32_t generation,
+                        Record& record) noexcept {
     return encode(state.model, state.setup, generation, record);
 }
 
-constexpr SlotInfo decode_parts(const std::span<const std::uint8_t> &record, Model &model,
-                                ControlSetup &setup) noexcept {
+constexpr SlotInfo decode_parts(const std::span<const std::uint8_t>& record, Model& model,
+                                ControlSetup& setup) noexcept {
     detail::StateView<Model, ControlSetup> state{model, setup};
     return detail::decode_into(record, state);
 }
 
-constexpr SlotInfo decode(const std::span<const std::uint8_t> &record, State &state) noexcept {
+constexpr SlotInfo decode(const std::span<const std::uint8_t>& record, State& state) noexcept {
     State candidate{};
     const auto info = detail::decode_into(record, candidate);
     if (info) {
@@ -891,7 +891,7 @@ constexpr SlotInfo decode(const std::span<const std::uint8_t> &record, State &st
     return info;
 }
 
-constexpr SlotInfo inspect(const std::span<const std::uint8_t> &record) noexcept {
+constexpr SlotInfo inspect(const std::span<const std::uint8_t>& record) noexcept {
     State candidate{};
     return detail::decode_into(record, candidate);
 }
@@ -924,16 +924,16 @@ constexpr Selection select_slots(const SlotInfo a, const SlotInfo b,
     return result;
 }
 
-constexpr Selection select(const std::span<const std::uint8_t> &first,
-                           const std::span<const std::uint8_t> &second) noexcept {
+constexpr Selection select(const std::span<const std::uint8_t>& first,
+                           const std::span<const std::uint8_t>& second) noexcept {
     const auto a = inspect(first);
     const auto b = inspect(second);
     return select_slots(a, b, std::equal(first.begin(), first.end(), second.begin(), second.end()));
 }
 
-constexpr Selection select_into(const std::span<const std::uint8_t> &first,
-                                const std::span<const std::uint8_t> &second,
-                                State &scratch) noexcept {
+constexpr Selection select_into(const std::span<const std::uint8_t>& first,
+                                const std::span<const std::uint8_t>& second,
+                                State& scratch) noexcept {
     const auto a = detail::decode_into(first, scratch);
     const auto b = detail::decode_into(second, scratch);
     auto result =
@@ -944,7 +944,7 @@ constexpr Selection select_into(const std::span<const std::uint8_t> &first,
     return result;
 }
 
-constexpr const char *error_message(const Error &error) noexcept {
+constexpr const char* error_message(const Error& error) noexcept {
     switch (error) {
     case Error::none:
         return "no error";

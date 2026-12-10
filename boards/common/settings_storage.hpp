@@ -35,7 +35,7 @@ template <typename Memory, typename Codec> class SettingsStorage {
     using Record = typename Codec::Record;
 
     constexpr SettingsStorage() noexcept = default;
-    constexpr explicit SettingsStorage(const Value &initial) noexcept : value_(initial) {}
+    constexpr explicit SettingsStorage(const Value& initial) noexcept : value_(initial) {}
 
     [[nodiscard]] constexpr bool owns_memory() const noexcept {
         return (stage_ != Stage::wait) && (stage_ != Stage::ready);
@@ -65,7 +65,7 @@ template <typename Memory, typename Codec> class SettingsStorage {
         return true;
     }
     [[nodiscard]] constexpr SettingsStatus status() const noexcept { return status_; }
-    [[nodiscard]] constexpr bool recover(const Value &replacement) noexcept {
+    [[nodiscard]] constexpr bool recover(const Value& replacement) noexcept {
         if (!can_recover() || !Codec::valid(replacement)) {
             return false;
         }
@@ -73,8 +73,8 @@ template <typename Memory, typename Codec> class SettingsStorage {
         return recover();
     }
     [[nodiscard]] constexpr std::uint32_t generation() const noexcept { return generation_; }
-    [[nodiscard]] constexpr const Value &value() const noexcept { return value_; }
-    [[nodiscard]] constexpr bool save(const Value &value) noexcept {
+    [[nodiscard]] constexpr const Value& value() const noexcept { return value_; }
+    [[nodiscard]] constexpr bool save(const Value& value) noexcept {
         if (!writable_ || !Codec::valid(value)) {
             return false;
         }
@@ -188,7 +188,7 @@ template <typename Memory, typename Codec> class SettingsStorage {
     [[nodiscard]] static constexpr std::uint16_t address(const std::size_t slot) noexcept {
         return static_cast<std::uint16_t>(Codec::base_address + slot * std::tuple_size_v<Record>);
     }
-    [[nodiscard]] static constexpr std::uint32_t checksum(const Record &record) noexcept {
+    [[nodiscard]] static constexpr std::uint32_t checksum(const Record& record) noexcept {
         return static_cast<std::uint32_t>(record[record.size() - 4]) |
                (static_cast<std::uint32_t>(record[record.size() - 3]) << 8) |
                (static_cast<std::uint32_t>(record[record.size() - 2]) << 16) |
@@ -208,7 +208,7 @@ template <typename Memory, typename Codec> class SettingsStorage {
             return status == SettingsStatus::ready;
         }
     };
-    constexpr void select(const typename Codec::Decoded &selected,
+    constexpr void select(const typename Codec::Decoded& selected,
                           const std::size_t bank) noexcept {
         value_ = Codec::value(selected);
         generation_ = selected.generation;
@@ -218,7 +218,7 @@ template <typename Memory, typename Codec> class SettingsStorage {
         finish(SettingsStatus::ready);
     }
     // Returns true when slot 0 won and has to be read again.
-    [[nodiscard]] constexpr bool load(const typename Codec::Decoded &second) noexcept {
+    [[nodiscard]] constexpr bool load(const typename Codec::Decoded& second) noexcept {
         if ((first_.status == SettingsStatus::version) ||
             (second.status == SettingsStatus::version)) {
             finish(SettingsStatus::version);

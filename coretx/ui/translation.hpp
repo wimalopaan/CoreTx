@@ -6,7 +6,7 @@
 namespace coretx::ui::tr {
 
 template <std::size_t Columns, std::size_t Size>
-[[nodiscard]] consteval const char *text(const char (&value)[Size]) noexcept {
+[[nodiscard]] consteval const char* text(const char (&value)[Size]) noexcept {
     static_assert((Size - 1) <= Columns, "Menu text exceeds its display field");
     return value;
 }

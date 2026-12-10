@@ -55,9 +55,9 @@ template <typename T> T limit(const T low, const T value, const T high) {
     return std::clamp(value, low, high);
 }
 template <typename T> T max(const T left, const T right) { return std::max(left, right); }
-void memclear(void *const data, const std::size_t size) { std::memset(data, 0, size); }
+void memclear(void* const data, const std::size_t size) { std::memset(data, 0, size); }
 
-[[noreturn]] void unsupported(const char *const feature) {
+[[noreturn]] void unsupported(const char* const feature) {
     std::fprintf(stderr, "Unsupported EdgeTX reference path: %s\n", feature);
     std::abort();
 }
@@ -137,9 +137,9 @@ bool s_mixer_first_run_done{};
 int trimsCheckTimer{};
 constexpr bitfield_channels_t all_channels_dirty = 0xFFFF;
 
-ExpoData *expoAddress(const std::uint8_t index) { return &g_model.inputs[index]; }
-MixData *mixAddress(const std::uint8_t index) { return &g_model.mixes[index]; }
-LimitData *limitAddress(const std::uint8_t index) { return &g_model.outputs[index]; }
+ExpoData* expoAddress(const std::uint8_t index) { return &g_model.inputs[index]; }
+MixData* mixAddress(const std::uint8_t index) { return &g_model.mixes[index]; }
+LimitData* limitAddress(const std::uint8_t index) { return &g_model.outputs[index]; }
 bool isTrainerValid() { return false; }
 bool isFunctionActive(int) { return false; }
 int keysGetMaxTrims() { return static_cast<int>(coretx::trim_count); }
@@ -187,13 +187,13 @@ int getSourceNumFieldValue(const int value, const int minimum, const int maximum
     return std::clamp(value * 10, minimum * 10, maximum * 10);
 }
 int expo(int value, int amount);
-int applyCurve(const int value, CurveRef &curve) {
+int applyCurve(const int value, CurveRef& curve) {
     if (curve.type != CURVE_REF_EXPO) {
         unsupported("non-expo curve");
     }
     return expo(value, curve.value);
 }
-void applyExpos(std::int16_t *values, std::uint8_t mode, std::int16_t override_index = 0,
+void applyExpos(std::int16_t* values, std::uint8_t mode, std::int16_t override_index = 0,
                 std::int16_t override_value = 0);
 void evalTrims();
 void evalInputs(const std::uint8_t mode) {
@@ -213,7 +213,7 @@ void evalInputs(const std::uint8_t mode) {
 
 #include "upstream/mixer.inc"
 
-constexpr mixsrc_t encode_source(const coretx::Source &source) {
+constexpr mixsrc_t encode_source(const coretx::Source& source) {
     int encoded{};
     switch (source.kind) {
     case coretx::SourceKind::analog:
@@ -232,7 +232,7 @@ constexpr mixsrc_t encode_source(const coretx::Source &source) {
     return static_cast<mixsrc_t>(source.inverted ? -encoded : encoded);
 }
 
-constexpr std::int16_t encode_condition(const coretx::Condition &condition) {
+constexpr std::int16_t encode_condition(const coretx::Condition& condition) {
     if (!condition.enabled()) {
         return 0;
     }
@@ -240,11 +240,11 @@ constexpr std::int16_t encode_condition(const coretx::Condition &condition) {
     return static_cast<std::int16_t>(condition.inverted() ? -encoded : encoded);
 }
 
-void configure(const coretx::Model &model) {
+void configure(const coretx::Model& model) {
     g_model = {};
     for (std::size_t i{0}; i < model.inputs.size(); ++i) {
-        const auto &line = model.inputs[i];
-        auto &native = g_model.inputs[i];
+        const auto& line = model.inputs[i];
+        auto& native = g_model.inputs[i];
         native.chn = line.destination;
         native.srcRaw = encode_source(line.source);
         native.swtch = encode_condition(line.condition);
@@ -276,8 +276,8 @@ void configure(const coretx::Model &model) {
         native.curve = {CURVE_REF_EXPO, line.expo_percent.value()};
     }
     for (std::size_t i{0}; i < model.mixes.size(); ++i) {
-        const auto &line = model.mixes[i];
-        auto &native = g_model.mixes[i];
+        const auto& line = model.mixes[i];
+        auto& native = g_model.mixes[i];
         native.destCh = line.destination;
         native.srcRaw = encode_source(line.source);
         native.swtch = encode_condition(line.condition);
@@ -299,13 +299,13 @@ void configure(const coretx::Model &model) {
     // Disabled tail lines keep the upstream activeMixes UI array initialized;
     // unlike a srcRaw=0 terminator, they do not break its initialization loop.
     for (std::size_t i{model.mixes.size()}; i < coretx::max_mix_lines; ++i) {
-        auto &native = g_model.mixes[i];
+        auto& native = g_model.mixes[i];
         native.destCh = model.mixes.size() ? model.mixes[model.mixes.size() - 1].destination : 0;
         native.srcRaw = maximum_source;
         native.swtch = disabled_condition;
     }
     for (std::size_t i{0}; i < coretx::channel_count; ++i) {
-        const auto &output = model.outputs[i];
+        const auto& output = model.outputs[i];
         g_model.outputs[i] = {output.minimum_permille.value(), output.maximum_permille.value(),
                               output.subtrim_permille.value(), 0, output.reversed};
     }
@@ -313,8 +313,8 @@ void configure(const coretx::Model &model) {
 
 } // namespace
 
-coretx::Frame edgetx_reference::Pipeline::evaluate(const coretx::Model &model,
-                                                   const coretx::Controls &samples) {
+coretx::Frame edgetx_reference::Pipeline::evaluate(const coretx::Model& model,
+                                                   const coretx::Controls& samples) {
     if (!coretx::validate(model)) {
         unsupported("invalid model");
     }

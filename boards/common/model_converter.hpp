@@ -41,14 +41,14 @@ template <typename Memory> class ModelConversion {
     };
 
   public:
-    constexpr ModelConversion(models::Record &record, models::Data &data) noexcept
+    constexpr ModelConversion(models::Record& record, models::Data& data) noexcept
         : record_{record}, data_{data} {}
-    ModelConversion(const ModelConversion &) = delete;
-    ModelConversion &operator=(const ModelConversion &) = delete;
+    ModelConversion(const ModelConversion&) = delete;
+    ModelConversion& operator=(const ModelConversion&) = delete;
     enum class State : std::uint8_t { reading, preview, converting, complete, failed };
     void initialize(const afhds2a::TxId transmitter) noexcept {
-        auto &record = record_;
-        auto &data = data_;
+        auto& record = record_;
+        auto& data = data_;
         std::destroy_at(this);
         std::construct_at(this, record, data);
         transmitter_ = transmitter;
@@ -66,7 +66,7 @@ template <typename Memory> class ModelConversion {
         }
         return writing_ ? State::converting : State::reading;
     }
-    [[nodiscard]] const char *error() const noexcept { return error_; }
+    [[nodiscard]] const char* error() const noexcept { return error_; }
     [[nodiscard]] unsigned model_count() const noexcept { return model_count_; }
     [[nodiscard]] std::uint16_t versions() const noexcept { return versions_; }
     [[nodiscard]] bool resuming() const noexcept { return resume_; }
@@ -223,7 +223,7 @@ template <typename Memory> class ModelConversion {
             break;
         case Stage::load: {
             models::Info info{};
-            const auto &source = banks_[slot_ * 2 + selected_[slot_]];
+            const auto& source = banks_[slot_ * 2 + selected_[slot_]];
             if ((models::decode<true>(record_, slot_, transmitter_, data_, info) != 1) ||
                 (info.checksum != source.info.checksum)) {
                 fail("Model changed / invalid");
@@ -274,7 +274,7 @@ template <typename Memory> class ModelConversion {
                 (((bytes[1] == 'I') && (bytes[2] == 'R') && (bytes[3] == '1')) ||
                  ((bytes[1] == 0xFF) && (bytes[2] == 0xFF) && (bytes[3] == 0xFF))));
     }
-    void fail(const char *message) noexcept {
+    void fail(const char* message) noexcept {
         error_ = message;
         stage_ = Stage::failed;
     }
@@ -325,7 +325,7 @@ template <typename Memory> class ModelConversion {
     }
     void read_bank() noexcept { transfer_.read(address(slot_, bank_), record_); }
     bool scan_bank() noexcept {
-        auto &bank = banks_[slot_ * 2 + bank_];
+        auto& bank = banks_[slot_ * 2 + bank_];
         bank = {};
         bank.version = record_[4];
         storage::detail::Reader generation{std::span{record_}.subspan(8, 4)};
@@ -371,9 +371,9 @@ template <typename Memory> class ModelConversion {
         return true;
     }
     bool select_slot() noexcept {
-        const auto &a = banks_[slot_ * 2];
-        const auto &b = banks_[slot_ * 2 + 1];
-        auto &chosen = selected_[slot_];
+        const auto& a = banks_[slot_ * 2];
+        const auto& b = banks_[slot_ * 2 + 1];
+        auto& chosen = selected_[slot_];
         chosen = a.status == 1 ? 0 : 1;
         if ((a.status == 1) && (b.status == 1)) {
             const auto delta = b.info.generation - a.info.generation;
@@ -385,8 +385,8 @@ template <typename Memory> class ModelConversion {
                 chosen = 1;
             }
         }
-        const auto &good = banks_[slot_ * 2 + chosen];
-        const auto &other = banks_[slot_ * 2 + 1U - chosen];
+        const auto& good = banks_[slot_ * 2 + chosen];
+        const auto& other = banks_[slot_ * 2 + 1U - chosen];
         if (good.status != 1) {
             if ((a.status != 0) || (b.status != 0)) {
                 fail("Model CRC / data error");
@@ -416,8 +416,8 @@ template <typename Memory> class ModelConversion {
     }
     void next_slot() noexcept {
         while (slot_ < models::count) {
-            const auto &source = banks_[slot_ * 2 + selected_[slot_]];
-            const auto &other = banks_[slot_ * 2 + 1U - selected_[slot_]];
+            const auto& source = banks_[slot_ * 2 + selected_[slot_]];
+            const auto& other = banks_[slot_ * 2 + 1U - selected_[slot_]];
             if ((source.status == 1) && (source.version != converter_target)) {
                 stage_ = Stage::load;
                 transfer_.read(address(slot_, selected_[slot_]), record_);
@@ -437,9 +437,9 @@ template <typename Memory> class ModelConversion {
         stage_ = Stage::scan;
         read_bank();
     }
-    models::Record &record_;
+    models::Record& record_;
     model_migration::Record marker_{};
-    models::Data &data_;
+    models::Data& data_;
     std::array<Bank, models::count * 2> banks_{};
     std::array<std::uint8_t, models::count> selected_{};
     std::array<std::uint8_t, trim_count> mapping_{0, 1, 2, 3};
@@ -450,7 +450,7 @@ template <typename Memory> class ModelConversion {
     std::uint16_t versions_{};
     std::size_t slot_{}, bank_{}, active_{};
     unsigned model_count_{};
-    const char *error_ = "";
+    const char* error_ = "";
     Stage stage_{Stage::marker};
     SettingsStatus first_calibration_status_{SettingsStatus::empty};
     bool resume_{}, repair_marker_{}, writing_{}, directory_valid_{}, final_scan_{};
@@ -468,7 +468,7 @@ template <typename Memory> class ModelConverter {
         conversion_.initialize(transmitter);
     }
     [[nodiscard]] State state() const noexcept { return conversion_.state(); }
-    [[nodiscard]] const char *error() const noexcept { return conversion_.error(); }
+    [[nodiscard]] const char* error() const noexcept { return conversion_.error(); }
     [[nodiscard]] unsigned model_count() const noexcept { return conversion_.model_count(); }
     [[nodiscard]] std::uint16_t versions() const noexcept { return conversion_.versions(); }
     [[nodiscard]] bool resuming() const noexcept { return conversion_.resuming(); }

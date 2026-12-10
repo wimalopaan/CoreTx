@@ -41,13 +41,13 @@ template <typename Test> struct Memory {
     static bool busy() { return false; }
     static fw::I2cError error() { return fw::I2cError::none; }
     static bool read(std::uint16_t address, std::span<std::uint8_t> result) {
-        auto &memory = Test::context;
+        auto& memory = Test::context;
         CHECK((result.size() <= page_size) && ((address + result.size()) <= memory.bytes.size()));
         std::copy_n(memory.bytes.begin() + address, result.size(), result.begin());
         return true;
     }
     static bool write(std::uint16_t address, std::span<const std::uint8_t> data) {
-        auto &memory = Test::context;
+        auto& memory = Test::context;
         CHECK((data.size() <= page_size) && (((address % page_size) + data.size()) <= page_size));
         CHECK((address >= fw::input_storage::base_address) &&
               ((address + data.size()) <= (fw::input_storage::base_address + 256)));
@@ -58,7 +58,7 @@ template <typename Test> struct Memory {
         return true;
     }
 };
-template <typename Store> void service(Store &store) {
+template <typename Store> void service(Store& store) {
     for (unsigned i{0}; i < 32; ++i) {
         store.service(TimestampUs{i * 1000U},
                       {fw::StorageProbeState::found, fw::I2cError::none, 1});
@@ -69,7 +69,7 @@ void journal() {
     using Test = test::FakeApplication<Scenario, MemoryState, Memory>;
     using Store = fw::InputStorage<Test::Board>;
     Test::reset();
-    auto &memory = Test::context;
+    auto& memory = Test::context;
     Store failed;
     failed.service(TimestampUs{0}, {fw::StorageProbeState::failed, fw::I2cError::bus, 0});
     CHECK(failed.loaded() && (failed.status() == fw::SettingsStatus::io_error) &&
@@ -118,7 +118,7 @@ void journal() {
     }
     auto record = fw::input_storage::encode(first, 7);
     CHECK(fw::input_storage::decode(record).valid());
-    const auto reseal = [](fw::input_storage::Record &bytes) {
+    const auto reseal = [](fw::input_storage::Record& bytes) {
         storage::detail::Writer checksum{std::span{bytes}.last(4)};
         checksum.word(storage::crc32(std::span{bytes}.first(124)));
     };
@@ -182,7 +182,7 @@ void newer_first_slot() {
     struct Scenario {};
     using Test = test::FakeApplication<Scenario, MemoryState, Memory>;
     Test::reset();
-    auto &memory = Test::context;
+    auto& memory = Test::context;
     InputSetup older{features::i6s};
     InputSetup newer{features::i6s};
     newer.modes[4] = InputMode::pot_detent;
@@ -228,7 +228,7 @@ void recovery() {
     using Test = test::FakeApplication<Scenario, MemoryState, Memory>;
     using Store = fw::InputStorage<Test::Board>;
     Test::reset();
-    auto &memory = Test::context;
+    auto& memory = Test::context;
     InputSetup old{features::i6s};
     old.set_digital_mode(0, DigitalInputMode::two_position);
     old.set_digital_mode(1, DigitalInputMode::two_position);
@@ -562,7 +562,7 @@ struct Registers {
     std::size_t count{};
     unsigned writes{};
 
-    std::uint32_t &cell(const std::uintptr_t address) {
+    std::uint32_t& cell(const std::uintptr_t address) {
         for (std::size_t i{0}; i < count; ++i) {
             if (cells[i].address == address) {
                 return cells[i].value;
@@ -583,7 +583,7 @@ struct HardwareScenario {};
 using Hardware = test::RegisterFixture<HardwareScenario, Registers>;
 void hardware() {
     Hardware::reset_registers();
-    auto &registers = Hardware::registers;
+    auto& registers = Hardware::registers;
     using Inputs = fw::ExtendedInputs<Hardware::Io, fw::Hardware>;
     Inputs::initialize();
     Inputs::configure(features::i6s ? 31 : 3);
@@ -654,8 +654,8 @@ void buzzer_lifecycle() {
     SecondBuzzer::reset_registers();
     Buzzer::initialize();
     Other::initialize();
-    auto &registers = FirstBuzzer::registers;
-    auto &other = SecondBuzzer::registers;
+    auto& registers = FirstBuzzer::registers;
+    auto& other = SecondBuzzer::registers;
     const auto control = chip::TimerRegisters<TIM1_BASE>::cr1;
     const auto enable = chip::TimerRegisters<TIM1_BASE>::ccer;
     CHECK((registers.read(chip::Rcc::ahbenr) & RCC_AHBENR_GPIOAEN) != 0);
@@ -741,7 +741,7 @@ void remapped_buzzer() {
     using Fixture = test::RegisterFixture<Scenario, Registers>;
     using Sound = fw::Buzzer<typename Fixture::Io, Timer, Output>;
     Fixture::reset_registers();
-    auto &registers = Fixture::registers;
+    auto& registers = Fixture::registers;
     // Ordinary timers must never access their reserved BDTR offset.
     constexpr auto bdtr = chip::TimerRegisters<Base>::bdtr;
     registers.cell(bdtr) = 0x1234;
@@ -774,7 +774,7 @@ void remapped_storage_and_display() {
     using Memory = fw::Eeprom<Fixture::Io, RemappedHardware>;
     using Display = fw::Lcd<Fixture::Io, RemappedHardware>;
     Fixture::reset_registers();
-    auto &registers = Fixture::registers;
+    auto& registers = Fixture::registers;
     Probe::initialize();
     CHECK((registers.read(chip::Rcc::apb1enr) & RCC_APB1ENR_I2C1EN) != 0);
     CHECK((registers.read(chip::Rcc::apb1enr) & RCC_APB1ENR_I2C2EN) == 0);
@@ -1141,7 +1141,7 @@ void digital_journal() {
     auto legacy = encoded;
     legacy[4] = 3;
     std::fill(legacy.begin() + 89, legacy.begin() + 97, 0xFF);
-    const auto reseal = [](auto &bytes) {
+    const auto reseal = [](auto& bytes) {
         storage::detail::Writer checksum{std::span{bytes}.last(4)};
         checksum.word(storage::crc32(std::span{bytes}.first(124)));
     };

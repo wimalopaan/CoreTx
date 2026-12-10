@@ -34,19 +34,19 @@ static_assert((analog_indices.size() <= calibration_count) &&
 
 // Builds the diagnostic model in caller-owned storage. Firmware code uses this instead of
 // diagnostic_model so that the mostly empty 1 KB model image is not kept in flash.
-constexpr void make_diagnostic_model(Model &model) noexcept {
+constexpr void make_diagnostic_model(Model& model) noexcept {
     std::destroy_at(&model);
     std::construct_at(&model);
     model.inputs.resize<analog_indices.size()>();
     model.mixes.resize<control_names.size()>();
     for (std::size_t i{0}; i < model.inputs.size(); ++i) {
-        auto &line = model.inputs[i];
+        auto& line = model.inputs[i];
         line.destination = static_cast<std::uint8_t>(i);
         line.source.index = static_cast<std::uint8_t>(i);
         line.trim = TrimSource::automatic;
     }
     for (std::size_t i{0}; i < model.mixes.size(); ++i) {
-        auto &line = model.mixes[i];
+        auto& line = model.mixes[i];
         line.destination = static_cast<std::uint8_t>(i);
         line.source = i < analog_indices.size()
                           ? Source{SourceKind::input, static_cast<std::uint8_t>(i), false}
@@ -82,7 +82,7 @@ class Diagnostics {
     constexpr explicit Diagnostics(const bool sb_three_position = false) noexcept
         : Diagnostics(sb_three_position, diagnostic_model) {}
     // The firmware passes the model storage's active model, which starts as the diagnostic model.
-    constexpr Diagnostics(const bool sb_three_position, const Model &model) noexcept
+    constexpr Diagnostics(const bool sb_three_position, const Model& model) noexcept
         : input_setup_(sb_three_position), model_(&model) {
         setup_.mapping[0].reversed = true;
         setup_.mapping[1].reversed = true;
@@ -106,7 +106,7 @@ class Diagnostics {
         for (std::size_t i{0}; i < analog_indices.size(); ++i) {
             raw_.analogs[i] = samples[analog_indices[i]];
             if (phase_ == CalibrationPhase::range) {
-                auto &axis = draft_[i];
+                auto& axis = draft_[i];
                 axis.minimum = std::min(axis.minimum, raw_.analogs[i]);
                 axis.maximum = std::max(axis.maximum, raw_.analogs[i]);
             }
@@ -119,7 +119,7 @@ class Diagnostics {
             }
             const auto mode = input_setup_.modes[i];
             if (auxiliary_enabled(i) && is_pot(mode) && (phase_ == CalibrationPhase::range)) {
-                auto &axis = input_draft_[i];
+                auto& axis = input_draft_[i];
                 axis.minimum = std::min(axis.minimum, auxiliary_samples_[i]);
                 axis.maximum = std::max(axis.maximum, auxiliary_samples_[i]);
             }
@@ -160,7 +160,7 @@ class Diagnostics {
         output_valid_ = false;
     }
 
-    [[nodiscard]] static constexpr bool valid_setup(const ControlSetup &setup) noexcept {
+    [[nodiscard]] static constexpr bool valid_setup(const ControlSetup& setup) noexcept {
         if (!coretx::validate(setup)) {
             return false;
         }
@@ -177,7 +177,7 @@ class Diagnostics {
                 }
                 sticks |= static_cast<std::uint8_t>(1U << physical);
             }
-            const auto &axis = setup.calibration[i];
+            const auto& axis = setup.calibration[i];
             if ((axis.maximum > 4095) || ((i < analog_indices.size()) &&
                                           (((axis.center - axis.minimum) < minimum_half_span) ||
                                            ((axis.maximum - axis.center) < minimum_half_span)))) {
@@ -187,7 +187,7 @@ class Diagnostics {
         return true;
     }
 
-    [[nodiscard]] constexpr bool restore_calibration(const ControlSetup &setup) noexcept {
+    [[nodiscard]] constexpr bool restore_calibration(const ControlSetup& setup) noexcept {
         if ((phase_ != CalibrationPhase::idle) || !valid_setup(setup)) {
             return false;
         }
@@ -255,7 +255,7 @@ class Diagnostics {
         auto candidate = setup_;
         candidate.calibration = draft_;
         for (std::size_t i{0}; i < analog_indices.size(); ++i) {
-            auto &axis = candidate.calibration[i];
+            auto& axis = candidate.calibration[i];
             if (i >= 4) {
                 if (!is_pot(input_setup_.modes[i])) {
                     axis = setup_.calibration[i];
@@ -280,7 +280,7 @@ class Diagnostics {
             if (!auxiliary_enabled(i) || !is_pot(input_setup_.modes[i])) {
                 continue;
             }
-            auto &axis = input_draft_[i];
+            auto& axis = input_draft_[i];
             if (input_setup_.modes[i] == InputMode::pot) {
                 axis.center =
                     static_cast<std::uint16_t>((std::uint32_t{axis.minimum} + axis.maximum) / 2U);
@@ -319,7 +319,7 @@ class Diagnostics {
     [[nodiscard]] constexpr std::size_t dashboard_pages() const noexcept {
         std::size_t count = page_count;
         if constexpr (features::multiswitch) {
-            for (const auto &page : model_->multiswitch) {
+            for (const auto& page : model_->multiswitch) {
                 count += (page.address >= 0) && (page.address <= 255);
             }
         }
@@ -333,8 +333,8 @@ class Diagnostics {
             page_ = 0;
         }
     }
-    [[nodiscard]] constexpr const StockSamples &samples() const noexcept { return samples_; }
-    [[nodiscard]] constexpr const RawControls &raw() const noexcept { return raw_; }
+    [[nodiscard]] constexpr const StockSamples& samples() const noexcept { return samples_; }
+    [[nodiscard]] constexpr const RawControls& raw() const noexcept { return raw_; }
     constexpr void observe_setup_controls(const bool active, const std::uint8_t buttons) noexcept {
         // The i6S has no trim keys: their first two reserved source slots hold stock SE/SF.
         bool changed = !rear_inputs_ || (setup_frozen_ != active);
@@ -343,7 +343,7 @@ class Diagnostics {
             for (std::size_t i{0}; i < 2; ++i) {
                 const auto position =
                     (buttons & (1U << i)) != 0 ? SwitchPosition::down : SwitchPosition::up;
-                auto &previous = raw_.switches[physical_switch_count + i];
+                auto& previous = raw_.switches[physical_switch_count + i];
                 changed = changed || (previous != position);
                 previous = position;
             }
@@ -366,7 +366,7 @@ class Diagnostics {
         multiswitch_available_ = available;
         refresh(true);
     }
-    constexpr void observe_bluetooth(const BluetoothAnalogs &values) noexcept {
+    constexpr void observe_bluetooth(const BluetoothAnalogs& values) noexcept {
         if constexpr (features::bluetooth) {
             if (!std::equal(values.begin(), values.end(), bluetooth_analogs_.begin())) {
                 std::copy(values.begin(), values.end(), bluetooth_analogs_.begin());
@@ -374,10 +374,10 @@ class Diagnostics {
             }
         }
     }
-    [[nodiscard]] constexpr const ControlSetup &setup() const noexcept { return setup_; }
-    [[nodiscard]] constexpr const PreparedControls &prepared() const noexcept { return prepared_; }
-    [[nodiscard]] constexpr const Evaluation &evaluation() const noexcept { return evaluation_; }
-    constexpr void use_model(const Model &model) noexcept {
+    [[nodiscard]] constexpr const ControlSetup& setup() const noexcept { return setup_; }
+    [[nodiscard]] constexpr const PreparedControls& prepared() const noexcept { return prepared_; }
+    [[nodiscard]] constexpr const Evaluation& evaluation() const noexcept { return evaluation_; }
+    constexpr void use_model(const Model& model) noexcept {
         logical_state_ = {};
         if constexpr (features::bluetooth) {
             bluetooth_analogs_.fill(0);
@@ -401,7 +401,7 @@ class Diagnostics {
         refresh_commit_pending_ = false;
         refresh(commit);
     }
-    [[nodiscard]] constexpr const Model &model() const noexcept { return *model_; }
+    [[nodiscard]] constexpr const Model& model() const noexcept { return *model_; }
     constexpr void begin_calibration() noexcept {
         page_ = 0;
         phase_ = CalibrationPhase::center;
@@ -409,7 +409,7 @@ class Diagnostics {
         calibration_error_ = CalibrationError::none;
         output_valid_ = false;
     }
-    [[nodiscard]] constexpr const InputSetup &input_setup() const noexcept { return input_setup_; }
+    [[nodiscard]] constexpr const InputSetup& input_setup() const noexcept { return input_setup_; }
     constexpr void set_hardware_revision(const std::uint32_t revision) noexcept {
         input_setup_.hardware_revision = revision;
     }
@@ -488,7 +488,7 @@ class Diagnostics {
                          DigitalInputMode::three_position
                    : false;
     }
-    [[nodiscard]] constexpr bool set_input_setup(const InputSetup &setup,
+    [[nodiscard]] constexpr bool set_input_setup(const InputSetup& setup,
                                                  const bool custom = true) noexcept {
         if ((phase_ != CalibrationPhase::idle) || !valid_input_setup(setup)) {
             return false;
@@ -649,7 +649,7 @@ class Diagnostics {
         if (!prepared_) {
             return;
         }
-        auto &controls = prepared_.controls;
+        auto& controls = prepared_.controls;
         controls.active_analogs = 0xF;
         controls.active_switches = 0;
         for (std::size_t i{0}; i < auxiliary_count; ++i) {
@@ -768,7 +768,7 @@ class Diagnostics {
     bool refresh_deferred_{};
     bool refresh_pending_{};
     bool refresh_commit_pending_{};
-    const Model *model_{};
+    const Model* model_{};
 };
 
 } // namespace coretx::firmware

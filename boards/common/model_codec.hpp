@@ -47,11 +47,11 @@ struct Info {
     bool valid{};
 };
 
-constexpr void default_name(Name &name, const std::size_t index) noexcept {
+constexpr void default_name(Name& name, const std::size_t index) noexcept {
     name = {'M', 'o', 'd', 'e', 'l', ' ', '0', static_cast<char>('1' + index)};
 }
 
-constexpr void four_channel_model(Model &model) noexcept {
+constexpr void four_channel_model(Model& model) noexcept {
     // Reconstruct in caller-owned storage instead of assigning a full-model stack temporary.
     std::destroy_at(&model);
     std::construct_at(&model);
@@ -72,7 +72,7 @@ constexpr Model four_channel_model() noexcept {
     return model;
 }
 
-constexpr bool valid_data(const Data &data, const afhds2a::TxId transmitter) noexcept {
+constexpr bool valid_data(const Data& data, const afhds2a::TxId transmitter) noexcept {
     if (!coretx::validate(data.model) || (data.radio.transmitter != transmitter) ||
         !afhds2a::valid_id(transmitter.value) || (data.radio.output > RadioOutput::external) ||
         (data.radio.channel_mode > afhds2a::ChannelMode::extended16) ||
@@ -93,7 +93,7 @@ constexpr bool valid_data(const Data &data, const afhds2a::TxId transmitter) noe
 }
 
 template <typename Archive, typename Snapshot>
-constexpr bool transfer_curves(Archive &archive, Snapshot &model, const bool enabled) noexcept {
+constexpr bool transfer_curves(Archive& archive, Snapshot& model, const bool enabled) noexcept {
     if (!coretx::storage::detail::transfer_curves(archive, model, enabled, false)) {
         return false;
     }
@@ -123,8 +123,8 @@ constexpr bool transfer_curves(Archive &archive, Snapshot &model, const bool ena
     return archive.good;
 }
 
-constexpr bool encode(const Data &data, const std::size_t index, const bool present,
-                      const std::uint32_t generation, Record &record) noexcept {
+constexpr bool encode(const Data& data, const std::size_t index, const bool present,
+                      const std::uint32_t generation, Record& record) noexcept {
     if ((index >= count) || !valid_data(data, data.radio.transmitter)) {
         return false;
     }
@@ -164,8 +164,8 @@ constexpr bool encode(const Data &data, const std::size_t index, const bool pres
 
 // 0: erased, 1: valid, 2: damaged, 3: incompatible version, 4: unavailable module.
 template <bool Historical = false>
-constexpr int decode(const Record &record, const std::size_t index, const afhds2a::TxId transmitter,
-                     Data &data, Info &info) noexcept {
+constexpr int decode(const Record& record, const std::size_t index, const afhds2a::TxId transmitter,
+                     Data& data, Info& info) noexcept {
     if (std::all_of(record.begin(), record.end(), [](auto b) { return b == 0xFF; })) {
         return 0;
     }
@@ -227,7 +227,7 @@ constexpr int decode(const Record &record, const std::size_t index, const afhds2
     }
     data.radio.output = static_cast<RadioOutput>(output);
     data.radio.channel_mode = static_cast<afhds2a::ChannelMode>(channel_mode);
-    for (auto &ch : data.name) {
+    for (auto& ch : data.name) {
         ch = static_cast<char>(in.byte());
     }
     if (!coretx::storage::detail::transfer_model_counts(in, data.model) ||

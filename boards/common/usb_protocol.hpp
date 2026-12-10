@@ -56,25 +56,25 @@ struct Request {
     std::uint8_t size{};
 };
 
-[[nodiscard]] constexpr std::uint16_t word(const std::uint8_t *bytes) noexcept {
+[[nodiscard]] constexpr std::uint16_t word(const std::uint8_t* bytes) noexcept {
     return static_cast<std::uint16_t>(std::uint16_t{bytes[0]} | (std::uint16_t{bytes[1]} << 8U));
 }
-[[nodiscard]] constexpr std::uint32_t dword(const std::uint8_t *bytes) noexcept {
+[[nodiscard]] constexpr std::uint32_t dword(const std::uint8_t* bytes) noexcept {
     return std::uint32_t{bytes[0]} | (std::uint32_t{bytes[1]} << 8U) |
            (std::uint32_t{bytes[2]} << 16U) | (std::uint32_t{bytes[3]} << 24U);
 }
-constexpr void put_word(std::uint8_t *bytes, const std::uint16_t value) noexcept {
+constexpr void put_word(std::uint8_t* bytes, const std::uint16_t value) noexcept {
     bytes[0] = static_cast<std::uint8_t>(value);
     bytes[1] = static_cast<std::uint8_t>(value >> 8U);
 }
-constexpr void put_dword(std::uint8_t *bytes, const std::uint32_t value) noexcept {
+constexpr void put_dword(std::uint8_t* bytes, const std::uint32_t value) noexcept {
     for (unsigned i{0}; i < 4; ++i) {
         bytes[i] = static_cast<std::uint8_t>(value >> (8U * i));
     }
 }
 [[nodiscard]] constexpr std::size_t encode(const std::uint8_t type,
                                            const std::span<const std::uint8_t> payload,
-                                           std::array<std::uint8_t, frame_size> &frame) noexcept {
+                                           std::array<std::uint8_t, frame_size>& frame) noexcept {
     if (payload.size() > max_payload) {
         return 0;
     }
@@ -127,7 +127,7 @@ class Parser {
     [[nodiscard]] constexpr Request parse() const noexcept {
         const auto command = static_cast<Command>(buffer_[3]);
         const auto length = word(buffer_.data() + 4);
-        const auto *const payload = buffer_.data() + header_size;
+        const auto* const payload = buffer_.data() + header_size;
         if (((command == Command::hello) || (command == Command::commit) ||
              (command == Command::abort)) &&
             (length == 0)) {
@@ -161,7 +161,7 @@ class Parser {
 
 class Upload {
   public:
-    [[nodiscard]] constexpr bool begin(const Request &request, models::Record &record) noexcept {
+    [[nodiscard]] constexpr bool begin(const Request& request, models::Record& record) noexcept {
         if ((request.command != Command::put) || (request.slot >= models::count) || active_) {
             return false;
         }
@@ -173,7 +173,7 @@ class Upload {
         complete_ = false;
         return true;
     }
-    [[nodiscard]] constexpr bool append(const Request &request) noexcept {
+    [[nodiscard]] constexpr bool append(const Request& request) noexcept {
         if (!active_ || complete_ || (request.command != Command::data) ||
             (request.offset != received_) || (request.size == 0) ||
             (request.size > request.data.size()) || (received_ + request.size > record_->size())) {
@@ -199,13 +199,13 @@ class Upload {
         received_ = 0;
         record_ = nullptr;
     }
-    [[nodiscard]] constexpr const models::Record *record() const noexcept {
+    [[nodiscard]] constexpr const models::Record* record() const noexcept {
         return complete_ ? record_ : nullptr;
     }
     [[nodiscard]] constexpr std::uint8_t slot() const noexcept { return slot_; }
 
   private:
-    models::Record *record_{};
+    models::Record* record_{};
     std::uint32_t checksum_{};
     std::size_t received_{};
     std::uint8_t slot_{};

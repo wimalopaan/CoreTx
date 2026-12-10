@@ -41,20 +41,20 @@ using Frame = std::array<std::uint8_t, set4::frame_size>;
     return (address >= minimum_address) && (address <= maximum_address);
 }
 
-[[nodiscard]] constexpr bool enabled(const MultiSwitchPage &page) noexcept {
+[[nodiscard]] constexpr bool enabled(const MultiSwitchPage& page) noexcept {
     return enabled(page.address);
 }
 
-[[nodiscard]] constexpr std::size_t count(const Model &model) noexcept {
+[[nodiscard]] constexpr std::size_t count(const Model& model) noexcept {
     std::size_t result{};
-    for (const auto &page : model.multiswitch) {
+    for (const auto& page : model.multiswitch) {
         result += enabled(page);
     }
     return result;
 }
 
 // Bit 8 * page + button for every enabled page, matching Controls::multiswitch.
-[[nodiscard]] constexpr std::uint32_t available(const Model &model) noexcept {
+[[nodiscard]] constexpr std::uint32_t available(const Model& model) noexcept {
     std::uint32_t result{};
     for (std::size_t i{0}; i < model.multiswitch.size(); ++i) {
         if (enabled(model.multiswitch[i])) {
@@ -65,7 +65,7 @@ using Frame = std::array<std::uint8_t, set4::frame_size>;
     return result;
 }
 
-[[nodiscard]] constexpr std::optional<std::size_t> slot(const Model &model,
+[[nodiscard]] constexpr std::optional<std::size_t> slot(const Model& model,
                                                         std::size_t ordinal) noexcept {
     for (std::size_t i{0}; i < model.multiswitch.size(); ++i) {
         if (enabled(model.multiswitch[i])) {
@@ -125,7 +125,7 @@ class Pages {
         if (!model_ || (page >= model_->multiswitch.size())) {
             return SetResult::unavailable;
         }
-        const auto &settings = model_->multiswitch[page];
+        const auto& settings = model_->multiswitch[page];
         if (!enabled(settings) || (button >= multiswitch_buttons(settings.layout))) {
             return SetResult::unavailable;
         }
@@ -144,11 +144,11 @@ class Pages {
         return SetResult::ok;
     }
 
-    constexpr std::uint32_t configure(const Model &model) noexcept {
+    constexpr std::uint32_t configure(const Model& model) noexcept {
         model_ = &model;
         std::uint32_t invalidated{};
         for (std::size_t i{0}; i < model.multiswitch.size(); ++i) {
-            const auto &page = model.multiswitch[i];
+            const auto& page = model.multiswitch[i];
             std::uint8_t released{};
             if (addresses_[i] != page.address) {
                 released = 0xFF;
@@ -182,14 +182,14 @@ class Pages {
 
     constexpr bool
     update(const std::optional<std::size_t> active, const std::optional<std::size_t> held,
-           const std::optional<std::size_t> tapped, const Controls *const controls = nullptr,
-           const LogicalFrame &logical = {}, const std::uint32_t remote_held = 0) noexcept {
+           const std::optional<std::size_t> tapped, const Controls* const controls = nullptr,
+           const LogicalFrame& logical = {}, const std::uint32_t remote_held = 0) noexcept {
         if (!model_) {
             return false;
         }
         bool changed{};
         for (std::size_t i{0}; i < states_.size(); ++i) {
-            const auto &page = model_->multiswitch[i];
+            const auto& page = model_->multiswitch[i];
             const auto count = multiswitch_buttons(page.layout);
             auto value = static_cast<std::uint8_t>(manual_[i] & ~page.momentary);
             value |= static_cast<std::uint8_t>((remote_held >> (i * switch_count)) &
@@ -298,12 +298,12 @@ class Pages {
         std::array<std::uint8_t, maximum_addresses> desired{};
         present_ = 0;
         for (std::size_t page_index{0}; page_index < model_->multiswitch.size(); ++page_index) {
-            const auto &page = model_->multiswitch[page_index];
+            const auto& page = model_->multiswitch[page_index];
             if (!enabled(page)) {
                 continue;
             }
             for (std::size_t button{0}; button < multiswitch_buttons(page.layout); ++button) {
-                const auto &control = page.controls[button];
+                const auto& control = page.controls[button];
                 const auto address =
                     static_cast<std::uint8_t>(control.target_address(page.address));
                 std::optional<std::size_t> index{};
@@ -377,7 +377,7 @@ class Pages {
             }
         }
     };
-    const Model *model_{};
+    const Model* model_{};
     std::array<Group, maximum_addresses> groups_{};
     std::array<std::uint8_t, multiswitch_page_count> states_{};
     std::array<std::uint8_t, multiswitch_page_count> manual_{};

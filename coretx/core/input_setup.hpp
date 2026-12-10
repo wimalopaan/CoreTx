@@ -68,19 +68,19 @@ struct InputSetup {
         digital_modes = static_cast<std::uint16_t>((digital_modes & ~(3U << shift)) |
                                                    (static_cast<unsigned>(mode) << shift));
     }
-    friend constexpr bool operator==(const InputSetup &, const InputSetup &) = default;
+    friend constexpr bool operator==(const InputSetup&, const InputSetup&) = default;
 };
 
 [[nodiscard]] constexpr bool is_pot(const InputMode mode) noexcept {
     return (mode == InputMode::pot) || (mode == InputMode::pot_detent);
 }
-[[nodiscard]] constexpr bool same_input_hardware(const InputSetup &a,
-                                                 const InputSetup &b) noexcept {
+[[nodiscard]] constexpr bool same_input_hardware(const InputSetup& a,
+                                                 const InputSetup& b) noexcept {
     return a.modes == b.modes && a.extra_analog == b.extra_analog &&
            a.digital_modes == b.digital_modes && a.external_module == b.external_module &&
            a.bluetooth == b.bluetooth && a.bluetooth_virtual == b.bluetooth_virtual;
 }
-[[nodiscard]] constexpr bool valid_input_setup(const InputSetup &setup) noexcept {
+[[nodiscard]] constexpr bool valid_input_setup(const InputSetup& setup) noexcept {
     if ((setup.hardware_revision >= unchecked_hardware_revision) ||
         (setup.bluetooth_baud >= bluetooth_baudrates.size()) ||
         (setup.bluetooth_virtual >= (1U << virtual_analog_count))) {
@@ -98,7 +98,7 @@ struct InputSetup {
         }
     }
     for (std::size_t i{0}; i < auxiliary_count; ++i) {
-        const auto &axis = setup.calibration[i];
+        const auto& axis = setup.calibration[i];
         if ((setup.modes[i] > InputMode::bluetooth) ||
             ((setup.modes[i] == InputMode::bluetooth) && (i < 6)) ||
             (axis.minimum >= axis.center) || (axis.center >= axis.maximum) || (axis.maximum > 4095)) {

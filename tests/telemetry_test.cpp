@@ -164,7 +164,7 @@ constexpr bool crsf_battery_voltage() {
         const auto checksum = [&]() constexpr {
             frame.back() = coretx::crsf::crc8(std::span{frame}.subspan(2, 9));
         };
-        const auto push = [&](const auto &bytes, const std::uint32_t offset) constexpr {
+        const auto push = [&](const auto& bytes, const std::uint32_t offset) constexpr {
             for (const auto byte : bytes) {
                 decoder.push(byte, TimestampUs{base + offset});
             }
@@ -180,7 +180,7 @@ constexpr bool crsf_battery_voltage() {
         }
         decoder.reset_stream();
         push(frame, 100);
-        const auto *entry = pool.find(voltage);
+        const auto* entry = pool.find(voltage);
         if (!entry || (entry->value != 5200) ||
             (entry->updated_at != TimestampUs{base + 100}) ||
             !entry->fresh(TimestampUs{base + 100}) || decoder.fresh(TimestampUs{base + 100})) {
@@ -241,7 +241,7 @@ constexpr bool formatting_and_pages() {
         std::int32_t value{};
         std::string_view text{};
     };
-    for (const auto &test :
+    for (const auto& test :
          {Case{tm::Quantity::transmitter_voltage, 6200, "6.20 V"},
           Case{tm::Quantity::current, -2345, "-2.34 A"},
           Case{tm::Quantity::temperature, -1, "-0.1 C"}, Case{tm::Quantity::rssi, -75, "-75 dBm"},
@@ -343,7 +343,7 @@ constexpr bool receiver_voltage() {
             return false;
         }
         fw::publish_telemetry(session.telemetry(), pool);
-        const auto *entry = pool.find(voltage);
+        const auto* entry = pool.find(voltage);
         if (!entry || (entry->value != 5120) ||
             (entry->updated_at != TimestampUs{100}) ||
             (pool.find(tm::transmitter_battery)->value != 6200)) {

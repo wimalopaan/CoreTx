@@ -76,7 +76,7 @@ template <typename Io, typename Assignment = Hardware> struct SenderBoard {
                     (Display::initialize() != LcdError::none)) {
                     return false;
                 }
-                auto &display = Display::framebuffer();
+                auto& display = Display::framebuffer();
                 display.reset_clip();
                 display.compact(false);
                 display.clear();
@@ -181,7 +181,7 @@ template <typename Io, typename Assignment = Hardware> struct SenderBoard {
             (Display::initialize() != LcdError::none)) {
             return false;
         }
-        auto &display = Display::framebuffer();
+        auto& display = Display::framebuffer();
         display.reset_clip();
         display.compact(false);
         display.clear();
@@ -259,7 +259,7 @@ template <typename Io, typename Assignment = Hardware> struct SenderBoard {
     }
     [[nodiscard]] static TimestampUs now_us() noexcept { return Io::now_us(); }
     [[nodiscard]] static bool stack_intact() noexcept {
-        const volatile std::uint32_t *const guard = &__stack_limit;
+        const volatile std::uint32_t* const guard = &__stack_limit;
         return inspect_stack(guard, 4).guard_intact;
     }
 };

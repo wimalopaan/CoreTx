@@ -84,11 +84,11 @@ constexpr bool pages_and_repeats() {
 
 constexpr bool assigned_targets() {
     coretx::Model model{};
-    auto &page = model.multiswitch[0];
+    auto& page = model.multiswitch[0];
     page.address = 42;
     page.momentary = 1;
-    auto &physical = page.controls[0];
-    auto &logical = page.controls[1];
+    auto& physical = page.controls[0];
+    auto& logical = page.controls[1];
     model.logical_switches[0].function = coretx::LogicalFunction::equal;
     if (!physical.set_address(255) || !physical.set_output(7) ||
         !physical.set_condition({true, 0, coretx::SwitchPosition::down}) ||
@@ -163,7 +163,7 @@ constexpr bool all_addresses_and_retirement() {
     for (std::size_t page{0}; page < model.multiswitch.size(); ++page) {
         model.multiswitch[page].address = static_cast<std::int16_t>(page * ms::switch_count);
         for (std::size_t button{0}; button < ms::switch_count; ++button) {
-            auto &control = model.multiswitch[page].controls[button];
+            auto& control = model.multiswitch[page].controls[button];
             control.set_address(static_cast<int>(page * ms::switch_count + button));
             control.set_condition({true, 0, coretx::SwitchPosition::down});
         }
@@ -232,7 +232,7 @@ constexpr bool changes_precede_repeats() {
 constexpr bool layout_behavior() {
     using coretx::MultiSwitchLayout;
     coretx::Model model{};
-    auto &page = model.multiswitch[0];
+    auto& page = model.multiswitch[0];
     page.address = 42;
     page.controls[7].set_address(99);
     page.controls[7].set_condition({true, 0, coretx::SwitchPosition::down});

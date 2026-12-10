@@ -28,46 +28,46 @@ constexpr bool micro_font_matches_definition() {
 }
 static_assert(micro_font_matches_definition());
 
-void check(const bool passed, const char *const description) {
+void check(const bool passed, const char* const description) {
     if (!passed) {
         std::fprintf(stderr, "FAILED: %s\n", description);
         ++failures;
     }
 }
 
-constexpr void press(Interface &ui, coretx::Model &model, coretx::Controls &controls,
-                     const Key &key, const int times = 1, const bool coarse = false) {
+constexpr void press(Interface& ui, coretx::Model& model, coretx::Controls& controls,
+                     const Key& key, const int times = 1, const bool coarse = false) {
     for (int i{0}; i < times; ++i) {
         ui.handle(key, model, controls, coarse);
     }
 }
 
-constexpr void go(Interface &ui, coretx::Model &model, coretx::Controls &controls,
-                  const Page &page) {
+constexpr void go(Interface& ui, coretx::Model& model, coretx::Controls& controls,
+                  const Page& page) {
     for (std::size_t i{0}; (ui.page() != page) && (i < coretx::ui::page_count); ++i) {
         ui.handle(Key::next_page, model, controls);
     }
 }
 
-constexpr void edit(Interface &ui, coretx::Model &model, coretx::Controls &controls,
-                    const Key &direction, const int times = 1, const bool coarse = false) {
+constexpr void edit(Interface& ui, coretx::Model& model, coretx::Controls& controls,
+                    const Key& direction, const int times = 1, const bool coarse = false) {
     press(ui, model, controls, Key::enter);
     press(ui, model, controls, direction, times, coarse);
     press(ui, model, controls, Key::enter);
 }
 
-constexpr void point(Interface &ui, coretx::Model &model, coretx::Controls &controls,
-                     const PointerKind &kind, const int x = -1, const int y = -1) {
+constexpr void point(Interface& ui, coretx::Model& model, coretx::Controls& controls,
+                     const PointerKind& kind, const int x = -1, const int y = -1) {
     ui.handle({kind, static_cast<std::int16_t>(x), static_cast<std::int16_t>(y)}, model, controls);
 }
 
-constexpr void tap(Interface &ui, coretx::Model &model, coretx::Controls &controls, const int x,
+constexpr void tap(Interface& ui, coretx::Model& model, coretx::Controls& controls, const int x,
                    const int y) {
     point(ui, model, controls, PointerKind::press, x, y);
     point(ui, model, controls, PointerKind::release, x, y);
 }
 
-constexpr void swipe(Interface &ui, coretx::Model &model, coretx::Controls &controls,
+constexpr void swipe(Interface& ui, coretx::Model& model, coretx::Controls& controls,
                      const int from, const int to) {
     point(ui, model, controls, PointerKind::press, 20, from);
     point(ui, model, controls, PointerKind::move, 20, to);
@@ -213,7 +213,7 @@ bool text_matches_pixel_rendering() {
         }
         for (int code{0}; code < 256; ++code) {
             const std::array<char, 2> text{static_cast<char>(code), 'A'};
-            for (const auto &position : positions) {
+            for (const auto& position : positions) {
                 auto actual = background;
                 auto expected = background;
                 actual.text(position[0], position[1], {text.data(), text.size()}, ink);
@@ -310,7 +310,7 @@ bool rectangles_match_pixel_rendering() {
 }
 
 bool clipped_frames_match_full_rendering() {
-    const auto draw = [](Framebuffer &display) {
+    const auto draw = [](Framebuffer& display) {
         display.clear();
         display.rectangle(-2, -3, 7, 20);
         display.rectangle(8, 5, 110, 49);
@@ -639,7 +639,7 @@ void touch_cancellation() {
           "keyboard action cancels a stale pointer release");
 }
 
-bool same_region(const Framebuffer &a, const Framebuffer &b, const int x, const int y, const int w,
+bool same_region(const Framebuffer& a, const Framebuffer& b, const int x, const int y, const int w,
                  const int h) {
     for (int row{y}; row < (y + h); ++row) {
         for (int column{x}; column < (x + w); ++column) {
@@ -651,8 +651,8 @@ bool same_region(const Framebuffer &a, const Framebuffer &b, const int x, const 
     return true;
 }
 
-void action(Interface &ui, coretx::Model &model, coretx::Controls &state,
-            const LineAction &selected) {
+void action(Interface& ui, coretx::Model& model, coretx::Controls& state,
+            const LineAction& selected) {
     if (ui.dialog() != Dialog::none) {
         press(ui, model, state, Key::menu);
     }
@@ -662,8 +662,8 @@ void action(Interface &ui, coretx::Model &model, coretx::Controls &state,
     check(static_cast<bool>(coretx::validate(model)), "line action preserves valid model");
 }
 
-bool shows_notice(Interface &ui, const coretx::Model &model, const coretx::Controls &state,
-                  const char *const message) {
+bool shows_notice(Interface& ui, const coretx::Model& model, const coretx::Controls& state,
+                  const char* const message) {
     Framebuffer display{};
     ui.render(model, state, coretx::evaluate(model, state), display);
     Framebuffer expected{};
@@ -672,8 +672,8 @@ bool shows_notice(Interface &ui, const coretx::Model &model, const coretx::Contr
 }
 
 template <typename Line, std::size_t Capacity>
-void line_lifecycle(coretx::Model &model, coretx::FixedVector<Line, Capacity> &lines,
-                    const Page &page) {
+void line_lifecycle(coretx::Model& model, coretx::FixedVector<Line, Capacity>& lines,
+                    const Page& page) {
     auto state = coretx::ui::simulator_controls();
     Interface ui{};
     go(ui, model, state, page);
@@ -787,8 +787,8 @@ void line_actions() {
 }
 
 template <typename Line, std::size_t Capacity>
-void target_edits(coretx::Model &model, coretx::FixedVector<Line, Capacity> &lines,
-                  const Page &page) {
+void target_edits(coretx::Model& model, coretx::FixedVector<Line, Capacity>& lines,
+                  const Page& page) {
     lines.template resize<4>();
     constexpr std::array<std::uint8_t, 4> destinations{0, 0, 1, 3};
     constexpr std::array<std::int16_t, 4> weights{11, 12, 21, 31};
@@ -838,7 +838,7 @@ void targets_and_conditions() {
         model.inputs.resize<1>();
         model.mixes.resize<1>();
         model.inputs[0].source.kind = coretx::SourceKind::maximum;
-        auto &condition =
+        auto& condition =
             page == Page::inputs ? model.inputs[0].condition : model.mixes[0].condition;
         condition = {false, 3, coretx::SwitchPosition::middle, true};
         auto state = coretx::ui::simulator_controls();

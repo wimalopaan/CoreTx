@@ -6,7 +6,7 @@
 
 namespace coretx::firmware::i6s {
 
-[[nodiscard]] constexpr const char *error_message(const TouchError error) noexcept {
+[[nodiscard]] constexpr const char* error_message(const TouchError error) noexcept {
     namespace tr = coretx::ui::tr;
     switch (error) {
     case TouchError::none:

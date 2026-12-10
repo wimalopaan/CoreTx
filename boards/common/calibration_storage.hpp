@@ -25,13 +25,13 @@ struct Decoded {
 };
 // Layout: magic, generation, 8 x {minimum, center, maximum}, 8 mapping nibbles
 // (bits 0-2 physical index, bit 3 reversed), CRC-32 over the preceding 60 bytes.
-[[nodiscard]] constexpr Record encode(const ControlSetup &setup,
+[[nodiscard]] constexpr Record encode(const ControlSetup& setup,
                                       const std::uint32_t generation) noexcept {
     Record bytes{};
     coretx::storage::detail::Writer writer{bytes};
     writer.word(magic);
     writer.word(generation);
-    for (const auto &axis : setup.calibration) {
+    for (const auto& axis : setup.calibration) {
         writer.field(axis.minimum);
         writer.field(axis.center);
         writer.field(axis.maximum);
@@ -46,7 +46,7 @@ struct Decoded {
     writer.word(coretx::storage::crc32(std::span{bytes}.first(record_size - 4)));
     return bytes;
 }
-[[nodiscard]] constexpr Decoded decode(const Record &bytes) noexcept {
+[[nodiscard]] constexpr Decoded decode(const Record& bytes) noexcept {
     Decoded decoded{};
     if (std::all_of(bytes.begin(), bytes.end(), [](const auto value) { return value == 0xFF; })) {
         decoded.status = SettingsStatus::empty;
@@ -56,7 +56,7 @@ struct Decoded {
     std::uint32_t identifier{};
     reader.word(identifier);
     reader.word(decoded.generation);
-    for (auto &axis : decoded.setup.calibration) {
+    for (auto& axis : decoded.setup.calibration) {
         reader.field(axis.minimum);
         reader.field(axis.center);
         reader.field(axis.maximum);
@@ -90,17 +90,17 @@ struct Codec {
     static constexpr std::uint16_t base_address = calibration_storage::base_address;
     // Damaged calibration is replaced by the next successful calibration run.
     static constexpr bool overwrite_invalid = true;
-    static constexpr Record encode(const ControlSetup &setup,
+    static constexpr Record encode(const ControlSetup& setup,
                                    const std::uint32_t generation) noexcept {
         return calibration_storage::encode(setup, generation);
     }
-    static constexpr Decoded decode(const Record &bytes) noexcept {
+    static constexpr Decoded decode(const Record& bytes) noexcept {
         return calibration_storage::decode(bytes);
     }
-    static constexpr const ControlSetup &value(const Decoded &decoded) noexcept {
+    static constexpr const ControlSetup& value(const Decoded& decoded) noexcept {
         return decoded.setup;
     }
-    static constexpr bool valid(const ControlSetup &setup) noexcept {
+    static constexpr bool valid(const ControlSetup& setup) noexcept {
         return Diagnostics::valid_setup(setup);
     }
 };
@@ -111,12 +111,12 @@ class CalibrationStorage : public SettingsStorage<Memory, calibration_storage::C
     using Base = SettingsStorage<Memory, calibration_storage::Codec>;
 
   public:
-    constexpr void save_setup(const Diagnostics &diagnostics) noexcept {
+    constexpr void save_setup(const Diagnostics& diagnostics) noexcept {
         if (!Base::busy()) {
             (void)Base::save(diagnostics.setup());
         }
     }
-    [[nodiscard]] constexpr const char *label(const bool calibrated) const noexcept {
+    [[nodiscard]] constexpr const char* label(const bool calibrated) const noexcept {
         const auto status = Base::status();
         if (status == SettingsStatus::loading) {
             return coretx::ui::tr::load_cal;
@@ -131,7 +131,7 @@ class CalibrationStorage : public SettingsStorage<Memory, calibration_storage::C
                    ? coretx::ui::tr::ok_cal
                    : coretx::ui::tr::ram_cal;
     }
-    constexpr void handle(const Key key, Diagnostics &diagnostics) noexcept {
+    constexpr void handle(const Key key, Diagnostics& diagnostics) noexcept {
         if ((key == Key::ok) && Base::busy()) {
             return;
         }
@@ -143,7 +143,7 @@ class CalibrationStorage : public SettingsStorage<Memory, calibration_storage::C
         }
     }
     constexpr void service(const TimestampUs now, const StorageProbeResult probe,
-                           Diagnostics &diagnostics) noexcept {
+                           Diagnostics& diagnostics) noexcept {
         Base::service(now, probe);
         if (applied_ || !Base::loaded() || Base::owns_memory()) {
             return;

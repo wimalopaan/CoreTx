@@ -43,12 +43,12 @@ struct SwitchChoices {
 }
 
 // L and M are active in position down; position up is shown as the negation.
-[[nodiscard]] constexpr bool condition_negated(const Condition &condition) noexcept {
+[[nodiscard]] constexpr bool condition_negated(const Condition& condition) noexcept {
     return condition.inverted() !=
            (binary_condition(condition.index()) && (condition.position() == SwitchPosition::up));
 }
 
-[[nodiscard]] constexpr int condition_choice(const Condition &condition) noexcept {
+[[nodiscard]] constexpr int condition_choice(const Condition& condition) noexcept {
     if (!condition.enabled()) {
         return 0;
     }
@@ -68,8 +68,8 @@ struct SwitchChoices {
             static_cast<SwitchPosition>(code % condition_positions - 1), choice < 0};
 }
 
-[[nodiscard]] constexpr bool condition_available(const Condition &condition,
-                                                 const SwitchChoices &choices) noexcept {
+[[nodiscard]] constexpr bool condition_available(const Condition& condition,
+                                                 const SwitchChoices& choices) noexcept {
     const auto index = condition.index();
     const auto position = condition.position();
     const bool binary = (position == SwitchPosition::up) || (position == SwitchPosition::down);
@@ -94,7 +94,7 @@ struct SwitchChoices {
 // Steps to the next available choice for switch indices below indices; negated choices lie
 // below "off" as in EdgeTX.
 [[nodiscard]] constexpr int step_condition(const int choice, const int direction,
-                                           const SwitchChoices &choices,
+                                           const SwitchChoices& choices,
                                            const std::size_t indices) noexcept {
     const int maximum = static_cast<int>(indices) * condition_positions;
     int next = choice;
@@ -115,9 +115,9 @@ struct SwitchChoices {
 inline constexpr std::size_t condition_switch_name_max_chars = 3;
 using ConditionLabelBuffer = std::array<char, 1 + condition_switch_name_max_chars + 1>;
 
-[[nodiscard]] constexpr std::string_view condition_label(const Condition &condition,
-                                                         ConditionLabelBuffer &buffer,
-                                                         const SwitchNames &names) noexcept {
+[[nodiscard]] constexpr std::string_view condition_label(const Condition& condition,
+                                                         ConditionLabelBuffer& buffer,
+                                                         const SwitchNames& names) noexcept {
     if (!condition.enabled()) {
         return {};
     }
@@ -150,9 +150,9 @@ using ConditionLabelBuffer = std::array<char, 1 + condition_switch_name_max_char
     return {buffer.data(), size};
 }
 
-[[nodiscard]] constexpr std::string_view condition_label(const Condition &condition,
-                                                         ConditionLabelBuffer &buffer,
-                                                         const SwitchNames *const names) noexcept {
+[[nodiscard]] constexpr std::string_view condition_label(const Condition& condition,
+                                                         ConditionLabelBuffer& buffer,
+                                                         const SwitchNames* const names) noexcept {
     constexpr SwitchNames unnamed{};
     return condition_label(condition, buffer, names ? *names : unnamed);
 }
@@ -171,7 +171,7 @@ class Framebuffer {
     constexpr void compact(const bool enabled = true) noexcept { compact_ = enabled; }
     [[nodiscard]] constexpr int character_width() const noexcept { return compact_ ? 4 : 6; }
     [[nodiscard]] constexpr int character_height() const noexcept { return compact_ ? 6 : 10; }
-    constexpr void small_text(int x, int y, const std::string_view &value,
+    constexpr void small_text(int x, int y, const std::string_view& value,
                               bool ink = true) noexcept {
         const bool previous = compact_;
         compact_ = true;
@@ -179,7 +179,7 @@ class Framebuffer {
         compact_ = previous;
     }
     // Centers compact text within the touch zone [left, left + width).
-    constexpr void small_text_centered(int left, int width, int y, const std::string_view &value,
+    constexpr void small_text_centered(int left, int width, int y, const std::string_view& value,
                                        bool ink = true) noexcept {
         constexpr int compact_character = 4;
         small_text(left + (width - static_cast<int>(value.size()) * compact_character) / 2, y,
@@ -189,10 +189,10 @@ class Framebuffer {
     [[nodiscard]] constexpr bool pixel_at(int x, int y) const noexcept;
     constexpr void rectangle(int x, int y, int width, int height, bool ink = true) noexcept;
     constexpr void invert(int x, int y, int width, int height) noexcept;
-    constexpr void text(int x, int y, const std::string_view &value, bool ink = true) noexcept;
+    constexpr void text(int x, int y, const std::string_view& value, bool ink = true) noexcept;
     constexpr void number(int right, int y, std::int32_t value, bool ink = true) noexcept;
     constexpr void unsigned_number(int right, int y, std::uint32_t value, bool ink = true) noexcept;
-    [[nodiscard]] constexpr const auto &bytes() const noexcept { return pixels_; }
+    [[nodiscard]] constexpr const auto& bytes() const noexcept { return pixels_; }
 
   private:
     enum class Fill : std::uint8_t { clear, set, invert };
@@ -244,35 +244,35 @@ class ModelEditor {
         switch_names_ = names;
         page_ = page;
     }
-    constexpr void set_switch_names(const SwitchNames &names) noexcept { switch_names_ = &names; }
+    constexpr void set_switch_names(const SwitchNames& names) noexcept { switch_names_ = &names; }
     constexpr void open_curve(const std::uint8_t curve) noexcept {
         open(Page::curves);
         curve_slot_ = curve;
     }
     [[nodiscard]] constexpr std::uint8_t selected_curve() const noexcept { return curve_slot_; }
-    [[nodiscard]] constexpr bool managed_mix(const Model &model) const noexcept {
+    [[nodiscard]] constexpr bool managed_mix(const Model& model) const noexcept {
         return firmware::features::tankmix && (page_ == Page::mixes) && !model.mixes.empty() &&
                (model.mixes[row(model)].role != MixRole::manual);
     }
-    constexpr void render_curve(const Model &model, Framebuffer &display, int top = 17,
+    constexpr void render_curve(const Model& model, Framebuffer& display, int top = 17,
                                 int height = 30) const noexcept;
-    [[nodiscard]] constexpr std::size_t selected_row(const Model &model) const noexcept {
+    [[nodiscard]] constexpr std::size_t selected_row(const Model& model) const noexcept {
         return row(model);
     }
     [[nodiscard]] constexpr std::uint8_t selected_field() const noexcept {
         return fields_[static_cast<std::size_t>(page_)];
     }
-    [[nodiscard]] constexpr int field_value(const Model &model) const noexcept {
+    [[nodiscard]] constexpr int field_value(const Model& model) const noexcept {
         return value(model);
     }
-    [[nodiscard]] constexpr int field_value(const Model &model,
+    [[nodiscard]] constexpr int field_value(const Model& model,
                                             const std::uint8_t field) const noexcept {
         return value(model, field);
     }
-    [[nodiscard]] ValueInput value_input(const Model &model, bool include_readonly = false) const;
-    bool select_field(const Model &model, std::size_t row, std::uint8_t field);
-    const char *submit_value(Model &model, std::int64_t value);
-    [[nodiscard]] constexpr const char *notice() const noexcept { return notice_; }
+    [[nodiscard]] ValueInput value_input(const Model& model, bool include_readonly = false) const;
+    bool select_field(const Model& model, std::size_t row, std::uint8_t field);
+    const char* submit_value(Model& model, std::int64_t value);
+    [[nodiscard]] constexpr const char* notice() const noexcept { return notice_; }
     [[nodiscard]] constexpr LineAction action() const noexcept { return action_; }
     [[nodiscard]] constexpr bool confirm_delete() const noexcept { return confirm_delete_; }
     constexpr void set_sources(const std::uint32_t analogs, const std::uint32_t switches,
@@ -290,13 +290,13 @@ class ModelEditor {
         model_changed_ = false;
         return changed;
     }
-    constexpr void handle(const Key &key, Model &model, Controls &controls,
+    constexpr void handle(const Key& key, Model& model, Controls& controls,
                           bool coarse = false) noexcept;
-    constexpr void handle(const Key &key, Model &model, bool coarse = false) noexcept;
-    constexpr void handle(const PointerEvent &event, Model &model, Controls &controls,
+    constexpr void handle(const Key& key, Model& model, bool coarse = false) noexcept;
+    constexpr void handle(const PointerEvent& event, Model& model, Controls& controls,
                           bool coarse = false) noexcept;
-    constexpr void render(const Model &model, const Controls &controls,
-                          const Evaluation &evaluation, Framebuffer &display) const noexcept;
+    constexpr void render(const Model& model, const Controls& controls,
+                          const Evaluation& evaluation, Framebuffer& display) const noexcept;
     [[nodiscard]] constexpr Page page() const noexcept { return page_; }
     [[nodiscard]] constexpr bool editing() const noexcept { return editing_; }
     [[nodiscard]] constexpr Dialog dialog() const noexcept { return dialog_; }
@@ -304,37 +304,37 @@ class ModelEditor {
   private:
     friend class Interface;
 
-    constexpr void handle_key(const Key &key, Model &model, Controls *controls,
+    constexpr void handle_key(const Key& key, Model& model, Controls* controls,
                               bool coarse) noexcept;
-    [[nodiscard]] constexpr std::size_t row_count(const Model &model) const noexcept;
-    [[nodiscard]] constexpr std::size_t row(const Model &model) const noexcept;
-    [[nodiscard]] constexpr std::size_t first_row(const Model &model) const noexcept;
-    constexpr void reveal_row(const Model &model) noexcept;
-    [[nodiscard]] constexpr int value(const Model &model) const noexcept {
+    [[nodiscard]] constexpr std::size_t row_count(const Model& model) const noexcept;
+    [[nodiscard]] constexpr std::size_t row(const Model& model) const noexcept;
+    [[nodiscard]] constexpr std::size_t first_row(const Model& model) const noexcept;
+    constexpr void reveal_row(const Model& model) noexcept;
+    [[nodiscard]] constexpr int value(const Model& model) const noexcept {
         return value(model, selected_field());
     }
-    [[nodiscard]] constexpr int value(const Model &model, std::uint8_t field) const noexcept;
-    constexpr void set_value(Model &model, int value) noexcept;
-    constexpr void change(Model &model, int direction, bool coarse) noexcept;
+    [[nodiscard]] constexpr int value(const Model& model, std::uint8_t field) const noexcept;
+    constexpr void set_value(Model& model, int value) noexcept;
+    constexpr void change(Model& model, int direction, bool coarse) noexcept;
     struct FieldRange {
         int minimum{}, maximum{1}, step{1};
     };
-    [[nodiscard]] constexpr FieldRange field_range(const Model &model, bool coarse) const noexcept;
-    [[nodiscard]] constexpr bool source_available(const Source &source,
-                                                  const Model &model) const noexcept;
-    constexpr void begin_edit(const Model &model) noexcept;
-    constexpr void cancel_edit(Model &model) noexcept;
-    constexpr void commit_edit(Model &model) noexcept;
-    constexpr void perform_action(Model &model) noexcept;
+    [[nodiscard]] constexpr FieldRange field_range(const Model& model, bool coarse) const noexcept;
+    [[nodiscard]] constexpr bool source_available(const Source& source,
+                                                  const Model& model) const noexcept;
+    constexpr void begin_edit(const Model& model) noexcept;
+    constexpr void cancel_edit(Model& model) noexcept;
+    constexpr void commit_edit(Model& model) noexcept;
+    constexpr void perform_action(Model& model) noexcept;
     [[nodiscard]] constexpr bool line_page() const noexcept;
-    [[nodiscard]] constexpr detail::SwitchChoices switch_choices(const Model &model) const noexcept;
+    [[nodiscard]] constexpr detail::SwitchChoices switch_choices(const Model& model) const noexcept;
     [[nodiscard]] constexpr std::size_t control_analog_count() const noexcept {
         return raw_controls_ ? calibration_count : analog_count;
     }
-    constexpr void adjust_control(Controls &controls, int direction, bool coarse) noexcept;
+    constexpr void adjust_control(Controls& controls, int direction, bool coarse) noexcept;
     template <typename Editor, typename State, typename... Context>
-    constexpr void handle_pointer(Editor &editor, const PointerEvent &event, Model &model,
-                                  State &state, bool coarse, Context &...context) noexcept;
+    constexpr void handle_pointer(Editor& editor, const PointerEvent& event, Model& model,
+                                  State& state, bool coarse, Context&... context) noexcept;
 
     Page page_{Page::controls};
     std::array<std::uint8_t, page_count> rows_{};
@@ -353,7 +353,7 @@ class ModelEditor {
     LineAction action_{};
     bool confirm_delete_{};
     bool raw_controls_{};
-    const char *notice_{};
+    const char* notice_{};
     bool pointer_active_{};
     bool pointer_dragged_{};
     std::int16_t pointer_x_{};
@@ -364,7 +364,7 @@ class ModelEditor {
     std::uint16_t six_position_sources_{};
     std::uint32_t multiswitch_sources_{};
     std::uint32_t three_position_sources_{~0U};
-    const SwitchNames *switch_names_{};
+    const SwitchNames* switch_names_{};
 };
 
 class Interface : public ModelEditor {
@@ -380,14 +380,14 @@ class Interface : public ModelEditor {
         ModelEditor::open_curve(curve);
         calibration_ = {};
     }
-    constexpr void handle(const Key &key, Model &model, RawControls &raw, ControlSetup &setup,
+    constexpr void handle(const Key& key, Model& model, RawControls& raw, ControlSetup& setup,
                           bool coarse = false) noexcept;
-    constexpr void handle(const PointerEvent &event, Model &model, RawControls &raw,
-                          ControlSetup &setup, bool coarse = false) noexcept;
-    constexpr void observe(const RawControls &raw) noexcept;
-    constexpr void render(const Model &model, const RawControls &raw,
-                          const PreparedControls &prepared, const Evaluation &evaluation,
-                          Framebuffer &display) const noexcept;
+    constexpr void handle(const PointerEvent& event, Model& model, RawControls& raw,
+                          ControlSetup& setup, bool coarse = false) noexcept;
+    constexpr void observe(const RawControls& raw) noexcept;
+    constexpr void render(const Model& model, const RawControls& raw,
+                          const PreparedControls& prepared, const Evaluation& evaluation,
+                          Framebuffer& display) const noexcept;
     [[nodiscard]] constexpr bool editing() const noexcept {
         return calibration_.active ? calibration_.editing : ModelEditor::editing();
     }
@@ -397,9 +397,9 @@ class Interface : public ModelEditor {
     }
 
   private:
-    constexpr void handle_calibration(const Key &key, RawControls &raw, ControlSetup &setup,
+    constexpr void handle_calibration(const Key& key, RawControls& raw, ControlSetup& setup,
                                       bool coarse) noexcept;
-    constexpr void render_calibration(const RawControls &raw, Framebuffer &display) const noexcept;
+    constexpr void render_calibration(const RawControls& raw, Framebuffer& display) const noexcept;
 
     struct CalibrationState {
         ControlSetup draft{};

@@ -15,14 +15,14 @@ struct Info {
     std::uint16_t target{};
 };
 
-constexpr void map_sticks(Model &model,
-                          const std::array<std::uint8_t, trim_count> &mapping) noexcept {
-    const auto source = [&](Source &value) constexpr {
+constexpr void map_sticks(Model& model,
+                          const std::array<std::uint8_t, trim_count>& mapping) noexcept {
+    const auto source = [&](Source& value) constexpr {
         if ((value.kind == SourceKind::analog) && (value.index < trim_count)) {
             value.index = mapping[value.index];
         }
     };
-    for (auto &input : model.inputs) {
+    for (auto& input : model.inputs) {
         source(input.source);
         if (input.trim >= TrimSource::stick1 && input.trim <= TrimSource::stick4) {
             const auto index =
@@ -31,10 +31,10 @@ constexpr void map_sticks(Model &model,
                                                  mapping[index]);
         }
     }
-    for (auto &mix : model.mixes) {
+    for (auto& mix : model.mixes) {
         source(mix.source);
     }
-    for (auto &logical : model.logical_switches) {
+    for (auto& logical : model.logical_switches) {
         if (!coretx::detail::boolean_function(logical.function) && logical.a < trim_count) {
             logical.a = mapping[logical.a];
         }
@@ -47,7 +47,7 @@ constexpr void map_sticks(Model &model,
 static_assert((address % record_size) == 0);
 static_assert(address + record_size <= 16'384);
 
-constexpr void encode(const Kind kind, const std::uint16_t target, Record &record) noexcept {
+constexpr void encode(const Kind kind, const std::uint16_t target, Record& record) noexcept {
     record.fill(0xFF);
     coretx::storage::detail::Writer out{record};
     out.word(magic);
@@ -58,7 +58,7 @@ constexpr void encode(const Kind kind, const std::uint16_t target, Record &recor
     crc.word(coretx::storage::crc32(std::span{record}.first(record_size - 4)));
 }
 
-[[nodiscard]] constexpr Status decode(const Record &record, Info &info) noexcept {
+[[nodiscard]] constexpr Status decode(const Record& record, Info& info) noexcept {
     if (std::all_of(record.begin(), record.end(), [](const auto b) { return b == 0xFF; })) {
         return Status::empty;
     }

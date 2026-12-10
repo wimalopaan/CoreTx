@@ -154,7 +154,7 @@ constexpr bool paired_receiver_lqi() {
         return false;
     }
     session.set_channel_mode(protocol::ChannelMode::extended16);
-    const auto lqi = [](const protocol::Packet &packet) {
+    const auto lqi = [](const protocol::Packet& packet) {
         return (packet[22] >> 4) | (packet[24] & 0xF0) | ((packet[26] & 0xF0) << 4);
     };
     if (lqi(session.prepare(channels).packet) != 1000) {
@@ -221,48 +221,48 @@ struct Hardware {
 template <typename Test> struct Bus {
     static void reset() noexcept {}
     static void initialize(coretx::TimestampUs) {
-        auto &h = Test::context;
+        auto& h = Test::context;
         h.info = {fw::A7105State::ready, fw::A7105Error::none};
     }
     static void service(coretx::TimestampUs) {
-        auto &h = Test::context;
+        auto& h = Test::context;
         if (h.pending) {
             h.pending = false;
             h.complete = true;
         }
     }
     static auto info() {
-        auto &h = Test::context;
+        auto& h = Test::context;
         return h.info;
     }
     static bool busy() {
-        auto &h = Test::context;
+        auto& h = Test::context;
         return h.pending;
     }
     static bool completed() {
-        auto &h = Test::context;
+        auto& h = Test::context;
         return h.complete;
     }
     static auto value() {
-        auto &h = Test::context;
+        auto& h = Test::context;
         return h.value;
     }
     static std::span<const std::uint8_t> payload() {
-        auto &h = Test::context;
+        auto& h = Test::context;
         return h.received;
     }
     static void power_off() {
-        auto &h = Test::context;
+        auto& h = Test::context;
         h.front = fw::A7105FrontEnd::off;
         h.info.state = fw::A7105State::off;
     }
     static void front_end(fw::A7105FrontEnd front) {
-        auto &h = Test::context;
+        auto& h = Test::context;
         h.front = front;
     }
     static bool command(const std::uint8_t cmd, const std::span<const std::uint8_t> bytes,
                         const std::uint8_t reads, coretx::TimestampUs) {
-        auto &h = Test::context;
+        auto& h = Test::context;
         if (h.pending) {
             std::abort();
         }
@@ -316,7 +316,7 @@ bool cooperative_radio(const std::uint8_t rx_flags = 0) {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Hardware, Bus>;
     Test::reset();
-    auto &hardware = Test::context;
+    auto& hardware = Test::context;
     hardware.rx_flags = rx_flags;
     fw::Afhds2a<Test::Board> radio{};
     radio.initialize({0x12345678}, {}, coretx::TimestampUs{});
@@ -357,7 +357,7 @@ bool cooperative_radio(const std::uint8_t rx_flags = 0) {
     struct FailedTestScenario {};
     using FailedTest = coretx::test::FakeApplication<FailedTestScenario, Hardware, Bus>;
     FailedTest::reset();
-    auto &failed = FailedTest::context;
+    auto& failed = FailedTest::context;
     failed.calibration_stuck = true;
     fw::Afhds2a<FailedTest::Board> bad{};
     bad.initialize({1}, {}, coretx::TimestampUs{});
@@ -371,7 +371,7 @@ bool crc_failed_bind_is_ignored() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Hardware, Bus>;
     Test::reset();
-    auto &hardware = Test::context;
+    auto& hardware = Test::context;
     hardware.auto_bind = true;
     hardware.rx_flags = fw::a7105::mode_crc_fail;
     fw::Afhds2a<Test::Board> radio{};
@@ -398,7 +398,7 @@ bool receiver_voltage_crc_gate() {
         struct TestScenario {};
         using Test = coretx::test::FakeApplication<TestScenario, Hardware, Bus>;
         Test::reset();
-        auto &hardware = Test::context;
+        auto& hardware = Test::context;
         hardware.rx_flags = flags;
         hardware.received.fill(0xFF);
         const auto header = protocol::header(0xAA, {0x12345678}, {0xCAFEBABE});
@@ -436,7 +436,7 @@ bool radio_shutdown_and_deadlines() {
         struct TestScenario {};
         using Test = coretx::test::FakeApplication<TestScenario, Hardware, Bus>;
         Test::reset();
-        auto &hardware = Test::context;
+        auto& hardware = Test::context;
         fw::Afhds2a<Test::Board> radio{};
         protocol::Channels channels{};
         radio.initialize({0x12345678}, {0xCAFEBABE}, coretx::TimestampUs{base});
@@ -470,7 +470,7 @@ bool radio_shutdown_and_deadlines() {
         struct BindingTestScenario {};
         using BindingTest = coretx::test::FakeApplication<BindingTestScenario, Hardware, Bus>;
         BindingTest::reset();
-        auto &binding = BindingTest::context;
+        auto& binding = BindingTest::context;
         fw::Afhds2a<BindingTest::Board> unbound{};
         unbound.initialize({0x12345678}, {}, coretx::TimestampUs{base});
         unbound.activate();
@@ -494,7 +494,7 @@ bool expired_packet_is_not_transmitted() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Hardware, Bus>;
     Test::reset();
-    auto &hardware = Test::context;
+    auto& hardware = Test::context;
     fw::Afhds2a<Test::Board> radio{};
     protocol::Channels channels{};
     radio.initialize({0x12345678}, {}, coretx::TimestampUs{});
@@ -521,7 +521,7 @@ bool transmission_completion_window() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Hardware, Bus>;
     Test::reset();
-    auto &hardware = Test::context;
+    auto& hardware = Test::context;
     fw::Afhds2a<Test::Board> radio{};
     protocol::Channels channels{};
     radio.initialize({0x12345678}, {0xCAFEBABE}, coretx::TimestampUs{});
@@ -555,7 +555,7 @@ bool gio2_completes_transmission(const bool binding) {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Hardware, Bus>;
     Test::reset();
-    auto &hardware = Test::context;
+    auto& hardware = Test::context;
     fw::Afhds2a<Test::Board> radio{};
     protocol::Channels channels{};
     radio.initialize({0x12345678}, {0xCAFEBABE}, coretx::TimestampUs{});
@@ -591,7 +591,7 @@ bool stale_idle_frame_resumes() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Hardware, Bus>;
     Test::reset();
-    auto &hardware = Test::context;
+    auto& hardware = Test::context;
     hardware.rx_flags = fw::a7105::mode_crc_fail;
     hardware.rx_available = true;
     fw::Afhds2a<Test::Board> radio{};

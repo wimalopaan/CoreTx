@@ -9,7 +9,7 @@
 namespace coretx::firmware {
 
 [[nodiscard]] inline coretx::ui::ValueInput
-InputMenu::value_input(const Diagnostics &diagnostics) const {
+InputMenu::value_input(const Diagnostics& diagnostics) const {
     namespace ui = coretx::ui;
     namespace tr = ui::tr;
     if (!visible_ || confirming_) {
@@ -54,9 +54,9 @@ InputMenu::value_input(const Diagnostics &diagnostics) const {
     return field;
 }
 
-inline const char *InputMenu::prepare_value(const std::int64_t value, Diagnostics &diagnostics,
+inline const char* InputMenu::prepare_value(const std::int64_t value, Diagnostics& diagnostics,
                                             const RadioOutput output, const bool writable,
-                                            const bool busy, const char *storage_message) {
+                                            const bool busy, const char* storage_message) {
     if (!value_input(diagnostics).accepts(value)) {
         return coretx::ui::tr::bad_request;
     }
@@ -70,10 +70,10 @@ inline const char *InputMenu::prepare_value(const std::int64_t value, Diagnostic
     return nullptr;
 }
 
-[[nodiscard]] inline const char *InputMenu::value_notice() const noexcept { return notice_; }
+[[nodiscard]] inline const char* InputMenu::value_notice() const noexcept { return notice_; }
 
 template <typename Store>
-[[nodiscard]] constexpr TextInput Menu::text_input(const Store &store) const noexcept {
+[[nodiscard]] constexpr TextInput Menu::text_input(const Store& store) const noexcept {
     if (screen_ == MenuScreen::rename) {
         return {1U + static_cast<std::uint32_t>(model_slot_),
                 coretx::ui::tr::menu_rename,
@@ -83,7 +83,7 @@ template <typename Store>
                 true};
     }
     if ((screen_ == MenuScreen::multiswitch_button) && (selected_ == 0)) {
-        const auto &label =
+        const auto& label =
             editing_
                 ? multiswitch_label_
                 : store.data().model.multiswitch[multiswitch_slot_].labels[multiswitch_button_];
@@ -101,8 +101,8 @@ template <typename Store>
 }
 
 template <typename Store>
-constexpr const char *Menu::submit_text(const std::string_view text, Store &store,
-                                        Diagnostics &diagnostics,
+constexpr const char* Menu::submit_text(const std::string_view text, Store& store,
+                                        Diagnostics& diagnostics,
                                         const RadioOutput output) noexcept {
     const auto field = text_input(store);
     if (!field.accepts(text)) {
@@ -127,12 +127,12 @@ constexpr const char *Menu::submit_text(const std::string_view text, Store &stor
 }
 
 template <typename Store>
-[[nodiscard]] inline coretx::ui::ValueInput Menu::value_input(const Store &store,
-                                                              const Diagnostics &diagnostics,
+[[nodiscard]] inline coretx::ui::ValueInput Menu::value_input(const Store& store,
+                                                              const Diagnostics& diagnostics,
                                                               const RadioOutput output) const {
     namespace ui = coretx::ui;
     namespace tr = ui::tr;
-    const auto &model = store.data().model;
+    const auto& model = store.data().model;
     if (screen_ == MenuScreen::editor) {
         if (!details_ && (!features::tankmix || editor_.page() != ui::Page::tank)) {
             return {};
@@ -153,7 +153,7 @@ template <typename Store>
     field.id = 0x300000U + (static_cast<std::uint32_t>(screen_) << 12) +
                static_cast<std::uint32_t>(selected_) + (editing_ ? 0x10000U : 0U);
     field.kind = ui::InputKind::number;
-    const auto choices = [&field](const auto &labels) {
+    const auto choices = [&field](const auto& labels) {
         field.kind = ui::InputKind::choice;
         for (std::size_t i{0}; i < labels.size(); ++i) {
             field.options.push_back({static_cast<std::int64_t>(i), std::string{labels[i]}});
@@ -193,7 +193,7 @@ template <typename Store>
     } else if (screen_ == MenuScreen::logical_editor) {
         field.id += static_cast<std::uint32_t>(logical_slot_) << 20;
         field.label = menu_detail::logical_fields[selected_];
-        const auto &line = logical_draft_;
+        const auto& line = logical_draft_;
         if (selected_ == 0) {
             choices(menu_detail::logical_functions);
             field.value = static_cast<int>(line.function);
@@ -228,8 +228,8 @@ template <typename Store>
                (screen_ == MenuScreen::multiswitch_button && selected_ != 0)) {
         field.id +=
             (std::uint32_t{multiswitch_slot_} << 20) + (std::uint32_t{multiswitch_button_} << 24);
-        const auto &page = model.multiswitch[multiswitch_slot_];
-        const auto &control = editing_ ? multiswitch_control_ : page.controls[multiswitch_button_];
+        const auto& page = model.multiswitch[multiswitch_slot_];
+        const auto& control = editing_ ? multiswitch_control_ : page.controls[multiswitch_button_];
         if (screen_ == MenuScreen::multiswitch_page) {
             if (selected_ == 0) {
                 field.label = tr::multiswitch_address;
@@ -339,8 +339,8 @@ template <typename Store>
 }
 
 template <typename Store>
-inline const char *Menu::prepare_value(const std::int64_t value, Store &store,
-                                       Diagnostics &diagnostics, const RadioOutput output) {
+inline const char* Menu::prepare_value(const std::int64_t value, Store& store,
+                                       Diagnostics& diagnostics, const RadioOutput output) {
     const auto field = value_input(store, diagnostics, output);
     if (!field.accepts(value)) {
         return coretx::ui::tr::bad_request;
@@ -371,7 +371,7 @@ inline const char *Menu::prepare_value(const std::int64_t value, Store &store,
         if (selected_ == 1 || selected_ == 2) {
             if (coretx::detail::boolean_function(logical_draft_.function)) {
                 const auto condition = menu_detail::select_condition(static_cast<int>(value));
-                auto &line = logical_draft_;
+                auto& line = logical_draft_;
                 if (selected_ == 1) {
                     line.a = condition.index();
                     line.position_a = condition.position();
@@ -401,7 +401,7 @@ inline const char *Menu::prepare_value(const std::int64_t value, Store &store,
     return screen_ != MenuScreen::editor;
 }
 
-[[nodiscard]] inline const char *Menu::value_notice() const noexcept { return notice_; }
+[[nodiscard]] inline const char* Menu::value_notice() const noexcept { return notice_; }
 
 template <typename Board, typename Input>
 [[nodiscard]] inline bool Application<Board, Input>::model_editor_ready() const noexcept
@@ -423,7 +423,7 @@ template <typename Board, typename Input>
 }
 
 template <typename Board, typename Input>
-inline const char *Application<Board, Input>::apply_input_setup(const InputSetup &setup) noexcept
+inline const char* Application<Board, Input>::apply_input_setup(const InputSetup& setup) noexcept
     requires(features::web_input_help)
 {
     if (output_ != RadioOutput::off) {
@@ -446,7 +446,7 @@ inline const char *Application<Board, Input>::apply_input_setup(const InputSetup
 }
 
 template <typename Board, typename Input>
-inline bool Application<Board, Input>::import_editor_model(const models::Record &record) noexcept
+inline bool Application<Board, Input>::import_editor_model(const models::Record& record) noexcept
     requires(features::web_input_help)
 {
     if (!model_editor_ready() || !storage_.models.import_active(record, true)) {
@@ -490,14 +490,14 @@ template <typename Board, typename Input>
 }
 
 template <typename Board, typename Input>
-inline const char *Application<Board, Input>::submit_value(const std::int64_t value)
+inline const char* Application<Board, Input>::submit_value(const std::int64_t value)
     requires(features::web_input_help)
 {
     const auto field = value_input();
     if (!field.accepts(value)) {
         return coretx::ui::tr::bad_request;
     }
-    const char *error{};
+    const char* error{};
     radio_message_ = nullptr;
     if constexpr (has_crsf_ui) {
         if (crsf_menu_visible()) {
@@ -551,13 +551,13 @@ template <typename Board, typename Input>
 }
 
 template <typename Board, typename Input>
-inline const char *Application<Board, Input>::submit_text(const std::string_view text) noexcept
+inline const char* Application<Board, Input>::submit_text(const std::string_view text) noexcept
     requires(features::web_input_help)
 {
     if (!text_input().accepts(text)) {
         return coretx::ui::tr::bad_request;
     }
-    const char *error{};
+    const char* error{};
     if constexpr (has_crsf_ui) {
         if (crsf_menu_visible()) {
             error = crsf_.menu.submit_text(text, ExternalRFModule::config(), Board::now_us());

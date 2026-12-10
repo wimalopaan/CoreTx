@@ -9,12 +9,12 @@ namespace coretx::firmware {
 
 inline constexpr auto bsrr_reset_shift = std::countr_zero(std::uint32_t{GPIO_BSRR_BR_0});
 
-template <typename Io> constexpr void drive(const Pin &pin, const bool high) noexcept {
+template <typename Io> constexpr void drive(const Pin& pin, const bool high) noexcept {
     Io::write(stm32f072::Gpio::bsrr(pin.port),
               (high ? std::uint32_t{GPIO_BSRR_BS_0} : std::uint32_t{GPIO_BSRR_BR_0}) << pin.index);
 }
 
-template <typename Io> constexpr void configure(const Pin &pin, const bool analog) noexcept {
+template <typename Io> constexpr void configure(const Pin& pin, const bool analog) noexcept {
     const auto port = pin.port;
     constexpr auto mode_bits = GPIO_MODER_MODER1_Pos - GPIO_MODER_MODER0_Pos;
     const auto shift = mode_bits * pin.index;
@@ -32,7 +32,7 @@ template <typename Io> constexpr void configure(const Pin &pin, const bool analo
     }
 }
 
-template <typename Io> constexpr void configure_input(const Pin &pin) noexcept {
+template <typename Io> constexpr void configure_input(const Pin& pin) noexcept {
     const auto port = pin.port;
     constexpr auto mode_bits = GPIO_MODER_MODER1_Pos - GPIO_MODER_MODER0_Pos;
     const auto shift = mode_bits * pin.index;

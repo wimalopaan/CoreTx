@@ -112,17 +112,17 @@ enum class ChannelMode : std::uint8_t { standard14, extended16 };
 
 struct TxId {
     std::uint32_t value{};
-    friend constexpr bool operator==(const TxId &, const TxId &) = default;
+    friend constexpr bool operator==(const TxId&, const TxId&) = default;
 };
 struct RxId {
     std::uint32_t value{};
-    friend constexpr bool operator==(const RxId &, const RxId &) = default;
+    friend constexpr bool operator==(const RxId&, const RxId&) = default;
 };
 [[nodiscard]] constexpr bool valid_id(const std::uint32_t id) noexcept {
     return (id != unbound_id) && (id != broadcast_id);
 }
 
-[[nodiscard]] constexpr bool make_hops(const TxId id, Hops &hops) noexcept {
+[[nodiscard]] constexpr bool make_hops(const TxId id, Hops& hops) noexcept {
     std::uint32_t random = id.value;
     std::size_t index{};
     for (unsigned attempt{0}; (index < hops.size()) && (attempt < hopping::generation_limit);
@@ -148,12 +148,12 @@ struct RxId {
     return index == hops.size();
 }
 
-constexpr void put_id(Packet &packet, const std::size_t offset, const std::uint32_t id) noexcept {
+constexpr void put_id(Packet& packet, const std::size_t offset, const std::uint32_t id) noexcept {
     for (std::size_t i{0}; i < sizeof(id); ++i) {
         packet[offset + i] = static_cast<std::uint8_t>(id >> (8 * i));
     }
 }
-[[nodiscard]] constexpr std::uint32_t read_id(const Received &packet,
+[[nodiscard]] constexpr std::uint32_t read_id(const Received& packet,
                                               const std::size_t offset) noexcept {
     std::uint32_t id{};
     for (std::size_t i{0}; i < sizeof(id); ++i) {
@@ -169,7 +169,7 @@ constexpr void put_id(Packet &packet, const std::size_t offset, const std::uint3
     put_id(packet, offset::rx_id, rx.value);
     return packet;
 }
-constexpr void put_channel(Packet &packet, const std::size_t index,
+constexpr void put_channel(Packet& packet, const std::size_t index,
                            const std::uint16_t value) noexcept {
     if (index < base_channels) {
         packet[channels_offset + index * channel_slot_bytes] = static_cast<std::uint8_t>(value);
@@ -187,7 +187,7 @@ constexpr void put_channel(Packet &packet, const std::size_t index,
     }
 }
 [[nodiscard]] constexpr Packet
-sticks(const TxId tx, const RxId rx, const Channels &channels, const std::uint8_t next_hop,
+sticks(const TxId tx, const RxId rx, const Channels& channels, const std::uint8_t next_hop,
        const ChannelMode mode = ChannelMode::standard14,
        const std::uint8_t rx_error_percent = maximum_rx_error_percent) noexcept {
     auto packet = header(sticks_type, tx, rx);
@@ -233,7 +233,7 @@ sticks(const TxId tx, const RxId rx, const Channels &channels, const std::uint8_
 }
 enum class BindPhase : std::uint8_t { first, second, third, confirm };
 [[nodiscard]] constexpr Packet bind_packet(const TxId tx, const RxId rx, const BindPhase phase,
-                                           const Hops &hops) noexcept {
+                                           const Hops& hops) noexcept {
     auto packet = header(phase == BindPhase::first ? bind_first_type : bind_next_type, tx,
                          phase == BindPhase::confirm ? rx : RxId{broadcast_id});
     packet[offset::bind_stage] = (phase == BindPhase::first) || (phase == BindPhase::third)
@@ -310,7 +310,7 @@ class Session {
     [[nodiscard]] constexpr bool bind_expired(const TimestampUs now) const noexcept {
         return binding_ && ((now - bind_started_) >= bind_timeout);
     }
-    [[nodiscard]] constexpr Plan prepare(const Channels &channels) noexcept {
+    [[nodiscard]] constexpr Plan prepare(const Channels& channels) noexcept {
         ++attempts_;
         if (binding_) {
             return {bind_packet(tx_, receiver_, phase_, hops_),
@@ -351,7 +351,7 @@ class Session {
                                                    : BindPhase::first;
         }
     }
-    [[nodiscard]] constexpr bool receive(const Received &packet, const TimestampUs now) noexcept {
+    [[nodiscard]] constexpr bool receive(const Received& packet, const TimestampUs now) noexcept {
         if (read_id(packet, offset::tx_id) != tx_.value) {
             return false;
         }

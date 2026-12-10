@@ -9,7 +9,7 @@
 
 namespace {
 
-void check(const bool value, const char *const expression, const int line) {
+void check(const bool value, const char* const expression, const int line) {
     if (!value) {
         std::fprintf(stderr, "FAIL line %d: %s\n", line, expression);
         std::exit(EXIT_FAILURE);
@@ -23,13 +23,13 @@ constexpr std::int32_t diagnostic_value(const coretx::MixValue value) noexcept {
     return value.raw();
 }
 
-void compare(const coretx::Model &model, const coretx::Controls &controls,
-             edgetx_reference::Pipeline &reference, const char *const scenario,
+void compare(const coretx::Model& model, const coretx::Controls& controls,
+             edgetx_reference::Pipeline& reference, const char* const scenario,
              const std::size_t step) {
     const auto actual = coretx::evaluate(model, controls);
     CHECK(actual);
     const auto expected = reference.evaluate(model, controls);
-    auto equal = [&](const auto &left, const auto &right, const char *const stage) {
+    auto equal = [&](const auto& left, const auto& right, const char* const stage) {
         for (std::size_t i{0}; i < left.size(); ++i) {
             if (left[i] != right[i]) {
                 std::fprintf(stderr, "%s step %zu %s[%zu]: core=%ld EdgeTX=%ld\n", scenario, step,
@@ -200,7 +200,7 @@ void generated_multicycle_models() {
         model.inputs.resize<coretx::max_input_lines>();
         model.mixes.resize<coretx::max_mix_lines>();
         for (std::size_t i{0}; i < coretx::max_input_lines; ++i) {
-            auto &line = model.inputs[i];
+            auto& line = model.inputs[i];
             line.destination = static_cast<std::uint8_t>(i / 2);
             line.source = random.source(false);
             CHECK(line.weight_percent.try_set(random.number(-100, 100)));
@@ -215,7 +215,7 @@ void generated_multicycle_models() {
             }
         }
         for (std::size_t i{0}; i < coretx::max_mix_lines; ++i) {
-            auto &line = model.mixes[i];
+            auto& line = model.mixes[i];
             line.destination = static_cast<std::uint8_t>(i / 3);
             line.source = random.source(true);
             // Bound native EdgeTX's 32-bit multiplication intermediate, not
@@ -228,7 +228,7 @@ void generated_multicycle_models() {
                               static_cast<coretx::SwitchPosition>(random.number(-1, 1)),
                               random.flag()};
         }
-        for (auto &output : model.outputs) {
+        for (auto& output : model.outputs) {
             CHECK(output.minimum_permille.try_set(random.number(-1500, 0)));
             CHECK(output.maximum_permille.try_set(random.number(0, 1500)));
             CHECK(output.subtrim_permille.try_set(random.number(-1000, 1000)));
@@ -237,13 +237,13 @@ void generated_multicycle_models() {
         edgetx_reference::Pipeline reference{};
         for (std::size_t step{0}; step < 32; ++step) {
             coretx::Controls controls{};
-            for (auto &value : controls.analogs) {
+            for (auto& value : controls.analogs) {
                 value = static_cast<std::int16_t>(random.number(-1024, 1024));
             }
-            for (auto &position : controls.switches) {
+            for (auto& position : controls.switches) {
                 position = static_cast<coretx::SwitchPosition>(random.number(-1, 1));
             }
-            for (auto &trim : controls.trims) {
+            for (auto& trim : controls.trims) {
                 CHECK(trim.try_set(
                     random.number(coretx::TrimSteps::minimum, coretx::TrimSteps::maximum)));
             }

@@ -6,10 +6,10 @@
 namespace coretx::ui {
 
 template <std::size_t Count>
-constexpr void render_adc_dashboard(const std::array<std::string_view, Count> &labels,
-                                    const std::array<std::uint16_t, Count> &samples,
-                                    const bool valid, const char *const error,
-                                    Framebuffer &display) noexcept {
+constexpr void render_adc_dashboard(const std::array<std::string_view, Count>& labels,
+                                    const std::array<std::uint16_t, Count>& samples,
+                                    const bool valid, const char* const error,
+                                    Framebuffer& display) noexcept {
     static_assert((Count > 0) && (Count <= 4), "This dashboard page has room for four ADC inputs");
     display.clear();
     display.rectangle(0, 0, Framebuffer::width, 13);

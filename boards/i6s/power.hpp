@@ -85,7 +85,7 @@ class PowerButton {
         return {farewell[tones_++], DurationUs{100'000}};
     }
     // Shutdown animation: a full-screen block collapses to a centre line, then to a dot.
-    constexpr void render(coretx::ui::Framebuffer &display, const TimestampUs now) const noexcept {
+    constexpr void render(coretx::ui::Framebuffer& display, const TimestampUs now) const noexcept {
         constexpr auto vertical = collapse_vertical.count();
         constexpr auto horizontal = collapse_horizontal.count();
         const auto t = elapsed(now).count();

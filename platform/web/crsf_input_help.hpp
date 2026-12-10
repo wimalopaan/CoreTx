@@ -7,7 +7,7 @@
 
 namespace coretx::firmware {
 
-[[nodiscard]] inline coretx::ui::ValueInput CrsfMenu::value_input(const CrsfClient &client) const {
+[[nodiscard]] inline coretx::ui::ValueInput CrsfMenu::value_input(const CrsfClient& client) const {
     namespace cfg = coretx::crsf::config;
     namespace ui = coretx::ui;
     if (!visible_ || client.view_mode() != cfg::Mode::parameters || client.pending_write() ||
@@ -48,7 +48,7 @@ namespace coretx::firmware {
     return field;
 }
 
-inline const char *CrsfMenu::submit_value(const std::int64_t value, CrsfClient &client,
+inline const char* CrsfMenu::submit_value(const std::int64_t value, CrsfClient& client,
                                           const TimestampUs now) {
     const auto field = value_input(client);
     if (!field.accepts(value)) {
@@ -72,7 +72,7 @@ inline const char *CrsfMenu::submit_value(const std::int64_t value, CrsfClient &
     return error ? error : crsf_menu_detail::tr::crsf_invalid;
 }
 
-[[nodiscard]] inline TextInput CrsfMenu::text_input(const CrsfClient &client) const noexcept {
+[[nodiscard]] inline TextInput CrsfMenu::text_input(const CrsfClient& client) const noexcept {
     namespace cfg = coretx::crsf::config;
     if (!visible_ || (client.view_mode() != cfg::Mode::parameters) || client.pending_write() ||
         (client.command() != cfg::Command::idle) || (client.error() != cfg::Error::none)) {
@@ -91,7 +91,7 @@ inline const char *CrsfMenu::submit_value(const std::int64_t value, CrsfClient &
             std::min<std::size_t>(parameter->string_limit, cfg::maximum_value_bytes - 1)};
 }
 
-inline const char *CrsfMenu::submit_text(const std::string_view text, CrsfClient &client,
+inline const char* CrsfMenu::submit_text(const std::string_view text, CrsfClient& client,
                                          const TimestampUs now) noexcept {
     if (!text_input(client).accepts(text)) {
         return crsf_menu_detail::tr::crsf_invalid;

@@ -49,9 +49,9 @@ template <typename Memory> class ModelStorage {
         transmitter_ = transmitter;
         data_.radio.transmitter = transmitter;
     }
-    [[nodiscard]] constexpr models::Data &data() noexcept { return data_; }
-    [[nodiscard]] constexpr const models::Data &data() const noexcept { return data_; }
-    [[nodiscard]] constexpr const auto &entries() const noexcept { return entries_; }
+    [[nodiscard]] constexpr models::Data& data() noexcept { return data_; }
+    [[nodiscard]] constexpr const models::Data& data() const noexcept { return data_; }
+    [[nodiscard]] constexpr const auto& entries() const noexcept { return entries_; }
     [[nodiscard]] constexpr std::size_t active() const noexcept { return active_; }
     [[nodiscard]] constexpr std::uint32_t next_hardware_revision() const noexcept {
         return greatest_hardware_revision_ + 1U;
@@ -118,7 +118,7 @@ template <typename Memory> class ModelStorage {
     [[nodiscard]] constexpr bool owns_memory() const noexcept {
         return (stage_ != Stage::wait) && (stage_ != Stage::ready);
     }
-    [[nodiscard]] constexpr const char *message() const noexcept { return message_; }
+    [[nodiscard]] constexpr const char* message() const noexcept { return message_; }
     [[nodiscard]] constexpr bool take_changed() noexcept {
         const bool changed = changed_;
         changed_ = false;
@@ -142,15 +142,15 @@ template <typename Memory> class ModelStorage {
         message_ = coretx::ui::tr::models_saving;
         return true;
     }
-    [[nodiscard]] constexpr bool export_active(models::Record &record) const noexcept {
+    [[nodiscard]] constexpr bool export_active(models::Record& record) const noexcept {
         return loaded_ && writable_ && !busy() &&
                models::encode(data_, active_, true, entries_[active_].generation, record);
     }
-    [[nodiscard]] constexpr models::Record *transfer_buffer() noexcept {
+    [[nodiscard]] constexpr models::Record* transfer_buffer() noexcept {
         return available() ? &record_ : nullptr;
     }
     // The caller must enforce RF-off and explicit sender-side confirmation.
-    constexpr bool import_active(const models::Record &record,
+    constexpr bool import_active(const models::Record& record,
                                  const bool preserve_review = false) noexcept {
         if (!available() || (record[4] != models::format_version) ||
             (record[5] >= models::count)) {
@@ -235,7 +235,7 @@ template <typename Memory> class ModelStorage {
         scratch_.hardware_revision = models::review_required;
         return begin_save(index, true, true);
     }
-    constexpr bool rename(const std::size_t index, const models::Name &name) noexcept {
+    constexpr bool rename(const std::size_t index, const models::Name& name) noexcept {
         if (!available()) {
             return false;
         }
@@ -276,7 +276,7 @@ template <typename Memory> class ModelStorage {
         return begin_save(index, false, false);
     }
     constexpr void service(const TimestampUs now, const StorageProbeResult probe,
-                           const Model &initial, const RadioSettings radio) noexcept {
+                           const Model& initial, const RadioSettings radio) noexcept {
         if constexpr (features::storage_converter) {
             if ((stage_ == Stage::conversion_check) || (stage_ == Stage::converting)) {
                 conversion_.service(now);
@@ -562,7 +562,7 @@ template <typename Memory> class ModelStorage {
         }
         return true;
     }
-    constexpr void finish(const char *message, const bool writable) noexcept {
+    constexpr void finish(const char* message, const bool writable) noexcept {
         message_ = message;
         writable_ = writable;
         stage_ = Stage::ready;
@@ -691,7 +691,7 @@ template <typename Memory> class ModelStorage {
         }
         scan_empty_ = scan_empty_ && (status == 0);
         slot_empty_ = slot_empty_ && (status == 0);
-        auto &entry = entries_[target_];
+        auto& entry = entries_[target_];
         bool chosen = (status == 1) && !entry.valid;
         if ((status == 1) && entry.valid) {
             const auto delta = info.generation - entry.generation;
@@ -771,7 +771,7 @@ template <typename Memory> class ModelStorage {
     std::array<models::Info, models::count> entries_{};
     Transfer transfer_{};
     afhds2a::TxId transmitter_{};
-    const char *message_{coretx::ui::tr::models_loading};
+    const char* message_{coretx::ui::tr::models_loading};
     std::uint32_t directory_generation_{};
     constexpr void observe_hardware_revision() noexcept {
         if (scratch_.hardware_revision != models::review_required) {

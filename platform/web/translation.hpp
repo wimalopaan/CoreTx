@@ -4,7 +4,7 @@
 #include <string_view>
 
 namespace coretx::web {
-[[nodiscard]] constexpr const char *translate(const char *de, const char *en) noexcept {
+[[nodiscard]] constexpr const char* translate(const char* de, const char* en) noexcept {
 #if defined(CORETX_LANGUAGE_DE)
     (void)en;
     return de;
@@ -15,12 +15,12 @@ namespace coretx::web {
 }
 
 // Some low-level editor errors are language-independent firmware diagnostics.
-[[nodiscard]] inline const char *localize_error(const char *message) noexcept {
+[[nodiscard]] inline const char* localize_error(const char* message) noexcept {
 #if defined(CORETX_LANGUAGE_DE)
     if (!message) {
         return nullptr;
     }
-    constexpr const char *messages[][2]{
+    constexpr const char* messages[][2]{
         {"TANK READ ONLY", "Kettenmischer-Zeilen sind schreibgeschuetzt."},
         {"TANK CHANNEL", "Kanal ist durch den Kettenmischer belegt."},
         {"LIST FULL", "Liste ist voll."},
@@ -58,7 +58,7 @@ namespace coretx::web {
         {"tank mixer module not compiled in", "Kettenmischer-Modul ist nicht verfuegbar."},
         {"unknown error", "Unbekannter Fehler."},
     };
-    for (const auto &entry : messages) {
+    for (const auto& entry : messages) {
         if (std::string_view{message} == entry[0]) {
             return entry[1];
         }

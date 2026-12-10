@@ -158,9 +158,9 @@ class CrsfState : CrsfRegisters<Assignment> {
             configure_uart(now);
         }
     }
-    constexpr CrsfError service(const TimestampUs now, const coretx::crsf::Channels &channels,
+    constexpr CrsfError service(const TimestampUs now, const coretx::crsf::Channels& channels,
                                 const bool valid, const TimestampUs sampled_at,
-                                coretx::multiswitch::Pages *const multiswitch = nullptr) noexcept {
+                                coretx::multiswitch::Pages* const multiswitch = nullptr) noexcept {
         constexpr auto interval = crsf_uart::receive_error_window;
         if (const auto elapsed = now - error_window_started_; elapsed >= interval) {
             // After a service gap, publish only the latest completed window.
@@ -207,10 +207,10 @@ class CrsfState : CrsfRegisters<Assignment> {
     [[nodiscard]] constexpr std::uint32_t receive_errors_per_second() const noexcept {
         return receive_errors_per_second_;
     }
-    [[nodiscard]] constexpr const coretx::crsf::Telemetry &telemetry() const noexcept {
+    [[nodiscard]] constexpr const coretx::crsf::Telemetry& telemetry() const noexcept {
         return telemetry_;
     }
-    [[nodiscard]] constexpr Client &config() noexcept { return config_; }
+    [[nodiscard]] constexpr Client& config() noexcept { return config_; }
     [[nodiscard]] constexpr std::uint32_t receive_overruns() const noexcept {
         return receive_overruns_;
     }
@@ -233,9 +233,9 @@ class CrsfState : CrsfRegisters<Assignment> {
         Io::write(Registers::icr, errors);
         return true;
     }
-    constexpr CrsfError transmit(const TimestampUs now, const coretx::crsf::Channels &channels,
+    constexpr CrsfError transmit(const TimestampUs now, const coretx::crsf::Channels& channels,
                                  const TimestampUs sampled_at,
-                                 coretx::multiswitch::Pages *const multiswitch) noexcept {
+                                 coretx::multiswitch::Pages* const multiswitch) noexcept {
         if (busy_) {
             const auto remaining = Io::read(Tx::cndtr);
             if (remaining > transmit_size_) {
@@ -327,7 +327,7 @@ class CrsfState : CrsfRegisters<Assignment> {
         return error_;
     }
     constexpr void prepare_channels(const TimestampUs now,
-                                    const coretx::crsf::Channels &channels) noexcept {
+                                    const coretx::crsf::Channels& channels) noexcept {
         const auto frame = coretx::crsf::encode(channels);
         std::copy(frame.begin(), frame.end(), frame_.begin());
         transmit_size_ = static_cast<std::uint8_t>(frame.size());
@@ -517,9 +517,9 @@ template <typename Io, typename Assignment, typename Client> class Crsf {
         return state().set_baud(index, now);
     }
     [[nodiscard]] static CrsfError
-    service(const TimestampUs now, const coretx::crsf::Channels &channels, const bool valid,
+    service(const TimestampUs now, const coretx::crsf::Channels& channels, const bool valid,
             const TimestampUs sampled_at,
-            coretx::multiswitch::Pages *const multiswitch = nullptr) noexcept {
+            coretx::multiswitch::Pages* const multiswitch = nullptr) noexcept {
         return state().service(now, channels, valid, sampled_at, multiswitch);
     }
     [[nodiscard]] static CrsfError error() noexcept { return state().error(); }
@@ -532,10 +532,10 @@ template <typename Io, typename Assignment, typename Client> class Crsf {
     [[nodiscard]] static std::uint32_t receive_errors_per_second() noexcept {
         return state().receive_errors_per_second();
     }
-    [[nodiscard]] static const coretx::crsf::Telemetry &telemetry() noexcept {
+    [[nodiscard]] static const coretx::crsf::Telemetry& telemetry() noexcept {
         return state().telemetry();
     }
-    [[nodiscard]] static Client &config() noexcept { return state().config(); }
+    [[nodiscard]] static Client& config() noexcept { return state().config(); }
     [[nodiscard]] static std::uint32_t receive_overruns() noexcept {
         return state().receive_overruns();
     }
@@ -545,7 +545,7 @@ template <typename Io, typename Assignment, typename Client> class Crsf {
     }
 
   private:
-    static detail::CrsfState<Io, Assignment, Client> &state() noexcept {
+    static detail::CrsfState<Io, Assignment, Client>& state() noexcept {
         if (!state_storage_) {
             state_storage_.emplace();
         }

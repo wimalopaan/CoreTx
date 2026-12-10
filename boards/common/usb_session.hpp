@@ -8,7 +8,7 @@ namespace coretx::firmware::usb {
 
 template <typename Link> class Session {
   public:
-    template <typename App> void service(App &app, const TimestampUs now) noexcept {
+    template <typename App> void service(App& app, const TimestampUs now) noexcept {
         if (!Link::connected()) {
             parser_.reset();
             upload_.abort();
@@ -83,14 +83,14 @@ template <typename Link> class Session {
     }
 
   private:
-    template <typename App> void cancel(App &app, const Error cause) noexcept {
+    template <typename App> void cancel(App& app, const Error cause) noexcept {
         upload_.abort();
         export_record_ = nullptr;
         sending_ = false;
         app.usb_end();
         pending_error_ = static_cast<std::uint8_t>(cause);
     }
-    template <typename App> void handle(App &app, const Request &request) noexcept {
+    template <typename App> void handle(App& app, const Request& request) noexcept {
         const auto state = app.usb_transfer_state();
         if ((state == UsbTransferState::saving) ||
             (((state == UsbTransferState::confirm) || (state == UsbTransferState::approved)) &&
@@ -111,7 +111,7 @@ template <typename Link> class Session {
                 error(Error::unavailable);
                 break;
             }
-            auto *const record = app.usb_buffer();
+            auto* const record = app.usb_buffer();
             if (!record || !app.export_active_model(request.slot, *record)) {
                 app.usb_end();
                 error(Error::unavailable);
@@ -129,7 +129,7 @@ template <typename Link> class Session {
         case Command::put:
             if ((state != UsbTransferState::idle) || !app.usb_begin(request.slot)) {
                 error(Error::unavailable);
-            } else if (auto *const buffer = app.usb_buffer();
+            } else if (auto* const buffer = app.usb_buffer();
                      !buffer || !upload_.begin(request, *buffer)) {
                 app.usb_end();
                 error(Error::put);
@@ -170,7 +170,7 @@ template <typename Link> class Session {
         }
     }
 
-    template <typename App> void next_data(App &app) noexcept {
+    template <typename App> void next_data(App& app) noexcept {
         if (!export_record_) {
             sending_ = false;
             error(Error::transfer);
@@ -201,7 +201,7 @@ template <typename Link> class Session {
     }
 
     Upload upload_{};
-    models::Record *export_record_{};
+    models::Record* export_record_{};
     Parser parser_{};
     std::array<std::uint8_t, frame_size> output_{};
     TimestampUs last_activity_{};

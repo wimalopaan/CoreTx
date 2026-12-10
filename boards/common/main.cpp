@@ -25,7 +25,7 @@ constinit std::optional<Sender> application_storage{};
 using ModelLink = std::conditional_t<hw::features::raw_serial, hw::raw_serial::Link, hw::usb::Link>;
 template <typename Link> constinit hw::usb::Session<Link> model_session{};
 
-template <typename Link> void service_model_transfer(Sender &application) noexcept {
+template <typename Link> void service_model_transfer(Sender& application) noexcept {
     if constexpr (hw::features::model_transfer) {
         Link::service();
         model_session<Link>.service(application, Board::now_us());
@@ -50,7 +50,7 @@ extern "C" [[noreturn]] int main() noexcept {
     if ((Board::Watchdog::initialize() != hw::WatchdogError::none) || !boot_ready) {
         halt();
     }
-    auto &application = application_storage.emplace();
+    auto& application = application_storage.emplace();
     if (application.initialize() == hw::ApplicationState::fatal) {
         halt();
     }

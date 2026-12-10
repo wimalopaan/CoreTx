@@ -20,7 +20,7 @@ inline constexpr std::size_t visible_rows = 3;
 inline constexpr int header_split = 56;
 
 template <typename Value>
-[[nodiscard]] constexpr const char *set_bounded(Value &target, const int value) noexcept {
+[[nodiscard]] constexpr const char* set_bounded(Value& target, const int value) noexcept {
     return target.try_set(value) ? nullptr : "VALUE OUT OF RANGE";
 }
 
@@ -50,7 +50,7 @@ inline constexpr std::array<std::string_view, 3> monitor_fields{"INPUT", "MIX", 
 inline constexpr std::array<std::string_view, 5> action_names{"ADD", "DUPLICATE", "DELETE",
                                                               "MOVE UP", "MOVE DOWN"};
 
-constexpr int extra_field(const Page &page, const std::uint8_t field) noexcept {
+constexpr int extra_field(const Page& page, const std::uint8_t field) noexcept {
     // 0 target, 1 switch condition.
     return (page == Page::inputs) && (field >= 7) && (field <= 8)  ? static_cast<int>(field) - 7
            : (page == Page::mixes) && (field >= 6) && (field <= 7) ? static_cast<int>(field) - 6
@@ -59,10 +59,10 @@ constexpr int extra_field(const Page &page, const std::uint8_t field) noexcept {
 
 struct ActionResult {
     std::size_t selected{};
-    const char *error{};
+    const char* error{};
 };
 
-constexpr const char *tank_error_message(const ErrorCode error) noexcept {
+constexpr const char* tank_error_message(const ErrorCode error) noexcept {
     switch (error) {
     case ErrorCode::tank_conflict:
         return tr::tank_conflict;
@@ -84,7 +84,7 @@ constexpr std::string_view tank_label(const MixRole role) noexcept {
                                            : "TANK REV";
 }
 
-constexpr int tank_value(const TankMixer &tank, const std::size_t row) noexcept {
+constexpr int tank_value(const TankMixer& tank, const std::size_t row) noexcept {
     switch (row) {
     case 0:
         return tank.enabled;
@@ -112,7 +112,7 @@ constexpr int tank_value(const TankMixer &tank, const std::size_t row) noexcept 
 }
 
 template <typename Draft>
-constexpr const TankMixer &tank_settings(const Draft &draft, const TankMixer &model,
+constexpr const TankMixer& tank_settings(const Draft& draft, const TankMixer& model,
                                          const bool editing) noexcept {
     if constexpr (firmware::features::tankmix) {
         if (editing) {
@@ -123,14 +123,14 @@ constexpr const TankMixer &tank_settings(const Draft &draft, const TankMixer &mo
 }
 
 template <typename Draft>
-constexpr void begin_tank_edit(Draft &draft, const TankMixer &model) noexcept {
+constexpr void begin_tank_edit(Draft& draft, const TankMixer& model) noexcept {
     if constexpr (firmware::features::tankmix) {
         draft = model;
     }
 }
 
 template <typename Draft>
-constexpr void set_tank_value(Draft &draft, const std::size_t row, const int value) noexcept {
+constexpr void set_tank_value(Draft& draft, const std::size_t row, const int value) noexcept {
     if constexpr (firmware::features::tankmix) {
         switch (row) {
         case 0:
@@ -168,14 +168,14 @@ constexpr void set_tank_value(Draft &draft, const std::size_t row, const int val
 }
 
 template <typename Line, std::size_t Capacity>
-constexpr ActionResult retarget(FixedVector<Line, Capacity> &lines, const std::size_t selected,
+constexpr ActionResult retarget(FixedVector<Line, Capacity>& lines, const std::size_t selected,
                                 const int destination) noexcept {
     const auto count = lines.size();
     if constexpr (firmware::features::tankmix && std::is_same_v<Line, MixLine>) {
         if (lines[selected].role != MixRole::manual) {
             return {selected, "TANK READ ONLY"};
         }
-        for (const auto &line : lines) {
+        for (const auto& line : lines) {
             if ((line.role != MixRole::manual) && (line.destination == destination)) {
                 return {selected, "TANK CHANNEL"};
             }
@@ -201,8 +201,8 @@ constexpr ActionResult retarget(FixedVector<Line, Capacity> &lines, const std::s
 }
 
 template <typename Line, std::size_t Capacity>
-constexpr ActionResult edit_lines(FixedVector<Line, Capacity> &lines, const std::size_t selected,
-                                  const LineAction &action) noexcept {
+constexpr ActionResult edit_lines(FixedVector<Line, Capacity>& lines, const std::size_t selected,
+                                  const LineAction& action) noexcept {
     const auto count = lines.size();
     if constexpr (firmware::features::tankmix && std::is_same_v<Line, MixLine>) {
         if ((count != 0) && (lines[selected].role != MixRole::manual) &&
@@ -233,7 +233,7 @@ constexpr ActionResult edit_lines(FixedVector<Line, Capacity> &lines, const std:
                     std::size_t destination{};
                     for (; destination < channel_count; ++destination) {
                         bool reserved{};
-                        for (const auto &existing : lines) {
+                        for (const auto& existing : lines) {
                             reserved = reserved || ((existing.role != MixRole::manual) &&
                                                     (existing.destination == destination));
                         }
@@ -280,11 +280,11 @@ constexpr ActionResult edit_lines(FixedVector<Line, Capacity> &lines, const std:
     return {selected + 1, nullptr};
 }
 
-constexpr std::size_t page_index(const Page &page) noexcept {
+constexpr std::size_t page_index(const Page& page) noexcept {
     return static_cast<std::size_t>(page);
 }
 
-constexpr int field_count(const Page &page) noexcept {
+constexpr int field_count(const Page& page) noexcept {
     switch (page) {
     case Page::inputs:
         return static_cast<int>(input_fields.size());
@@ -309,7 +309,7 @@ inline constexpr int source_switch_choices =
     static_cast<int>(switch_count + multiswitch_switch_count);
 inline constexpr int source_choices = static_cast<int>(analog_count) + source_switch_choices + 1;
 
-constexpr int source_choice(const Source &source, const bool allow_inputs) noexcept {
+constexpr int source_choice(const Source& source, const bool allow_inputs) noexcept {
     switch (source.kind) {
     case SourceKind::analog:
         return source.index;
@@ -344,8 +344,8 @@ constexpr Source select_source(int choice, const bool inverted) noexcept {
             inverted};
 }
 
-constexpr void indexed_label(Framebuffer &display, const int x, const int y,
-                             const std::string_view &prefix, const std::size_t index,
+constexpr void indexed_label(Framebuffer& display, const int x, const int y,
+                             const std::string_view& prefix, const std::size_t index,
                              const bool ink) noexcept {
     display.text(x, y, prefix, ink);
     const int right =
@@ -353,7 +353,7 @@ constexpr void indexed_label(Framebuffer &display, const int x, const int y,
     display.number(right, y, static_cast<std::int32_t>(index + 1), ink);
 }
 
-constexpr void activity_marker(Framebuffer &display, const int y, const bool active,
+constexpr void activity_marker(Framebuffer& display, const int y, const bool active,
                                const bool ink) noexcept {
     display.rectangle(0, y + 2, 4, 5, ink);
     if (!active) {
@@ -362,8 +362,8 @@ constexpr void activity_marker(Framebuffer &display, const int y, const bool act
 }
 
 // Switch sources need the board's names; without them they are shown as "?".
-constexpr void draw_source(Framebuffer &display, const int x, const int y, const Source &source,
-                           const bool ink, const SwitchNames *const names) noexcept {
+constexpr void draw_source(Framebuffer& display, const int x, const int y, const Source& source,
+                           const bool ink, const SwitchNames* const names) noexcept {
     switch (source.kind) {
     case SourceKind::analog:
         display.text(x, y, source.index < analog_count ? analog_names[source.index] : "?", ink);
@@ -391,9 +391,9 @@ constexpr void draw_source(Framebuffer &display, const int x, const int y, const
     }
 }
 
-constexpr void control_label(Framebuffer &display, const int y, const std::size_t index,
+constexpr void control_label(Framebuffer& display, const int y, const std::size_t index,
                              const bool ink, const std::size_t analogs,
-                             const SwitchNames *const names) noexcept {
+                             const SwitchNames* const names) noexcept {
     if (index < analogs) {
         display.text(1, y, analog_names[index], ink);
     } else if (index < (analogs + switch_count)) {
@@ -409,7 +409,7 @@ constexpr void control_label(Framebuffer &display, const int y, const std::size_
 }
 
 
-constexpr void bar(Framebuffer &display, const int y, const std::int32_t value, const int range,
+constexpr void bar(Framebuffer& display, const int y, const std::int32_t value, const int range,
                    const bool ink) noexcept {
     constexpr int center = 52;
     const int amount =
@@ -419,7 +419,7 @@ constexpr void bar(Framebuffer &display, const int y, const std::int32_t value, 
                       amount < 0 ? -amount + 1 : amount + 1, 3, ink);
 }
 
-constexpr void draw_trim(Framebuffer &display, const int y, const TrimSource &source,
+constexpr void draw_trim(Framebuffer& display, const int y, const TrimSource& source,
                          const bool ink) noexcept {
     if (source == TrimSource::automatic) {
         display.text(98, y, "AUTO", ink);
@@ -455,7 +455,7 @@ constexpr void Framebuffer::pixel(const int x, const int y, const bool ink) noex
     if ((clipped_page_ != (height / 8)) && ((y / 8) != clipped_page_)) {
         return;
     }
-    auto &byte = pixels_[static_cast<std::size_t>(x + (y / 8) * width)];
+    auto& byte = pixels_[static_cast<std::size_t>(x + (y / 8) * width)];
     const auto mask = static_cast<std::uint8_t>(1U << (y % 8));
     byte = ink ? static_cast<std::uint8_t>(byte | mask)
                : static_cast<std::uint8_t>(byte & static_cast<std::uint8_t>(~mask));
@@ -496,7 +496,7 @@ constexpr void Framebuffer::fill(const int x, const int y, const int w, const in
         const auto last = static_cast<unsigned>(std::min(bottom - page * 8, 8));
         const auto mask = static_cast<std::uint8_t>((0xFFU << first) & (0xFFU >> (8U - last)));
         for (int column{left}; column < right; ++column) {
-            auto &byte = pixels_[static_cast<std::size_t>(page * width + column)];
+            auto& byte = pixels_[static_cast<std::size_t>(page * width + column)];
             byte = mode == Fill::set     ? static_cast<std::uint8_t>(byte | mask)
                    : mode == Fill::clear ? static_cast<std::uint8_t>(byte & ~mask)
                                          : static_cast<std::uint8_t>(byte ^ mask);
@@ -504,7 +504,7 @@ constexpr void Framebuffer::fill(const int x, const int y, const int w, const in
     }
 }
 
-constexpr void Framebuffer::text(int x, const int y, const std::string_view &value,
+constexpr void Framebuffer::text(int x, const int y, const std::string_view& value,
                                  const bool ink) noexcept {
     if ((y <= -(compact_ ? 6 : 9)) || (y >= height)) {
         return;
@@ -516,7 +516,7 @@ constexpr void Framebuffer::text(int x, const int y, const std::string_view &val
     const auto page = static_cast<std::size_t>(std::max(y, 0) / 8);
     const auto shift = static_cast<unsigned>(std::max(y, 0) % 8);
     const auto clipped = static_cast<unsigned>(std::max(-y, 0));
-    const auto paint = [&](const auto &columns) constexpr noexcept {
+    const auto paint = [&](const auto& columns) constexpr noexcept {
         for (int column{0}; column < static_cast<int>(columns.size()); ++column) {
             if (((x + column) < 0) || ((x + column) >= width)) {
                 continue;
@@ -581,7 +581,7 @@ constexpr void Framebuffer::render_number(const int right, const int y, std::uin
     text(right - static_cast<int>(number.size()) * character_width(), y, number, ink);
 }
 
-constexpr std::size_t ModelEditor::row_count(const Model &model) const noexcept {
+constexpr std::size_t ModelEditor::row_count(const Model& model) const noexcept {
     switch (page_) {
     case Page::controls:
         return control_analog_count() + switch_count + trim_count;
@@ -601,18 +601,18 @@ constexpr std::size_t ModelEditor::row_count(const Model &model) const noexcept 
     return 0;
 }
 
-constexpr std::size_t ModelEditor::row(const Model &model) const noexcept {
+constexpr std::size_t ModelEditor::row(const Model& model) const noexcept {
     const auto count = row_count(model);
     return count == 0 ? 0 : std::min<std::size_t>(rows_[detail::page_index(page_)], count - 1);
 }
 
-constexpr std::size_t ModelEditor::first_row(const Model &model) const noexcept {
+constexpr std::size_t ModelEditor::first_row(const Model& model) const noexcept {
     const auto count = row_count(model);
     return std::min<std::size_t>(first_rows_[detail::page_index(page_)],
                                  count > detail::visible_rows ? count - detail::visible_rows : 0);
 }
 
-constexpr void ModelEditor::reveal_row(const Model &model) noexcept {
+constexpr void ModelEditor::reveal_row(const Model& model) noexcept {
     auto first = first_row(model);
     const auto selected = row(model);
     if (selected < first) {
@@ -623,7 +623,7 @@ constexpr void ModelEditor::reveal_row(const Model &model) noexcept {
     first_rows_[detail::page_index(page_)] = static_cast<std::uint8_t>(first);
 }
 
-constexpr int ModelEditor::value(const Model &model, const std::uint8_t field) const noexcept {
+constexpr int ModelEditor::value(const Model& model, const std::uint8_t field) const noexcept {
     const auto selected = row(model);
     if (firmware::features::tankmix && (page_ == Page::tank)) {
         return detail::tank_value(detail::tank_settings(tank_draft_, model.tank, editing_),
@@ -643,7 +643,7 @@ constexpr int ModelEditor::value(const Model &model, const std::uint8_t field) c
         }
     }
     if (page_ == Page::inputs) {
-        const auto &line = model.inputs[selected];
+        const auto& line = model.inputs[selected];
         switch (field) {
         case 0:
             return detail::source_choice(line.source, false);
@@ -663,7 +663,7 @@ constexpr int ModelEditor::value(const Model &model, const std::uint8_t field) c
             return line.curve;
         }
     } else if (page_ == Page::mixes) {
-        const auto &line = model.mixes[selected];
+        const auto& line = model.mixes[selected];
         switch (field) {
         case 0:
             return detail::source_choice(line.source, true);
@@ -681,7 +681,7 @@ constexpr int ModelEditor::value(const Model &model, const std::uint8_t field) c
             return line.curve;
         }
     } else if (page_ == Page::outputs) {
-        const auto &output = model.outputs[selected];
+        const auto& output = model.outputs[selected];
         switch (field) {
         case 0:
             return output.minimum_permille.value();
@@ -693,7 +693,7 @@ constexpr int ModelEditor::value(const Model &model, const std::uint8_t field) c
             return output.reversed;
         }
     } else if (page_ == Page::curves) {
-        const auto &curve = model.curves[curve_slot_];
+        const auto& curve = model.curves[curve_slot_];
         return field == 1      ? curve.y[selected]
                : selected == 0 ? -100
                : selected == 4 ? 100
@@ -702,7 +702,7 @@ constexpr int ModelEditor::value(const Model &model, const std::uint8_t field) c
     return 0;
 }
 
-constexpr void ModelEditor::set_value(Model &model, const int value) noexcept {
+constexpr void ModelEditor::set_value(Model& model, const int value) noexcept {
     const auto selected = row(model);
     if (managed_mix(model)) {
         notice_ = "TANK READ ONLY";
@@ -715,7 +715,7 @@ constexpr void ModelEditor::set_value(Model &model, const int value) noexcept {
     const auto field = fields_[detail::page_index(page_)];
     const int extra = detail::extra_field(page_, field);
     if (extra >= 0) {
-        auto &condition = page_ == Page::inputs ? model.inputs[selected].condition
+        auto& condition = page_ == Page::inputs ? model.inputs[selected].condition
                                                 : model.mixes[selected].condition;
         switch (extra) {
         case 0:
@@ -728,7 +728,7 @@ constexpr void ModelEditor::set_value(Model &model, const int value) noexcept {
         return;
     }
     if (page_ == Page::inputs) {
-        auto &line = model.inputs[selected];
+        auto& line = model.inputs[selected];
         switch (field) {
         case 0:
             line.source = detail::select_source(value, line.source.inverted);
@@ -756,7 +756,7 @@ constexpr void ModelEditor::set_value(Model &model, const int value) noexcept {
             break;
         }
     } else if (page_ == Page::mixes) {
-        auto &line = model.mixes[selected];
+        auto& line = model.mixes[selected];
         switch (field) {
         case 0:
             line.source = detail::select_source(value, line.source.inverted);
@@ -781,7 +781,7 @@ constexpr void ModelEditor::set_value(Model &model, const int value) noexcept {
             break;
         }
     } else if (page_ == Page::outputs) {
-        auto &output = model.outputs[selected];
+        auto& output = model.outputs[selected];
         switch (field) {
         case 0:
             notice_ = detail::set_bounded(output.minimum_permille, value);
@@ -797,7 +797,7 @@ constexpr void ModelEditor::set_value(Model &model, const int value) noexcept {
             break;
         }
     } else if (page_ == Page::curves) {
-        auto &curve = model.curves[curve_slot_];
+        auto& curve = model.curves[curve_slot_];
         if (field == 1) {
             curve.y[selected] = static_cast<std::int8_t>(value);
         } else if ((selected > 0) && (selected < 4)) {
@@ -806,7 +806,7 @@ constexpr void ModelEditor::set_value(Model &model, const int value) noexcept {
     }
 }
 
-constexpr ModelEditor::FieldRange ModelEditor::field_range(const Model &model,
+constexpr ModelEditor::FieldRange ModelEditor::field_range(const Model& model,
                                                            const bool coarse) const noexcept {
     const auto field = fields_[detail::page_index(page_)];
     int minimum{};
@@ -846,7 +846,7 @@ constexpr ModelEditor::FieldRange ModelEditor::field_range(const Model &model,
             maximum = static_cast<int>(curve_count);
         }
     } else if ((page_ == Page::outputs) && (field < 3)) {
-        const auto &output = model.outputs[row(model)];
+        const auto& output = model.outputs[row(model)];
         minimum = field == 0   ? TravelPermille::minimum
                   : field == 1 ? output.minimum_permille.value()
                                : SubtrimPermille::minimum;
@@ -865,7 +865,7 @@ constexpr ModelEditor::FieldRange ModelEditor::field_range(const Model &model,
             if ((point == 0) || (point == 4)) {
                 return {value(model), value(model), 1};
             }
-            const auto &curve = model.curves[curve_slot_];
+            const auto& curve = model.curves[curve_slot_];
             minimum = point == 1 ? -99 : curve.x[point - 2] + 1;
             maximum = point == 3 ? 99 : curve.x[point] - 1;
         }
@@ -883,8 +883,8 @@ constexpr ModelEditor::FieldRange ModelEditor::field_range(const Model &model,
     return {minimum, maximum, step};
 }
 
-constexpr bool ModelEditor::source_available(const Source &source,
-                                             const Model &model) const noexcept {
+constexpr bool ModelEditor::source_available(const Source& source,
+                                             const Model& model) const noexcept {
     const auto choices = switch_choices(model);
     return source.kind == SourceKind::analog ? (analog_sources_ & (1U << source.index)) != 0
            : source.kind == SourceKind::switch_position
@@ -897,7 +897,7 @@ constexpr bool ModelEditor::source_available(const Source &source,
 }
 
 
-constexpr void ModelEditor::change(Model &model, const int direction, const bool coarse) noexcept {
+constexpr void ModelEditor::change(Model& model, const int direction, const bool coarse) noexcept {
     const auto field = selected_field();
     if (detail::extra_field(page_, field) == 1) {
         const auto current = value(model);
@@ -944,7 +944,7 @@ constexpr void ModelEditor::change(Model &model, const int direction, const bool
     set_value(model, next);
 }
 
-constexpr detail::SwitchChoices ModelEditor::switch_choices(const Model &model) const noexcept {
+constexpr detail::SwitchChoices ModelEditor::switch_choices(const Model& model) const noexcept {
     detail::SwitchChoices choices{switch_sources_, six_position_sources_, three_position_sources_,
                                   multiswitch_sources_, 0};
     const auto virtual_switches = condition_switch_mask(analog_sources_, 0) & ~switch_sources_;
@@ -962,7 +962,7 @@ constexpr bool ModelEditor::line_page() const noexcept {
     return (page_ == Page::inputs) || (page_ == Page::mixes);
 }
 
-constexpr void ModelEditor::begin_edit(const Model &model) noexcept {
+constexpr void ModelEditor::begin_edit(const Model& model) noexcept {
     if (firmware::features::tankmix && (page_ == Page::tank) && (row(model) == 10)) {
         if (model.tank.third_curve != 0) {
             open_curve(static_cast<std::uint8_t>(model.tank.third_curve - 1));
@@ -998,7 +998,7 @@ constexpr void ModelEditor::begin_edit(const Model &model) noexcept {
     editing_ = true;
 }
 
-constexpr void ModelEditor::cancel_edit(Model &model) noexcept {
+constexpr void ModelEditor::cancel_edit(Model& model) noexcept {
     if (firmware::features::tankmix && (page_ == Page::tank)) {
         editing_ = false;
         notice_ = nullptr;
@@ -1006,16 +1006,16 @@ constexpr void ModelEditor::cancel_edit(Model &model) noexcept {
     }
     set_value(model, saved_value_);
     if (line_page()) {
-        auto &condition = page_ == Page::inputs ? model.inputs[row(model)].condition
+        auto& condition = page_ == Page::inputs ? model.inputs[row(model)].condition
                                                 : model.mixes[row(model)].condition;
         condition = saved_condition_;
     }
     editing_ = false;
 }
 
-constexpr void ModelEditor::commit_edit(Model &model) noexcept {
+constexpr void ModelEditor::commit_edit(Model& model) noexcept {
     if (firmware::features::tankmix && (page_ == Page::tank)) {
-        const auto &tank = detail::tank_settings(tank_draft_, model.tank, true);
+        const auto& tank = detail::tank_settings(tank_draft_, model.tank, true);
         const bool changed = tank != model.tank;
         const auto status = configure_tank(model, tank);
         notice_ = status ? nullptr : detail::tank_error_message(status.code);
@@ -1042,7 +1042,7 @@ constexpr void ModelEditor::commit_edit(Model &model) noexcept {
     reveal_row(model);
 }
 
-constexpr void ModelEditor::perform_action(Model &model) noexcept {
+constexpr void ModelEditor::perform_action(Model& model) noexcept {
     if (managed_mix(model) && (action_ != LineAction::add)) {
         notice_ = "TANK READ ONLY";
         return;
@@ -1072,7 +1072,7 @@ constexpr void ModelEditor::perform_action(Model &model) noexcept {
     }
 }
 
-constexpr void ModelEditor::adjust_control(Controls &controls, const int direction,
+constexpr void ModelEditor::adjust_control(Controls& controls, const int direction,
                                            const bool coarse) noexcept {
     const auto selected = static_cast<std::size_t>(rows_[0]);
     const auto analogs = control_analog_count();
@@ -1081,27 +1081,27 @@ constexpr void ModelEditor::adjust_control(Controls &controls, const int directi
         controls.analogs[selected] = static_cast<std::int16_t>(
             std::clamp(controls.analogs[selected] + direction * step, -1024, 1024));
     } else if (selected < (analogs + switch_count)) {
-        auto &position = controls.switches[selected - analogs];
+        auto& position = controls.switches[selected - analogs];
         position =
             static_cast<SwitchPosition>(std::clamp(static_cast<int>(position) + direction, -1, 1));
     } else {
-        auto &trim = controls.trims[selected - analogs - switch_count];
+        auto& trim = controls.trims[selected - analogs - switch_count];
         notice_ =
             detail::set_bounded(trim, std::clamp<int>(trim.value() + direction * (coarse ? 8 : 1),
                                                       TrimSteps::minimum, TrimSteps::maximum));
     }
 }
 
-constexpr void ModelEditor::handle(const Key &key, Model &model, Controls &controls,
+constexpr void ModelEditor::handle(const Key& key, Model& model, Controls& controls,
                                    const bool coarse) noexcept {
     handle_key(key, model, &controls, coarse);
 }
 
-constexpr void ModelEditor::handle(const Key &key, Model &model, const bool coarse) noexcept {
+constexpr void ModelEditor::handle(const Key& key, Model& model, const bool coarse) noexcept {
     handle_key(key, model, nullptr, coarse);
 }
 
-constexpr void ModelEditor::handle_key(const Key &key, Model &model, Controls *const controls,
+constexpr void ModelEditor::handle_key(const Key& key, Model& model, Controls* const controls,
                                        const bool coarse) noexcept {
     if (key == Key::none) {
         return;
@@ -1214,10 +1214,10 @@ constexpr void ModelEditor::handle_key(const Key &key, Model &model, Controls *c
 }
 
 template <typename Editor, typename State, typename... Context>
-constexpr void ModelEditor::handle_pointer(Editor &editor, const PointerEvent &event, Model &model,
-                                           State &controls, const bool coarse,
-                                           Context &...context) noexcept {
-    const auto dispatch = [&](const Key &key, const bool large = false) constexpr {
+constexpr void ModelEditor::handle_pointer(Editor& editor, const PointerEvent& event, Model& model,
+                                           State& controls, const bool coarse,
+                                           Context&... context) noexcept {
+    const auto dispatch = [&](const Key& key, const bool large = false) constexpr {
         editor.handle(key, model, controls, context..., large);
     };
     if ((event.kind == PointerKind::cancel) || (event.x < 0) || (event.y < 0) ||
@@ -1343,18 +1343,18 @@ constexpr void ModelEditor::handle_pointer(Editor &editor, const PointerEvent &e
     }
 }
 
-constexpr void ModelEditor::handle(const PointerEvent &event, Model &model, Controls &controls,
+constexpr void ModelEditor::handle(const PointerEvent& event, Model& model, Controls& controls,
                                    const bool coarse) noexcept {
     handle_pointer(*this, event, model, controls, coarse);
 }
 
-constexpr void ModelEditor::render_curve(const Model &model, Framebuffer &display, const int top,
+constexpr void ModelEditor::render_curve(const Model& model, Framebuffer& display, const int top,
                                          const int height) const noexcept {
     if (!validate(model)) {
         display.small_text(0, top, "INVALID MODEL");
         return;
     }
-    const auto &curve = model.curves[curve_slot_];
+    const auto& curve = model.curves[curve_slot_];
     const auto selected = row(model);
     const auto field = selected_field();
     const bool compact = display.character_width() == 4;
@@ -1404,9 +1404,9 @@ constexpr void ModelEditor::render_curve(const Model &model, Framebuffer &displa
     display.compact(compact);
 }
 
-constexpr void ModelEditor::render(const Model &model, const Controls &controls,
-                                   const Evaluation &evaluation,
-                                   Framebuffer &display) const noexcept {
+constexpr void ModelEditor::render(const Model& model, const Controls& controls,
+                                   const Evaluation& evaluation,
+                                   Framebuffer& display) const noexcept {
     display.clear();
     display.rectangle(0, 0, 128, detail::header_height);
     const auto index = detail::page_index(page_);
@@ -1508,7 +1508,7 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
             display.rectangle(0, y - 1, 128, detail::row_height);
         }
         if (firmware::features::tankmix && (page_ == Page::tank)) {
-            const auto &tank =
+            const auto& tank =
                 detail::tank_settings(tank_draft_, model.tank, editing_ && (line == selected));
             const int current = detail::tank_value(tank, line);
             display.text(1, y, detail::tank_fields[line], ink);
@@ -1544,7 +1544,7 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
             detail::bar(display, y, current, range, ink);
             display.number(126, y, line < analogs ? detail::to_percent(current) : current, ink);
         } else if (page_ == Page::monitor) {
-            const auto &frame = evaluation.frame;
+            const auto& frame = evaluation.frame;
             const auto current = field == 0   ? frame.inputs[line]
                                  : field == 1 ? frame.mixes[line].raw() / MixValue::scale
                                               : frame.channels[line];
@@ -1558,7 +1558,7 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
             detail::activity_marker(display, y, active, ink);
             if (firmware::features::tankmix && !input &&
                 (model.mixes[line].role != MixRole::manual)) {
-                const auto &mix = model.mixes[line];
+                const auto& mix = model.mixes[line];
                 detail::indexed_label(display, 6, y, "CH", mix.destination, ink);
                 display.small_text(31, y + 2, detail::tank_label(mix.role), ink);
                 display.text(104, y, active ? "ON" : "OFF", ink);
@@ -1590,7 +1590,7 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
             } else if (field == 0) {
                 detail::draw_source(display, 98, y, source, ink, switch_names_);
             } else if (input) {
-                const auto &item = model.inputs[line];
+                const auto& item = model.inputs[line];
                 switch (field) {
                 case 1:
                     display.number(126, y, item.weight_percent.value(), ink);
@@ -1623,7 +1623,7 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
                     break;
                 }
             } else {
-                const auto &item = model.mixes[line];
+                const auto& item = model.mixes[line];
                 switch (field) {
                 case 1:
                     display.number(126, y, item.weight_percent.value(), ink);
@@ -1655,7 +1655,7 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
             }
         } else {
             detail::indexed_label(display, 1, y, "CH", line, ink);
-            const auto &output = model.outputs[line];
+            const auto& output = model.outputs[line];
             if (field == 3) {
                 display.text(104, y, output.reversed ? "YES" : "NO", ink);
             } else {

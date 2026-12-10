@@ -49,7 +49,7 @@ using ChannelsFrame = std::array<std::uint8_t, CRSF_RC_CHANNELS_PAYLOAD_SIZE + C
     return crc;
 }
 
-[[nodiscard]] constexpr ChannelsFrame encode(const Channels &channels) noexcept {
+[[nodiscard]] constexpr ChannelsFrame encode(const Channels& channels) noexcept {
     ChannelsFrame frame{CRSF_ADDRESS_CRSF_TRANSMITTER,
                         CRSF_RC_CHANNELS_PAYLOAD_SIZE + CRSF_FRAME_TYPE_CRC_SIZE,
                         CRSF_FRAMETYPE_RC_CHANNELS_PACKED};
@@ -102,7 +102,7 @@ class Telemetry {
 
     template <typename Receiver>
     constexpr void push(const std::uint8_t byte, const TimestampUs now,
-                        Receiver &receiver) noexcept {
+                        Receiver& receiver) noexcept {
         service(now, receiver);
         bytes_[(head_ + size_) % bytes_.size()] = byte;
         ++size_;
@@ -113,7 +113,7 @@ class Telemetry {
     constexpr void service(TimestampUs now) noexcept;
 
     template <typename Receiver>
-    constexpr void service(const TimestampUs now, Receiver &receiver) noexcept {
+    constexpr void service(const TimestampUs now, Receiver& receiver) noexcept {
         if ((size_ != 0) && ((now - last_byte_) >= partial_timeout_us)) {
             // Buffered suffixes may contain a good frame behind a truncated prefix.
             parse(last_byte_, true, receiver);
@@ -137,8 +137,8 @@ class Telemetry {
         battery_.valid = false;
     }
 
-    [[nodiscard]] constexpr const LinkStatistics &link() const noexcept { return link_; }
-    [[nodiscard]] constexpr const BatteryVoltage &battery() const noexcept { return battery_; }
+    [[nodiscard]] constexpr const LinkStatistics& link() const noexcept { return link_; }
+    [[nodiscard]] constexpr const BatteryVoltage& battery() const noexcept { return battery_; }
     [[nodiscard]] constexpr bool battery_fresh(const TimestampUs now) const noexcept {
         return battery_.valid && ((now - battery_.updated_at) < stale_us);
     }
@@ -164,7 +164,7 @@ class Telemetry {
     }
 
     template <typename Receiver>
-    constexpr void parse(const TimestampUs now, const bool expired, Receiver &receiver) noexcept {
+    constexpr void parse(const TimestampUs now, const bool expired, Receiver& receiver) noexcept {
         while (size_ != 0) {
             const auto address = at(0);
             if (((address != CRSF_ADDRESS_BROADCAST) ||

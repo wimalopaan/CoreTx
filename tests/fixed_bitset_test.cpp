@@ -8,7 +8,7 @@ namespace {
 
 template <std::size_t Count> constexpr bool mutation_and_isolation() {
     coretx::FixedBitset<Count> flags{};
-    const auto &read_only = flags;
+    const auto& read_only = flags;
     for (std::size_t i{0}; i < Count; ++i) {
         if (flags[i]) {
             return false;
@@ -52,7 +52,7 @@ static_assert(mutation_and_isolation<32>());
 
 } // namespace
 
-int main(int argc, char **) {
+int main(int argc, char**) {
     coretx::FixedBitset<32> flags{};
     // Keep the top-bit shift dynamic for sanitizer checks.
     const auto index = static_cast<std::size_t>(argc == 1 ? 31 : 0);

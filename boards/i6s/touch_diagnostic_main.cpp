@@ -23,7 +23,7 @@ using Watchdog = Board::Watchdog;
     }
 }
 
-constexpr const char *key_name(const fw::Key key) noexcept {
+constexpr const char* key_name(const fw::Key key) noexcept {
     switch (key) {
     case fw::Key::none:
         return "--";
@@ -87,7 +87,7 @@ struct Stroke {
     Lift lift{};
     bool active{};
 
-    void observe(const coretx::TimestampUs now, const fw::i6s::TouchSample &sample,
+    void observe(const coretx::TimestampUs now, const fw::i6s::TouchSample& sample,
                  const std::uint8_t gesture_byte) noexcept {
         if (gesture_byte != 0) {
             gesture = gesture_byte;
@@ -124,7 +124,7 @@ struct Stroke {
     }
 
   private:
-    void travel(const fw::i6s::TouchSample &sample) noexcept {
+    void travel(const fw::i6s::TouchSample& sample) noexcept {
         dx = static_cast<std::int8_t>(int{sample.x} - start_x);
         dy = static_cast<std::int8_t>(int{sample.y} - start_y);
     }
@@ -137,8 +137,8 @@ void hex_byte(const int x, const int y, const std::uint8_t value) noexcept {
 }
 
 void render(const coretx::TimestampUs now, const fw::Key key, const std::uint32_t actions,
-            const Registers &registers, const Stroke &stroke) noexcept {
-    auto &framebuffer = Display::framebuffer();
+            const Registers& registers, const Stroke& stroke) noexcept {
+    auto& framebuffer = Display::framebuffer();
     framebuffer.clear();
     framebuffer.compact();
     framebuffer.text(0, 0, "TOUCH DIAG RF OFF");
@@ -236,7 +236,7 @@ extern "C" [[noreturn]] int main() noexcept {
         display_ready = display_ready || !Display::busy();
         const bool healthy =
             display_ready && Touch::ready() && (Touch::error() == fw::i6s::TouchError::none);
-        const auto *sample = (event == fw::i6s::TouchEvent::sample) || (healthy != ready)
+        const auto* sample = (event == fw::i6s::TouchEvent::sample) || (healthy != ready)
                                  ? &Touch::sample()
                                  : nullptr;
         ready = healthy;

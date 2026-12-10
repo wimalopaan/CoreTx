@@ -28,7 +28,7 @@ template <typename Memory, typename Probe> struct StorageSet {
     }
 
     // Probe the memory, then load calibration and input setup (in that priority).
-    constexpr void service_inputs(const TimestampUs now, Diagnostics &diagnostics) noexcept {
+    constexpr void service_inputs(const TimestampUs now, Diagnostics& diagnostics) noexcept {
         Probe::service(now);
         const bool model_memory = models.owns_memory();
         if (!model_memory && !input.owns_memory()) {
@@ -38,8 +38,8 @@ template <typename Memory, typename Probe> struct StorageSet {
             input.service(now, Probe::result());
         }
     }
-    constexpr void service_models(const TimestampUs now, const Model &active,
-                                  const RadioSettings &settings) noexcept {
+    constexpr void service_models(const TimestampUs now, const Model& active,
+                                  const RadioSettings& settings) noexcept {
         if (!calibration.busy() && !input.owns_memory()) {
             models.service(now, Probe::result(), active, settings);
         }
@@ -48,7 +48,7 @@ template <typename Memory, typename Probe> struct StorageSet {
     [[nodiscard]] constexpr bool shutdown_ready() const noexcept {
         return !calibration.busy() && !input.busy() && !Memory::busy() && !models.busy();
     }
-    [[nodiscard]] constexpr const char *shutdown_error() const noexcept {
+    [[nodiscard]] constexpr const char* shutdown_error() const noexcept {
         if (Memory::error() != I2cError::none) {
             return error_message(Memory::error());
         }

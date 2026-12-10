@@ -11,9 +11,9 @@ constexpr ControlSetup::ControlSetup() noexcept {
     }
 }
 
-constexpr PreparationStatus validate(const ControlSetup &setup) noexcept {
+constexpr PreparationStatus validate(const ControlSetup& setup) noexcept {
     for (std::size_t i{0}; i < calibration_count; ++i) {
-        const auto &calibration = setup.calibration[i];
+        const auto& calibration = setup.calibration[i];
         if ((calibration.minimum >= calibration.center) ||
             (calibration.center >= calibration.maximum)) {
             return {PreparationError::calibration, i};
@@ -27,8 +27,8 @@ constexpr PreparationStatus validate(const ControlSetup &setup) noexcept {
     return {};
 }
 
-constexpr PreparedControls prepare_controls(const ControlSetup &setup,
-                                            const RawControls &raw) noexcept {
+constexpr PreparedControls prepare_controls(const ControlSetup& setup,
+                                            const RawControls& raw) noexcept {
     if (const auto status = validate(setup); !status) {
         return {status, {}};
     }
@@ -43,8 +43,8 @@ constexpr PreparedControls prepare_controls(const ControlSetup &setup,
     result.controls.switches = raw.switches;
     result.controls.trims = raw.trims;
     for (std::size_t i{0}; i < calibration_count; ++i) {
-        const auto &mapping = setup.mapping[i];
-        const auto &calibration = setup.calibration[mapping.physical_index];
+        const auto& mapping = setup.mapping[i];
+        const auto& calibration = setup.calibration[mapping.physical_index];
         const auto sample = std::clamp<std::int32_t>(raw.analogs[mapping.physical_index],
                                                      calibration.minimum, calibration.maximum);
         const std::int32_t center = calibration.center;
@@ -59,7 +59,7 @@ constexpr PreparedControls prepare_controls(const ControlSetup &setup,
     return result;
 }
 
-constexpr const char *preparation_error_message(const PreparationError &code) noexcept {
+constexpr const char* preparation_error_message(const PreparationError& code) noexcept {
     switch (code) {
     case PreparationError::none:
         return "no error";

@@ -19,7 +19,7 @@ struct MultiSwitchState {
     bool select{};
 
     // Key selection of a tile without touch: ok enters selection, up/down move, ok toggles.
-    constexpr bool handle(const Key key, const bool operable, const char *&message,
+    constexpr bool handle(const Key key, const bool operable, const char*& message,
                           const std::size_t count = coretx::multiswitch::switch_count) noexcept {
         if (select) {
             if ((key == Key::cancel) || (key == Key::cancel_long)) {
@@ -68,7 +68,7 @@ template <typename Module, bool MultiSwitch> struct CrsfUi {
         forget_dashboard();
     }
     // Message explaining why the module cannot be configured, or nullptr.
-    [[nodiscard]] static constexpr const char *unavailable(const bool external) noexcept {
+    [[nodiscard]] static constexpr const char* unavailable(const bool external) noexcept {
         if (!external) {
             return coretx::ui::tr::crsf_select_external;
         }
@@ -103,8 +103,8 @@ template <typename Module, bool MultiSwitch> struct CrsfUi {
     }
     // Key navigation on the dashboard page; returns false if the key is not consumed.
     constexpr bool handle_dashboard(const Key key, const TimestampUs now, const bool external,
-                                    const char *&message) noexcept {
-        auto &client = Module::config();
+                                    const char*& message) noexcept {
+        auto& client = Module::config();
         if (dashboard_interacting) {
             if ((key == Key::cancel_long) &&
                 (client.command() == coretx::crsf::config::Command::idle)) {

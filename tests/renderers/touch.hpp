@@ -7,7 +7,7 @@
 
 namespace coretx::firmware::i6s {
 
-[[nodiscard]] constexpr const char *key_name(const Key key) noexcept {
+[[nodiscard]] constexpr const char* key_name(const Key key) noexcept {
     namespace tr = coretx::ui::tr;
     switch (key) {
     case Key::none:
@@ -27,7 +27,7 @@ namespace coretx::firmware::i6s {
     return tr::unknown;
 }
 
-constexpr void render_touch(coretx::ui::Framebuffer &display, const TouchSample &sample,
+constexpr void render_touch(coretx::ui::Framebuffer& display, const TouchSample& sample,
                             const bool ready, const bool received, const TouchError error,
                             const Key last_key, const std::uint32_t actions,
                             const std::uint32_t watchdog_resets = 0) noexcept {

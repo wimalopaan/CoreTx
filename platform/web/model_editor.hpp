@@ -13,7 +13,7 @@
 namespace coretx::web {
 
 namespace editor_detail {
-inline void quote(std::string &out, const std::string_view text) {
+inline void quote(std::string& out, const std::string_view text) {
     constexpr char hex[] = "0123456789abcdef";
     out += '"';
     for (const char raw : text) {
@@ -32,7 +32,7 @@ inline void quote(std::string &out, const std::string_view text) {
     out += '"';
 }
 
-inline const char *validation_message(const Status &status) {
+inline const char* validation_message(const Status& status) {
     switch (status.code) {
     case ErrorCode::none:
         return "";
@@ -80,7 +80,7 @@ inline const char *validation_message(const Status &status) {
     }
 }
 
-inline int error_section(const Status &status) {
+inline int error_section(const Status& status) {
     if (status.code == ErrorCode::logical_cycle || status.code == ErrorCode::logical_settings) {
         return 3;
     }
@@ -89,8 +89,8 @@ inline int error_section(const Status &status) {
            : status.stage == Stage::outputs ? 2
                                             : -1;
 }
-inline ui::detail::SwitchChoices model_switch_choices(const firmware::Diagnostics &diagnostics,
-                                                      const Model &model) {
+inline ui::detail::SwitchChoices model_switch_choices(const firmware::Diagnostics& diagnostics,
+                                                      const Model& model) {
     auto choices = firmware::menu_detail::switch_choices(
         diagnostics, firmware::features::multiswitch ? multiswitch::available(model) : 0);
     if constexpr (firmware::board::trim_buttons) {
@@ -117,7 +117,7 @@ class ModelEditor {
         advance_token();
     }
 
-    template <typename App> int begin(const App &app) {
+    template <typename App> int begin(const App& app) {
         error_.clear();
         if (active_) {
             return fail(translate("Es ist bereits ein Modell-Entwurf offen.",
@@ -137,7 +137,7 @@ class ModelEditor {
     }
 
     template <typename App>
-    int confirm_review(App &app, const std::uint32_t token, const std::uint32_t stamp) {
+    int confirm_review(App& app, const std::uint32_t token, const std::uint32_t stamp) {
         error_.clear();
         common(app);
         if (active_ || token != token_ || stamp != stamp_) {
@@ -163,7 +163,7 @@ class ModelEditor {
     }
 
     template <typename App>
-    int set(const App &app, const std::uint32_t token, const int section, const int row,
+    int set(const App& app, const std::uint32_t token, const int section, const int row,
             const int column, const double value) {
         error_.clear();
         if (!editable(app, token)) {
@@ -206,7 +206,7 @@ class ModelEditor {
     }
 
     template <typename App>
-    int action(const App &app, const std::uint32_t token, const int section, const int row,
+    int action(const App& app, const std::uint32_t token, const int section, const int row,
                const int action) {
         error_.clear();
         if (!editable(app, token)) {
@@ -235,7 +235,7 @@ class ModelEditor {
         return 0;
     }
 
-    template <typename App> int apply(App &app, const std::uint32_t token) {
+    template <typename App> int apply(App& app, const std::uint32_t token) {
         error_.clear();
         if (!editable(app, token)) {
             return -1;
@@ -261,12 +261,12 @@ class ModelEditor {
     }
 
     template <typename App>
-    int export_template(const App &app, const std::span<std::int32_t> values) {
+    int export_template(const App& app, const std::span<std::int32_t> values) {
         error_.clear();
         if (!app.models().loaded()) {
             return fail(translate("Modell ist noch nicht geladen.", "Model has not loaded yet."));
         }
-        const auto &model = active_ ? draft_ : app.models().data().model;
+        const auto& model = active_ ? draft_ : app.models().data().model;
         if (const auto status = validate(model); !status) {
             return fail(editor_detail::validation_message(status));
         }
@@ -277,7 +277,7 @@ class ModelEditor {
     }
 
     template <typename App>
-    int load_template(const App &app, const std::uint32_t token, const std::uint32_t stamp,
+    int load_template(const App& app, const std::uint32_t token, const std::uint32_t stamp,
                       const std::span<std::int32_t> values) {
         error_.clear();
         common(app);
@@ -353,7 +353,7 @@ class ModelEditor {
         return 0;
     }
 
-    template <typename App> void service(const App &app) {
+    template <typename App> void service(const App& app) {
         if (!active_) {
             return;
         }
@@ -392,9 +392,9 @@ class ModelEditor {
         }
     }
 
-    template <typename App> const char *state(const App &app) {
+    template <typename App> const char* state(const App& app) {
         common(app);
-        const auto &evaluation = active_ ? preview_ : app.diagnostics().evaluation();
+        const auto& evaluation = active_ ? preview_ : app.diagnostics().evaluation();
         const bool valid =
             static_cast<bool>(evaluation) && app.diagnostics().output_valid() && !conflict(app);
         json_ += ",\"valid\":" + std::to_string(valid) + ",\"channels\":[";
@@ -405,7 +405,7 @@ class ModelEditor {
             json_ += std::to_string(ui::detail::to_percent(evaluation.frame.channels[i]));
         }
         json_ += "],\"inputsActive\":[";
-        const auto &model = active_ ? draft_ : app.models().data().model;
+        const auto& model = active_ ? draft_ : app.models().data().model;
         for (std::size_t i{0}; i < model.inputs.size(); ++i) {
             if (i) {
                 json_ += ',';
@@ -424,9 +424,9 @@ class ModelEditor {
         return json_.c_str();
     }
 
-    template <typename App> const char *snapshot(const App &app) {
+    template <typename App> const char* snapshot(const App& app) {
         common(app);
-        const auto &model = active_ ? draft_ : app.models().data().model;
+        const auto& model = active_ ? draft_ : app.models().data().model;
         json_ += ",\"sections\":[";
         for (int section{0}; section < 4; ++section) {
             if (section) {
@@ -463,13 +463,13 @@ class ModelEditor {
         return json_.c_str();
     }
 
-    [[nodiscard]] const char *error() const { return error_.c_str(); }
+    [[nodiscard]] const char* error() const { return error_.c_str(); }
 
   private:
     using Record = firmware::models::Record;
 
-    static std::string template_availability(const firmware::Diagnostics &diagnostics,
-                                             const Model &model) {
+    static std::string template_availability(const firmware::Diagnostics& diagnostics,
+                                             const Model& model) {
         const auto choices = editor_detail::model_switch_choices(diagnostics, model);
         if constexpr (!firmware::board::trim_buttons) {
             if (model.trim_switches != 0) {
@@ -488,7 +488,7 @@ class ModelEditor {
             }
             return ui::detail::condition_available(condition, choices);
         };
-        const auto source_available = [&](const Source &stored) {
+        const auto source_available = [&](const Source& stored) {
             const auto source =
                 resolve_source(stored, diagnostics.analog_mask(), diagnostics.switch_mask());
             if (source.kind == SourceKind::analog) {
@@ -504,7 +504,7 @@ class ModelEditor {
             }
             return true;
         };
-        const auto lines_available = [&](const auto &lines, const std::string_view name) {
+        const auto lines_available = [&](const auto& lines, const std::string_view name) {
             for (std::size_t i{0}; i < lines.size(); ++i) {
                 if (!source_available(lines[i].source) || !condition_available(lines[i].condition)) {
                     return std::string{name} + translate(", Zeile ", ", row ") +
@@ -524,7 +524,7 @@ class ModelEditor {
             return error;
         }
         for (std::size_t i{0}; i < logical_switch_count; ++i) {
-            const auto &line = model.logical_switches[i];
+            const auto& line = model.logical_switches[i];
             if (line.function == LogicalFunction::disabled) {
                 continue;
             }
@@ -569,13 +569,13 @@ class ModelEditor {
         return {};
     }
 
-    static std::size_t count(const Model &model, const int section) {
+    static std::size_t count(const Model& model, const int section) {
         return section == 0   ? model.inputs.size()
                : section == 1 ? model.mixes.size()
                : section == 2 ? channel_count
                               : logical_switch_count;
     }
-    static bool valid_cell(const Model &model, const int section, const int row, const int column) {
+    static bool valid_cell(const Model& model, const int section, const int row, const int column) {
         return section >= 0 && section < 4 && row >= 0 &&
                static_cast<std::size_t>(row) < count(model, section) && column >= 0 &&
                column < (section == 0   ? 10
@@ -583,21 +583,21 @@ class ModelEditor {
                          : section == 2 ? 4
                                         : 5);
     }
-    static bool managed(const Model &model, const int section, const int row) {
+    static bool managed(const Model& model, const int section, const int row) {
         return section == 1 && row >= 0 && static_cast<std::size_t>(row) < model.mixes.size() &&
                model.mixes[static_cast<std::size_t>(row)].role != MixRole::manual;
     }
-    template <typename App> static bool capture(const App &app, Record &record) {
+    template <typename App> static bool capture(const App& app, Record& record) {
         return app.models().loaded() &&
                firmware::models::encode(app.models().data(), app.models().active(), true, 0,
                                         record);
     }
-    template <typename App> bool conflict(const App &app) const {
+    template <typename App> bool conflict(const App& app) const {
         Record current{};
         return active_ && (!capture(app, current) || current != baseline_ ||
                            app.diagnostics().input_setup() != input_setup_);
     }
-    template <typename App> bool editable(const App &app, const std::uint32_t token) {
+    template <typename App> bool editable(const App& app, const std::uint32_t token) {
         if (!active_ || token != token_) {
             fail(translate("Der Modell-Entwurf oder seine Zeilen wurden gewechselt.",
                            "The model draft or its lines changed."));
@@ -630,12 +630,12 @@ class ModelEditor {
         pages_ = {};
         preview_ = {{ErrorCode::control_value, Stage::controls, 0}, {}};
     }
-    int fail(const char *error) {
+    int fail(const char* error) {
         error_ = localize_error(error);
         return -1;
     }
 
-    static ui::ModelEditor interface(const firmware::Diagnostics &diagnostics, const Model &model,
+    static ui::ModelEditor interface(const firmware::Diagnostics& diagnostics, const Model& model,
                                      const int section, const int row, const int column) {
         ui::ModelEditor editor{};
         editor.open(section == 0   ? ui::Page::inputs
@@ -649,14 +649,14 @@ class ModelEditor {
                                   static_cast<std::uint8_t>(column));
         return editor;
     }
-    static ui::ValueInput metadata(const firmware::Diagnostics &diagnostics, const Model &model,
+    static ui::ValueInput metadata(const firmware::Diagnostics& diagnostics, const Model& model,
                                    const int section, const int row, const int column) {
         if (section != 3) {
             auto editor = interface(diagnostics, model, section, row, column);
             auto field = editor.value_input(model, true);
             if (field.kind == ui::InputKind::choice &&
                 std::none_of(field.options.begin(), field.options.end(),
-                             [&](const auto &option) { return option.value == field.value; })) {
+                             [&](const auto& option) { return option.value == field.value; })) {
                 std::string label = translate("Gespeichert (inaktiv): ", "Stored (inactive): ") +
                                     std::to_string(field.value);
                 if (column == 0) {
@@ -669,7 +669,7 @@ class ModelEditor {
             }
             return field;
         }
-        const auto &line = model.logical_switches[static_cast<std::size_t>(row)];
+        const auto& line = model.logical_switches[static_cast<std::size_t>(row)];
         ui::ValueInput field{};
         field.id = 1;
         field.kind = ui::InputKind::choice;
@@ -712,14 +712,14 @@ class ModelEditor {
         }
         if (field.kind == ui::InputKind::choice &&
             std::none_of(field.options.begin(), field.options.end(),
-                         [&](const auto &option) { return option.value == field.value; })) {
+                         [&](const auto& option) { return option.value == field.value; })) {
             field.options.push_back(
                 {field.value, translate("Gespeichert (inaktiv)", "Stored (inactive)")});
         }
         return field;
     }
-    static void set_logical(Model &model, const int row, const int column, const int value) {
-        auto &line = model.logical_switches[static_cast<std::size_t>(row)];
+    static void set_logical(Model& model, const int row, const int column, const int value) {
+        auto& line = model.logical_switches[static_cast<std::size_t>(row)];
         if (column == 0) {
             line.function = static_cast<LogicalFunction>(value);
             line.a = line.b = 0;
@@ -728,9 +728,9 @@ class ModelEditor {
         } else if (column == 1 || column == 2) {
             const bool boolean = coretx::detail::boolean_function(line.function);
             const auto condition = ui::detail::select_condition(value);
-            auto &index = column == 1 ? line.a : line.b;
-            auto &position = column == 1 ? line.position_a : line.position_b;
-            auto &inverted = column == 1 ? line.inverted_a : line.inverted_b;
+            auto& index = column == 1 ? line.a : line.b;
+            auto& position = column == 1 ? line.position_a : line.position_b;
+            auto& inverted = column == 1 ? line.inverted_a : line.inverted_b;
             index = boolean ? condition.index()
                             : static_cast<std::uint8_t>((value < 0 ? -value : value) - 1);
             position = boolean ? condition.position() : SwitchPosition::up;
@@ -741,7 +741,7 @@ class ModelEditor {
             line.inverted = value != 0;
         }
     }
-    void append_field(const ui::ValueInput &field) {
+    void append_field(const ui::ValueInput& field) {
         json_ += "{\"kind\":" + std::to_string(static_cast<int>(field.kind)) +
                  ",\"value\":" + std::to_string(field.value) +
                  ",\"minimum\":" + std::to_string(field.minimum) +
@@ -759,7 +759,7 @@ class ModelEditor {
         }
         json_ += "]}";
     }
-    template <typename App> void common(const App &app) {
+    template <typename App> void common(const App& app) {
         Record current{};
         const bool loaded = capture(app, current);
         if (current != observed_ || app.diagnostics().input_setup() != observed_inputs_) {
@@ -788,7 +788,7 @@ class ModelEditor {
                 ",\"loaded\":" + std::to_string(loaded) +
                 ",\"slot\":" + std::to_string(app.models().active() + 1) +
                 ",\"output\":" + std::to_string(static_cast<int>(app.output())) + ",\"name\":";
-        const auto &name = app.models().data().name;
+        const auto& name = app.models().data().name;
         editor_detail::quote(json_, std::string_view{name.data(), name.size() - 1});
         json_ += ",\"validation\":{\"section\":" +
                  std::to_string(status ? -1 : editor_detail::error_section(status)) +

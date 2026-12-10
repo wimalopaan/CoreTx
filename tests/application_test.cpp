@@ -102,14 +102,14 @@ struct Context {
 
 template <typename Test> struct Display {
     inline static coretx::ui::Framebuffer frame{};
-    static coretx::ui::Framebuffer &framebuffer() { return frame; }
+    static coretx::ui::Framebuffer& framebuffer() { return frame; }
     static LcdError initialize() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         ++c.display_initializations;
         return c.lcd_init_error;
     }
     static LcdError service() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.display_bytes = frame.bytes();
         ++c.display_calls;
         if (c.finish_frame) {
@@ -121,11 +121,11 @@ template <typename Test> struct Display {
         return c.lcd_error;
     }
     static bool busy() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         return c.busy;
     }
     static void begin_frame() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         ++c.draws;
         c.busy = true;
     }
@@ -134,16 +134,16 @@ template <typename Test> struct Display {
 template <typename Test> struct InputHardware {
     static void initialize() {}
     static void configure(std::uint8_t enabled) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.extra_digital = enabled;
     }
     static std::uint8_t read() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         return c.digital_pressed;
     }
     static void service(coretx::TimestampUs, bool click,
                         fw::ClickTone tone = fw::ClickTone::control) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         if (click) {
             if (tone == fw::ClickTone::multiswitch) {
                 ++c.multiswitch_clicks;
@@ -164,11 +164,11 @@ template <typename Test> struct Platform {
     using Inputs = InputHardware<Test>;
     struct Radio {
         static void initialize(coretx::TimestampUs) {
-            auto &c = Test::context;
+            auto& c = Test::context;
             ++c.radio_initializations;
         }
         static void service(coretx::TimestampUs) {
-            auto &c = Test::context;
+            auto& c = Test::context;
             ++c.radio_calls;
         }
         static coretx::firmware::A7105Info info() {
@@ -194,14 +194,14 @@ template <typename Test> struct Platform {
             session_.set_channel_mode(mode);
         }
         constexpr void deactivate() {
-            auto &c = Test::context;
+            auto& c = Test::context;
             active_ = false;
             c.internal_active = false;
             session_.cancel_bind();
         }
-        constexpr void service(coretx::TimestampUs now, const coretx::afhds2a::Channels &channels,
+        constexpr void service(coretx::TimestampUs now, const coretx::afhds2a::Channels& channels,
                                bool valid, coretx::TimestampUs sampled_at) {
-            auto &c = Test::context;
+            auto& c = Test::context;
             c.radio_channels = channels;
             c.radio_valid = valid;
             c.radio_sampled_at = sampled_at;
@@ -228,7 +228,7 @@ template <typename Test> struct Platform {
         }
         constexpr bool ready() const { return true; }
         constexpr coretx::firmware::Afhds2aError error() const { return {}; }
-        constexpr const coretx::afhds2a::Session &session() const { return session_; }
+        constexpr const coretx::afhds2a::Session& session() const { return session_; }
         constexpr coretx::afhds2a::ReceiverTelemetry telemetry() const {
             return session_.telemetry();
         }
@@ -245,58 +245,58 @@ template <typename Test> struct Platform {
     };
     static coretx::afhds2a::TxId transmitter_id() { return {0x12345678}; }
     static HardwareError initialize() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         return c.hardware_error;
     }
     static coretx::TimestampUs now_us() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         return coretx::TimestampUs{c.now};
     }
     static bool stack_intact() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         return c.stack_ok;
     }
     static void power_off() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.powered = c.internal_active = false;
     }
 };
 
 template <typename Test> struct Touch {
     static void initialize() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         ++c.touch_initializations;
     }
     static s::TouchEvent service(coretx::TimestampUs) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         ++c.touch_calls;
         return c.touch_event;
     }
     static bool ready() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         return c.touch_ready;
     }
     static s::TouchError error() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         return c.touch_error;
     }
-    static const s::TouchSample &sample() {
-        auto &c = Test::context;
+    static const s::TouchSample& sample() {
+        auto& c = Test::context;
         return c.touch_sample;
     }
 };
 
 template <typename Test> struct Adc {
     static fw::AdcError initialize() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         return c.adc_error;
     }
     static fw::AdcError error() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         return c.adc_error;
     }
     static fw::ScanEvent service(coretx::TimestampUs now) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         ++c.adc_calls;
         if (c.adc_enabling) {
             const auto elapsed = now - coretx::TimestampUs{c.adc_started_at};
@@ -311,12 +311,12 @@ template <typename Test> struct Adc {
         }
         return c.adc_event;
     }
-    static const auto &samples() {
-        auto &c = Test::context;
+    static const auto& samples() {
+        auto& c = Test::context;
         return c.samples;
     }
     static fw::AdcError set_extended(bool enabled) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.extra_analog = enabled;
         if (c.adc_reconfigure_delay != 0) {
             c.now += c.adc_reconfigure_delay;
@@ -330,7 +330,7 @@ template <typename Test> struct Adc {
 template <typename Test> struct Keys {
     static void initialize() {}
     static Key service(coretx::TimestampUs) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         ++c.key_calls;
         return c.key;
     }
@@ -341,21 +341,21 @@ template <typename Test> struct Keys {
 template <typename Test> struct Probe {
     static void initialize() {}
     static void service(coretx::TimestampUs) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         ++c.probe_calls;
     }
     static fw::StorageProbeState state() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         return c.probe_state;
     }
     static fw::I2cError error() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         return c.probe_state == fw::StorageProbeState::failed ? fw::I2cError::bus
                                                               : fw::I2cError::none;
     }
     static std::uint8_t acknowledged() { return 0; }
     static fw::StorageProbeResult result() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         return {state(), error(),
                 static_cast<std::uint8_t>(c.probe_state == fw::StorageProbeState::found ? 1 : 0)};
     }
@@ -369,7 +369,7 @@ template <typename Test> struct Memory {
         }
     }
     static void service(coretx::TimestampUs) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         if (c.memory_remaining != 0) {
             --c.memory_remaining;
         }
@@ -377,7 +377,7 @@ template <typename Test> struct Memory {
     static bool busy() { return Test::context.memory_remaining != 0; }
     static fw::I2cError error() { return Test::context.memory_error; }
     static bool read(std::uint16_t address, std::span<std::uint8_t> bytes) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.memory_error = fw::I2cError::none;
         c.memory_remaining = c.memory_delay;
         if ((address + bytes.size()) > c.eeprom.size()) {
@@ -387,7 +387,7 @@ template <typename Test> struct Memory {
         return true;
     }
     static bool write(std::uint16_t address, std::span<const std::uint8_t> bytes) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.memory_remaining = c.memory_delay;
         c.memory_error = c.memory_fail_writes ? fw::I2cError::timeout : fw::I2cError::none;
         if (c.memory_fail_writes) {
@@ -406,32 +406,32 @@ template <typename Test> struct ExternalRFModule {
         Test::context.module_power_inverted = inverted;
     }
     static void power_off() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.powered = false;
     }
     static void initialize(coretx::TimestampUs) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         if (c.internal_active) {
             std::abort();
         }
         c.powered = true;
     }
     static void next_baud(coretx::TimestampUs) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         ++c.baud_changes;
     }
     static bool set_baud(const std::size_t index, coretx::TimestampUs) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         if (index >= coretx::firmware::crsf_baudrates.size()) {
             return false;
         }
         c.baud_index = index;
         return true;
     }
-    static CrsfError service(coretx::TimestampUs now, const coretx::crsf::Channels &channels,
+    static CrsfError service(coretx::TimestampUs now, const coretx::crsf::Channels& channels,
                              bool valid, coretx::TimestampUs sampled_at,
-                             coretx::multiswitch::Pages *const pages = nullptr) {
-        auto &c = Test::context;
+                             coretx::multiswitch::Pages* const pages = nullptr) {
+        auto& c = Test::context;
         ++c.tx_calls;
         c.tx_valid = valid;
         c.tx_channels = channels;
@@ -444,11 +444,11 @@ template <typename Test> struct ExternalRFModule {
         }
         return CrsfError::none;
     }
-    static const coretx::crsf::Telemetry &telemetry() {
-        auto &c = Test::context;
+    static const coretx::crsf::Telemetry& telemetry() {
+        auto& c = Test::context;
         return c.telemetry;
     }
-    static coretx::firmware::CrsfClient &config() { return Test::context.crsf_config; }
+    static coretx::firmware::CrsfClient& config() { return Test::context.crsf_config; }
     static CrsfError error() { return CrsfError::none; }
     static std::uint32_t baudrate() { return 400'000; }
     static std::uint32_t actual_baudrate() { return 400'000; }
@@ -459,7 +459,7 @@ template <typename Test> struct ExternalRFModule {
 
 template <typename Test> struct Bluetooth {
     bool initialize(const std::uint32_t baud, coretx::TimestampUs) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.bluetooth_baud = baud;
         c.bluetooth_read = c.bluetooth_rx.size();
         c.bluetooth_running = true;
@@ -468,8 +468,8 @@ template <typename Test> struct Bluetooth {
     }
     void stop() { Test::context.bluetooth_running = false; }
     bool service(coretx::TimestampUs) { return !Test::context.bluetooth_fault; }
-    bool read(std::uint8_t &byte) {
-        auto &c = Test::context;
+    bool read(std::uint8_t& byte) {
+        auto& c = Test::context;
         if (c.bluetooth_read == c.bluetooth_rx.size()) {
             return false;
         }
@@ -477,7 +477,7 @@ template <typename Test> struct Bluetooth {
         return true;
     }
     bool write(const std::span<const std::uint8_t> bytes) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         if (c.bluetooth_backpressure) {
             return false;
         }
@@ -513,7 +513,7 @@ template <typename Test> struct TouchSenderBoard : SenderBoard<Test> {
 
 template <typename Test> struct SetupControls : s::SetupNavigation {
     void initialize() {
-        static_cast<s::SetupNavigation &>(*this) = {};
+        static_cast<s::SetupNavigation&>(*this) = {};
         Test::context.setup_leds = true;
         Test::context.setup_active = false;
     }
@@ -541,24 +541,24 @@ template <typename Test> struct DisabledModuleBoard : SenderBoard<Test> {
     using Radio = void;
 };
 
-template <typename App> auto step(App &application, Context &context, const std::uint32_t now) {
+template <typename App> auto step(App& application, Context& context, const std::uint32_t now) {
     context.now = now;
     return application.service(coretx::TimestampUs{now});
 }
 
-template <typename App> void press_key(App &app, Context &c, const Key key) {
+template <typename App> void press_key(App& app, Context& c, const Key key) {
     c.key = key;
     (void)step(app, c, c.now + 1U);
 }
 
-template <typename App> void settle_menu(App &app, Context &c) {
+template <typename App> void settle_menu(App& app, Context& c) {
     c.key = Key::none;
     for (unsigned i{0}; i < 1000; ++i) {
         (void)step(app, c, c.now + 1U);
     }
 }
 
-template <typename App> void press_rear_button(App &app, Context &c, const std::uint8_t buttons) {
+template <typename App> void press_rear_button(App& app, Context& c, const std::uint8_t buttons) {
     c.rear_pressed = buttons;
     (void)step(app, c, c.now + 1000U);
     (void)step(app, c, c.now + 20'000U);
@@ -567,7 +567,7 @@ template <typename App> void press_rear_button(App &app, Context &c, const std::
     (void)step(app, c, c.now + 20'000U);
 }
 
-template <typename App> void open_sender_setup(App &app, Context &c) {
+template <typename App> void open_sender_setup(App& app, Context& c) {
     press_key(app, c, Key::cancel_long);
     press_key(app, c, Key::ok_long);
     press_key(app, c, Key::down);
@@ -575,7 +575,7 @@ template <typename App> void open_sender_setup(App &app, Context &c) {
     press_key(app, c, Key::ok);
 }
 
-template <typename App> void open_rf_setup(App &app, Context &c) {
+template <typename App> void open_rf_setup(App& app, Context& c) {
     press_key(app, c, Key::cancel_long);
     press_key(app, c, Key::ok_long);
     press_key(app, c, Key::down);
@@ -587,7 +587,7 @@ template <typename App> void open_rf_setup(App &app, Context &c) {
 }
 
 template <typename App>
-void set_output(App &app, Context &c, const coretx::firmware::RadioOutput output) {
+void set_output(App& app, Context& c, const coretx::firmware::RadioOutput output) {
     settle_menu(app, c);
     open_rf_setup(app, c);
     press_key(app, c, Key::ok);
@@ -600,7 +600,7 @@ void set_output(App &app, Context &c, const coretx::firmware::RadioOutput output
 }
 
 template <typename App>
-void set_format(App &app, Context &c, const coretx::afhds2a::ChannelMode mode) {
+void set_format(App& app, Context& c, const coretx::afhds2a::ChannelMode mode) {
     settle_menu(app, c);
     open_rf_setup(app, c);
     press_key(app, c, Key::down);
@@ -613,7 +613,7 @@ void set_format(App &app, Context &c, const coretx::afhds2a::ChannelMode mode) {
     press_key(app, c, Key::cancel_long);
 }
 
-template <typename App> void bind_receiver(App &app, Context &c) {
+template <typename App> void bind_receiver(App& app, Context& c) {
     settle_menu(app, c);
     open_rf_setup(app, c);
     press_key(app, c, Key::down);
@@ -626,7 +626,7 @@ template <template <typename> typename BoardPolicy> bool model_review_interlock(
     using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
     using App = fw::Application<typename Test::Board>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.adc_event = fw::ScanEvent::complete;
@@ -702,7 +702,7 @@ template <template <typename> typename BoardPolicy> bool model_review_interlock(
         app.output() != fw::RadioOutput::off) {
         return false;
     }
-    const auto select_second = [&](auto &sender) {
+    const auto select_second = [&](auto& sender) {
         press_key(sender, c, Key::cancel_long);
         press_key(sender, c, Key::ok_long);
         press_key(sender, c, Key::ok);
@@ -747,7 +747,7 @@ bool startup_framebuffer_reuse() {
     using Clean = coretx::test::FakeApplication<CleanScenario, Context, SenderBoard>;
     Dirty::reset();
     Clean::reset();
-    auto &frame = Dirty::Board::Display::framebuffer();
+    auto& frame = Dirty::Board::Display::framebuffer();
     frame.rectangle(0, 0, 128, 64);
     frame.compact();
     frame.clip_page(3);
@@ -764,7 +764,7 @@ bool disabled_module_types() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, DisabledModuleBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.eeprom.fill(0xFF);
     c.samples.fill(2000);
     c.adc_event = fw::ScanEvent::complete;
@@ -795,7 +795,7 @@ bool touch_lifecycle() {
         struct TestScenario {};
         using Test = coretx::test::FakeApplication<TestScenario, Context, TouchSenderBoard>;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.now = base;
         c.busy = true;
         c.finish_frame = false;
@@ -953,7 +953,7 @@ bool startup_errors() {
     struct TouchTestScenario {};
     using TouchTest = coretx::test::FakeApplication<TouchTestScenario, Context, TouchSenderBoard>;
     TouchTest::reset();
-    auto &touch = TouchTest::context;
+    auto& touch = TouchTest::context;
     touch.busy = true;
     touch.finish_frame = false;
     touch.adc_event = fw::ScanEvent::complete;
@@ -980,7 +980,7 @@ bool startup_errors() {
     struct SenderTestScenario {};
     using SenderTest = coretx::test::FakeApplication<SenderTestScenario, Context, SenderBoard>;
     SenderTest::reset();
-    auto &sender = SenderTest::context;
+    auto& sender = SenderTest::context;
     sender.adc_error = fw::AdcError::calibration;
     fw::Application<SenderTest::Board> sender_app{};
     if (sender_app.initialize() != fw::ApplicationState::input_error) {
@@ -995,7 +995,7 @@ bool sender_lifecycle() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Context, SenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.samples.fill(2000);
@@ -1076,7 +1076,7 @@ template <template <typename> typename BoardPolicy> bool sender_fatal_priority()
         struct TestScenario {};
         using Test = coretx::test::FakeApplication<TestScenario, Context, BoardPolicy>;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         fw::Application<typename Test::Board, typename Test::Board::Input> app{};
         if (kind == 0) {
             c.hardware_error = HardwareError::pll_ready;
@@ -1127,7 +1127,7 @@ bool shared_touch_sender() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Context, TouchSenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.touch_ready = true;
     c.adc_event = fw::ScanEvent::complete;
     c.samples.fill(2000);
@@ -1167,7 +1167,7 @@ bool shared_touch_menus() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Context, TouchSenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.touch_ready = true;
     c.touch_event = s::TouchEvent::sample;
     c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
@@ -1197,7 +1197,7 @@ bool safe_power_off() {
         struct Scenario {};
         using Test = coretx::test::FakeApplication<Scenario, Context, TouchSenderBoard>;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.eeprom.fill(0xFF);
         c.probe_state = fw::StorageProbeState::found;
         c.power_button = true;
@@ -1305,7 +1305,7 @@ bool power_off_during_load() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, TouchSenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.eeprom.fill(0xFF);
     c.probe_state = fw::StorageProbeState::scanning;
     c.adc_event = fw::ScanEvent::complete;
@@ -1362,13 +1362,13 @@ template <template <typename> typename BoardPolicy> bool input_setup_recovery() 
     using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
     using Board = typename Test::Board;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     const auto base = coretx::firmware::input_storage::base_address;
     std::fill_n(c.eeprom.begin() + base, 256, 0);
     coretx::ControlSetup legacy{};
-    for (auto &axis : legacy.calibration) {
+    for (auto& axis : legacy.calibration) {
         axis = {0, 2048, 4095};
     }
     legacy.calibration[4] = {100, 1000, 3500};
@@ -1437,7 +1437,7 @@ bool display_refresh_interval() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
     const auto initial = c.draws;
@@ -1466,7 +1466,7 @@ bool overview_keeps_channels_live() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.adc_event = fw::ScanEvent::complete;
@@ -1651,7 +1651,7 @@ bool failed_input_storage_blocks_rf() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Context, SenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::failed;
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
@@ -1669,7 +1669,7 @@ bool exclusive_outputs() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Context, SenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     fw::Application<typename Test::Board> app{};
@@ -1710,7 +1710,7 @@ bool channel_mode_persistence() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Context, SenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     fw::Application<typename Test::Board> app{};
@@ -1730,7 +1730,7 @@ bool channel_mode_persistence() {
     struct RebootTestScenario {};
     using RebootTest = coretx::test::FakeApplication<RebootTestScenario, Context, SenderBoard>;
     RebootTest::reset();
-    auto &reboot = RebootTest::context;
+    auto& reboot = RebootTest::context;
     reboot.probe_state = fw::StorageProbeState::found;
     reboot.eeprom = c.eeprom;
     fw::Application<RebootTest::Board> restored{};
@@ -1792,7 +1792,7 @@ bool unified_sender_telemetry() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Context, SenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.samples.fill(2000);
@@ -1801,7 +1801,7 @@ bool unified_sender_telemetry() {
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
     (void)step(app, c, 100);
-    const auto *battery = app.telemetry().find(tm::transmitter_battery);
+    const auto* battery = app.telemetry().find(tm::transmitter_battery);
     if (!battery || (battery->value != 6200) ||
         (battery->updated_at != coretx::TimestampUs{100})) {
         return false;
@@ -1849,14 +1849,14 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
     using Test = coretx::test::FakeApplication<TestScenario, Context, BoardPolicy>;
     using Board = typename Test::Board;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.adc_event = fw::ScanEvent::complete;
     c.samples.fill(2048);
     c.samples[0] = 0;
     coretx::ControlSetup legacy{};
-    for (auto &axis : legacy.calibration) {
+    for (auto& axis : legacy.calibration) {
         axis = {0, 2048, 4095};
     }
     legacy.mapping[0].reversed = legacy.mapping[1].reversed = true;
@@ -2031,7 +2031,7 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
     struct RebootTestScenario {};
     using RebootTest = coretx::test::FakeApplication<RebootTestScenario, Context, BoardPolicy>;
     RebootTest::reset();
-    auto &reboot = RebootTest::context;
+    auto& reboot = RebootTest::context;
     reboot.probe_state = fw::StorageProbeState::found;
     reboot.eeprom = c.eeprom;
     fw::Application<typename RebootTest::Board> restored{};
@@ -2051,7 +2051,7 @@ bool i6s_startup_calibration() {
         struct Scenario {};
         using Test = coretx::test::FakeApplication<Scenario, Context, SetupSenderBoard>;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.probe_state = fw::StorageProbeState::found;
         c.eeprom.fill(0xFF);
         c.adc_event = fw::ScanEvent::complete;
@@ -2110,7 +2110,7 @@ bool i6s_first_calibration_reboot() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, SetupSenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.adc_event = fw::ScanEvent::complete;
@@ -2141,7 +2141,7 @@ bool i6s_first_calibration_reboot() {
     struct RebootScenario {};
     using Reboot = coretx::test::FakeApplication<RebootScenario, Context, SetupSenderBoard>;
     Reboot::reset();
-    auto &reboot = Reboot::context;
+    auto& reboot = Reboot::context;
     reboot.probe_state = fw::StorageProbeState::found;
     reboot.eeprom = c.eeprom;
     reboot.adc_event = fw::ScanEvent::complete;
@@ -2158,7 +2158,7 @@ template <template <typename> typename BoardPolicy> bool calibration_reboot() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.adc_event = fw::ScanEvent::complete;
@@ -2196,7 +2196,7 @@ template <template <typename> typename BoardPolicy> bool calibration_reboot() {
     struct RebootScenario {};
     using Reboot = coretx::test::FakeApplication<RebootScenario, Context, BoardPolicy>;
     Reboot::reset();
-    auto &reboot = Reboot::context;
+    auto& reboot = Reboot::context;
     reboot.probe_state = fw::StorageProbeState::found;
     reboot.eeprom = c.eeprom;
     reboot.adc_event = fw::ScanEvent::complete;
@@ -2216,7 +2216,7 @@ template <template <typename> typename BoardPolicy> bool stored_adc_extension_st
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.eeprom.fill(0xFF);
     c.probe_state = fw::StorageProbeState::found;
     c.adc_event = fw::ScanEvent::complete;
@@ -2243,7 +2243,7 @@ bool expanded_input_reboot() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Context, TouchSenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.eeprom.fill(0xFF);
     c.probe_state = fw::StorageProbeState::found;
     coretx::InputSetup setup{true};
@@ -2293,7 +2293,7 @@ bool expanded_input_reboot() {
             using RebootTest =
                 coretx::test::FakeApplication<RebootTestScenario, Context, TouchSenderBoard>;
             RebootTest::reset();
-            auto &reboot = RebootTest::context;
+            auto& reboot = RebootTest::context;
             reboot.eeprom = c.eeprom;
             reboot.probe_state = fw::StorageProbeState::found;
             fw::Application<RebootTest::Board> restored{};
@@ -2313,7 +2313,7 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.adc_event = fw::ScanEvent::complete;
@@ -2327,7 +2327,7 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
     fw::models::Data data{};
     data.radio.transmitter = {0x12345678};
     data.radio.output = coretx::firmware::RadioOutput::off;
-    auto &latch = data.model.logical_switches[0];
+    auto& latch = data.model.logical_switches[0];
     latch.function = coretx::LogicalFunction::srff;
     latch.a = 0;
     latch.b = 3;
@@ -2431,7 +2431,7 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
     struct RebootScenario {};
     using Reboot = coretx::test::FakeApplication<RebootScenario, Context, BoardPolicy>;
     Reboot::reset();
-    auto &reboot = Reboot::context;
+    auto& reboot = Reboot::context;
     reboot.eeprom = c.eeprom;
     reboot.probe_state = fw::StorageProbeState::found;
     reboot.samples.fill(0);
@@ -2450,7 +2450,7 @@ bool dashboard_touch_configuration() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, TouchSenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.touch_ready = true;
@@ -2531,8 +2531,8 @@ bool static_sender_isolation_and_reset() {
     using Second = coretx::test::FakeApplication<SecondScenario, Context, SenderBoard>;
     First::reset();
     Second::reset();
-    auto &first = First::context;
-    auto &second = Second::context;
+    auto& first = First::context;
+    auto& second = Second::context;
     first.adc_event = second.adc_event = fw::ScanEvent::complete;
     first.samples.fill(2000);
     second.samples.fill(2500);
@@ -2578,7 +2578,7 @@ bool crsf_configuration_menu(const bool dashboard = false) {
     struct ConfigurationMenuScenario {};
     using Test = coretx::test::FakeApplication<ConfigurationMenuScenario, Context, BoardPolicy>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.adc_event = fw::ScanEvent::complete;
@@ -2648,7 +2648,7 @@ bool crsf_configuration_menu(const bool dashboard = false) {
         return false;
     }
     const auto discovery = c.display_bytes;
-    const auto feed = [&](auto &frame) {
+    const auto feed = [&](auto& frame) {
         frame.back() = coretx::crsf::crc8(std::span{frame}.subspan(2, frame.size() - 3));
         for (const auto byte : frame) {
             c.telemetry.push(byte, coretx::TimestampUs{c.now}, c.crsf_config);
@@ -2726,7 +2726,7 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.adc_event = fw::ScanEvent::complete;
@@ -2750,7 +2750,7 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
         {true, coretx::switch_count, coretx::SwitchPosition::down});
     model.model.crsf_dashboard = true;
     // The last diagnostic mix follows M21, the first button of page 2.
-    auto &m21 = model.model.mixes[model.model.mixes.size() - 1];
+    auto& m21 = model.model.mixes[model.model.mixes.size() - 1];
     m21.source = {coretx::SourceKind::switch_position,
                   static_cast<std::uint8_t>(coretx::multiswitch_switch_base + 8), false};
     const auto m21_channel = m21.destination;
@@ -2879,7 +2879,7 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
             touch(x, y, true);
             touch(x, y, false);
         };
-        const auto feed = [&](auto &frame) {
+        const auto feed = [&](auto& frame) {
             frame.back() = coretx::crsf::crc8(std::span{frame}.subspan(2, frame.size() - 3));
             for (const auto byte : frame) {
                 c.telemetry.push(byte, coretx::TimestampUs{c.now}, c.crsf_config);
@@ -3086,7 +3086,7 @@ template <template <typename> typename BoardPolicy> bool active_model_background
         struct Scenario {};
         using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.probe_state = fw::StorageProbeState::found;
         c.eeprom.fill(0xFF);
         c.adc_event = fw::ScanEvent::complete;
@@ -3172,7 +3172,7 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
         using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
         using Board = typename Test::Board;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.probe_state = fw::StorageProbeState::found;
         c.eeprom.fill(0xFF);
         c.adc_event = fw::ScanEvent::complete;
@@ -3191,7 +3191,7 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
         }
         if (old_format) {
             namespace codec = coretx::storage::detail;
-            const auto &snapshot = model.model;
+            const auto& snapshot = model.model;
             codec::Writer out{std::span{record}.first(record.size() - 4), 34};
             if (!codec::transfer_model_counts(out, snapshot) ||
                 !codec::transfer_model_lines(out, snapshot, true, false, 9) ||
@@ -3372,7 +3372,7 @@ bool trim_application() {
         struct Scenario {};
         using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.probe_state = fw::StorageProbeState::found;
         c.eeprom.fill(0xFF);
         c.adc_event = fw::ScanEvent::complete;
@@ -3555,7 +3555,7 @@ bool external_module_polarity() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.adc_event = fw::ScanEvent::complete;
@@ -3581,7 +3581,7 @@ bool external_module_polarity() {
     struct RebootScenario {};
     using Reboot = coretx::test::FakeApplication<RebootScenario, Context, SenderBoard>;
     Reboot::reset();
-    auto &reboot = Reboot::context;
+    auto& reboot = Reboot::context;
     reboot.probe_state = fw::StorageProbeState::found;
     reboot.eeprom = c.eeprom;
     fw::Application<Reboot::Board> restored{};
@@ -3598,7 +3598,7 @@ bool external_module_inputs() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, TouchSenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.adc_event = fw::ScanEvent::complete;
@@ -3631,7 +3631,7 @@ bool external_module_inputs() {
     if ((app.output() != fw::RadioOutput::off) || c.powered || (c.extra_digital != 0x1C)) {
         return false;
     }
-    const auto open_setting = [&](auto &application, auto &context) {
+    const auto open_setting = [&](auto& application, auto& context) {
         const auto press = [&](const Key key) {
             context.key = key;
             (void)step(application, context, context.now + 1000U);
@@ -3659,7 +3659,7 @@ bool external_module_inputs() {
     struct RebootScenario {};
     using Reboot = coretx::test::FakeApplication<RebootScenario, Context, TouchSenderBoard>;
     Reboot::reset();
-    auto &reboot = Reboot::context;
+    auto& reboot = Reboot::context;
     reboot.eeprom = c.eeprom;
     reboot.probe_state = fw::StorageProbeState::found;
     reboot.adc_event = fw::ScanEvent::complete;
@@ -3692,7 +3692,7 @@ bool setup_controls() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, SetupSenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.adc_event = fw::ScanEvent::complete;
@@ -3833,7 +3833,7 @@ bool bluetooth_feedback_backpressure() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     fw::BluetoothControl<Bluetooth<Test>> control{};
     coretx::InputSetup setup{};
     setup.bluetooth = true;
@@ -3909,7 +3909,7 @@ template <template <typename> typename BoardPolicy> bool bluetooth_control() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.adc_event = fw::ScanEvent::complete;
@@ -4087,16 +4087,16 @@ struct UsbTestLink {
     inline static bool fault{};
     static bool connected() noexcept { return online; }
     static bool take_error() noexcept { return std::exchange(fault, false); }
-    static std::size_t read(std::uint8_t *bytes, std::size_t size) noexcept {
+    static std::size_t read(std::uint8_t* bytes, std::size_t size) noexcept {
         if ((size == 0) || (position == input.size())) {
             return 0;
         }
         bytes[0] = static_cast<std::uint8_t>(input[position++]);
         return 1;
     }
-    static std::size_t write(const std::uint8_t *bytes, std::size_t size) {
+    static std::size_t write(const std::uint8_t* bytes, std::size_t size) {
         const auto count = std::min(size, std::size_t{7});
-        output.append(reinterpret_cast<const char *>(bytes), count);
+        output.append(reinterpret_cast<const char*>(bytes), count);
         return count;
     }
 };
@@ -4106,7 +4106,7 @@ bool usb_idle_touch_menu() {
         struct Scenario {};
         using Test = coretx::test::FakeApplication<Scenario, Context, TouchSenderBoard>;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         c.probe_state = fw::StorageProbeState::found;
         c.eeprom.fill(0xFF);
         c.samples.fill(2048);
@@ -4163,7 +4163,7 @@ bool usb_model_session() {
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.samples.fill(2000);
@@ -4188,9 +4188,9 @@ bool usb_model_session() {
                           const std::span<const std::uint8_t> payload = {}) {
         std::array<std::uint8_t, usb::frame_size> buffer{};
         const auto size = usb::encode(type, payload, buffer);
-        return std::string{reinterpret_cast<const char *>(buffer.data()), size};
+        return std::string{reinterpret_cast<const char*>(buffer.data()), size};
     };
-    const auto send = [&](const std::string &line, const std::string_view expected) {
+    const auto send = [&](const std::string& line, const std::string_view expected) {
         UsbTestLink::input += line;
         const auto start = UsbTestLink::output.size();
         for (unsigned i{0}; i < 5000 && UsbTestLink::output.size() < start + expected.size(); ++i) {

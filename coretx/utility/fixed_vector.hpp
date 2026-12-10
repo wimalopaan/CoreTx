@@ -14,7 +14,7 @@ template <typename T, std::size_t Capacity> class FixedVector {
     static_assert(std::is_nothrow_default_constructible_v<T> &&
                   std::is_nothrow_copy_constructible_v<T> && std::is_nothrow_copy_assignable_v<T> &&
                   std::is_nothrow_move_assignable_v<T>);
-    using Parameter = std::conditional_t<(sizeof(T) <= sizeof(std::uint32_t)), T, const T &>;
+    using Parameter = std::conditional_t<(sizeof(T) <= sizeof(std::uint32_t)), T, const T&>;
 
   public:
     [[nodiscard]] constexpr std::size_t size() const noexcept { return size_; }
@@ -26,11 +26,11 @@ template <typename T, std::size_t Capacity> class FixedVector {
     [[nodiscard]] constexpr auto end() const noexcept { return begin() + size_; }
 
     // Like standard sequence containers, indexed access requires index < size().
-    [[nodiscard]] constexpr T &operator[](const std::size_t index) noexcept {
+    [[nodiscard]] constexpr T& operator[](const std::size_t index) noexcept {
         check_index(index);
         return elements_[index];
     }
-    [[nodiscard]] constexpr const T &operator[](const std::size_t index) const noexcept {
+    [[nodiscard]] constexpr const T& operator[](const std::size_t index) const noexcept {
         check_index(index);
         return elements_[index];
     }

@@ -17,13 +17,13 @@ struct RadioInfo {
     SettingsStatus storage{};
     afhds2a::RxId receiver{};
     std::uint32_t frames{};
-    const char *message{};
+    const char* message{};
     bool ready{};
     bool binding{};
     bool linked{};
     afhds2a::ChannelMode channel_mode{};
 };
-[[nodiscard]] constexpr const char *storage_message(const SettingsStatus state) noexcept {
+[[nodiscard]] constexpr const char* storage_message(const SettingsStatus state) noexcept {
     namespace tr = coretx::ui::tr;
     switch (state) {
     case SettingsStatus::loading:
@@ -50,7 +50,7 @@ struct RadioInfo {
     }
     return tr::unknown;
 }
-constexpr void render_receiver(const afhds2a::RxId receiver, coretx::ui::Framebuffer &display,
+constexpr void render_receiver(const afhds2a::RxId receiver, coretx::ui::Framebuffer& display,
                                const int y) noexcept {
     display.text(0, y, "RX ID");
     constexpr std::string_view hex = "0123456789ABCDEF";
@@ -60,7 +60,7 @@ constexpr void render_receiver(const afhds2a::RxId receiver, coretx::ui::Framebu
     }
     display.text(79, y, {id.data(), id.size()});
 }
-constexpr void render_radio(const RadioInfo &info, coretx::ui::Framebuffer &display,
+constexpr void render_radio(const RadioInfo& info, coretx::ui::Framebuffer& display,
                             const std::uint32_t watchdog_resets) noexcept {
     namespace tr = coretx::ui::tr;
     display.clear();
@@ -78,7 +78,7 @@ constexpr void render_radio(const RadioInfo &info, coretx::ui::Framebuffer &disp
     }
     display.small_text(0, 58, tr::radio_change);
 }
-constexpr void render_afhds2a(const RadioInfo &info, coretx::ui::Framebuffer &display,
+constexpr void render_afhds2a(const RadioInfo& info, coretx::ui::Framebuffer& display,
                               const std::uint32_t watchdog_resets) noexcept {
     namespace tr = coretx::ui::tr;
     display.clear();

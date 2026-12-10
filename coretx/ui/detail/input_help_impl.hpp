@@ -8,7 +8,7 @@ namespace coretx::ui {
 
 namespace detail {
 
-inline std::string source_name(const Source &source, const SwitchNames *names) {
+inline std::string source_name(const Source& source, const SwitchNames* names) {
     switch (source.kind) {
     case SourceKind::analog:
         return std::string{analog_names[source.index]};
@@ -30,9 +30,9 @@ inline std::string source_name(const Source &source, const SwitchNames *names) {
     return "?";
 }
 
-inline void comparison_options(ValueInput &field, const std::uint8_t index, const bool inverted,
+inline void comparison_options(ValueInput& field, const std::uint8_t index, const bool inverted,
                                const std::uint32_t analogs, const std::uint32_t switches,
-                               const SwitchNames *names) {
+                               const SwitchNames* names) {
     field.value = (inverted ? -1 : 1) * (index + 1);
     const auto resolved = resolve_source(comparison_source(index), analogs, switches);
     for (std::size_t i{0}; i < analog_count + switch_count; ++i) {
@@ -49,8 +49,8 @@ inline void comparison_options(ValueInput &field, const std::uint8_t index, cons
     }
 }
 
-inline void condition_options(ValueInput &field, const SwitchChoices &choices,
-                              const std::size_t count, const SwitchNames *names,
+inline void condition_options(ValueInput& field, const SwitchChoices& choices,
+                              const std::size_t count, const SwitchNames* names,
                               const bool allow_off = true) {
     const int limit = static_cast<int>(count) * condition_positions;
     for (int value{-limit}; value <= limit; ++value) {
@@ -71,7 +71,7 @@ inline void condition_options(ValueInput &field, const SwitchChoices &choices,
 
 } // namespace detail
 
-inline bool ModelEditor::select_field(const Model &model, const std::size_t selected,
+inline bool ModelEditor::select_field(const Model& model, const std::size_t selected,
                                       const std::uint8_t field) {
     if (editing_ || selected >= row_count(model) || field >= detail::field_count(page_)) {
         return false;
@@ -81,7 +81,7 @@ inline bool ModelEditor::select_field(const Model &model, const std::size_t sele
     return true;
 }
 
-inline ValueInput ModelEditor::value_input(const Model &model, const bool include_readonly) const {
+inline ValueInput ModelEditor::value_input(const Model& model, const bool include_readonly) const {
     if (dialog_ != Dialog::none || (managed_mix(model) && !include_readonly) ||
         (page_ != Page::inputs && page_ != Page::mixes && page_ != Page::outputs &&
          (!firmware::features::tankmix || page_ != Page::tank)) ||
@@ -168,7 +168,7 @@ inline ValueInput ModelEditor::value_input(const Model &model, const bool includ
     return result;
 }
 
-inline const char *ModelEditor::submit_value(Model &model, const std::int64_t candidate) {
+inline const char* ModelEditor::submit_value(Model& model, const std::int64_t candidate) {
     if (!value_input(model).accepts(candidate)) {
         return "VALUE OUT OF RANGE";
     }

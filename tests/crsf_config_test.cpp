@@ -13,18 +13,18 @@ namespace c = coretx::crsf;
 namespace cfg = c::config;
 using Bytes = std::vector<std::uint8_t>;
 
-void require(const bool condition, const char *message) {
+void require(const bool condition, const char* message) {
     if (!condition) {
         std::fprintf(stderr, "CRSF config: %s\n", message);
         std::exit(EXIT_FAILURE);
     }
 }
-void string(Bytes &bytes, const char *text) {
+void string(Bytes& bytes, const char* text) {
     do {
         bytes.push_back(static_cast<std::uint8_t>(*text));
     } while (*text++ != '\0');
 }
-Bytes folder(const std::uint8_t parent, const Bytes &children) {
+Bytes folder(const std::uint8_t parent, const Bytes& children) {
     Bytes bytes{parent, c::CRSF_FOLDER};
     string(bytes, "Folder");
     bytes.insert(bytes.end(), children.begin(), children.end());
@@ -50,7 +50,7 @@ struct Link {
     cfg::Frame outbound{};
     std::uint32_t clock{};
 
-    void reply(const std::uint8_t type, const Bytes &data,
+    void reply(const std::uint8_t type, const Bytes& data,
                const std::uint8_t origin = c::CRSF_ADDRESS_CRSF_TRANSMITTER) {
         require(data.size() <= 58, "fixture frame fits wire limit");
         Bytes frame{c::CRSF_ADDRESS_BROADCAST, static_cast<std::uint8_t>(data.size() + 4), type,
@@ -62,7 +62,7 @@ struct Link {
         }
         ++clock;
     }
-    void entry(const std::uint8_t id, const Bytes &bytes) {
+    void entry(const std::uint8_t id, const Bytes& bytes) {
         std::size_t offset{};
         std::uint8_t chunk{};
         do {
@@ -232,8 +232,8 @@ void parameter_error_identification() {
     link.entry(top, {0, c::CRSF_STRING, 'N', 0, 'X'});
     link.request(2);
     link.entry(2, number(0));
-    const auto footer_matches = [](const coretx::firmware::CrsfClient &client,
-                                   const std::string &message) {
+    const auto footer_matches = [](const coretx::firmware::CrsfClient& client,
+                                   const std::string& message) {
         coretx::firmware::CrsfMenu menu{};
         coretx::ui::Framebuffer display{};
         menu.render(client, display, coretx::TimestampUs{});
@@ -400,7 +400,7 @@ void remote_retries() {
     link.reply(c::CRSF_FRAMETYPE_DEVICE_INFO, info, c::CRSF_ADDRESS_CRSF_RECEIVER);
     link.client.select(0);
     link.request(0);
-    const auto entry = [&](const std::uint8_t id, const Bytes &bytes) {
+    const auto entry = [&](const std::uint8_t id, const Bytes& bytes) {
         Bytes data{id, 0};
         data.insert(data.end(), bytes.begin(), bytes.end());
         link.reply(c::CRSF_FRAMETYPE_PARAMETER_SETTINGS_ENTRY, data, c::CRSF_ADDRESS_CRSF_RECEIVER);
@@ -808,7 +808,7 @@ void menu_titles_and_value_details() {
     link.entry(5, numeric);
 
     coretx::ui::Framebuffer display{};
-    const auto matches = [&](const coretx::ui::Framebuffer &expected, const int top,
+    const auto matches = [&](const coretx::ui::Framebuffer& expected, const int top,
                              const int bottom, const int left = 0, const int right = 128) {
         for (int y{top}; y < bottom; ++y) {
             for (int x{left}; x < right; ++x) {

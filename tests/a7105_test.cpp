@@ -73,7 +73,7 @@ struct Registers {
         chip[0x0F] = 0x50;
     }
 
-    constexpr std::uint32_t &cell(const std::uintptr_t address) {
+    constexpr std::uint32_t& cell(const std::uintptr_t address) {
         for (std::size_t i{0}; i < count; ++i) {
             if (cells[i].address == address) {
                 return cells[i].value;
@@ -114,7 +114,7 @@ struct Registers {
         cell(address) = value;
         for (const auto port : {GPIOE_BASE, GPIOC_BASE, GPIOF_BASE}) {
             if (address == (chip::Gpio::bsrr(port))) {
-                auto &odr = cell(chip::Gpio::odr(port));
+                auto& odr = cell(chip::Gpio::odr(port));
                 odr = (odr | (value & 0xFFFFU)) & ~(value >> 16);
             }
         }
@@ -241,7 +241,7 @@ struct Registers {
     }
 };
 
-template <typename Driver> void run(Registers &, const std::uint32_t base) {
+template <typename Driver> void run(Registers&, const std::uint32_t base) {
     for (std::uint32_t elapsed{0}; elapsed < 10'000; elapsed += 10) {
         Driver::service(coretx::TimestampUs{base + elapsed});
         if ((Driver::info().state == fw::A7105State::ready) ||
@@ -258,7 +258,7 @@ bool initialization() {
 
     for (const std::uint32_t base : {0U, 0xFFFF'F800U}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
 
         io.cell(chip::Gpio::moder(GPIOE_BASE)) = 1;
         Driver::initialize(coretx::TimestampUs{base});
@@ -299,7 +299,7 @@ bool failures() {
                                 fw::A7105Error::timeout,   fw::A7105Error::spi};
     for (unsigned kind{0}; kind < errors.size(); ++kind) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
 
         io.absent = kind == 0;
         io.reject_probe = kind == 1;
@@ -328,7 +328,7 @@ bool disabled_safety() {
     using Test = coretx::test::RegisterFixture<Scenario, Registers>;
 
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     fw::external_module_off<Test::Io, coretx::firmware::Hardware>();
     fw::internal_front_end_off<Test::Io, pins>();
     return (io.spi_accesses == 0) && !io.glitch &&
@@ -409,7 +409,7 @@ bool fifo_transfers(const bool delayed = false) {
     using Driver = fw::A7105<Test::Io, pins>;
 
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
 
     Driver::initialize(coretx::TimestampUs{});
     run<Driver>(io, 0);
@@ -460,7 +460,7 @@ bool frontend_switching() {
     using Driver = fw::A7105<Test::Io, pins>;
 
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
 
     Driver::initialize(coretx::TimestampUs{});
     run<Driver>(io, 0);
@@ -543,7 +543,7 @@ bool binding_with_delayed_spi(const std::uint32_t interval = 50,
     using Driver = fw::A7105<Test::Io, pins>;
 
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     io.delayed_spi = true;
     io.transmission_duration = transmission_duration;
     io.settling_reports_idle = settling_reports_idle;
@@ -584,7 +584,7 @@ bool steady_radio(const std::uint32_t interval,
 
     for (const std::uint32_t base : {0U, 0xFFFF0000U}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         io.delayed_spi = true;
         fw::Afhds2a<Driver> radio{};
         coretx::afhds2a::Channels channels{};
@@ -663,13 +663,13 @@ bool timer_wrap_delay_and_stop() {
     using TestTimer = fw::RadioTimer<InterruptIo, TestInterruptGuard, coretx::firmware::Hardware>;
 
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     InterruptIo::enabled = false;
     io.clock = 0xFFFFFFF0U;
     std::array<unsigned, 2> calls{};
     TestTimer::start(
-        [](void *object, const bool gio2) noexcept {
-            ++(*static_cast<std::array<unsigned, 2> *>(object))[gio2 ? 1U : 0U];
+        [](void* object, const bool gio2) noexcept {
+            ++(*static_cast<std::array<unsigned, 2>*>(object))[gio2 ? 1U : 0U];
             return TestTimer::interval;
         },
         &calls);
@@ -719,14 +719,14 @@ bool remapped_radio_interrupt() {
     using Timer = fw::RadioTimer<Io, TestInterruptGuard, RemappedInterruptHardware>;
     Test::reset_registers();
     Io::enabled = false;
-    auto &registers = Test::registers;
+    auto& registers = Test::registers;
     unsigned calls{};
     constexpr auto route = chip::Syscfg::exticr(0);
     registers.cell(route) = 0xFFFF;
     Timer::start(
-        [](void *const object, const bool gio2) noexcept {
+        [](void* const object, const bool gio2) noexcept {
             if (gio2) {
-                ++*static_cast<unsigned *>(object);
+                ++*static_cast<unsigned*>(object);
             }
             return Timer::interval;
         },
@@ -757,7 +757,7 @@ bool interrupt_driven_radio() {
 
     for (const std::uint32_t base : {0U, 0xFFFF0000U}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         io.delayed_spi = true;
         io.clock = base;
         InterruptIo::enabled = false;
@@ -830,7 +830,7 @@ bool interrupt_driven_binding(const std::uint32_t access_cost = 0,
     using InterruptBus = TimedBus<Test>;
 
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     io.delayed_spi = true;
     io.auto_bind = true;
     io.access_cost = access_cost;
@@ -897,7 +897,7 @@ bool immediate_command_progress() {
     using Driver = fw::A7105<Test::Io, pins>;
 
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
 
     Driver::initialize(coretx::TimestampUs{});
     run<Driver>(io, 0);
@@ -933,7 +933,7 @@ bool stalled_fifo_times_out() {
     using Driver = fw::A7105<Test::Io, pins>;
 
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
 
     Driver::initialize(coretx::TimestampUs{});
     run<Driver>(io, 0);

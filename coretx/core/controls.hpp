@@ -12,8 +12,7 @@ struct AnalogCalibration {
     std::uint16_t minimum{};
     std::uint16_t center{};
     std::uint16_t maximum{};
-    friend constexpr bool operator==(const AnalogCalibration &,
-                                     const AnalogCalibration &) = default;
+    friend constexpr bool operator==(const AnalogCalibration&, const AnalogCalibration&) = default;
 };
 
 struct AnalogMapping {
@@ -56,12 +55,12 @@ struct PreparedControls {
     }
 };
 
-[[nodiscard]] constexpr PreparationStatus validate(const ControlSetup &setup) noexcept;
+[[nodiscard]] constexpr PreparationStatus validate(const ControlSetup& setup) noexcept;
 // Do not evaluate or publish controls unless preparation reports success.
-[[nodiscard]] constexpr PreparedControls prepare_controls(const ControlSetup &setup,
-                                                          const RawControls &raw) noexcept;
-[[nodiscard]] constexpr const char *
-preparation_error_message(const PreparationError &code) noexcept;
+[[nodiscard]] constexpr PreparedControls prepare_controls(const ControlSetup& setup,
+                                                          const RawControls& raw) noexcept;
+[[nodiscard]] constexpr const char*
+preparation_error_message(const PreparationError& code) noexcept;
 
 } // namespace coretx
 

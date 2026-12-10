@@ -17,7 +17,7 @@ class MultiSwitchTouch {
         blocked_ = true;
     }
     [[nodiscard]] constexpr Key
-    service(const TimestampUs now, const i6s::TouchSample *sample, const bool healthy,
+    service(const TimestampUs now, const i6s::TouchSample* sample, const bool healthy,
             const std::uint8_t momentary,
             const MultiSwitchLayout layout = MultiSwitchLayout::rows2_columns4) noexcept {
         if (layout_ != layout) {

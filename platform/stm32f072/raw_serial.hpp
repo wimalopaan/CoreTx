@@ -153,7 +153,7 @@ template <typename Io> class Uart {
             head = static_cast<unsigned>(next);
             return true;
         }
-        [[nodiscard]] bool pop(std::uint8_t &byte) noexcept {
+        [[nodiscard]] bool pop(std::uint8_t& byte) noexcept {
             if (head == tail) {
                 return false;
             }
@@ -245,8 +245,8 @@ struct Link {
     // Unlike CDC, a three-wire UART has no host-presence signal.
     [[nodiscard]] static bool connected() noexcept { return true; }
     [[nodiscard]] static bool take_error() noexcept;
-    [[nodiscard]] static std::size_t read(std::uint8_t *bytes, std::size_t size) noexcept;
-    [[nodiscard]] static std::size_t write(const std::uint8_t *bytes, std::size_t size) noexcept;
+    [[nodiscard]] static std::size_t read(std::uint8_t* bytes, std::size_t size) noexcept;
+    [[nodiscard]] static std::size_t write(const std::uint8_t* bytes, std::size_t size) noexcept;
 };
 
 } // namespace coretx::firmware::raw_serial

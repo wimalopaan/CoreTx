@@ -220,7 +220,7 @@ inline constexpr auto font_columns = [] {
     return font;
 }();
 
-[[nodiscard]] constexpr const std::array<std::uint16_t, 5> &glyph_columns(const char ch) noexcept {
+[[nodiscard]] constexpr const std::array<std::uint16_t, 5>& glyph_columns(const char ch) noexcept {
     return font_columns[(ch >= ' ') && (ch <= '~') ? static_cast<std::size_t>(ch - ' ')
                                                    : static_cast<std::size_t>('?' - ' ')];
 }

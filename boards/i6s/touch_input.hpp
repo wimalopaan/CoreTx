@@ -54,7 +54,7 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
             controls_.service(now, enabled, context.vra, context.vrb, context.jog_enabled);
         const auto event = Touch::service(now);
         const bool ready = enabled && Touch::ready() && (Touch::error() == i6s::TouchError::none);
-        const auto *const sample = (event == i6s::TouchEvent::sample) || (ready != state_.ready)
+        const auto* const sample = (event == i6s::TouchEvent::sample) || (ready != state_.ready)
                                        ? &Touch::sample()
                                        : nullptr;
         if constexpr (features::i6s_touch_trace) {
@@ -91,12 +91,12 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
         return physical_key != Key::none ? physical_key : key;
     }
     constexpr void set_setup_mode(const TimestampUs now, const bool active) noexcept
-        requires requires(SetupControls &controls) { controls.set_mode(now, active); }
+        requires requires(SetupControls& controls) { controls.set_mode(now, active); }
     {
         controls_.set_mode(now, active);
     }
     [[nodiscard]] constexpr std::uint8_t rear_buttons() const noexcept
-        requires requires(const SetupControls &controls) { controls.buttons(); }
+        requires requires(const SetupControls& controls) { controls.buttons(); }
     {
         return controls_.buttons();
     }
@@ -119,11 +119,11 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
         }
         return std::nullopt;
     }
-    [[nodiscard]] constexpr const char *message() const noexcept {
+    [[nodiscard]] constexpr const char* message() const noexcept {
         return i6s::error_message(Touch::error());
     }
     // Touch controller state of the coretx-i6s-touch-trace build.
-    constexpr void render_trace(coretx::ui::Framebuffer &display, const Key key) const noexcept
+    constexpr void render_trace(coretx::ui::Framebuffer& display, const Key key) const noexcept
         requires(features::i6s_touch_trace)
     {
         display.rectangle(0, 48, 128, 16, false);
@@ -144,7 +144,7 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
     }
     // Adds calibration phase, menu visibility and the last failed EEPROM transfer.
     template <typename Memory>
-    constexpr void render_trace(coretx::ui::Framebuffer &display, const Key key,
+    constexpr void render_trace(coretx::ui::Framebuffer& display, const Key key,
                                 const unsigned phase, const unsigned menu) const noexcept
         requires(features::i6s_touch_trace)
     {

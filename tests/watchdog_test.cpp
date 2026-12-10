@@ -33,7 +33,7 @@ struct Registers {
 
     constexpr Registers() { reset(RCC_CSR_PORRSTF); }
 
-    constexpr std::uint32_t &cell(const std::uintptr_t address) {
+    constexpr std::uint32_t& cell(const std::uintptr_t address) {
         for (std::size_t i{0}; i < count; ++i) {
             if (cells[i].address == address) {
                 return cells[i].value;
@@ -42,7 +42,7 @@ struct Registers {
         if (count == cells.size()) {
             std::abort();
         }
-        auto &entry = cells[count++];
+        auto& entry = cells[count++];
         entry.address = address;
         return entry.value;
     }
@@ -119,7 +119,7 @@ bool reset_history() {
     using Test = Fixture<ResetHistory>;
     using Driver = fw::Watchdog<Test::Io>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     io.cell(chip::Rtc::bkp1r) = 99;
     if ((Driver::initialize() != Error::none) || (Driver::resets() != 0) ||
         ((io.cell(chip::Rcc::csr) & RCC_CSR_PORRSTF) != 0) ||
@@ -153,7 +153,7 @@ bool startup_and_refresh() {
     using State = fw::detail::WatchdogState<Test::Io>;
     for (const std::uint32_t raw : {0U, 0xFFFF'F000U}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         if ((Driver::initialize() != Error::none) || !io.started || io.early_feed ||
             (io.cell(chip::Iwdg::pr) != IWDG_PR_PR_2) ||
             (io.cell(chip::Iwdg::rlr) != State::startup_reload) ||
@@ -189,7 +189,7 @@ bool fault_history() {
     using Test = Fixture<Scenario>;
     using Driver = fw::Watchdog<Test::Io>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     if (Driver::initialize() != Error::none) {
         return false;
     }
@@ -238,7 +238,7 @@ bool errors_stop_feeding() {
     using Driver = fw::Watchdog<Test::Io>;
     for (unsigned kind{0}; kind < 4; ++kind) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         io.blocked = kind == 0;
         io.deny_backup = kind == 1;
         io.corrupt_backup = kind == 2;
@@ -272,7 +272,7 @@ bool backup_and_window() {
     using Test = Fixture<BackupWindow>;
     using Driver = fw::Watchdog<Test::Io>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     io.reset(RCC_CSR_IWDGRSTF);
     io.cell(chip::Pwr::cr) = PWR_CR_DBP;
     io.cell(chip::Iwdg::winr) = 1;

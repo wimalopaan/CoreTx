@@ -23,17 +23,17 @@ constexpr std::uint8_t configuration_descriptor[]{
 std::array<std::uint16_t, 32> string_descriptor{};
 } // namespace
 
-extern "C" const std::uint8_t *tud_descriptor_device_cb() { return device_descriptor.data(); }
-extern "C" const std::uint8_t *tud_descriptor_configuration_cb(std::uint8_t index) {
+extern "C" const std::uint8_t* tud_descriptor_device_cb() { return device_descriptor.data(); }
+extern "C" const std::uint8_t* tud_descriptor_configuration_cb(std::uint8_t index) {
     return index == 0 ? configuration_descriptor : nullptr;
 }
-extern "C" const std::uint16_t *tud_descriptor_string_cb(std::uint8_t index, std::uint16_t) {
+extern "C" const std::uint16_t* tud_descriptor_string_cb(std::uint8_t index, std::uint16_t) {
     if (index == 0) {
         string_descriptor[0] = 0x0304;
         string_descriptor[1] = 0x0409;
         return string_descriptor.data();
     }
-    const char *text = index == 1 ? "CoreTX" : index == 2 ? "CoreTX USB test" : nullptr;
+    const char* text = index == 1 ? "CoreTX" : index == 2 ? "CoreTX USB test" : nullptr;
     if (!text) {
         return nullptr;
     }
@@ -64,10 +64,10 @@ bool initialize() noexcept {
 }
 void service() noexcept { tud_task(); }
 bool connected() noexcept { return tud_cdc_connected(); }
-std::size_t read(std::uint8_t *const bytes, const std::size_t size) noexcept {
+std::size_t read(std::uint8_t* const bytes, const std::size_t size) noexcept {
     return tud_cdc_read(bytes, static_cast<std::uint32_t>(std::min(size, std::size_t{64})));
 }
-std::size_t write(const std::uint8_t *const bytes, const std::size_t size) noexcept {
+std::size_t write(const std::uint8_t* const bytes, const std::size_t size) noexcept {
     const auto count =
         tud_cdc_write(bytes, static_cast<std::uint32_t>(std::min(size, std::size_t{64})));
     (void)tud_cdc_write_flush();

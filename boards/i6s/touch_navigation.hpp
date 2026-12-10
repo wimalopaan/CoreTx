@@ -67,7 +67,7 @@ inline constexpr int footer_split = 64;
     return Key::none;
 }
 
-[[nodiscard]] constexpr Key swipe_key(const TouchSample &sample, const std::uint8_t x,
+[[nodiscard]] constexpr Key swipe_key(const TouchSample& sample, const std::uint8_t x,
                                       const std::uint8_t y) noexcept {
     if (const auto key = gesture_key(sample.gesture); key != Key::none) {
         return key;
@@ -79,13 +79,13 @@ inline constexpr int footer_split = 64;
 }
 
 struct TouchStroke {
-    constexpr void begin(const TouchSample &sample, const TimestampUs now) noexcept {
+    constexpr void begin(const TouchSample& sample, const TimestampUs now) noexcept {
         pressed_at = now;
         start_x = last_x = sample.x;
         start_y = last_y = sample.y;
         moved = false;
     }
-    constexpr void track(const TouchSample &sample) noexcept {
+    constexpr void track(const TouchSample& sample) noexcept {
         if ((sample.contacts == 0) && !sample.position_valid) {
             return;
         }
@@ -98,11 +98,11 @@ struct TouchStroke {
     [[nodiscard]] constexpr bool on_touch_bar() const noexcept {
         return (start_y < header_height) || (start_y >= footer_y);
     }
-    [[nodiscard]] constexpr Key drag(const TouchSample &sample) const noexcept {
+    [[nodiscard]] constexpr Key drag(const TouchSample& sample) const noexcept {
         return swipe_key(sample, start_x, start_y);
     }
     // Lift packets often carry no position; the last tracked point completes the stroke.
-    [[nodiscard]] constexpr Key release(const TouchSample &sample,
+    [[nodiscard]] constexpr Key release(const TouchSample& sample,
                                         const TimestampUs ended_at) const noexcept {
         if (const auto key = gesture_key(sample.gesture); key != Key::none) {
             return key;
@@ -116,7 +116,7 @@ struct TouchStroke {
     bool moved{};
 };
 
-[[nodiscard]] constexpr Key tap_key(const TouchStroke &stroke) noexcept {
+[[nodiscard]] constexpr Key tap_key(const TouchStroke& stroke) noexcept {
     if (stroke.start_y < header_height) {
         return Key::up;
     }
@@ -126,8 +126,8 @@ struct TouchStroke {
     return Key::none;
 }
 
-[[nodiscard]] constexpr bool decode_touch(const std::array<std::uint8_t, 7> &bytes,
-                                          TouchSample &sample) noexcept {
+[[nodiscard]] constexpr bool decode_touch(const std::array<std::uint8_t, 7>& bytes,
+                                          TouchSample& sample) noexcept {
     if (((bytes[0] & 0x70U) != 0) || ((bytes[2] & 0x0FU) > 2)) {
         return false;
     }
@@ -177,7 +177,7 @@ class TouchNavigation {
         blocked_ = true;
     }
 
-    [[nodiscard]] constexpr Key service(const TimestampUs now, const TouchSample *sample,
+    [[nodiscard]] constexpr Key service(const TimestampUs now, const TouchSample* sample,
                                         const bool healthy, const bool taps = false) noexcept {
         const bool expired = active_ && ((now - last_packet_) >= release_timeout_us);
         // Consume a driver-qualified release before the stale-contact guard discards the tap.

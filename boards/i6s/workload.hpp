@@ -10,7 +10,7 @@ namespace coretx::firmware {
     model.inputs.resize<max_input_lines>();
     model.mixes.resize<max_mix_lines>();
     for (std::size_t i{0}; i < max_input_lines; ++i) {
-        auto &line = model.inputs[i];
+        auto& line = model.inputs[i];
         line.destination = static_cast<std::uint8_t>(i / 2);
         line.source = {SourceKind::analog, line.destination, false};
         line.side = (i % 2) == 0 ? InputSide::negative : InputSide::positive;
@@ -22,7 +22,7 @@ namespace coretx::firmware {
     }
     constexpr std::array modes{Multiplex::add, Multiplex::multiply, Multiplex::replace};
     for (std::size_t i{0}; i < max_mix_lines; ++i) {
-        auto &line = model.mixes[i];
+        auto& line = model.mixes[i];
         line.destination = static_cast<std::uint8_t>(i * channel_count / max_mix_lines);
         line.source = {SourceKind::input, static_cast<std::uint8_t>(i % input_count), false};
         line.weight_percent = (i % 2) == 0 ? MixWeight::constant<150>() : MixWeight::constant<50>();

@@ -22,14 +22,14 @@ template <typename Fixture> struct FakeMmio {
     static void write8(const std::uintptr_t address, const std::uint8_t value) noexcept {
         Fixture::registers.write8(address, value);
     }
-    [[nodiscard]] static std::uint8_t read8(const std::uint8_t *const address) noexcept {
+    [[nodiscard]] static std::uint8_t read8(const std::uint8_t* const address) noexcept {
         return Fixture::registers.read8(address);
     }
-    [[nodiscard]] static std::uint16_t read16(const std::uint16_t *const address) noexcept {
+    [[nodiscard]] static std::uint16_t read16(const std::uint16_t* const address) noexcept {
         return Fixture::registers.read16(address);
     }
     template <typename Value>
-    static void write_address(const std::uintptr_t reg, Value *const address) noexcept {
+    static void write_address(const std::uintptr_t reg, Value* const address) noexcept {
         Fixture::registers.write_address(reg, address);
     }
     static void barrier() noexcept { Fixture::registers.barrier(); }

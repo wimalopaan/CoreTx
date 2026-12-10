@@ -61,7 +61,7 @@ struct FakeRegisters {
         cell(chip::TimerRegisters<TIM2_BASE>::dier) = TIM_DIER_UIE;
     }
 
-    constexpr std::uint32_t &cell(const std::uintptr_t address) {
+    constexpr std::uint32_t& cell(const std::uintptr_t address) {
         for (std::size_t i{0}; i < addresses.size(); ++i) {
             if (addresses[i] == address) {
                 return values[i];
@@ -92,7 +92,7 @@ struct FakeRegisters {
         cell(address) = value;
         if (address == chip::Rcc::cr) {
             constexpr std::uint32_t ready_bits = RCC_CR_HSIRDY | RCC_CR_HSERDY | RCC_CR_PLLRDY;
-            auto &cr = cell(address);
+            auto& cr = cell(address);
             cr &= ~ready_bits;
             if (((value & RCC_CR_HSION) != 0) && (failure != hw::HardwareError::hsi_ready)) {
                 cr |= RCC_CR_HSIRDY;
@@ -131,7 +131,7 @@ template <typename Scenario> using Fixture = coretx::test::RegisterFixture<Scena
 bool board_initialization() {
     using Test = Fixture<BoardInitialization>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     if ((hw::initialize<Test::Io>(4) != hw::HardwareError::none) ||
         (io.cell(chip::Gpio::moder(GPIOB_BASE)) != 0x6AAAAAAAU) ||
         (io.cell(chip::Gpio::otyper(GPIOB_BASE)) != 0xFFFF7FFFU) ||
@@ -156,7 +156,7 @@ bool board_initialization() {
     std::size_t latency = io.write_count;
     std::size_t pll_switch = io.write_count;
     for (std::size_t i{0}; i < io.write_count; ++i) {
-        const auto &[address, value] = io.writes[i];
+        const auto& [address, value] = io.writes[i];
         if ((address == chip::Gpio::bsrr(GPIOB_BASE)) && (value == GPIO_BSRR_BS_15)) {
             latch_high = i;
         } else if (address == chip::Gpio::moder(GPIOB_BASE)) {
@@ -177,7 +177,7 @@ bool hardware_failures() {
                                hw::HardwareError::flash_latency, hw::HardwareError::pll_ready,
                                hw::HardwareError::pll_switch, hw::HardwareError::timer_stopped}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         io.failure = failure;
         if (hw::initialize<Test::Io>(4) != failure) {
             return false;
@@ -189,7 +189,7 @@ bool hardware_failures() {
 bool sender_power_preparation() {
     using Test = Fixture<PowerPreparation>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     coretx::firmware::SenderBoard<Test::Io>::prepare_power();
     if constexpr (!coretx::firmware::features::i6s) {
         return io.write_count == 0;
@@ -238,7 +238,7 @@ constexpr bool power_button_sequence() {
 bool power_pins() {
     using Test = Fixture<PowerPins>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     hw::hold_power<Test::Io>();
     hw::initialize_power_button<Test::Io>();
     const auto mode = io.cell(chip::Gpio::moder(GPIOB_BASE));
@@ -269,7 +269,7 @@ bool shared_timebase() {
     using Clock = coretx::firmware::Clock<First::Io>;
     First::reset_registers();
     Second::reset_registers();
-    auto &io = First::registers;
+    auto& io = First::registers;
     if (Clock::initialize(4) != hw::HardwareError::none) {
         return false;
     }
@@ -277,7 +277,7 @@ bool shared_timebase() {
     io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) = 0xFFFF'FFFEU;
     const auto before_wrap = Clock::sample();
     const auto after_wrap = Clock::sample();
-    auto &other = Second::registers;
+    auto& other = Second::registers;
     other.cell(chip::TimerRegisters<TIM2_BASE>::cnt) = 123U;
     return (before_wrap == coretx::TimestampUs{0xFFFF'FFFFU}) &&
            (after_wrap == coretx::TimestampUs{}) &&
@@ -379,7 +379,7 @@ struct BootRegisters {
         cell(0x1FFFC800) = 0x20004000;
         cell(0x1FFFC804) = 0x1FFFC901;
     }
-    constexpr std::uint32_t &cell(const std::uintptr_t address) {
+    constexpr std::uint32_t& cell(const std::uintptr_t address) {
         for (std::size_t i{0}; i < addresses.size(); ++i) {
             if (addresses[i] == address) {
                 return values[i];
@@ -423,7 +423,7 @@ struct BootRegisters {
     }
     std::uint32_t now_us() { return read(chip::TimerRegisters<TIM2_BASE>::cnt); }
     void write(const std::uintptr_t address, const std::uint32_t value) {
-        const auto &lcd = coretx::firmware::i6s::Hardware::lcd;
+        const auto& lcd = coretx::firmware::i6s::Hardware::lcd;
         const bool lcd_write =
             (address == chip::Gpio::bsrr(lcd.data_port)) ||
             ((address == chip::Gpio::bsrr(GPIOB_BASE)) &&
@@ -447,7 +447,7 @@ struct BootRegisters {
                     if (frame_count == frames.size()) {
                         std::abort();
                     }
-                    auto &frame = frames[frame_count];
+                    auto& frame = frames[frame_count];
                     frame.bytes[frame_byte++] =
                         static_cast<std::uint8_t>(cell(chip::Gpio::odr(GPIOE_BASE)));
                     if (frame_byte == frame.bytes.size()) {
@@ -459,14 +459,14 @@ struct BootRegisters {
                 if ((port == GPIOB_BASE) && ((value & GPIO_BSRR_BS_15) != 0)) {
                     power_latched_at = milliseconds;
                 }
-                auto &output = cell(chip::Gpio::odr(port));
+                auto& output = cell(chip::Gpio::odr(port));
                 output = (output | (value & 0xFFFFU)) & ~(value >> 16);
                 return;
             }
         }
         cell(address) = value;
         if (address == chip::Rcc::cr) {
-            auto &cr = cell(address);
+            auto& cr = cell(address);
             cr &= ~std::uint32_t{RCC_CR_HSIRDY | RCC_CR_HSERDY | RCC_CR_PLLRDY};
             if (((value & RCC_CR_HSION) != 0) && (failure != hw::HardwareError::hsi_ready)) {
                 cr |= RCC_CR_HSIRDY;
@@ -502,11 +502,11 @@ bool power_on_startup() {
          {Timing{0, UINT32_MAX, UINT32_MAX, 3'000}, Timing{100, UINT32_MAX, UINT32_MAX, 3'100},
           Timing{0, 2'999, 3'010, 6'010}, Timing{0, 3'000, 3'010, 6'010}}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         io.power_press_from = timing.press;
         io.power_release_at = timing.release;
         io.power_repress_at = timing.repress;
-        auto &shared = I6S::Display::framebuffer();
+        auto& shared = I6S::Display::framebuffer();
         shared.reset_clip();
         shared.rectangle(0, 0, 128, 64);
         shared.compact();
@@ -544,7 +544,7 @@ bool power_on_startup() {
         if (io.frames[0].bytes != expected.bytes()) {
             return false;
         }
-        const auto bar_width = [](const BootRegisters::Frame &frame) {
+        const auto bar_width = [](const BootRegisters::Frame& frame) {
             unsigned width{};
             for (std::size_t x{14}; x < 114; ++x) {
                 if ((frame.bytes[6 * 128 + x] & (1U << 6)) != 0) {
@@ -579,7 +579,7 @@ bool power_on_startup() {
           std::uint32_t{RCC_CSR_PORRSTF | RCC_CSR_WWDGRSTF},
           std::uint32_t{RCC_CSR_PORRSTF | RCC_CSR_SFTRSTF}}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         io.cell(chip::Rcc::csr) = flags;
         I6S::prepare_power();
         if (!I6S::power_on_startup() || (io.milliseconds != 0) || (io.power_latched_at != 0) ||
@@ -594,7 +594,7 @@ bool power_on_startup() {
     }
     for (const auto press_from : {0U, 4'000U}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         io.power_press_from = press_from;
         io.tick_stop_at = press_from == 0 ? 2'999U : 3'500U;
         I6S::prepare_power();
@@ -604,7 +604,7 @@ bool power_on_startup() {
         }
     }
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     io.failure = hw::HardwareError::timer_stopped;
     I6S::prepare_power();
     if (I6S::power_on_startup() || (io.power_latched_at != UINT32_MAX) || (io.frame_count != 0) ||
@@ -621,7 +621,7 @@ bool bootloader_keys() {
     using Request = coretx::firmware::stm32f072::BootloaderRequest;
     for (const auto keys : std::array<std::uint16_t, 7>{0, 0x2, 0x40, 0x81, 0x24, 0x66, 0x42}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         io.keys = keys;
         if (I6X::bootloader_request() != (keys == 0x42 ? Request::requested : Request::none)) {
             return false;
@@ -644,7 +644,7 @@ bool bootloader_keys() {
         };
         for (const bool late_press : {false, true}) {
             Test::reset_registers();
-            auto &io = Test::registers;
+            auto& io = Test::registers;
             io.keys = touch ? 3 : 0x42;
             io.press_from = late_press ? 15 : 0;
             io.release_at = late_press ? 100 : 27;
@@ -662,7 +662,7 @@ bool bootloader_keys() {
               std::uint32_t{RCC_CSR_PORRSTF | RCC_CSR_WWDGRSTF},
               std::uint32_t{RCC_CSR_PORRSTF | RCC_CSR_SFTRSTF}}) {
             Test::reset_registers();
-            auto &io = Test::registers;
+            auto& io = Test::registers;
             io.keys = touch ? 3 : 0x42;
             io.cell(chip::Rcc::csr) = flags;
             if ((request() != Request::none) || (io.write_count != 0)) {
@@ -677,7 +677,7 @@ bool bootloader_preparation() {
     using Test = coretx::test::RegisterFixture<BootPreparation, BootRegisters>;
     using Board = coretx::firmware::SenderBoard<Test::Io, coretx::firmware::i6s::Hardware>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     hw::hold_power<Test::Io>();
     io.cell(chip::Rcc::cr) |= RCC_CR_HSEON | RCC_CR_PLLON | RCC_CR_CSSON | RCC_CR_HSEBYP;
     io.cell(chip::Rcc::cfgr) = RCC_CFGR_SW_PLL | RCC_CFGR_SWS_PLL;
@@ -694,7 +694,7 @@ bool bootloader_preparation() {
         ((io.cell(chip::Rcc::ahbenr) & RCC_AHBENR_GPIOBEN) == 0)) {
         return false;
     }
-    for (const auto &[address, value] : io.writes) {
+    for (const auto& [address, value] : io.writes) {
         if ((address == chip::Rcc::ahbrstr) && ((value & RCC_AHBRSTR_GPIOBRST) != 0)) {
             return false;
         }
@@ -707,7 +707,7 @@ bool bootloader_preparation() {
             return false;
         }
     }
-    for (const auto &[address, value] :
+    for (const auto& [address, value] :
          {std::pair{0x1FFFC800U, 0x20004008U}, std::pair{0x1FFFC800U, 0x20000000U},
           std::pair{0x1FFFC800U, 0x20003FFCU}, std::pair{0x1FFFC804U, 0x1FFFC900U},
           std::pair{0x1FFFC804U, 0x08000101U}}) {
@@ -752,11 +752,12 @@ template <typename Assignment> struct BluetoothRegisters {
     static constexpr auto status = Uart::isr;
     std::array<std::pair<std::uintptr_t, std::uint32_t>, 96> cells{};
     std::size_t cells_size{};
-    std::uint8_t *receive{}, *transmit{};
+    std::uint8_t* receive{};
+    std::uint8_t* transmit{};
     std::uint32_t time{};
     bool receive_during_sample{};
 
-    constexpr std::uint32_t &cell(const std::uintptr_t address) {
+    constexpr std::uint32_t& cell(const std::uintptr_t address) {
         for (std::size_t i{0}; i < cells_size; ++i) {
             if (cells[i].first == address) {
                 return cells[i].second;
@@ -788,7 +789,7 @@ template <typename Assignment> struct BluetoothRegisters {
             cell(status) &= ~value;
         }
     }
-    void write_address(const std::uintptr_t address, std::uint8_t *const pointer) {
+    void write_address(const std::uintptr_t address, std::uint8_t* const pointer) {
         if (address == Rx::cmar) {
             receive = pointer;
         } else if (address == Tx::cmar) {
@@ -797,7 +798,7 @@ template <typename Assignment> struct BluetoothRegisters {
             std::abort();
         }
     }
-    std::uint8_t read8(const std::uint8_t *const pointer) { return *pointer; }
+    std::uint8_t read8(const std::uint8_t* const pointer) { return *pointer; }
     void barrier() {}
     std::uint32_t now_us() const { return time; }
     void acknowledge() { cell(status) = USART_ISR_TEACK | USART_ISR_REACK; }
@@ -807,7 +808,7 @@ template <typename Assignment> struct BluetoothRegisters {
         }
         const auto position = 128U - cell(Rx::cndtr);
         receive[position] = byte;
-        auto &remaining = cell(Rx::cndtr);
+        auto& remaining = cell(Rx::cndtr);
         --remaining;
         if (remaining == 64U) {
             cell(Rx::isr) |= Rx::half;
@@ -836,7 +837,7 @@ template <typename Assignment> bool bluetooth_transport() {
     using Error = coretx::firmware::BluetoothError;
     using Driver = coretx::firmware::BluetoothUart<typename Test::Io, Assignment>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     Driver driver{};
     const auto now = [&] { return coretx::TimestampUs{io.time}; };
     const auto service = [&] { return driver.service(now()); };
@@ -1100,7 +1101,7 @@ struct SerialRegisters {
         cell(chip::Rcc::apb1enr) = RCC_APB1ENR_TIM2EN;
         cell(chip::Nvic::iser) = 1U << TIM2_IRQn;
     }
-    constexpr std::uint32_t &cell(const std::uintptr_t address) {
+    constexpr std::uint32_t& cell(const std::uintptr_t address) {
         for (std::size_t i{0}; i < addresses.size(); ++i) {
             if (addresses[i] == address) {
                 return values[i];
@@ -1164,7 +1165,7 @@ template <typename Scenario = SerialSingle> struct SerialPort {
         Test::reset_registers();
         uart.initialize();
     }
-    SerialRegisters &io() { return Test::registers; }
+    SerialRegisters& io() { return Test::registers; }
     void level(const bool high) {
         const bool previous = (io().cell(SerialRegisters::input) & (1U << 11)) != 0;
         io().cell(SerialRegisters::input) = high ? 1U << 11 : 0;
@@ -1215,7 +1216,7 @@ template <typename Scenario = SerialSingle> struct SerialPort {
 
 bool serial_configuration() {
     SerialPort port{};
-    auto &io = port.io();
+    auto& io = port.io();
     port.advance(200'000);
     return port.timer_irqs == 0 && port.edge_irqs == 0 && io.tx &&
            io.cell(SerialRegisters::interrupts) == 0 &&

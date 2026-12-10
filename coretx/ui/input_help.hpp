@@ -18,7 +18,7 @@ enum class InputKind : std::uint8_t { none, number, choice, toggle };
 struct InputOption {
     std::int64_t value{};
     std::string label{};
-    bool operator==(const InputOption &) const = default;
+    bool operator==(const InputOption&) const = default;
 };
 
 struct ValueInput {
@@ -34,14 +34,14 @@ struct ValueInput {
             return false;
         }
         if (kind == InputKind::choice) {
-            return std::any_of(options.begin(), options.end(), [candidate](const auto &option) {
+            return std::any_of(options.begin(), options.end(), [candidate](const auto& option) {
                 return option.value == candidate;
             });
         }
         return candidate >= minimum && candidate <= maximum &&
                (candidate == value || (step > 0 && (candidate - minimum) % step == 0));
     }
-    bool operator==(const ValueInput &) const = default;
+    bool operator==(const ValueInput&) const = default;
 };
 
 } // namespace coretx::ui

@@ -35,11 +35,11 @@ template <typename Test> struct Memory {
     static void service(coretx::TimestampUs) {}
     static bool busy() { return false; }
     static fw::I2cError error() {
-        auto &c = Test::context;
+        auto& c = Test::context;
         return c.error;
     }
     static bool read(std::uint16_t address, std::span<std::uint8_t> bytes) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         ++c.reads;
         if (c.fail_read) {
             c.error = fw::I2cError::timeout;
@@ -55,7 +55,7 @@ template <typename Test> struct Memory {
         return true;
     }
     static bool write(std::uint16_t address, std::span<const std::uint8_t> bytes) {
-        auto &c = Test::context;
+        auto& c = Test::context;
         if (((address + bytes.size()) > c.bytes.size()) || (bytes.size() > page_size) ||
             (((address % page_size) + bytes.size()) > page_size)) {
             std::abort();
@@ -69,11 +69,11 @@ constexpr fw::StorageProbeResult probe{fw::StorageProbeState::found, {}, 1};
 constexpr coretx::firmware::RadioSettings legacy_radio{
     tx, {0x87654321}, RadioOutput::internal, ChannelMode::standard14};
 template <typename Store>
-void tick(Store &store, const coretx::Model &legacy = fw::diagnostic_model) {
+void tick(Store& store, const coretx::Model& legacy = fw::diagnostic_model) {
     store.service(coretx::TimestampUs{1000}, probe, legacy, legacy_radio);
 }
 template <typename Store>
-bool settle(Store &store, const coretx::Model &legacy = fw::diagnostic_model) {
+bool settle(Store& store, const coretx::Model& legacy = fw::diagnostic_model) {
     for (int i{0}; i < 1500; ++i) {
         tick(store, legacy);
         if (store.loaded() && !store.busy()) {
@@ -83,12 +83,12 @@ bool settle(Store &store, const coretx::Model &legacy = fw::diagnostic_model) {
     return false;
 }
 template <typename Store>
-bool boot(Store &store, const coretx::Model &legacy = fw::diagnostic_model) {
+bool boot(Store& store, const coretx::Model& legacy = fw::diagnostic_model) {
     store.initialize(tx);
     return settle(store, legacy);
 }
 
-bool legacy_curve_record(const md::Data &data, const std::uint8_t version, md::Record &record,
+bool legacy_curve_record(const md::Data& data, const std::uint8_t version, md::Record& record,
                          const std::size_t index = 7, const bool present = true) {
     namespace codec = coretx::storage::detail;
     if (!md::encode(data, index, present, 0xFFFFFFFF, record)) {
@@ -146,7 +146,7 @@ bool codec() {
     }
     data.model.outputs[15].reversed = true;
     data.model.dashboard_channels = {16, 0, 9, 2, 0, 15, 1, 8};
-    for (auto &line : data.model.logical_switches) {
+    for (auto& line : data.model.logical_switches) {
         line.function = coretx::LogicalFunction::srff;
         line.a = 0;
         line.b = 1;
@@ -159,7 +159,7 @@ bool codec() {
     data.model.multiswitch_beep = false;
     data.model.curves[3] = {{-99, -17, 99}, {100, -100, 73, 0, -19}};
     for (std::size_t i{0}; i < data.model.multiswitch.size(); ++i) {
-        auto &page = data.model.multiswitch[i];
+        auto& page = data.model.multiswitch[i];
         page.address = static_cast<std::int16_t>(i == 3 ? 255 : i);
         page.layout = static_cast<coretx::MultiSwitchLayout>(i % 3);
         page.momentary = static_cast<std::uint8_t>(1U << i);
@@ -170,7 +170,7 @@ bool codec() {
             }
         }
     }
-    auto &control = data.model.multiswitch[3].controls[7];
+    auto& control = data.model.multiswitch[3].controls[7];
     control.set_address(127);
     control.set_output(0);
     control.set_condition({true, coretx::switch_count + 7, coretx::SwitchPosition::up, true});
@@ -193,7 +193,7 @@ bool codec() {
         (restored.model.curves[3].y != data.model.curves[3].y)) {
         return false;
     }
-    for (auto &page : data.model.multiswitch) {
+    for (auto& page : data.model.multiswitch) {
         page.layout = coretx::MultiSwitchLayout::rows2_columns4;
     }
     for (std::size_t i{0}; i < data.model.inputs.size(); ++i) {
@@ -249,12 +249,12 @@ bool codec() {
         (restored.model.curves[3].y != coretx::Curve{}.y)) {
         return false;
     }
-    for (const auto &line : restored.model.inputs) {
+    for (const auto& line : restored.model.inputs) {
         if (line.curve != 0) {
             return false;
         }
     }
-    for (const auto &line : restored.model.mixes) {
+    for (const auto& line : restored.model.mixes) {
         if (line.curve != 0) {
             return false;
         }
@@ -265,7 +265,7 @@ bool codec() {
         (restored.model.curves[3].y != data.model.curves[3].y) || restored.model.tank.enabled) {
         return false;
     }
-    for (const auto &line : restored.model.mixes) {
+    for (const auto& line : restored.model.mixes) {
         if (line.role != coretx::MixRole::manual) {
             return false;
         }
@@ -291,21 +291,21 @@ bool codec() {
     if (md::decode(record, 7, tx, restored, info) != 3) {
         return false;
     }
-    for (auto &line : data.model.inputs) {
+    for (auto& line : data.model.inputs) {
         line.curve = 4;
     }
-    for (auto &line : data.model.mixes) {
+    for (auto& line : data.model.mixes) {
         line.curve = 4;
     }
     if (!md::encode(data, 7, true, 1, record) || (md::decode(record, 7, tx, restored, info) != 1)) {
         return false;
     }
-    for (const auto &line : restored.model.inputs) {
+    for (const auto& line : restored.model.inputs) {
         if (line.curve != 4) {
             return false;
         }
     }
-    for (const auto &line : restored.model.mixes) {
+    for (const auto& line : restored.model.mixes) {
         if (line.curve != 4) {
             return false;
         }
@@ -567,7 +567,7 @@ bool readable_old_formats_require_conversion() {
             using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
             using Store = fw::ModelStorage<Test::Board>;
             Test::reset();
-            auto &c = Test::context;
+            auto& c = Test::context;
             Store initial{};
             if (!boot(initial)) {
                 return false;
@@ -641,7 +641,7 @@ bool conversion_preflight_refuses_unreadable_models() {
         using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
         using Store = fw::ModelStorage<Test::Board>;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         Store initial{};
         if (!boot(initial)) {
             return false;
@@ -683,7 +683,7 @@ bool active_first_loading() {
         using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
         using Store = fw::ModelStorage<Test::Board>;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         md::Data data{};
         data.radio = legacy_radio;
         md::Record record{};
@@ -757,7 +757,7 @@ bool active_first_loading() {
         if (!store.editable() || store.busy() || (c.reads != 195) || (c.writes != 0)) {
             return false;
         }
-        for (const auto &entry : store.entries()) {
+        for (const auto& entry : store.entries()) {
             if (!entry.valid || !entry.present) {
                 return false;
             }
@@ -772,7 +772,7 @@ bool background_loading_errors() {
         using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
         using Store = fw::ModelStorage<Test::Board>;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         md::Data data{};
         data.radio = legacy_radio;
         data.model.inputs[0].weight_percent = coretx::InputWeight::constant<73>();
@@ -923,7 +923,7 @@ bool multiswitch_menu_persistence() {
     if (!settle(store) || (store.data().model.multiswitch[3].momentary != 1)) {
         return false;
     }
-    auto &control = store.data().model.multiswitch[3].controls[0];
+    auto& control = store.data().model.multiswitch[3].controls[0];
     press(Key::down); // Output: duplicates are rejected without changing the live model.
     press(Key::ok);
     press(Key::up);
@@ -1398,7 +1398,7 @@ bool model_management() {
     using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
     using Store = fw::ModelStorage<Test::Board>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     std::fill_n(c.bytes.begin(), 2176, 0x5A);
     auto legacy = fw::diagnostic_model;
     legacy.inputs[0].weight_percent = coretx::InputWeight::constant<73>();
@@ -1461,7 +1461,7 @@ bool interrupted_journals() {
         using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
         using Store = fw::ModelStorage<Test::Board>;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         Store store{};
         if (!boot(store)) {
             return false;
@@ -1514,7 +1514,7 @@ bool failures_and_wrap() {
     using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
     using Store = fw::ModelStorage<Test::Board>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     Store store{};
     if (!boot(store)) {
         return false;
@@ -1534,7 +1534,7 @@ bool failures_and_wrap() {
     using WrappedTest = coretx::test::FakeApplication<WrappedScenario, Context, Memory>;
     using WrappedStore = fw::ModelStorage<WrappedTest::Board>;
     WrappedTest::reset();
-    auto &wrapped = WrappedTest::context;
+    auto& wrapped = WrappedTest::context;
     md::Data data{};
     data.radio = legacy_radio;
     md::Record old{}, current{};
@@ -1567,7 +1567,7 @@ bool queued_save_and_directory_version() {
     using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
     using Store = fw::ModelStorage<Test::Board>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     Store store{};
     if (!boot(store)) {
         return false;
@@ -1682,7 +1682,7 @@ bool rf_ui_interlocks() {
     diagnostics.use_model(store.data().model);
     for (const auto output : {RadioOutput::off, RadioOutput::internal, RadioOutput::external}) {
         const bool allowed = !coretx::firmware::features::secure_ui || (output == RadioOutput::off);
-        for (const auto &[row, command] : {std::pair{0U, fw::MenuCommand::calibrate},
+        for (const auto& [row, command] : {std::pair{0U, fw::MenuCommand::calibrate},
                                            std::pair{1U, fw::MenuCommand::input_setup}}) {
             fw::Menu menu{};
             menu.open();
@@ -1770,7 +1770,7 @@ bool initialize_foreign_memory() {
     using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
     using Store = fw::ModelStorage<Test::Board>;
     Test::reset();
-    auto &c = Test::context;
+    auto& c = Test::context;
     std::fill(c.bytes.begin() + md::base, c.bytes.begin() + md::directory_base + 128, 0);
     const auto prefix = c.bytes;
     Store store{};
@@ -1797,7 +1797,7 @@ bool interrupted_model_reset() {
         using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
         using Store = fw::ModelStorage<Test::Board>;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         std::fill(c.bytes.begin(), c.bytes.begin() + md::base, 0x37);
         std::fill(c.bytes.begin() + md::base, c.bytes.begin() + md::directory_base, 0x55);
         const auto before = c.bytes;
@@ -1841,7 +1841,7 @@ bool pending_migration_blocks_models() {
         struct Scenario {};
         using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
         Test::reset();
-        auto &c = Test::context;
+        auto& c = Test::context;
         fw::ModelStorage<Test::Board> initial{};
         if (!boot(initial)) {
             return false;
@@ -1888,7 +1888,7 @@ bool pending_migration_blocks_models() {
 bool fixed_sticks() {
     fw::Diagnostics diagnostics{};
     coretx::ControlSetup setup{};
-    for (auto &axis : setup.calibration) {
+    for (auto& axis : setup.calibration) {
         axis = {0, 2048, 4095};
     }
     setup.mapping[0].reversed = setup.mapping[1].reversed = true;
@@ -1956,7 +1956,7 @@ bool editor_activity_markers() {
     if (!boot(store)) {
         return false;
     }
-    auto &model = store.data().model;
+    auto& model = store.data().model;
     model = {};
     model.inputs.resize<2>();
     model.mixes.resize<2>();
@@ -2023,7 +2023,7 @@ bool editor_navigation() {
     }
     fw::Diagnostics diagnostics{};
     coretx::ControlSetup setup{};
-    for (auto &axis : setup.calibration) {
+    for (auto& axis : setup.calibration) {
         axis = {0, 2048, 4095};
     }
     setup.mapping[0].reversed = setup.mapping[1].reversed = true;
@@ -2372,7 +2372,7 @@ bool tank_menu_persistence() {
     if (!settle(reboot) || reboot.data().model.tank.enabled) {
         return false;
     }
-    for (const auto &line : reboot.data().model.mixes) {
+    for (const auto& line : reboot.data().model.mixes) {
         if (line.role != coretx::MixRole::manual) {
             return false;
         }
@@ -2450,7 +2450,7 @@ bool tank_module_disabled() {
 
 int main() {
     int failed{};
-    const auto check = [&](const bool ok, const char *name) {
+    const auto check = [&](const bool ok, const char* name) {
         if (!ok) {
             std::fprintf(stderr, "FAILED: %s\n", name);
             ++failed;

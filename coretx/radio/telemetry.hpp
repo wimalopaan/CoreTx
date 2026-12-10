@@ -40,7 +40,7 @@ struct Key {
     Source source{};
     Quantity quantity{};
     std::uint8_t instance{};
-    constexpr bool operator==(const Key &) const noexcept = default;
+    constexpr bool operator==(const Key&) const noexcept = default;
 };
 
 [[nodiscard]] constexpr Unit unit(const Quantity quantity) noexcept {
@@ -89,7 +89,7 @@ class Pool {
 
     constexpr void publish(const Key key, const std::int32_t value,
                            const TimestampUs sampled_at) noexcept {
-        for (auto &entry : mutable_entries()) {
+        for (auto& entry : mutable_entries()) {
             if (entry.key == key) {
                 // Re-reading a decoder snapshot must not rejuvenate an expired sample.
                 if (entry.updated_at != sampled_at) {
@@ -108,7 +108,7 @@ class Pool {
     }
 
     constexpr void service(const TimestampUs now) noexcept {
-        for (auto &entry : mutable_entries()) {
+        for (auto& entry : mutable_entries()) {
             if (!entry.fresh(now)) {
                 entry.valid = false;
             }
@@ -116,7 +116,7 @@ class Pool {
     }
 
     constexpr void invalidate(const Key key) noexcept {
-        for (auto &entry : mutable_entries()) {
+        for (auto& entry : mutable_entries()) {
             if (entry.key == key) {
                 entry.valid = false;
             }
@@ -125,7 +125,7 @@ class Pool {
 
     constexpr void clear(const Source source) noexcept {
         std::uint8_t remaining{};
-        for (const auto &entry : entries()) {
+        for (const auto& entry : entries()) {
             if (entry.key.source != source) {
                 values_[remaining++] = entry;
             }
@@ -139,8 +139,8 @@ class Pool {
     [[nodiscard]] constexpr std::span<const Entry> entries() const noexcept {
         return {values_.data(), size_};
     }
-    [[nodiscard]] constexpr const Entry *find(const Key key) const noexcept {
-        for (const auto &entry : entries()) {
+    [[nodiscard]] constexpr const Entry* find(const Key key) const noexcept {
+        for (const auto& entry : entries()) {
             if (entry.key == key) {
                 return &entry;
             }

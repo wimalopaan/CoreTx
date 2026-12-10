@@ -7,23 +7,23 @@ namespace detail {
 inline constexpr std::array<std::string_view, 6> calibration_fields{"RAW",    "CENTER",  "RANGE",
                                                                     "SOURCE", "REVERSE", "APPLY"};
 
-constexpr void adjust_raw(std::uint16_t &sample, const int direction, const bool coarse) noexcept {
+constexpr void adjust_raw(std::uint16_t& sample, const int direction, const bool coarse) noexcept {
     sample = static_cast<std::uint16_t>(
         std::clamp(static_cast<int>(sample) + direction * (coarse ? 256 : 32), 0, 4095));
 }
 
 } // namespace detail
 
-constexpr void Interface::observe(const RawControls &raw) noexcept {
+constexpr void Interface::observe(const RawControls& raw) noexcept {
     if (calibration_.active && calibration_.capturing) {
         const auto physical = calibration_.draft.mapping[calibration_.analog].physical_index;
-        auto &calibration = calibration_.draft.calibration[physical];
+        auto& calibration = calibration_.draft.calibration[physical];
         calibration.minimum = std::min(calibration.minimum, raw.analogs[physical]);
         calibration.maximum = std::max(calibration.maximum, raw.analogs[physical]);
     }
 }
 
-constexpr void Interface::handle_calibration(const Key &key, RawControls &raw, ControlSetup &setup,
+constexpr void Interface::handle_calibration(const Key& key, RawControls& raw, ControlSetup& setup,
                                              const bool coarse) noexcept {
     if (key == Key::none) {
         return;
@@ -35,8 +35,8 @@ constexpr void Interface::handle_calibration(const Key &key, RawControls &raw, C
         calibration_.capturing = false;
         return;
     }
-    auto &mapping = calibration_.draft.mapping[calibration_.analog];
-    auto &calibration = calibration_.draft.calibration[mapping.physical_index];
+    auto& mapping = calibration_.draft.mapping[calibration_.analog];
+    auto& calibration = calibration_.draft.calibration[mapping.physical_index];
     if (calibration_.editing) {
         if (key == Key::enter) {
             observe(raw);
@@ -92,8 +92,8 @@ constexpr void Interface::handle_calibration(const Key &key, RawControls &raw, C
     }
 }
 
-constexpr void Interface::handle(const Key &key, Model &model, RawControls &raw,
-                                 ControlSetup &setup, const bool coarse) noexcept {
+constexpr void Interface::handle(const Key& key, Model& model, RawControls& raw,
+                                 ControlSetup& setup, const bool coarse) noexcept {
     raw_controls_ = true;
     analog_sources_ &= (std::uint32_t{1} << calibration_count) - 1U;
     if (calibration_.active) {
@@ -140,8 +140,8 @@ constexpr void Interface::handle(const Key &key, Model &model, RawControls &raw,
     raw.trims = controls.trims;
 }
 
-constexpr void Interface::handle(const PointerEvent &event, Model &model, RawControls &raw,
-                                 ControlSetup &setup, const bool coarse) noexcept {
+constexpr void Interface::handle(const PointerEvent& event, Model& model, RawControls& raw,
+                                 ControlSetup& setup, const bool coarse) noexcept {
     raw_controls_ = true;
     analog_sources_ &= (std::uint32_t{1} << calibration_count) - 1U;
     if (!calibration_.active) {
@@ -205,8 +205,8 @@ constexpr void Interface::handle(const PointerEvent &event, Model &model, RawCon
     }
 }
 
-constexpr void Interface::render_calibration(const RawControls &raw,
-                                             Framebuffer &display) const noexcept {
+constexpr void Interface::render_calibration(const RawControls& raw,
+                                             Framebuffer& display) const noexcept {
     display.clear();
     display.rectangle(0, 0, 128, detail::header_height);
     display.text(1, 4, "CAL", false);
@@ -216,8 +216,8 @@ constexpr void Interface::render_calibration(const RawControls &raw,
         display.rectangle(120, 4, 5, 9, false);
     }
     display.compact();
-    const auto &mapping = calibration_.draft.mapping[calibration_.analog];
-    const auto &calibration = calibration_.draft.calibration[mapping.physical_index];
+    const auto& mapping = calibration_.draft.mapping[calibration_.analog];
+    const auto& calibration = calibration_.draft.calibration[mapping.physical_index];
     detail::indexed_label(display, 1, 17, "P", mapping.physical_index, true);
     display.number(62, 17, raw.analogs[mapping.physical_index]);
     display.text(70, 17, "N");
@@ -252,9 +252,9 @@ constexpr void Interface::render_calibration(const RawControls &raw,
     }
 }
 
-constexpr void Interface::render(const Model &model, const RawControls &raw,
-                                 const PreparedControls &prepared, const Evaluation &evaluation,
-                                 Framebuffer &display) const noexcept {
+constexpr void Interface::render(const Model& model, const RawControls& raw,
+                                 const PreparedControls& prepared, const Evaluation& evaluation,
+                                 Framebuffer& display) const noexcept {
     if (calibration_.active) {
         render_calibration(raw, display);
         return;

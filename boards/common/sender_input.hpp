@@ -38,7 +38,7 @@ template <typename Keys> class PhysicalInput {
     [[nodiscard]] constexpr std::optional<std::size_t> pressed_switch() const noexcept {
         return std::nullopt;
     }
-    [[nodiscard]] constexpr const char *message() const noexcept { return nullptr; }
+    [[nodiscard]] constexpr const char* message() const noexcept { return nullptr; }
 };
 
 } // namespace coretx::firmware

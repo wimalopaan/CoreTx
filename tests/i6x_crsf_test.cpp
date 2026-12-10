@@ -29,8 +29,8 @@ struct Registers {
     };
     std::array<Cell, 64> cells{};
     std::size_t count{};
-    std::uint8_t *transmit{};
-    std::uint8_t *receive{};
+    std::uint8_t* transmit{};
+    std::uint8_t* receive{};
     std::uint32_t transfers{};
     std::uint32_t clock{};
     std::uint32_t clock_step{};
@@ -52,7 +52,7 @@ struct Registers {
         return now;
     }
 
-    constexpr std::uint8_t read8(const std::uint8_t *const address) {
+    constexpr std::uint8_t read8(const std::uint8_t* const address) {
         if (++receive_reads == inject_after_read) {
             for (std::size_t i{0}; i < inject_bytes; ++i) {
                 feed(0x55);
@@ -72,7 +72,7 @@ struct Registers {
         if (!receive || ((cell(reg::rx_ccr) & DMA_CCR_EN) == 0)) {
             std::abort();
         }
-        auto &remaining = cell(reg::rx_cndtr);
+        auto& remaining = cell(reg::rx_cndtr);
         receive[receive_length - remaining] = byte;
         --remaining;
         if (remaining == (receive_length / 2U)) {
@@ -90,7 +90,7 @@ struct Registers {
         }
     }
 
-    constexpr std::uint32_t &cell(const std::uintptr_t address) {
+    constexpr std::uint32_t& cell(const std::uintptr_t address) {
         for (std::size_t i{0}; i < count; ++i) {
             if (cells[i].address == address) {
                 return cells[i].value;
@@ -110,7 +110,7 @@ struct Registers {
         if (address == reg::rx_cndtr) {
             receive_length = value;
         } else if (address == (chip::Gpio::bsrr(power_pin.port))) {
-            auto &output = cell(chip::Gpio::odr(power_pin.port));
+            auto& output = cell(chip::Gpio::odr(power_pin.port));
             output = (output | (value & 0xFFFFU)) & ~(value >> 16);
         } else if (address == (chip::Gpio::moder(power_pin.port))) {
             if (((cell(chip::Gpio::odr(power_pin.port)) & (1U << power_pin.index)) != 0) ==
@@ -137,7 +137,7 @@ struct Registers {
         }
     }
 
-    constexpr void write_address(const std::uintptr_t address, std::uint8_t *const pointer) {
+    constexpr void write_address(const std::uintptr_t address, std::uint8_t* const pointer) {
         if (address == reg::tx_cmar) {
             transmit = pointer;
         } else if (address == reg::rx_cmar) {
@@ -157,7 +157,7 @@ struct Registers {
 inline constexpr std::array<std::uint8_t, 14> link_frame{0xEA, 0x0C, 0x14, 0xB5, 0xAE, 0x61, 0xF8,
                                                          0x01, 0x02, 0x03, 0x5A, 0x58, 0x04, 0x9C};
 
-constexpr void push_frame(coretx::crsf::Telemetry &telemetry,
+constexpr void push_frame(coretx::crsf::Telemetry& telemetry,
                           const std::span<const std::uint8_t> bytes, const std::uint32_t now) {
     for (const auto byte : bytes) {
         telemetry.push(byte, coretx::TimestampUs{now});
@@ -175,7 +175,7 @@ constexpr bool telemetry_protocol() {
             return false;
         }
         push_frame(telemetry, std::span{link_frame}.subspan(6), start + 5'000U);
-        const auto &link = telemetry.link();
+        const auto& link = telemetry.link();
         if (!telemetry.fresh(coretx::TimestampUs{start + 5'000U}) || (link.rssi1_dbm != -75) ||
             (link.rssi2_dbm != -82) || (link.quality != 97) || (link.snr_db != -8)) {
             return false;
@@ -284,7 +284,7 @@ bool dma_reception() {
     using Driver = hw::Crsf<Test::Io, coretx::firmware::Hardware, coretx::firmware::CrsfClient>;
 
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
 
     coretx::crsf::Channels channels{};
     Driver::initialize(coretx::TimestampUs{0});
@@ -341,7 +341,7 @@ bool dma_receive_recovery() {
     coretx::crsf::Channels channels{};
     for (unsigned kind{0}; kind < 7; ++kind) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
 
         Driver::initialize(coretx::TimestampUs{0});
         (void)Driver::service(coretx::TimestampUs{0}, channels, false, coretx::TimestampUs{0});
@@ -389,7 +389,7 @@ bool dma_receive_recovery() {
     }
     for (unsigned kind{0}; kind < 3; ++kind) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
 
         Driver::initialize(coretx::TimestampUs{0});
         (void)Driver::service(coretx::TimestampUs{0}, channels, false, coretx::TimestampUs{0});
@@ -453,7 +453,7 @@ bool wiring_and_baudrates() {
     using Driver = hw::Crsf<Test::Io, coretx::firmware::Hardware, coretx::firmware::CrsfClient>;
 
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
 
     coretx::crsf::Channels channels{};
     if (Driver::set_baud(2, coretx::TimestampUs{0})) {
@@ -558,7 +558,7 @@ bool cooperative_transmission() {
     using Driver = hw::Crsf<Test::Io, coretx::firmware::Hardware, coretx::firmware::CrsfClient>;
 
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
 
     coretx::crsf::Channels channels{};
     constexpr std::uint32_t start = 0xFFFFF000U;
@@ -635,7 +635,7 @@ bool configuration_arbitration() {
     using Test = coretx::test::RegisterFixture<ConfigurationScenario, Registers>;
     using Driver = hw::Crsf<Test::Io, coretx::firmware::Hardware, coretx::firmware::CrsfClient>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     coretx::crsf::Channels channels{};
     for (std::size_t i{0}; i < channels.size(); ++i) {
         channels[i] = static_cast<std::int16_t>(-1024 + static_cast<int>(i) * 128);
@@ -668,7 +668,7 @@ bool configuration_arbitration() {
     }
     io.finish_dma();
     io.finish_wire();
-    for (auto &channel : channels) {
+    for (auto& channel : channels) {
         channel = static_cast<std::int16_t>(-channel);
     }
     (void)Driver::service(coretx::TimestampUs{4000}, channels, true, coretx::TimestampUs{4000});
@@ -703,7 +703,7 @@ bool multiswitch_arbitration() {
     using Test = coretx::test::RegisterFixture<Scenario, Registers>;
     using Driver = hw::Crsf<Test::Io, coretx::firmware::Hardware, coretx::firmware::CrsfClient>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     coretx::Model model{};
     model.multiswitch[0].address = 42;
     model.multiswitch[3].address = 255;
@@ -825,7 +825,7 @@ bool transmission_faults() {
     using Startup =
         hw::Crsf<StartupTest::Io, coretx::firmware::Hardware, coretx::firmware::CrsfClient>;
     StartupTest::reset_registers();
-    auto &not_ready = StartupTest::registers;
+    auto& not_ready = StartupTest::registers;
     not_ready.acknowledge = false;
 
     Startup::initialize(coretx::TimestampUs{0});
@@ -837,7 +837,7 @@ bool transmission_faults() {
     }
     for (const auto error : {hw::CrsfError::dma, hw::CrsfError::sequence, hw::CrsfError::timeout}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
 
         Driver::initialize(coretx::TimestampUs{0});
         (void)Driver::service(coretx::TimestampUs{0}, channels, true, coretx::TimestampUs{0});
@@ -864,7 +864,7 @@ bool transmission_faults() {
         }
     }
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
 
     Driver::initialize(coretx::TimestampUs{0});
     io.cell(reg::isr) |= USART_ISR_FE | USART_ISR_ORE;
@@ -886,7 +886,7 @@ bool receive_error_rate() {
 
     for (const std::uint32_t start : {0U, 0xFFFFF000U}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
 
         coretx::crsf::Channels channels{};
         Driver::initialize(coretx::TimestampUs{start});
@@ -965,7 +965,7 @@ bool pipeline_gating() {
     using Driver = hw::Crsf<Test::Io, coretx::firmware::Hardware, coretx::firmware::CrsfClient>;
 
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
 
     hw::Diagnostics diagnostics{};
     hw::StockSamples samples{};
@@ -1072,7 +1072,7 @@ bool consecutive_maximum_frames() {
 
     for (const unsigned offset : {0U, 192U}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
 
         coretx::crsf::Channels channels{};
         Driver::initialize(coretx::TimestampUs{});
@@ -1114,7 +1114,7 @@ bool power_polarity() {
     using Driver = hw::Crsf<Test::Io, hw::Hardware, hw::CrsfClient>;
     for (const bool inverted : {false, true}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         io.power_on_high = power_on_level != inverted;
         const auto enabled = [&] {
             return ((io.cell(chip::Gpio::odr(power_pin.port)) & (1U << power_pin.index)) != 0) ==
@@ -1145,8 +1145,8 @@ bool lazy_state_lifecycle() {
     using Test = coretx::test::RegisterFixture<Scenario, Registers>;
     using Driver = hw::Crsf<Test::Io, coretx::firmware::Hardware, coretx::firmware::CrsfClient>;
     Test::reset_registers();
-    auto &io = Test::registers;
-    auto &client = Driver::config();
+    auto& io = Test::registers;
+    auto& client = Driver::config();
     if ((Driver::error() != hw::CrsfError::not_initialized) || Driver::powered() ||
         Driver::busy() || (Driver::frames() != 0) ||
         (Driver::baudrate() != hw::crsf_baudrates[hw::crsf_default_baudrate_index].rate) ||

@@ -195,7 +195,7 @@ template <typename Bus> class Afhds2a {
         reschedule_ = true;
         return true;
     }
-    constexpr void service(const TimestampUs now, const afhds2a::Channels &channels,
+    constexpr void service(const TimestampUs now, const afhds2a::Channels& channels,
                            const bool valid, const TimestampUs sampled_at) noexcept {
         if (error_ != Afhds2aError::none) {
             return;
@@ -403,7 +403,7 @@ template <typename Bus> class Afhds2a {
                    ? detail::afhds2a_config::fifo_interval
                    : detail::afhds2a_config::poll_interval;
     }
-    [[nodiscard]] constexpr const afhds2a::Session &session() const noexcept { return session_; }
+    [[nodiscard]] constexpr const afhds2a::Session& session() const noexcept { return session_; }
     [[nodiscard]] constexpr afhds2a::ReceiverTelemetry telemetry() const noexcept {
         return session_.telemetry();
     }

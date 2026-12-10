@@ -25,7 +25,7 @@ inline constexpr std::size_t value_columns = 13;
 inline constexpr std::string_view characters =
     " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.:/;";
 
-[[nodiscard]] inline const char *error(const cfg::Error error) noexcept {
+[[nodiscard]] inline const char* error(const cfg::Error error) noexcept {
     switch (error) {
     case cfg::Error::none:
         return nullptr;
@@ -61,7 +61,7 @@ inline constexpr std::string_view characters =
     const auto end = options.find(';', start);
     return {options.data() + start, (end == std::string_view::npos ? options.size() : end) - start};
 }
-[[nodiscard]] inline std::string_view number(std::array<char, 24> &buffer, const std::int64_t value,
+[[nodiscard]] inline std::string_view number(std::array<char, 24>& buffer, const std::int64_t value,
                                              const std::uint8_t decimals) noexcept {
     auto magnitude = static_cast<std::uint32_t>(value < 0 ? -value : value);
     std::size_t start = buffer.size();
@@ -80,7 +80,7 @@ inline constexpr std::string_view characters =
     return {buffer.data() + start, buffer.size() - start};
 }
 
-[[nodiscard]] inline std::int64_t percent_scale(const cfg::Parameter &parameter) noexcept {
+[[nodiscard]] inline std::int64_t percent_scale(const cfg::Parameter& parameter) noexcept {
     std::int64_t scale{1};
     if (parameter.numeric() && parameter.unit == "%") {
         for (unsigned i{0}; i < parameter.decimals; ++i) {
@@ -100,16 +100,16 @@ class CrsfMenu {
   public:
     [[nodiscard]] bool visible() const noexcept { return visible_; }
     [[nodiscard]] bool editing() const noexcept { return editing_; }
-    [[nodiscard]] coretx::ui::ValueInput value_input(const CrsfClient &client) const;
-    const char *submit_value(const std::int64_t value, CrsfClient &client, const TimestampUs now);
-    [[nodiscard]] TextInput text_input(const CrsfClient &client) const noexcept;
-    const char *submit_text(const std::string_view text, CrsfClient &client,
+    [[nodiscard]] coretx::ui::ValueInput value_input(const CrsfClient& client) const;
+    const char* submit_value(const std::int64_t value, CrsfClient& client, const TimestampUs now);
+    [[nodiscard]] TextInput text_input(const CrsfClient& client) const noexcept;
+    const char* submit_text(const std::string_view text, CrsfClient& client,
                             const TimestampUs now) noexcept;
-    void finish_edit(CrsfClient &client) noexcept {
+    void finish_edit(CrsfClient& client) noexcept {
         editing_ = false;
         client.pin(0);
     }
-    void suspend(CrsfClient &client) noexcept {
+    void suspend(CrsfClient& client) noexcept {
         visible_ = false;
         finish_edit(client);
         if ((client.mode() != coretx::crsf::config::Mode::closed) && !client.pending_write() &&
@@ -118,7 +118,7 @@ class CrsfMenu {
             client.suspend();
         }
     }
-    void resume(CrsfClient &client, const TimestampUs now) noexcept {
+    void resume(CrsfClient& client, const TimestampUs now) noexcept {
         visible_ = true;
         notice_ = nullptr;
         if (client.mode() == coretx::crsf::config::Mode::closed) {
@@ -126,24 +126,24 @@ class CrsfMenu {
         }
         client.window(first_);
     }
-    void open(CrsfClient &client, const TimestampUs now) noexcept {
+    void open(CrsfClient& client, const TimestampUs now) noexcept {
         *this = {};
         visible_ = true;
         client.open(now);
     }
-    void close(CrsfClient &client) noexcept {
+    void close(CrsfClient& client) noexcept {
         visible_ = false;
         editing_ = false;
         client.close();
     }
     // Device list without an open edit: Back leaves the page to the dashboard instead.
-    [[nodiscard]] bool at_device_root(const CrsfClient &client) const noexcept {
+    [[nodiscard]] bool at_device_root(const CrsfClient& client) const noexcept {
         return visible_ && !editing_ &&
                (client.view_mode() != coretx::crsf::config::Mode::parameters) &&
                (client.command() == coretx::crsf::config::Command::idle);
     }
     // Touch Back: at the device root it only leaves edits, so the embedded dashboard stays.
-    void back(CrsfClient &client, const TimestampUs now) noexcept {
+    void back(CrsfClient& client, const TimestampUs now) noexcept {
         namespace cfg = coretx::crsf::config;
         if (!visible_) {
             return;
@@ -158,7 +158,7 @@ class CrsfMenu {
             handle(Key::cancel, client, now);
         }
     }
-    void handle(const Key key, CrsfClient &client, const TimestampUs now) noexcept {
+    void handle(const Key key, CrsfClient& client, const TimestampUs now) noexcept {
         namespace cfg = coretx::crsf::config;
         if (!visible_) {
             return;
@@ -275,8 +275,8 @@ class CrsfMenu {
         }
         client.window(first_);
     }
-    void render(const CrsfClient &client, coretx::ui::Framebuffer &display, const TimestampUs now,
-                const bool active_header = false, const char *const navigation_help = nullptr,
+    void render(const CrsfClient& client, coretx::ui::Framebuffer& display, const TimestampUs now,
+                const bool active_header = false, const char* const navigation_help = nullptr,
                 const bool touch = false) const noexcept {
         namespace md = crsf_menu_detail;
         namespace cfg = coretx::crsf::config;
@@ -316,7 +316,7 @@ class CrsfMenu {
                 display.rectangle(0, y - 1, 128, md::row_height);
             }
             if (devices) {
-                const auto &device = client.device(row);
+                const auto& device = client.device(row);
                 display.text(1, y, md::head({device.name.data(), device.name_length}, 20), ink);
                 continue;
             }
@@ -412,7 +412,7 @@ class CrsfMenu {
     }
 
   private:
-    void edit(const Key key, CrsfClient &client) noexcept {
+    void edit(const Key key, CrsfClient& client) noexcept {
         namespace c = coretx::crsf;
         const auto parameter = client.parameter(editing_id_);
         if (!parameter) {
@@ -490,7 +490,7 @@ class CrsfMenu {
 
     std::array<char, coretx::crsf::config::maximum_value_bytes> text_{};
     std::int64_t value_{};
-    const char *notice_{};
+    const char* notice_{};
     std::uint8_t selected_{};
     std::uint8_t first_{};
     std::uint8_t editing_id_{};

@@ -16,7 +16,7 @@ template <bool Reading> struct Archive {
     std::size_t position{};
     bool good{true};
 
-    template <typename T> void field(T &value, const int minimum, const int maximum) {
+    template <typename T> void field(T& value, const int minimum, const int maximum) {
         if (!good || position == values.size()) {
             good = false;
             return;
@@ -37,8 +37,8 @@ template <bool Reading> struct Archive {
             }
         }
     }
-    void flag(bool &value) { field(value, 0, 1); }
-    void condition(Condition &value) {
+    void flag(bool& value) { field(value, 0, 1); }
+    void condition(Condition& value) {
         auto enabled = value.enabled();
         auto index = value.index();
         auto position = value.position();
@@ -51,12 +51,12 @@ template <bool Reading> struct Archive {
             value = {enabled, index, position, inverted};
         }
     }
-    void source(Source &value) {
+    void source(Source& value) {
         field(value.kind, 0, 3);
         field(value.index, 0, static_cast<int>(condition_count) - 1);
         flag(value.inverted);
     }
-    template <typename Lines> void lines(Lines &lines, const std::size_t limit) {
+    template <typename Lines> void lines(Lines& lines, const std::size_t limit) {
         auto count = lines.size();
         field(count, 0, static_cast<int>(limit));
         if constexpr (Reading) {
@@ -64,7 +64,7 @@ template <bool Reading> struct Archive {
                 good = lines.try_push_back({});
             }
         }
-        for (auto &line : lines) {
+        for (auto& line : lines) {
             field(line.destination, 0, std::is_same_v<Lines, decltype(Model::inputs)> ? 7 : 15);
             source(line.source);
             condition(line.condition);
@@ -85,18 +85,18 @@ template <bool Reading> struct Archive {
     }
 };
 
-template <bool Reading> bool transfer(Archive<Reading> &archive, Model &model, TankMixer &tank) {
+template <bool Reading> bool transfer(Archive<Reading>& archive, Model& model, TankMixer& tank) {
     int version{1};
     archive.field(version, 1, 1);
     archive.lines(model.inputs, max_input_lines);
     archive.lines(model.mixes, max_mix_lines);
-    for (auto &output : model.outputs) {
+    for (auto& output : model.outputs) {
         archive.field(output.minimum_permille, -1500, 1500);
         archive.field(output.maximum_permille, -1500, 1500);
         archive.field(output.subtrim_permille, -1000, 1000);
         archive.flag(output.reversed);
     }
-    for (auto &line : model.logical_switches) {
+    for (auto& line : model.logical_switches) {
         archive.field(line.function, 0, 10);
         archive.field(line.a, 0, 255);
         archive.field(line.b, 0, 255);
@@ -107,18 +107,18 @@ template <bool Reading> bool transfer(Archive<Reading> &archive, Model &model, T
         archive.flag(line.inverted_b);
         archive.flag(line.inverted);
     }
-    for (auto &curve : model.curves) {
-        for (auto &x : curve.x) {
+    for (auto& curve : model.curves) {
+        for (auto& x : curve.x) {
             archive.field(x, -99, 99);
         }
-        for (auto &y : curve.y) {
+        for (auto& y : curve.y) {
             archive.field(y, -100, 100);
         }
     }
-    for (auto &channel : model.dashboard_channels) {
+    for (auto& channel : model.dashboard_channels) {
         archive.field(channel, 0, 16);
     }
-    for (auto &page : model.multiswitch) {
+    for (auto& page : model.multiswitch) {
         archive.field(page.address, -1, 255);
         archive.field(page.momentary, 0, 255);
         archive.field(page.layout, 0, 2);
@@ -134,7 +134,7 @@ template <bool Reading> bool transfer(Archive<Reading> &archive, Model &model, T
                 archive.good = page.controls[button].set_output(output) && archive.good;
                 archive.good = page.controls[button].set_address(address) && archive.good;
             }
-            for (auto &ch : page.labels[button]) {
+            for (auto& ch : page.labels[button]) {
                 archive.field(ch, 0, 126);
             }
         }
@@ -145,7 +145,7 @@ template <bool Reading> bool transfer(Archive<Reading> &archive, Model &model, T
     bool beep = model.multiswitch_beep;
     archive.flag(beep);
     model.multiswitch_beep = beep;
-    for (auto &trim : model.trims) {
+    for (auto& trim : model.trims) {
         archive.field(trim, -127, 127);
     }
     archive.field(model.trim_switches, 0, 15);
@@ -163,7 +163,7 @@ template <bool Reading> bool transfer(Archive<Reading> &archive, Model &model, T
     return archive.good;
 }
 
-inline std::size_t encode(const Model &source, const std::span<std::int32_t> values) {
+inline std::size_t encode(const Model& source, const std::span<std::int32_t> values) {
     auto model = source;
     for (auto i{model.mixes.size()}; i > 0; --i) {
         if (model.mixes[i - 1].role != MixRole::manual) {
@@ -175,7 +175,7 @@ inline std::size_t encode(const Model &source, const std::span<std::int32_t> val
     return transfer(archive, model, tank) ? archive.position : 0;
 }
 
-inline const char *decode(const std::span<std::int32_t> values, Model &model) {
+inline const char* decode(const std::span<std::int32_t> values, Model& model) {
     TankMixer tank{};
     Archive<true> archive{values};
     if (!transfer(archive, model, tank) || archive.position != values.size()) {

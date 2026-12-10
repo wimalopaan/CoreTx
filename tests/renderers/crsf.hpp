@@ -11,10 +11,10 @@ struct CrsfInfo {
     std::uint32_t actual_baudrate{};
     std::uint32_t frames{};
     std::uint32_t receive_errors_per_second{};
-    const char *message{coretx::ui::tr::not_initialized};
+    const char* message{coretx::ui::tr::not_initialized};
 };
 
-constexpr void render_crsf(const CrsfInfo &crsf, coretx::ui::Framebuffer &display) noexcept {
+constexpr void render_crsf(const CrsfInfo& crsf, coretx::ui::Framebuffer& display) noexcept {
     display.text(0, 3, coretx::ui::tr::crsf_baud);
     display.text(0, 15, "BAUD");
     display.number(127, 15, static_cast<std::int32_t>(crsf.baudrate));

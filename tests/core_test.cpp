@@ -10,7 +10,7 @@
 
 namespace {
 
-void check(const bool condition, const char *const expression, const int line) {
+void check(const bool condition, const char* const expression, const int line) {
     if (!condition) {
         std::fprintf(stderr, "FAIL line %d: %s\n", line, expression);
         std::exit(EXIT_FAILURE);
@@ -177,11 +177,11 @@ constexpr bool line_activity() {
     }
     model.inputs.resize<max_input_lines>();
     model.mixes.resize<max_mix_lines>();
-    for (auto &line : model.inputs) {
+    for (auto& line : model.inputs) {
         line = {};
         line.condition = {true, 0, SwitchPosition::up};
     }
-    for (auto &line : model.mixes) {
+    for (auto& line : model.mixes) {
         line = {};
         line.condition = {true, 0, SwitchPosition::up};
     }
@@ -299,7 +299,7 @@ constexpr bool curve_validation() {
                                  Curve{{-50, 0, 100}},
                                  Curve{{-50, 0, 50}, {-101, 0, 0, 0, 100}},
                                  Curve{{-50, 0, 50}, {-100, 0, 0, 0, 101}}};
-    for (const auto &curve : invalid) {
+    for (const auto& curve : invalid) {
         auto model = direct_model();
         model.curves[2] = curve;
         const auto status = validate(model);
@@ -362,7 +362,7 @@ constexpr bool logical_predicates() {
     auto model = direct_model();
     Controls controls{};
     controls.analogs[0] = 512;
-    auto &comparison = model.logical_switches[7];
+    auto& comparison = model.logical_switches[7];
     comparison.a = 0;
     comparison.threshold = 512;
     constexpr std::array functions{LogicalFunction::greater,       LogicalFunction::less,
@@ -379,7 +379,7 @@ constexpr bool logical_predicates() {
     comparison.function = LogicalFunction::less;
     comparison.inverted_a = true;
     comparison.threshold = 0;
-    auto &gate = model.logical_switches[0];
+    auto& gate = model.logical_switches[0];
     gate.function = LogicalFunction::and_;
     gate.a = switch_count + 7;
     gate.position_a = SwitchPosition::down;
@@ -442,7 +442,7 @@ constexpr bool logical_predicates() {
 constexpr bool logical_validation_and_latches() {
     using namespace coretx;
     auto model = direct_model();
-    auto &line = model.logical_switches[0];
+    auto& line = model.logical_switches[0];
     line.function = LogicalFunction::srff;
     line.a = 0;
     line.b = 1;
@@ -487,7 +487,7 @@ constexpr bool logical_validation_and_latches() {
     }
     controls.switches[1] = SwitchPosition::up;
     model.mixes.resize<24>();
-    for (auto &mix : model.mixes) {
+    for (auto& mix : model.mixes) {
         mix = {};
         mix.source = {SourceKind::maximum, 0, false};
         mix.weight_percent = MixWeight::constant<500>();
@@ -662,7 +662,7 @@ constexpr bool multiswitch_switches() {
         return false; // An unavailable M switch never matches.
     }
     model.mixes[0].condition = {true, switch_count, SwitchPosition::down, false};
-    auto &line = model.logical_switches[0];
+    auto& line = model.logical_switches[0];
     line.function = LogicalFunction::and_;
     line.a = m22;
     line.b = 0;
@@ -700,7 +700,7 @@ constexpr bool bitmap_input_selection() {
     model.inputs.resize<3>();
     model.mixes.resize<1>();
     constexpr auto last = static_cast<std::uint8_t>(coretx::input_count - 1);
-    for (auto &line : model.inputs) {
+    for (auto& line : model.inputs) {
         line.destination = last;
     }
     model.inputs[0].condition = {true, 0, coretx::SwitchPosition::down, false};
@@ -740,9 +740,9 @@ static_assert(!HasBoundedConstant<coretx::TrimSteps, -128>);
 static_assert(!HasBoundedConstant<coretx::TrimSteps, 128>);
 static_assert(!std::is_constructible_v<coretx::InputWeight, std::int32_t>);
 static_assert(!std::is_convertible_v<coretx::InputWeight, std::int32_t>);
-static_assert(!std::is_assignable_v<coretx::InputWeight &, coretx::InputOffset>);
-static_assert(!std::is_assignable_v<coretx::MixWeight &, coretx::MixOffset>);
-static_assert(!std::is_assignable_v<coretx::InputWeight &, coretx::MixWeight>);
+static_assert(!std::is_assignable_v<coretx::InputWeight&, coretx::InputOffset>);
+static_assert(!std::is_assignable_v<coretx::MixWeight&, coretx::MixOffset>);
+static_assert(!std::is_assignable_v<coretx::InputWeight&, coretx::MixWeight>);
 
 template <typename Value> constexpr bool bounded_limits() {
     Value value{};
@@ -1060,7 +1060,7 @@ void independent_channels_and_capacity() {
 void validation_and_overflow() {
     auto model = direct_model();
     coretx::Controls controls{};
-    auto expect = [&](const coretx::ErrorCode &code, const coretx::Stage &stage,
+    auto expect = [&](const coretx::ErrorCode& code, const coretx::Stage& stage,
                       const std::size_t index) {
         const auto result = coretx::evaluate(model, controls);
         CHECK(!result);
@@ -1101,7 +1101,7 @@ void validation_and_overflow() {
     expect(coretx::ErrorCode::control_value, coretx::Stage::controls, 0);
     controls = {};
     model.mixes.resize<8>();
-    for (auto &line : model.mixes) {
+    for (auto& line : model.mixes) {
         line.source = {coretx::SourceKind::maximum, 0, false};
         line.weight_percent = coretx::MixWeight::constant<500>();
         line.multiplex = coretx::Multiplex::multiply;
@@ -1121,7 +1121,7 @@ constexpr bool tank_pipeline() {
     model.mixes[0].destination = 5;
     model.mixes[0].source.index = 2;
     model.outputs[5].reversed = true;
-    for (auto &logical : model.logical_switches) {
+    for (auto& logical : model.logical_switches) {
         logical.function = LogicalFunction::greater;
         logical.a = 2;
     }
@@ -1385,7 +1385,7 @@ constexpr bool tank_configuration_validation() {
     const auto canonical = model;
     for (const unsigned mutation : {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U}) {
         model = canonical;
-        auto &line = model.mixes[0];
+        auto& line = model.mixes[0];
         switch (mutation) {
         case 0:
             line.role = static_cast<MixRole>(4);

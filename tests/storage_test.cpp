@@ -10,7 +10,7 @@ namespace {
 
 namespace store = coretx::storage;
 
-void check(const bool passed, const char *const expression, const int line) {
+void check(const bool passed, const char* const expression, const int line) {
     if (!passed) {
         std::fprintf(stderr, "FAIL line %d: %s\n", line, expression);
         std::exit(EXIT_FAILURE);
@@ -41,21 +41,21 @@ constexpr store::State fixture() {
                               coretx::TravelPermille::constant<1500>(),
                               coretx::SubtrimPermille::constant<-1000>(), true};
     for (std::size_t i{0}; i < state.model.multiswitch.size(); ++i) {
-        auto &page = state.model.multiswitch[i];
+        auto& page = state.model.multiswitch[i];
         page.address = static_cast<std::int16_t>(i == 3 ? 255 : i);
         page.momentary = static_cast<std::uint8_t>(1U << i);
-        for (auto &label : page.labels) {
+        for (auto& label : page.labels) {
             label = {'L', 'I', 'G', 'H', 'T', 'S'};
         }
     }
-    auto &control = state.model.multiswitch[3].controls[7];
+    auto& control = state.model.multiswitch[3].controls[7];
     control.set_address(127);
     control.set_output(0);
     control.set_condition({true, 15, coretx::SwitchPosition::pos6, true});
     return state;
 }
 
-constexpr void reseal(store::Record &record) {
+constexpr void reseal(store::Record& record) {
     store::detail::Writer checksum{std::span{record}.subspan(12, 4)};
     checksum.word(store::detail::record_crc(record));
 }
@@ -150,7 +150,7 @@ constexpr bool malformed_fields(const std::size_t first = 0, const std::size_t l
         Mutation{428, 0xE0, store::Error::field}, Mutation{483, 8, store::Error::field},
         Mutation{485, 1, store::Error::model}};
     for (auto i{first}; i < last; ++i) {
-        const auto &mutation = mutations[i];
+        const auto& mutation = mutations[i];
         auto damaged = good;
         damaged[mutation.offset] = mutation.value;
         reseal(damaged);
@@ -194,7 +194,7 @@ constexpr bool malformed_dense_fields() {
                                    Mutation{780, 3, 15, 1, 1, store::Error::model},
                                    Mutation{780, 3, 0, 5, 28, store::Error::model},
                                    Mutation{780, 3, 12, 1, 0, store::Error::model}};
-    for (const auto &mutation : mutations) {
+    for (const auto& mutation : mutations) {
         auto damaged = good;
         std::uint64_t word{};
         for (std::size_t i{0}; i < mutation.bytes; ++i) {
@@ -292,7 +292,7 @@ static_assert(recovery_and_versions());
 constexpr bool snapshot_extensions() {
     auto state = fixture();
     state.model.dashboard_channels = {16, 0, 8, 0, 3, 2, 1, 15};
-    for (auto &line : state.model.logical_switches) {
+    for (auto& line : state.model.logical_switches) {
         line.function = coretx::LogicalFunction::less_equal;
         line.a = 31;
         line.threshold = -1024;
@@ -313,7 +313,7 @@ constexpr bool snapshot_extensions() {
 
 static_assert(snapshot_extensions());
 
-constexpr bool same(const coretx::Condition &a, const coretx::Condition &b) {
+constexpr bool same(const coretx::Condition& a, const coretx::Condition& b) {
     return (a.enabled() == b.enabled()) && (a.index() == b.index()) &&
            (a.position() == b.position()) && (a.inverted() == b.inverted());
 }
@@ -493,12 +493,12 @@ constexpr bool curve_storage() {
             (restored.model.curves != coretx::Model{}.curves)) {
             return false;
         }
-        for (const auto &line : restored.model.inputs) {
+        for (const auto& line : restored.model.inputs) {
             if (line.curve != 0) {
                 return false;
             }
         }
-        for (const auto &line : restored.model.mixes) {
+        for (const auto& line : restored.model.mixes) {
             if (line.curve != 0) {
                 return false;
             }
@@ -516,7 +516,7 @@ static_assert(curve_storage());
 constexpr bool tank_storage() {
     auto state = fixture();
     state.model.mixes.resize<17>();
-    for (auto &line : state.model.mixes) {
+    for (auto& line : state.model.mixes) {
         line = {};
         line.destination = 15;
     }
@@ -596,7 +596,7 @@ constexpr bool tank_storage() {
             (restored.model.tank != coretx::TankMixer{})) {
             return false;
         }
-        for (const auto &line : restored.model.mixes) {
+        for (const auto& line : restored.model.mixes) {
             if (line.role != coretx::MixRole::manual) {
                 return false;
             }
@@ -749,7 +749,7 @@ void source_formats() {
     }
     for (std::uint16_t version{6}; version < store::format_version; ++version) {
         auto state = fixture();
-        auto &logical = state.model.logical_switches[0];
+        auto& logical = state.model.logical_switches[0];
         logical.function = coretx::LogicalFunction::greater;
         logical.a = static_cast<std::uint8_t>(coretx::analog_count + 19);
         logical.b = static_cast<std::uint8_t>(coretx::analog_count);

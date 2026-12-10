@@ -27,7 +27,7 @@ constinit fw::i6s::PowerButton power{};
     }
 }
 
-template <typename Keys> void initialize_buttons(Keys &keys) noexcept {
+template <typename Keys> void initialize_buttons(Keys& keys) noexcept {
     if constexpr (Board::Hardware::power_latch) {
         keys.initialize();
         keys.set_mode(Board::now_us(), true);
@@ -35,14 +35,14 @@ template <typename Keys> void initialize_buttons(Keys &keys) noexcept {
         keys.initialize(Board::now_us());
     }
 }
-template <typename Keys> fw::Key key(Keys &keys, const coretx::TimestampUs now) noexcept {
+template <typename Keys> fw::Key key(Keys& keys, const coretx::TimestampUs now) noexcept {
     if constexpr (Board::Hardware::power_latch) {
         return keys.service(now, true, 0, 0, false);
     } else {
         return keys.service(now);
     }
 }
-template <typename Keys> bool released(const Keys &keys) noexcept {
+template <typename Keys> bool released(const Keys& keys) noexcept {
     if constexpr (Board::Hardware::power_latch) {
         return keys.buttons() == 0;
     } else {
@@ -58,8 +58,8 @@ template <typename Sender> void service_power(const coretx::TimestampUs now) noe
         }
     }
 }
-void render(const char *error, const bool ready) noexcept {
-    auto &display = Board::Display::framebuffer();
+void render(const char* error, const bool ready) noexcept {
+    auto& display = Board::Display::framebuffer();
     display.clear();
     display.compact();
     display.text(0, 0, "CoreTX CONVERTER RF OFF");
@@ -144,7 +144,7 @@ extern "C" [[noreturn]] int main() noexcept {
         halt();
     }
     bool selected{}, ready{}, cancelled{}, preview_visible{}, confirmation_armed{};
-    const char *error{};
+    const char* error{};
     render(nullptr, false);
     Board::Display::begin_frame();
     auto shown = converter.state();

@@ -48,7 +48,7 @@ struct Curve {
     // The outer x coordinates are fixed at -100 and +100 percent.
     std::array<std::int8_t, 3> x{-50, 0, 50};
     std::array<std::int8_t, 5> y{-100, -50, 0, 50, 100};
-    constexpr bool operator==(const Curve &) const noexcept = default;
+    constexpr bool operator==(const Curve&) const noexcept = default;
 };
 
 struct InputWeightTag;
@@ -250,7 +250,7 @@ struct TankMixer {
     std::uint8_t third_channel{2};
     // Assigned on first use; retained with the editable model curve while disabled.
     std::uint8_t third_curve{};
-    constexpr bool operator==(const TankMixer &) const noexcept = default;
+    constexpr bool operator==(const TankMixer&) const noexcept = default;
 };
 
 struct InputLine {
@@ -351,7 +351,7 @@ struct MultiSwitchControl {
                 static_cast<SwitchPosition>(position - 1),
                 (flags() & multiswitch_control::inverted) != 0};
     }
-    constexpr bool set_condition(const Condition &value) noexcept {
+    constexpr bool set_condition(const Condition& value) noexcept {
         if (!valid_switch_position(value.position()) ||
             (value.enabled() &&
              ((value.index() >= (switch_count + logical_switch_count)) ||
@@ -369,7 +369,7 @@ struct MultiSwitchControl {
             (value.inverted() ? multiswitch_control::inverted : 0U)));
         return true;
     }
-    constexpr bool operator==(const MultiSwitchControl &) const noexcept = default;
+    constexpr bool operator==(const MultiSwitchControl&) const noexcept = default;
 
   private:
     constexpr void set_flags(const std::uint16_t value) noexcept {
@@ -398,7 +398,7 @@ struct MultiSwitchPage {
             controls[i].set_output(static_cast<std::uint8_t>(i));
         }
     }
-    constexpr bool operator==(const MultiSwitchPage &) const noexcept = default;
+    constexpr bool operator==(const MultiSwitchPage&) const noexcept = default;
 };
 inline constexpr std::size_t multiswitch_page_count = 4;
 static_assert(multiswitch_page_count * multiswitch_function_count == multiswitch_switch_count);
@@ -448,7 +448,7 @@ struct Frame {
     std::conditional_t<firmware::features::tankmix, bool, firmware::DisabledFeature> tank_reverse{};
 };
 
-template <typename State> [[nodiscard]] constexpr bool tank_reversed(const State &state) noexcept {
+template <typename State> [[nodiscard]] constexpr bool tank_reversed(const State& state) noexcept {
     if constexpr (firmware::features::tankmix) {
         return state.tank_reverse;
     } else {
@@ -502,19 +502,19 @@ struct Evaluation {
     }
 };
 
-[[nodiscard]] constexpr Status validate(const Model &model) noexcept;
+[[nodiscard]] constexpr Status validate(const Model& model) noexcept;
 // Atomically replaces only module-owned lines; manual lines on enabled tank outputs conflict.
-[[nodiscard]] constexpr Status configure_tank(Model &model, const TankMixer &tank) noexcept;
-[[nodiscard]] constexpr bool tank_mix_active(MixRole role, const Frame &frame) noexcept;
+[[nodiscard]] constexpr Status configure_tank(Model& model, const TankMixer& tank) noexcept;
+[[nodiscard]] constexpr bool tank_mix_active(MixRole role, const Frame& frame) noexcept;
 // Percent coordinates are rounded to resolution units; values outside the endpoints saturate.
-[[nodiscard]] constexpr std::int32_t evaluate_curve(const Curve &curve,
+[[nodiscard]] constexpr std::int32_t evaluate_curve(const Curve& curve,
                                                     std::int32_t input) noexcept;
 // No output frame may be published unless status reports success.
-[[nodiscard]] constexpr Evaluation evaluate(const Model &model, const Controls &controls) noexcept;
-[[nodiscard]] constexpr Evaluation evaluate(const Model &model, const Controls &controls,
-                                            LogicalState &state) noexcept;
-[[nodiscard]] constexpr const char *error_message(const ErrorCode &code) noexcept;
-[[nodiscard]] constexpr const char *stage_name(const Stage &stage) noexcept;
+[[nodiscard]] constexpr Evaluation evaluate(const Model& model, const Controls& controls) noexcept;
+[[nodiscard]] constexpr Evaluation evaluate(const Model& model, const Controls& controls,
+                                            LogicalState& state) noexcept;
+[[nodiscard]] constexpr const char* error_message(const ErrorCode& code) noexcept;
+[[nodiscard]] constexpr const char* stage_name(const Stage& stage) noexcept;
 
 } // namespace coretx
 

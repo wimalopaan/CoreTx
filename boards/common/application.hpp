@@ -187,7 +187,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
 
     [[nodiscard]] constexpr ApplicationState state() const noexcept { return state_; }
     [[nodiscard]] constexpr ApplicationFailure failure() const noexcept { return failure_; }
-    [[nodiscard]] constexpr const Diagnostics &diagnostics() const noexcept { return diagnostics_; }
+    [[nodiscard]] constexpr const Diagnostics& diagnostics() const noexcept { return diagnostics_; }
     [[nodiscard]] constexpr RadioOutput output() const noexcept { return output_; }
     [[nodiscard]] constexpr bool model_review_required() const noexcept {
         return storage_.models.loaded() &&
@@ -200,7 +200,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                !menu_.pending_model_edit() && !input_menu_.visible() &&
                (diagnostics_.phase() == CalibrationPhase::idle) && !model_transfer_active();
     }
-    constexpr const char *confirm_model_review() noexcept {
+    constexpr const char* confirm_model_review() noexcept {
         if (!model_review_ready()) {
             return coretx::ui::tr::bad_request;
         }
@@ -215,32 +215,32 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         return !storage_.shutdown_ready() || menu_.editing() || input_menu_.editing() ||
                (diagnostics_.phase() != CalibrationPhase::idle);
     }
-    [[nodiscard]] constexpr const telemetry::Pool &telemetry() const noexcept { return telemetry_; }
-    [[nodiscard]] constexpr const Menu &menu() const noexcept { return menu_; }
+    [[nodiscard]] constexpr const telemetry::Pool& telemetry() const noexcept { return telemetry_; }
+    [[nodiscard]] constexpr const Menu& menu() const noexcept { return menu_; }
     [[nodiscard]] bool model_editor_ready() const noexcept
         requires(features::web_input_help);
     [[nodiscard]] bool input_setup_ready() const noexcept
         requires(features::web_input_help);
-    const char *apply_input_setup(const InputSetup &setup) noexcept
+    const char* apply_input_setup(const InputSetup& setup) noexcept
         requires(features::web_input_help);
-    bool import_editor_model(const models::Record &record) noexcept
+    bool import_editor_model(const models::Record& record) noexcept
         requires(features::web_input_help);
     [[nodiscard]] std::uint32_t input_revision() const noexcept
         requires(features::web_input_help);
     [[nodiscard]] coretx::ui::ValueInput value_input() const
         requires(features::web_input_help);
-    const char *submit_value(const std::int64_t value)
+    const char* submit_value(const std::int64_t value)
         requires(features::web_input_help);
     [[nodiscard]] TextInput text_input() const noexcept
         requires(features::web_input_help);
-    const char *submit_text(const std::string_view text) noexcept
+    const char* submit_text(const std::string_view text) noexcept
         requires(features::web_input_help);
-    [[nodiscard]] const CrsfMenu &crsf_menu() const noexcept
+    [[nodiscard]] const CrsfMenu& crsf_menu() const noexcept
         requires(has_crsf_ui)
     {
         return crsf_.menu;
     }
-    [[nodiscard]] constexpr const ModelStorage<Memory> &models() const noexcept {
+    [[nodiscard]] constexpr const ModelStorage<Memory>& models() const noexcept {
         return storage_.models;
     }
     [[nodiscard]] constexpr bool transfer_ready(const std::size_t slot) const noexcept {
@@ -251,11 +251,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                storage_.models.editable() && (!has_crsf_ui || !crsf_menu_visible());
     }
     [[nodiscard]] constexpr bool export_active_model(const std::size_t slot,
-                                                     models::Record &record) const noexcept {
+                                                     models::Record& record) const noexcept {
         return transfer_ready(slot) && storage_.models.export_active(record);
     }
     constexpr bool import_active_model(const std::size_t slot,
-                                       const models::Record &record) noexcept {
+                                       const models::Record& record) noexcept {
         return transfer_ready(slot) && storage_.models.import_active(record);
     }
     [[nodiscard]] constexpr UsbTransferState usb_transfer_state() const noexcept
@@ -286,13 +286,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         drawn_at_ = Board::now_us() - redraw_interval;
         return true;
     }
-    [[nodiscard]] constexpr models::Record *usb_buffer() noexcept
+    [[nodiscard]] constexpr models::Record* usb_buffer() noexcept
         requires(features::model_transfer)
     {
         return transfer_.state == UsbTransferState::receiving ? storage_.models.transfer_buffer()
                                                               : nullptr;
     }
-    constexpr bool usb_import(const models::Record &record) noexcept
+    constexpr bool usb_import(const models::Record& record) noexcept
         requires(features::model_transfer)
     {
         if ((transfer_.state != UsbTransferState::approved) ||
@@ -432,7 +432,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             state_ = ApplicationState::input_error;
         } else if (event == ScanEvent::complete) {
             sampled_at_ = now;
-            const auto &samples = Adc::samples();
+            const auto& samples = Adc::samples();
             diagnostics_.observe(std::span{samples}, now);
             telemetry_.publish(telemetry::transmitter_battery,
                                battery_millivolts(samples[battery_index]), now);
@@ -521,7 +521,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if constexpr (has_bluetooth) {
             bluetooth_.release(invalidated);
         }
-        auto &pages = crsf_.multiswitch.pages;
+        auto& pages = crsf_.multiswitch.pages;
         std::uint32_t remote_held{};
         if constexpr (has_bluetooth) {
             if (!shutting_down() && input_applied_ && (recovery_ == Recovery::none)) {
@@ -539,7 +539,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                           : input_.ok_held() ? crsf_.multiswitch.selection()
                                              : std::nullopt;
         const auto tapped = Input::touch ? input_.tapped_switch() : crsf_.multiswitch.tapped;
-        const auto *const controls =
+        const auto* const controls =
             multiswitch_signal_operable() ? &diagnostics_.prepared().controls : nullptr;
         if (pages.update(slot, held, tapped, controls, diagnostics_.evaluation().frame.logical,
                          remote_held) &&
@@ -577,7 +577,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 (void)ExternalRFModule::service(
                     Board::now_us(), diagnostics_.evaluation().frame.channels,
                     (state_ == ApplicationState::running) && diagnostics_.output_valid(),
-                    sampled_at_, [&]() constexpr -> coretx::multiswitch::Pages * {
+                    sampled_at_, [&]() constexpr -> coretx::multiswitch::Pages* {
                         if constexpr (has_multiswitch) {
                             return &crsf_.multiswitch.pages;
                         } else {
@@ -625,7 +625,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     [[nodiscard]] constexpr bool shutdown_ready() const noexcept {
         return storage_.shutdown_ready();
     }
-    [[nodiscard]] constexpr const char *shutdown_error() const noexcept {
+    [[nodiscard]] constexpr const char* shutdown_error() const noexcept {
         return storage_.shutdown_error();
     }
     [[no_unique_address]] std::conditional_t<has_touch_trace, Key, DisabledFeature> trace_key_{};
@@ -651,7 +651,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if constexpr (requires { input_.rear_buttons(); }) {
             context.jog_enabled = diagnostics_.valid() && !input_menu_.visible() &&
                                   (diagnostics_.phase() == CalibrationPhase::idle);
-            const auto &setup = diagnostics_.input_setup();
+            const auto& setup = diagnostics_.input_setup();
             if (is_pot(setup.modes[4])) {
                 context.vra = decode_pot(diagnostics_.samples()[6], setup.calibration[4], true);
             }
@@ -1094,24 +1094,24 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     struct ModelView {
         std::string_view name;
-        const char *error;
+        const char* error;
         bool saving;
     };
     [[nodiscard]] constexpr ModelView model_view() const noexcept {
-        const auto &models = storage_.models;
+        const auto& models = storage_.models;
         return {models.loaded() ? std::string_view{models.data().name.data()} : "--",
                 !models.loaded() || !models.editable() ? models.message() : nullptr,
                 models.loaded() && models.busy() && !models.background_loading()};
     }
     // Touch or ADC failures take precedence over all other notices.
-    [[nodiscard]] constexpr const char *input_notice() const noexcept {
+    [[nodiscard]] constexpr const char* input_notice() const noexcept {
         if (const auto error = input_.message()) {
             return error;
         }
         return error_message(Adc::error());
     }
     // The pending radio message, replaced by an internal RF module failure.
-    [[nodiscard]] constexpr const char *radio_notice() const noexcept {
+    [[nodiscard]] constexpr const char* radio_notice() const noexcept {
         if constexpr (has_internal_rf) {
             if (const auto error = internal_.error(); error != Afhds2aError::none) {
                 const auto bus_error = Radio::info().error;
@@ -1122,7 +1122,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         return pending_notice();
     }
-    [[nodiscard]] constexpr const char *pending_notice() const noexcept {
+    [[nodiscard]] constexpr const char* pending_notice() const noexcept {
         if constexpr (has_bluetooth) {
             if (const auto message = bluetooth_.message()) {
                 return message;
@@ -1317,7 +1317,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     constexpr void render_crsf() noexcept {
         const bool dashboard = crsf_dashboard_page();
-        const char *const navigation_help = !dashboard ? nullptr
+        const char* const navigation_help = !dashboard ? nullptr
                                             : !crsf_.dashboard_interacting
                                                 ? coretx::ui::tr::crsf_dashboard_help
                                                 : coretx::ui::tr::crsf_dashboard_active_help;
@@ -1334,9 +1334,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
     }
     constexpr void render_multiswitch_page(const std::size_t slot,
-                                           const ModelView &model) noexcept {
-        const auto &page = diagnostics_.model().multiswitch[slot];
-        const auto &state = crsf_.multiswitch;
+                                           const ModelView& model) noexcept {
+        const auto& page = diagnostics_.model().multiswitch[slot];
+        const auto& state = crsf_.multiswitch;
         const bool operable = multiswitch_operable();
         framebuffer_.clear();
         render_multiswitch(page, slot, state.pages.switches(slot), state.selection(), framebuffer_,
@@ -1398,7 +1398,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         Display::begin_frame();
     }
-    constexpr void render_dashboard_page(const ModelView &model) noexcept {
+    constexpr void render_dashboard_page(const ModelView& model) noexcept {
         render_dashboard(
             diagnostics_, error_message(Adc::error()), framebuffer_,
             {Probe::state(), Probe::error(), Probe::acknowledged(),
@@ -1418,7 +1418,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
         }
     }
-    constexpr void draw_notice(const char *const notice) noexcept {
+    constexpr void draw_notice(const char* const notice) noexcept {
         framebuffer_.rectangle(0, 58, 128, 6, false);
         framebuffer_.small_text(0, 58, notice);
     }
@@ -1453,13 +1453,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     telemetry::Pool telemetry_{};
     [[no_unique_address]]
     std::conditional_t<has_internal_rf, InternalRFModule, DisabledFeature> internal_{};
-    coretx::ui::Framebuffer &framebuffer_{Display::framebuffer()};
+    coretx::ui::Framebuffer& framebuffer_{Display::framebuffer()};
     TimestampUs drawn_at_{};
     TimestampUs sampled_at_{};
     ApplicationState state_{ApplicationState::fatal};
     ApplicationFailure failure_{ApplicationFailure::not_initialized};
     RadioOutput output_{};
-    const char *radio_message_{};
+    const char* radio_message_{};
     bool settings_applied_{};
     bool display_ready_{};
     bool model_applied_{};

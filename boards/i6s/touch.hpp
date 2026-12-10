@@ -117,9 +117,9 @@ class TouchState : TouchRegisters<Assignment> {
     [[nodiscard]] constexpr TouchError error() const noexcept { return error_; }
     [[nodiscard]] constexpr bool ready() const noexcept { return ready_; }
     [[nodiscard]] constexpr bool received() const noexcept { return received_; }
-    [[nodiscard]] constexpr const TouchSample &sample() const noexcept { return sample_; }
+    [[nodiscard]] constexpr const TouchSample& sample() const noexcept { return sample_; }
     [[nodiscard]] constexpr std::uint32_t frames() const noexcept { return frames_; }
-    [[nodiscard]] constexpr const auto &packet() const noexcept { return bytes_; }
+    [[nodiscard]] constexpr const auto& packet() const noexcept { return bytes_; }
     [[nodiscard]] constexpr std::size_t packet_bytes() const noexcept { return position_; }
     // Blocking diagnostic access between reports; a failure enters normal recovery.
     [[nodiscard]] constexpr std::optional<std::uint8_t>
@@ -412,9 +412,9 @@ template <typename Io, typename Assignment = Hardware> class Touch {
     [[nodiscard]] static TouchError error() noexcept { return state_.error(); }
     [[nodiscard]] static bool ready() noexcept { return state_.ready(); }
     [[nodiscard]] static bool received() noexcept { return state_.received(); }
-    [[nodiscard]] static const TouchSample &sample() noexcept { return state_.sample(); }
+    [[nodiscard]] static const TouchSample& sample() noexcept { return state_.sample(); }
     [[nodiscard]] static std::uint32_t frames() noexcept { return state_.frames(); }
-    [[nodiscard]] static const auto &packet() noexcept { return state_.packet(); }
+    [[nodiscard]] static const auto& packet() noexcept { return state_.packet(); }
     [[nodiscard]] static std::size_t packet_bytes() noexcept { return state_.packet_bytes(); }
     [[nodiscard]] static std::optional<std::uint8_t>
     read_register(const std::uint8_t index) noexcept {

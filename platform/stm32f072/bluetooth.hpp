@@ -41,10 +41,10 @@ template <typename Io, typename Assignment> class BluetoothUart {
     static constexpr DurationUs ready_timeout_us{10'000};
 
     constexpr BluetoothUart() noexcept = default;
-    BluetoothUart(const BluetoothUart &) = delete;
-    BluetoothUart &operator=(const BluetoothUart &) = delete;
-    BluetoothUart(BluetoothUart &&) = delete;
-    BluetoothUart &operator=(BluetoothUart &&) = delete;
+    BluetoothUart(const BluetoothUart&) = delete;
+    BluetoothUart& operator=(const BluetoothUart&) = delete;
+    BluetoothUart(BluetoothUart&&) = delete;
+    BluetoothUart& operator=(BluetoothUart&&) = delete;
 
     [[nodiscard]] constexpr bool initialize(const std::uint32_t baud,
                                             const TimestampUs now) noexcept {
@@ -162,7 +162,7 @@ template <typename Io, typename Assignment> class BluetoothUart {
         return true;
     }
 
-    [[nodiscard]] constexpr bool read(std::uint8_t &byte) noexcept {
+    [[nodiscard]] constexpr bool read(std::uint8_t& byte) noexcept {
         if (error_ != BluetoothError::none || !observe_receive(Io::now_us()) || receive_size_ == 0) {
             return false;
         }

@@ -19,7 +19,7 @@ struct Registers {
     std::uint32_t now{};
     std::uint32_t output{};
     std::uint8_t byte{};
-    std::uint16_t *dma_destination{};
+    std::uint16_t* dma_destination{};
     unsigned barriers{};
 
     inline static constexpr auto output_address = chip::Gpio::bsrr(GPIOA_BASE);
@@ -51,9 +51,9 @@ struct Registers {
         }
         byte = value;
     }
-    std::uint8_t read8(const std::uint8_t *const address) { return *address; }
-    std::uint16_t read16(const std::uint16_t *const address) { return *address; }
-    void write_address(const std::uintptr_t address, std::uint16_t *const destination) {
+    std::uint8_t read8(const std::uint8_t* const address) { return *address; }
+    std::uint16_t read16(const std::uint16_t* const address) { return *address; }
+    void write_address(const std::uintptr_t address, std::uint16_t* const destination) {
         if (address != output_address) {
             std::abort();
         }
@@ -130,7 +130,7 @@ template <typename Fixture> struct TouchBoard {
         }
         static bool ready() { return Fixture::context.ready; }
         static touch::TouchError error() { return Fixture::context.error; }
-        static const touch::TouchSample &sample() { return Fixture::context.sample; }
+        static const touch::TouchSample& sample() { return Fixture::context.sample; }
         static unsigned poll_count() { return polls; }
     };
 

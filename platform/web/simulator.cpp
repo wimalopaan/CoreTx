@@ -45,7 +45,7 @@ struct Peripherals {
     bool extended{}, display_busy{}, started{};
 };
 Peripherals io{};
-const char *bridge_error{};
+const char* bridge_error{};
 
 void queue(const fw::Key key) {
     if (const auto next = (io.event_write + 1) % io.events.size(); next != io.event_read) {
@@ -98,7 +98,7 @@ struct Touch {
     }
     static bool ready() { return true; }
     static fw::i6s::TouchError error() { return {}; }
-    static const auto &sample() { return io.contact; }
+    static const auto& sample() { return io.contact; }
 };
 
 struct SetupControls {
@@ -134,7 +134,7 @@ struct Adc {
 
 struct Display {
     inline static coretx::ui::Framebuffer frame{};
-    static coretx::ui::Framebuffer &framebuffer() { return frame; }
+    static coretx::ui::Framebuffer& framebuffer() { return frame; }
     static fw::LcdError initialize() { return {}; }
     static fw::LcdError service() {
         if (!io.display_busy) {
@@ -214,7 +214,7 @@ class Internal {
         session_.cancel_bind();
     }
     void set_channel_mode(coretx::afhds2a::ChannelMode mode) { session_.set_channel_mode(mode); }
-    void service(TimestampUs, const coretx::afhds2a::Channels &, bool, TimestampUs) {}
+    void service(TimestampUs, const coretx::afhds2a::Channels&, bool, TimestampUs) {}
     bool bind(TimestampUs now) {
         if (!active_) {
             return false;
@@ -228,7 +228,7 @@ class Internal {
     }
     bool ready() const { return true; }
     fw::Afhds2aError error() const { return {}; }
-    const auto &session() const { return session_; }
+    const auto& session() const { return session_; }
     auto telemetry() const { return session_.telemetry(); }
     bool take_receiver_changed() { return false; }
 
@@ -261,9 +261,9 @@ struct External {
     static void next_baud(TimestampUs now) {
         (void)set_baud((baud_ + 1) % fw::crsf_baudrates.size(), now);
     }
-    static fw::CrsfError service(TimestampUs now, const coretx::crsf::Channels &channels,
+    static fw::CrsfError service(TimestampUs now, const coretx::crsf::Channels& channels,
                                  bool valid, TimestampUs sampled_at,
-                                 coretx::multiswitch::Pages *pages = nullptr) {
+                                 coretx::multiswitch::Pages* pages = nullptr) {
         channels_ = channels;
         valid_ = valid;
         sampled_at_ = sampled_at;
@@ -301,8 +301,8 @@ struct External {
         }
         return static_cast<int>(io.crsf.next_frame(now, io.serial));
     }
-    static const auto &telemetry() { return io.telemetry; }
-    static auto &config() { return io.crsf; }
+    static const auto& telemetry() { return io.telemetry; }
+    static auto& config() { return io.crsf; }
     static fw::CrsfError error() { return {}; }
     static std::uint32_t baudrate() { return fw::crsf_baudrates[baud_].rate; }
     static std::uint32_t actual_baudrate() { return io.serial_baud ? io.serial_baud : baudrate(); }
@@ -311,7 +311,7 @@ struct External {
     static std::uint32_t receive_overruns() { return 0; }
     inline static std::size_t baud_{fw::crsf_default_baudrate_index};
     inline static coretx::crsf::Channels channels_{};
-    inline static coretx::multiswitch::Pages *pages_{};
+    inline static coretx::multiswitch::Pages* pages_{};
     inline static TimestampUs sampled_at_{};
     inline static std::uint32_t frames_{};
     inline static bool active_{}, valid_{}, last_multiswitch_{};
@@ -356,7 +356,7 @@ struct TextBridge {
     std::string label{}, value{}, characters{};
     std::size_t limit{};
     std::array<char, coretx::crsf::config::maximum_value_bytes> buffer{};
-    const char *error{};
+    const char* error{};
     coretx::ui::ValueInput scalar{};
 };
 TextBridge text{};
@@ -365,11 +365,11 @@ struct HardwareBridge {
     coretx::InputSetup observed{};
     std::array<std::int32_t, 2 + coretx::auxiliary_count + coretx::digital_input_count> buffer{};
     std::string json{};
-    const char *error{};
+    const char* error{};
     std::uint32_t token{};
 
     void refresh() {
-        const auto &setup = app.diagnostics().input_setup();
+        const auto& setup = app.diagnostics().input_setup();
         if (token == 0 || observed != setup) {
             observed = setup;
             advance();
@@ -380,7 +380,7 @@ struct HardwareBridge {
             ++token;
         }
     }
-    int fail(const char *message) {
+    int fail(const char* message) {
         error = message;
         return -1;
     }
@@ -442,10 +442,10 @@ bool defaults() {
 
 extern "C" {
 int sim_version() { return coretx::firmware_version; }
-const char *sim_hardware_state() {
+const char* sim_hardware_state() {
     hardware.refresh();
-    const auto &setup = app.diagnostics().input_setup();
-    auto &json = hardware.json;
+    const auto& setup = app.diagnostics().input_setup();
+    auto& json = hardware.json;
     json = "{\"token\":" + std::to_string(hardware.token) +
            ",\"ready\":" + std::to_string(app.input_setup_ready() && !model_editor.active()) +
            ",\"extra\":" + std::to_string(setup.extra_analog) +
@@ -491,8 +491,8 @@ const char *sim_hardware_state() {
     json += "]}";
     return json.c_str();
 }
-std::int32_t *sim_hardware_buffer() { return hardware.buffer.data(); }
-const char *sim_hardware_error() { return hardware.error ? hardware.error : ""; }
+std::int32_t* sim_hardware_buffer() { return hardware.buffer.data(); }
+const char* sim_hardware_error() { return hardware.error ? hardware.error : ""; }
 int sim_hardware_apply(const std::uint32_t token, const int length) {
     hardware.error = nullptr;
     hardware.refresh();
@@ -508,7 +508,7 @@ int sim_hardware_apply(const std::uint32_t token, const int length) {
     if (length != static_cast<int>(hardware.buffer.size())) {
         return hardware.fail(coretx::ui::tr::bad_request);
     }
-    const auto &values = hardware.buffer;
+    const auto& values = hardware.buffer;
     auto setup = app.diagnostics().input_setup();
     const auto original = setup;
     if (values[0] < 0 || values[0] > 1 || values[1] < 0 || values[1] > 1 ||
@@ -553,9 +553,9 @@ int sim_set_auxiliary(const int index, const int raw) {
                    : fw::battery_index + 1 + i - 6] = static_cast<std::uint16_t>(raw);
     return 0;
 }
-const char *sim_editor_state() { return model_editor.state(app); }
-const char *sim_editor_snapshot() { return model_editor.snapshot(app); }
-const char *sim_editor_error() { return model_editor.error(); }
+const char* sim_editor_state() { return model_editor.state(app); }
+const char* sim_editor_snapshot() { return model_editor.snapshot(app); }
+const char* sim_editor_error() { return model_editor.error(); }
 int sim_editor_begin() { return model_editor.begin(app); }
 int sim_model_review() { return app.model_review_required() ? 1 : 0; }
 int sim_editor_review(const std::uint32_t token, const std::uint32_t stamp) {
@@ -571,7 +571,7 @@ int sim_editor_action(const std::uint32_t token, const int section, const int ro
 }
 int sim_editor_apply(const std::uint32_t token) { return model_editor.apply(app, token); }
 int sim_editor_discard(const std::uint32_t token) { return model_editor.discard(token); }
-std::int32_t *sim_template_buffer() { return template_buffer.data(); }
+std::int32_t* sim_template_buffer() { return template_buffer.data(); }
 int sim_template_capacity() { return static_cast<int>(template_buffer.size()); }
 int sim_template_export() { return model_editor.export_template(app, template_buffer); }
 int sim_template_load(const std::uint32_t token, const std::uint32_t stamp, const int length) {
@@ -652,12 +652,12 @@ std::uint32_t sim_text_token() {
     refresh_text();
     return text.id == 0 ? 0 : text.token;
 }
-const char *sim_text_label() { return text.label.c_str(); }
-const char *sim_text_value() { return text.value.c_str(); }
-const char *sim_text_characters() { return text.characters.c_str(); }
+const char* sim_text_label() { return text.label.c_str(); }
+const char* sim_text_value() { return text.value.c_str(); }
+const char* sim_text_characters() { return text.characters.c_str(); }
 int sim_text_limit() { return static_cast<int>(text.limit); }
-char *sim_text_buffer() { return text.buffer.data(); }
-const char *sim_text_error() { return text.error ? coretx::web::localize_error(text.error) : ""; }
+char* sim_text_buffer() { return text.buffer.data(); }
+const char* sim_text_error() { return text.error ? coretx::web::localize_error(text.error) : ""; }
 std::uint32_t sim_input_token() {
     refresh_text();
     return text.id == 0 && text.scalar.id == 0 ? 0 : text.token;
@@ -665,17 +665,17 @@ std::uint32_t sim_input_token() {
 int sim_input_kind() {
     return text.id != 0 ? 1 : text.scalar.id != 0 ? 1 + static_cast<int>(text.scalar.kind) : 0;
 }
-const char *sim_input_label() {
+const char* sim_input_label() {
     return text.id != 0 ? text.label.c_str() : text.scalar.label.c_str();
 }
-const char *sim_value_unit() { return text.scalar.unit.c_str(); }
+const char* sim_value_unit() { return text.scalar.unit.c_str(); }
 double sim_value_current() { return static_cast<double>(text.scalar.value); }
 double sim_value_minimum() { return static_cast<double>(text.scalar.minimum); }
 double sim_value_maximum() { return static_cast<double>(text.scalar.maximum); }
 double sim_value_step() { return static_cast<double>(text.scalar.step); }
 int sim_value_decimals() { return text.scalar.decimals; }
 int sim_value_option_count() { return static_cast<int>(text.scalar.options.size()); }
-const char *sim_value_option_label(const int index) {
+const char* sim_value_option_label(const int index) {
     if (index < 0 || static_cast<std::size_t>(index) >= text.scalar.options.size()) {
         text.error = translate("Ungueltige Auswahloption.", "Invalid selection option.");
         return "";
@@ -723,7 +723,7 @@ int sim_text_submit(const std::uint32_t token, const int size) {
     refresh_text();
     return text.error ? -1 : 0;
 }
-std::uint8_t *sim_crsf_buffer() { return io.serial.data(); }
+std::uint8_t* sim_crsf_buffer() { return io.serial.data(); }
 int sim_crsf_connect(int baudrate) {
     if (baudrate != 0 &&
         std::none_of(fw::crsf_baudrates.begin(), fw::crsf_baudrates.end(), [baudrate](auto baud) {
@@ -786,7 +786,7 @@ void sim_set_switch(int index, int position) {
     }
 }
 int sim_digital_inputs() {
-    const auto &diagnostics = app.diagnostics();
+    const auto& diagnostics = app.diagnostics();
     int result{};
     for (std::size_t i{0}; i < coretx::digital_input_count; ++i) {
         if (diagnostics.digital_enabled(i)) {
@@ -837,7 +837,7 @@ void sim_touch(int x, int y, int down) {
                                  "Sender touch event queue overflow.");
         return;
     }
-    auto &sample = io.touch_events[io.touch_write];
+    auto& sample = io.touch_events[io.touch_write];
     sample = {};
     sample.x = static_cast<std::uint8_t>(std::clamp(x, 0, 127));
     sample.y = static_cast<std::uint8_t>(std::clamp(y, 0, 63));
@@ -848,10 +848,10 @@ void sim_touch(int x, int y, int down) {
         sim_touch(x, y, 0);
     }
 }
-std::uint8_t *sim_eeprom() { return io.eeprom.data(); }
+std::uint8_t* sim_eeprom() { return io.eeprom.data(); }
 std::uint32_t sim_revision() { return io.revision; }
 int sim_busy() { return !io.started || app.storage_pending(); }
-std::uint8_t *sim_model_buffer() { return io.model_transfer.data(); }
+std::uint8_t* sim_model_buffer() { return io.model_transfer.data(); }
 int sim_model_slot() { return io.started ? static_cast<int>(app.models().active()) : -1; }
 int sim_model_export() {
     return io.started && app.export_active_model(app.models().active(), io.model_transfer) ? 0 : -1;
@@ -870,9 +870,9 @@ int sim_status() {
            (sim_busy() ? 8 : 0) | (app.models().recovery_required() ? 16 : 0) |
            (app.state() == fw::ApplicationState::powered_off ? 32 : 0) | (fatal ? 64 : 0);
 }
-const std::uint8_t *sim_lcd() { return io.lcd.data(); }
-const std::int16_t *sim_channels() { return channels.data(); }
-const char *sim_error() {
+const std::uint8_t* sim_lcd() { return io.lcd.data(); }
+const std::int16_t* sim_channels() { return channels.data(); }
+const char* sim_error() {
     if (bridge_error) {
         return bridge_error;
     }

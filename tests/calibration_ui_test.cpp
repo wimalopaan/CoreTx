@@ -11,7 +11,7 @@ using coretx::ui::Interface;
 using coretx::ui::Key;
 using coretx::ui::PointerKind;
 
-void check(const bool passed, const char *const expression, const int line) {
+void check(const bool passed, const char* const expression, const int line) {
     if (!passed) {
         std::fprintf(stderr, "FAIL line %d: %s\n", line, expression);
         std::exit(EXIT_FAILURE);
@@ -20,7 +20,7 @@ void check(const bool passed, const char *const expression, const int line) {
 
 #define CHECK(expression) check(static_cast<bool>(expression), #expression, __LINE__)
 
-constexpr bool same_setup(const coretx::ControlSetup &a, const coretx::ControlSetup &b) {
+constexpr bool same_setup(const coretx::ControlSetup& a, const coretx::ControlSetup& b) {
     for (std::size_t i{0}; i < coretx::calibration_count; ++i) {
         if ((a.calibration[i].minimum != b.calibration[i].minimum) ||
             (a.calibration[i].center != b.calibration[i].center) ||
@@ -33,23 +33,23 @@ constexpr bool same_setup(const coretx::ControlSetup &a, const coretx::ControlSe
     return true;
 }
 
-constexpr void press(Interface &ui, coretx::Model &model, coretx::RawControls &raw,
-                     coretx::ControlSetup &setup, const Key &key, const int times = 1,
+constexpr void press(Interface& ui, coretx::Model& model, coretx::RawControls& raw,
+                     coretx::ControlSetup& setup, const Key& key, const int times = 1,
                      const bool coarse = false) {
     for (int i{0}; i < times; ++i) {
         ui.handle(key, model, raw, setup, coarse);
     }
 }
 
-constexpr void point(Interface &ui, coretx::Model &model, coretx::RawControls &raw,
-                     coretx::ControlSetup &setup, const PointerKind &kind, const int x = -1,
+constexpr void point(Interface& ui, coretx::Model& model, coretx::RawControls& raw,
+                     coretx::ControlSetup& setup, const PointerKind& kind, const int x = -1,
                      const int y = -1, const bool coarse = false) {
     ui.handle({kind, static_cast<std::int16_t>(x), static_cast<std::int16_t>(y)}, model, raw, setup,
               coarse);
 }
 
-constexpr void tap(Interface &ui, coretx::Model &model, coretx::RawControls &raw,
-                   coretx::ControlSetup &setup, const int x, const int y,
+constexpr void tap(Interface& ui, coretx::Model& model, coretx::RawControls& raw,
+                   coretx::ControlSetup& setup, const int x, const int y,
                    const bool coarse = false) {
     point(ui, model, raw, setup, PointerKind::press, x, y, coarse);
     point(ui, model, raw, setup, PointerKind::release, x, y, coarse);

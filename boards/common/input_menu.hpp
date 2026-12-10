@@ -19,15 +19,15 @@ class InputMenu {
     }
     [[nodiscard]] constexpr bool visible() const noexcept { return visible_; }
     [[nodiscard]] constexpr bool editing() const noexcept { return editing_; }
-    [[nodiscard]] coretx::ui::ValueInput value_input(const Diagnostics &diagnostics) const;
-    const char *prepare_value(const std::int64_t value, Diagnostics &diagnostics,
+    [[nodiscard]] coretx::ui::ValueInput value_input(const Diagnostics& diagnostics) const;
+    const char* prepare_value(const std::int64_t value, Diagnostics& diagnostics,
                               const RadioOutput output, const bool writable, const bool busy,
-                              const char *storage_message);
-    [[nodiscard]] const char *value_notice() const noexcept;
-    [[nodiscard]] constexpr InputMenuCommand handle(const Key key, Diagnostics &diagnostics,
+                              const char* storage_message);
+    [[nodiscard]] const char* value_notice() const noexcept;
+    [[nodiscard]] constexpr InputMenuCommand handle(const Key key, Diagnostics& diagnostics,
                                                     const RadioOutput output, const bool writable,
                                                     const bool busy,
-                                                    const char *const storage_message,
+                                                    const char* const storage_message,
                                                     const bool can_recover = false) noexcept {
         if (key == Key::none) {
             return {};
@@ -129,8 +129,8 @@ class InputMenu {
         }
         return {};
     }
-    constexpr void render(const Diagnostics &diagnostics, coretx::ui::Framebuffer &display,
-                          const char *const storage_message,
+    constexpr void render(const Diagnostics& diagnostics, coretx::ui::Framebuffer& display,
+                          const char* const storage_message,
                           const bool can_recover = false) const noexcept {
         namespace tr = coretx::ui::tr;
         display.clear();
@@ -199,12 +199,12 @@ class InputMenu {
         std::size_t index{};
     };
     [[nodiscard]] static constexpr std::size_t
-    analog_entries(const Diagnostics &diagnostics) noexcept {
+    analog_entries(const Diagnostics& diagnostics) noexcept {
         return 6 + (features::bluetooth                      ? Hardware::extra_analog.size()
                     : diagnostics.input_setup().extra_analog ? extra_adc_count
                                                              : 0);
     }
-    [[nodiscard]] static constexpr bool digital_visible(const Diagnostics &diagnostics,
+    [[nodiscard]] static constexpr bool digital_visible(const Diagnostics& diagnostics,
                                                         const std::size_t index) noexcept {
         if (board::external_module_input(index) && diagnostics.input_setup().external_module) {
             return false;
@@ -213,7 +213,7 @@ class InputMenu {
                (diagnostics.input_setup().digital_mode(index - 1) !=
                 DigitalInputMode::three_position);
     }
-    [[nodiscard]] static constexpr Entry entry(const Diagnostics &diagnostics,
+    [[nodiscard]] static constexpr Entry entry(const Diagnostics& diagnostics,
                                                std::size_t row) noexcept {
         if constexpr (features::extended_inputs) {
             if (row == 0) {
@@ -245,7 +245,7 @@ class InputMenu {
         }
         return {Kind::calibration};
     }
-    [[nodiscard]] static constexpr std::size_t count(const Diagnostics &diagnostics) noexcept {
+    [[nodiscard]] static constexpr std::size_t count(const Diagnostics& diagnostics) noexcept {
         std::size_t result =
             1 + analog_entries(diagnostics) + (features::bluetooth ? virtual_analog_count : 0);
         if constexpr (features::extended_inputs) {
@@ -256,7 +256,7 @@ class InputMenu {
         }
         return result;
     }
-    [[nodiscard]] static constexpr int value(const Diagnostics &diagnostics,
+    [[nodiscard]] static constexpr int value(const Diagnostics& diagnostics,
                                              const std::size_t row) noexcept {
         const auto item = entry(diagnostics, row);
         return item.kind == Kind::analog_enable ? diagnostics.input_setup().extra_analog
@@ -267,12 +267,12 @@ class InputMenu {
                    ? static_cast<int>(diagnostics.input_setup().digital_mode(item.index))
                    : static_cast<int>(diagnostics.input_setup().modes[item.index]);
     }
-    [[nodiscard]] constexpr int value(const Diagnostics &diagnostics) const noexcept {
+    [[nodiscard]] constexpr int value(const Diagnostics& diagnostics) const noexcept {
         return value(diagnostics, selected_);
     }
     std::size_t selected_{};
     int draft_{};
-    const char *notice_{};
+    const char* notice_{};
     bool visible_{};
     bool editing_{};
     bool confirming_{};

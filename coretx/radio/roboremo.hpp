@@ -27,7 +27,7 @@ class RoboRemo {
         }
     }
     [[nodiscard]] constexpr std::uint32_t held() const noexcept { return held_; }
-    [[nodiscard]] constexpr const BluetoothAnalogs &analogs() const noexcept { return analogs_; }
+    [[nodiscard]] constexpr const BluetoothAnalogs& analogs() const noexcept { return analogs_; }
     [[nodiscard]] constexpr bool take_sync() noexcept {
         const bool sync = sync_;
         sync_ = false;
@@ -47,7 +47,7 @@ class RoboRemo {
 
     // The returned view is valid until the next input byte.
     [[nodiscard]] constexpr std::string_view receive(const std::uint8_t byte, const TimestampUs now,
-                                                     multiswitch::Pages &pages,
+                                                     multiswitch::Pages& pages,
                                                      const bool operable) noexcept {
         service(now);
         byte_at_ = now;

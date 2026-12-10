@@ -23,7 +23,7 @@ struct Decoded {
     SettingsStatus status{SettingsStatus::invalid};
     [[nodiscard]] constexpr bool valid() const noexcept { return status == SettingsStatus::ready; }
 };
-[[nodiscard]] constexpr Record encode(const InputSetup &setup,
+[[nodiscard]] constexpr Record encode(const InputSetup& setup,
                                       const std::uint32_t generation) noexcept {
     Record bytes{};
     bytes.fill(0xFF);
@@ -53,13 +53,13 @@ struct Decoded {
     checksum.word(coretx::storage::crc32(std::span{bytes}.first(record_size - 4)));
     return bytes;
 }
-[[nodiscard]] constexpr std::uint32_t checksum(const Record &bytes) noexcept {
+[[nodiscard]] constexpr std::uint32_t checksum(const Record& bytes) noexcept {
     std::uint32_t stored{};
     coretx::storage::detail::Reader reader{std::span{bytes}.last(4)};
     reader.word(stored);
     return stored;
 }
-[[nodiscard]] constexpr Decoded decode(const Record &bytes) noexcept {
+[[nodiscard]] constexpr Decoded decode(const Record& bytes) noexcept {
     Decoded decoded{};
     if (std::all_of(bytes.begin(), bytes.end(), [](const auto value) { return value == 0xFF; })) {
         decoded.status = SettingsStatus::empty;
@@ -86,10 +86,10 @@ struct Decoded {
         decoded.status = SettingsStatus::version;
         return decoded;
     }
-    for (auto &mode : decoded.setup.modes) {
+    for (auto& mode : decoded.setup.modes) {
         reader.field(mode);
     }
-    for (auto &axis : decoded.setup.calibration) {
+    for (auto& axis : decoded.setup.calibration) {
         reader.field(axis.minimum);
         reader.field(axis.center);
         reader.field(axis.maximum);
@@ -155,17 +155,17 @@ struct Codec {
     using Decoded = input_storage::Decoded;
     static constexpr std::uint16_t base_address = input_storage::base_address;
     static constexpr bool overwrite_invalid = false;
-    static constexpr Record encode(const InputSetup &setup,
+    static constexpr Record encode(const InputSetup& setup,
                                    const std::uint32_t generation) noexcept {
         return input_storage::encode(setup, generation);
     }
-    static constexpr Decoded decode(const Record &bytes) noexcept {
+    static constexpr Decoded decode(const Record& bytes) noexcept {
         return input_storage::decode(bytes);
     }
-    static constexpr const InputSetup &value(const Decoded &decoded) noexcept {
+    static constexpr const InputSetup& value(const Decoded& decoded) noexcept {
         return decoded.setup;
     }
-    static constexpr bool valid(const InputSetup &setup) noexcept {
+    static constexpr bool valid(const InputSetup& setup) noexcept {
         return valid_input_setup(setup);
     }
 };
@@ -178,7 +178,7 @@ class InputStorage : public SettingsStorage<Memory, input_storage::Codec> {
   public:
     constexpr explicit InputStorage(const bool sb_three_position = false) noexcept
         : Base(InputSetup{sb_three_position}) {}
-    [[nodiscard]] constexpr const InputSetup &setup() const noexcept { return Base::value(); }
+    [[nodiscard]] constexpr const InputSetup& setup() const noexcept { return Base::value(); }
     [[nodiscard]] constexpr bool recover(const std::uint32_t revision) noexcept {
         auto setup = Base::value();
         setup.hardware_revision = revision;
@@ -198,7 +198,7 @@ class InputStorage : public SettingsStorage<Memory, input_storage::Codec> {
         }
         return Base::save(setup);
     }
-    [[nodiscard]] constexpr const char *message() const noexcept {
+    [[nodiscard]] constexpr const char* message() const noexcept {
         namespace tr = coretx::ui::tr;
         switch (Base::status()) {
         case SettingsStatus::ready:

@@ -91,7 +91,7 @@ inline constexpr std::array tank_fields{
     tr::tank_right,       tr::tank_gain,          tr::tank_hysteresis, tr::tank_reversal,
     tr::tank_third_motor, tr::tank_third_channel, tr::tank_third_curve};
 
-constexpr const char *tank_label(const MixRole role) noexcept {
+constexpr const char* tank_label(const MixRole role) noexcept {
     return role == MixRole::tank_drive     ? tr::tank_drive_line
            : role == MixRole::tank_forward ? tr::tank_forward
            : role == MixRole::tank_third   ? tr::tank_third_line
@@ -102,7 +102,7 @@ inline constexpr std::array<std::string_view, 11> logical_functions{
 inline constexpr std::array logical_fields{tr::menu_function, tr::menu_operand_a,
                                            tr::menu_operand_b, tr::menu_threshold, tr::menu_invert};
 
-constexpr void row(coretx::ui::Framebuffer &display, const std::size_t index,
+constexpr void row(coretx::ui::Framebuffer& display, const std::size_t index,
                    const std::size_t selected, const std::size_t first,
                    const std::string_view label) noexcept {
     if ((index < first) || (index >= (first + visible_rows))) {
@@ -115,13 +115,13 @@ constexpr void row(coretx::ui::Framebuffer &display, const std::size_t index,
     display.text(1, y, label, index != selected);
 }
 
-constexpr void percent(coretx::ui::Framebuffer &display, const int right, const int y,
+constexpr void percent(coretx::ui::Framebuffer& display, const int right, const int y,
                        const int value, const bool ink) noexcept {
     display.number(right, y, coretx::ui::detail::to_percent(value, 1000), ink);
 }
 
-constexpr void condition(coretx::ui::Framebuffer &display, const int x, const int y,
-                         const Condition &condition, const bool ink) noexcept {
+constexpr void condition(coretx::ui::Framebuffer& display, const int x, const int y,
+                         const Condition& condition, const bool ink) noexcept {
     if (!condition.enabled()) {
         return;
     }
@@ -137,7 +137,7 @@ using coretx::ui::detail::condition_positions;
 using coretx::ui::detail::select_condition;
 
 constexpr coretx::ui::detail::SwitchChoices
-switch_choices(const Diagnostics &diagnostics, const std::uint32_t multiswitch = 0) noexcept {
+switch_choices(const Diagnostics& diagnostics, const std::uint32_t multiswitch = 0) noexcept {
     coretx::ui::detail::SwitchChoices choices{
         condition_switch_mask(diagnostics.analog_mask(), diagnostics.switch_mask()),
         diagnostics.six_mask(), 0, multiswitch, 0};
@@ -156,7 +156,7 @@ switch_choices(const Diagnostics &diagnostics, const std::uint32_t multiswitch =
 
 // MultiSwitch button conditions are limited to physical and logical switches.
 constexpr int change_condition(const int choice, const int direction,
-                               const Diagnostics &diagnostics) noexcept {
+                               const Diagnostics& diagnostics) noexcept {
     return coretx::ui::detail::step_condition(choice, direction, switch_choices(diagnostics),
                                               switch_count + logical_switch_count);
 }
@@ -198,21 +198,21 @@ class Menu {
     }
 
     template <typename Store>
-    [[nodiscard]] constexpr TextInput text_input(const Store &store) const noexcept;
+    [[nodiscard]] constexpr TextInput text_input(const Store& store) const noexcept;
     template <typename Store>
-    constexpr const char *submit_text(const std::string_view text, Store &store,
-                                      Diagnostics &diagnostics, const RadioOutput output) noexcept;
+    constexpr const char* submit_text(const std::string_view text, Store& store,
+                                      Diagnostics& diagnostics, const RadioOutput output) noexcept;
     template <typename Store>
     [[nodiscard]] coretx::ui::ValueInput
-    value_input(const Store &store, const Diagnostics &diagnostics, const RadioOutput output) const;
+    value_input(const Store& store, const Diagnostics& diagnostics, const RadioOutput output) const;
     template <typename Store>
-    const char *prepare_value(const std::int64_t value, Store &store, Diagnostics &diagnostics,
+    const char* prepare_value(const std::int64_t value, Store& store, Diagnostics& diagnostics,
                               const RadioOutput output);
     [[nodiscard]] bool value_needs_confirmation() const noexcept;
-    [[nodiscard]] const char *value_notice() const noexcept;
+    [[nodiscard]] const char* value_notice() const noexcept;
 
     template <typename Store>
-    constexpr MenuCommand handle(const Key key, Store &store, Diagnostics &diagnostics,
+    constexpr MenuCommand handle(const Key key, Store& store, Diagnostics& diagnostics,
                                  const RadioOutput output) noexcept {
         const auto choices =
             menu_detail::switch_choices(diagnostics, multiswitch_mask(diagnostics.model()));
@@ -225,7 +225,7 @@ class Menu {
         if (key == Key::none) {
             return {};
         }
-        auto &model = store.data().model;
+        auto& model = store.data().model;
         if (key == Key::cancel_long) {
             if (editor_.editing()) {
                 editor_.handle(coretx::ui::Key::back, model);
@@ -361,7 +361,7 @@ class Menu {
                 }
                 return {};
             }
-            auto &page = model.multiswitch[multiswitch_slot_];
+            auto& page = model.multiswitch[multiswitch_slot_];
             if (!editing_) {
                 if (key != Key::ok) {
                     move_selection(key, row_count());
@@ -440,7 +440,7 @@ class Menu {
                     page.momentary = static_cast<std::uint8_t>((page.momentary & ~bit) |
                                                                (draft_value_ != 0 ? bit : 0U));
                 } else {
-                    auto &control = page.controls[multiswitch_button_];
+                    auto& control = page.controls[multiswitch_button_];
                     const bool valid = [this, &control] {
                         if (selected_ == 2) {
                             return control.set_output(static_cast<std::uint8_t>(draft_value_));
@@ -879,8 +879,8 @@ class Menu {
     }
 
     template <typename Store>
-    constexpr void render(const Store &store, const Diagnostics &diagnostics,
-                          const RadioOutput output, coretx::ui::Framebuffer &display,
+    constexpr void render(const Store& store, const Diagnostics& diagnostics,
+                          const RadioOutput output, coretx::ui::Framebuffer& display,
                           const bool binding = false, const bool touch = false) const noexcept {
         namespace tr = coretx::ui::tr;
         using menu_detail::row;
@@ -974,7 +974,7 @@ class Menu {
         } else if (screen_ == MenuScreen::models) {
             for (std::size_t i{first};
                  (i < models::count) && (i < (first + menu_detail::visible_rows)); ++i) {
-                const auto &entry = store.entries()[i];
+                const auto& entry = store.entries()[i];
                 row(display, i, selected_, first, "");
                 const int y =
                     menu_detail::list_y + static_cast<int>(i - first) * menu_detail::row_height;
@@ -989,7 +989,7 @@ class Menu {
         } else {
             for (std::size_t i{first};
                  (i < row_count()) && (i < (first + menu_detail::visible_rows)); ++i) {
-                const char *label{};
+                const char* label{};
                 if (screen_ == MenuScreen::root) {
                     constexpr std::array labels{tr::menu_models, tr::menu_model_setup,
                                                 tr::menu_radio_setup};
@@ -1120,7 +1120,7 @@ class Menu {
                              editor_.managed_mix(store.data().model);
         if (managed) {
             const auto selected = editor_.selected_row(store.data().model);
-            const auto &line = store.data().model.mixes[selected];
+            const auto& line = store.data().model.mixes[selected];
             display.small_text(0, 52, menu_detail::tank_label(line.role));
             display.small_text(
                 104, 52, diagnostics.evaluation().frame.active_mix_lines[selected] ? "ON" : "OFF");
@@ -1162,7 +1162,7 @@ class Menu {
     }
 
   private:
-    constexpr void render_multiswitch_setup(const Model &model, coretx::ui::Framebuffer &display,
+    constexpr void render_multiswitch_setup(const Model& model, coretx::ui::Framebuffer& display,
                                             const std::size_t first) const noexcept {
         namespace tr = coretx::ui::tr;
         for (std::size_t i{first}; (i < row_count()) && (i < (first + menu_detail::visible_rows));
@@ -1189,7 +1189,7 @@ class Menu {
                 }
                 continue;
             }
-            const auto &page = model.multiswitch[multiswitch_slot_];
+            const auto& page = model.multiswitch[multiswitch_slot_];
             if ((screen_ == MenuScreen::multiswitch_page) && (i == 0)) {
                 display.text(1, y, tr::multiswitch_address, ink);
                 if (const int address = editing_ && (selected_ == 0) ? draft_value_ : page.address;
@@ -1207,7 +1207,7 @@ class Menu {
                 const std::string_view text = layout == 0 ? "2x4" : layout == 1 ? "2x2" : "1x2";
                 display.text(128 - static_cast<int>(text.size()) * 6, y, text, ink);
             } else if (screen_ == MenuScreen::multiswitch_page) {
-                const auto &control = page.controls[i - 1];
+                const auto& control = page.controls[i - 1];
                 const int address = control.target_address(page.address);
                 const int digits = address < 0 ? 3 : address >= 100 ? 3 : address >= 10 ? 2 : 1;
                 display.number(7, y, control.output() + 1, ink);
@@ -1229,7 +1229,7 @@ class Menu {
                 MultiSwitchLabel label = editing_ && (selected_ == 0)
                                              ? multiswitch_label_
                                              : page.labels[multiswitch_button_];
-                for (auto &character : label) {
+                for (auto& character : label) {
                     if (character == 0) {
                         character = ' ';
                     }
@@ -1250,7 +1250,7 @@ class Menu {
                 display.text(127 - static_cast<int>(type.size()) * 4, y + 2, type, ink);
                 display.compact(false);
             } else {
-                const auto &control = page.controls[multiswitch_button_];
+                const auto& control = page.controls[multiswitch_button_];
                 const bool editing = editing_ && (selected_ == i);
                 display.text(1, y,
                              i == 2   ? tr::multiswitch_output
@@ -1296,16 +1296,16 @@ class Menu {
             ++selected_;
         }
     }
-    [[nodiscard]] static constexpr std::uint32_t multiswitch_mask(const Model &model) noexcept {
+    [[nodiscard]] static constexpr std::uint32_t multiswitch_mask(const Model& model) noexcept {
         if constexpr (features::multiswitch) {
             return coretx::multiswitch::available(model);
         }
         return 0;
     }
     constexpr void change_logical(const int direction,
-                                  const coretx::ui::detail::SwitchChoices &choices,
-                                  const Diagnostics &diagnostics) noexcept {
-        auto &line = logical_draft_;
+                                  const coretx::ui::detail::SwitchChoices& choices,
+                                  const Diagnostics& diagnostics) noexcept {
+        auto& line = logical_draft_;
         const auto change = [direction](const int value, const int minimum,
                                         const int maximum) constexpr {
             return std::clamp(value + direction, minimum, maximum);
@@ -1318,9 +1318,9 @@ class Menu {
             line.position_a = line.position_b = SwitchPosition::up;
             line.inverted_a = line.inverted_b = false;
         } else if ((selected_ == 1) || (selected_ == 2)) {
-            auto &index = selected_ == 1 ? line.a : line.b;
-            auto &position = selected_ == 1 ? line.position_a : line.position_b;
-            auto &inverted = selected_ == 1 ? line.inverted_a : line.inverted_b;
+            auto& index = selected_ == 1 ? line.a : line.b;
+            auto& position = selected_ == 1 ? line.position_a : line.position_b;
+            auto& inverted = selected_ == 1 ? line.inverted_a : line.inverted_b;
             if (coretx::detail::boolean_function(line.function)) {
                 // Boolean operands are one choice of switch, position and negation, e.g. "!SA^".
                 const auto choice = coretx::ui::detail::step_condition(
@@ -1368,10 +1368,10 @@ class Menu {
             line.inverted = !line.inverted;
         }
     }
-    constexpr void render_logical_field(coretx::ui::Framebuffer &display, const std::size_t field,
+    constexpr void render_logical_field(coretx::ui::Framebuffer& display, const std::size_t field,
                                         const int y, const bool ink,
-                                        const Diagnostics &diagnostics) const noexcept {
-        const auto &line = logical_draft_;
+                                        const Diagnostics& diagnostics) const noexcept {
+        const auto& line = logical_draft_;
         if (field == 0) {
             display.text(64, y,
                          menu_detail::logical_functions[static_cast<std::size_t>(line.function)],
@@ -1425,7 +1425,7 @@ class Menu {
                : screen_ == MenuScreen::model_actions ? (can_initialize_ ? 6U : 5U)
                                                       : 2;
     }
-    [[nodiscard]] constexpr const char *title() const noexcept {
+    [[nodiscard]] constexpr const char* title() const noexcept {
         namespace tr = coretx::ui::tr;
         switch (screen_) {
         case MenuScreen::root:
@@ -1472,11 +1472,11 @@ class Menu {
             return tr::menu_title;
         }
     }
-    constexpr void render_editor(const Model &model, const Diagnostics &diagnostics,
-                                 coretx::ui::Framebuffer &display) const noexcept {
+    constexpr void render_editor(const Model& model, const Diagnostics& diagnostics,
+                                 coretx::ui::Framebuffer& display) const noexcept {
         namespace tr = coretx::ui::tr;
         using menu_detail::row;
-        const auto &frame = diagnostics.evaluation().frame;
+        const auto& frame = diagnostics.evaluation().frame;
         const auto analogs = diagnostics.analog_mask();
         const auto switches = diagnostics.switch_mask();
         const auto page = editor_.page();
@@ -1624,7 +1624,7 @@ class Menu {
                 row(display, i, selected, first, "");
                 if (page == coretx::ui::Page::outputs) {
                     coretx::ui::detail::indexed_label(display, 0, y, "CH", i, ink);
-                    const auto &out = model.outputs[i];
+                    const auto& out = model.outputs[i];
                     menu_detail::percent(display, 72, y, out.minimum_permille.value(), ink);
                     menu_detail::percent(display, 114, y, out.maximum_permille.value(), ink);
                     display.text(116, y, out.reversed ? "<-" : "->", ink);
@@ -1633,7 +1633,7 @@ class Menu {
                                             ? frame.active_input_lines[i]
                                             : frame.active_mix_lines[i];
                     coretx::ui::detail::activity_marker(display, y, active, ink);
-                    const auto draw = [&](const auto &line) constexpr {
+                    const auto draw = [&](const auto& line) constexpr {
                         coretx::ui::detail::indexed_label(
                             display, 6, y, page == coretx::ui::Page::inputs ? "I" : "CH",
                             line.destination, ink);
@@ -1648,7 +1648,7 @@ class Menu {
                     if (page == coretx::ui::Page::inputs) {
                         draw(model.inputs[i]);
                     } else {
-                        const auto &line = model.mixes[i];
+                        const auto& line = model.mixes[i];
                         if (features::tankmix && (line.role != MixRole::manual)) {
                             coretx::ui::detail::indexed_label(display, 6, y, "CH", line.destination,
                                                               ink);
@@ -1674,7 +1674,7 @@ class Menu {
     MultiSwitchLabel multiswitch_label_{};
     MultiSwitchControl multiswitch_control_{};
     std::uint8_t multiswitch_slot_{}, multiswitch_button_{}, multiswitch_cursor_{};
-    const char *notice_{};
+    const char* notice_{};
     std::size_t selected_{}, model_slot_{}, logical_slot_{};
     int draft_value_{};
     MenuScreen screen_{};

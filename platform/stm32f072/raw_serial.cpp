@@ -36,11 +36,11 @@ bool Link::take_error() noexcept {
     const InterruptGuard guard{};
     return uart.take_error();
 }
-std::size_t Link::read(std::uint8_t *const bytes, const std::size_t size) noexcept {
+std::size_t Link::read(std::uint8_t* const bytes, const std::size_t size) noexcept {
     const InterruptGuard guard{};
     return uart.read({bytes, size});
 }
-std::size_t Link::write(const std::uint8_t *const bytes, const std::size_t size) noexcept {
+std::size_t Link::write(const std::uint8_t* const bytes, const std::size_t size) noexcept {
     const InterruptGuard guard{};
     return uart.write({bytes, size});
 }

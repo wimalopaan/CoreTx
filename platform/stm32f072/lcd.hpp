@@ -27,7 +27,7 @@ template <typename Io, typename Assignment> class LcdState {
             drive<Io>(pin, false);
             configure<Io>(pin, false);
         }
-        for (const auto &pin : {rs, reset, rw, select, enable, backlight, brightness}) {
+        for (const auto& pin : {rs, reset, rw, select, enable, backlight, brightness}) {
             drive<Io>(pin, false);
             configure<Io>(pin, false);
         }
@@ -48,7 +48,7 @@ template <typename Io, typename Assignment> class LcdState {
         prefix_ = 0;
         frame_pending_ = true;
     }
-    [[nodiscard]] constexpr LcdError service(const coretx::ui::Framebuffer &display) noexcept {
+    [[nodiscard]] constexpr LcdError service(const coretx::ui::Framebuffer& display) noexcept {
         if (error_ != LcdError::none) {
             return error_;
         }
@@ -68,7 +68,7 @@ template <typename Io, typename Assignment> class LcdState {
     }
 
   private:
-    [[nodiscard]] constexpr LcdError advance(const coretx::ui::Framebuffer &display) noexcept {
+    [[nodiscard]] constexpr LcdError advance(const coretx::ui::Framebuffer& display) noexcept {
         if (error_ != LcdError::none) {
             return error_;
         }
@@ -258,7 +258,7 @@ template <typename Io, typename Assignment> class Lcd {
     Lcd() = delete;
 
     // Keep the buffer unchanged from begin_frame() until the transfer is complete.
-    [[nodiscard]] static coretx::ui::Framebuffer &framebuffer() noexcept {
+    [[nodiscard]] static coretx::ui::Framebuffer& framebuffer() noexcept {
         if (!framebuffer_) {
             framebuffer_.emplace();
         }

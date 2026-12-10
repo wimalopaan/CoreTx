@@ -10,7 +10,7 @@ namespace {
 struct Entry {
     int value{7};
     int tag{9};
-    friend constexpr bool operator==(const Entry &, const Entry &) noexcept = default;
+    friend constexpr bool operator==(const Entry&, const Entry&) noexcept = default;
 };
 
 constexpr bool insertion_and_erasure() {
@@ -47,9 +47,9 @@ constexpr bool resizing_and_iteration() {
         (values[2] != Entry{})) {
         return false;
     }
-    const auto &read_only = values;
+    const auto& read_only = values;
     int total{};
-    for (const auto &entry : read_only) {
+    for (const auto& entry : read_only) {
         total += entry.value;
     }
     if (total != 24) {
@@ -62,7 +62,7 @@ constexpr bool resizing_and_iteration() {
     }
     values.resize<4>();
     return std::all_of(values.begin(), values.end(),
-                       [](const Entry &entry) { return entry == Entry{}; });
+                       [](const Entry& entry) { return entry == Entry{}; });
 }
 
 constexpr bool counter_boundary() {

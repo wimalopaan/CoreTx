@@ -17,7 +17,7 @@ namespace coretx::firmware {
                        : SwitchPosition::middle;
 }
 
-[[nodiscard]] constexpr std::size_t trim_axis(const ControlSetup &setup,
+[[nodiscard]] constexpr std::size_t trim_axis(const ControlSetup& setup,
                                               const std::size_t physical) noexcept {
     for (std::size_t i{0}; i < trim_count; ++i) {
         if (setup.mapping[i].physical_index == physical) {
@@ -33,7 +33,7 @@ class TrimKeys {
     inline static constexpr DurationUs repeat_period{100'000};
 
     constexpr void reset() noexcept { *this = {}; }
-    [[nodiscard]] constexpr bool update(Model &model, const ControlSetup &setup,
+    [[nodiscard]] constexpr bool update(Model& model, const ControlSetup& setup,
                                         const std::uint8_t buttons,
                                         const TimestampUs now) noexcept {
         if (modes_ != model.trim_switches) {
@@ -67,7 +67,7 @@ class TrimKeys {
             if (axis == trim_count) {
                 continue;
             }
-            auto &trim = model.trims[axis];
+            auto& trim = model.trims[axis];
             const auto value =
                 std::clamp(trim.value() + (position == SwitchPosition::down ? 1 : -1),
                            int{TrimSteps::minimum}, int{TrimSteps::maximum});

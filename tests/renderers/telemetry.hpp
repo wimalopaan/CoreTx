@@ -11,7 +11,7 @@ namespace coretx::firmware {
 
 inline constexpr std::size_t telemetry_rows = 4;
 
-[[nodiscard]] constexpr std::size_t telemetry_pages(const telemetry::Pool &pool) noexcept {
+[[nodiscard]] constexpr std::size_t telemetry_pages(const telemetry::Pool& pool) noexcept {
     return std::max(std::size_t{1}, (pool.entries().size() + telemetry_rows - 1) / telemetry_rows);
 }
 
@@ -77,8 +77,8 @@ struct TelemetryFormat {
     return {"?"};
 }
 
-constexpr void render_telemetry_value(const telemetry::Entry &entry,
-                                      coretx::ui::Framebuffer &display, const int y,
+constexpr void render_telemetry_value(const telemetry::Entry& entry,
+                                      coretx::ui::Framebuffer& display, const int y,
                                       const TimestampUs now) noexcept {
     if (!entry.fresh(now)) {
         const std::string_view stale = coretx::ui::tr::stale;
@@ -119,7 +119,7 @@ constexpr void render_telemetry_value(const telemetry::Entry &entry,
                  {buffer.data() + position, length});
 }
 
-constexpr void render_telemetry(const telemetry::Pool &pool, coretx::ui::Framebuffer &display,
+constexpr void render_telemetry(const telemetry::Pool& pool, coretx::ui::Framebuffer& display,
                                 const TimestampUs now, const std::size_t group,
                                 const telemetry::Source active) noexcept {
     namespace tr = coretx::ui::tr;
@@ -144,7 +144,7 @@ constexpr void render_telemetry(const telemetry::Pool &pool, coretx::ui::Framebu
         if (index >= entries.size()) {
             break;
         }
-        const auto &entry = entries[index];
+        const auto& entry = entries[index];
         const auto y = 18 + static_cast<int>(row) * 10;
         display.text(0, y,
                      entry.key.source == telemetry::Source::local     ? "L"

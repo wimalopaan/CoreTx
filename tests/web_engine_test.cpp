@@ -13,7 +13,7 @@
 #include <string>
 
 namespace {
-void require(bool condition, const char *description) {
+void require(bool condition, const char* description) {
     if (!condition) {
         std::fprintf(stderr, "%s (status %d: %s)\n", description, sim_status(), sim_error());
         std::exit(1);

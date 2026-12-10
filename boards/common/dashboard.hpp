@@ -112,14 +112,14 @@ struct SystemInfo {
     StorageProbeState storage_state{};
     I2cError storage_error{};
     std::uint8_t storage_addresses{};
-    const char *calibration_label{};
+    const char* calibration_label{};
     std::uint32_t watchdog_resets{};
-    const char *input_label{};
+    const char* input_label{};
     std::string_view board_name{"I6X"};
     std::uint32_t watchdog_fault{};
 };
 
-constexpr void render_system(const SystemInfo &system, coretx::ui::Framebuffer &display) noexcept {
+constexpr void render_system(const SystemInfo& system, coretx::ui::Framebuffer& display) noexcept {
     using Layout = SystemLayout;
     display.compact();
     display.text(Layout::label_x, Layout::title_y, coretx::ui::tr::system_info);
@@ -177,15 +177,15 @@ constexpr void render_system(const SystemInfo &system, coretx::ui::Framebuffer &
     display.compact(false);
 }
 
-constexpr void overview_voltage(const telemetry::Pool &pool, const telemetry::Key key,
-                                coretx::ui::Framebuffer &display, const int right,
+constexpr void overview_voltage(const telemetry::Pool& pool, const telemetry::Key key,
+                                coretx::ui::Framebuffer& display, const int right,
                                 const TimestampUs now) noexcept {
     using Layout = OverviewLayout;
     const auto entry = [&]() constexpr {
-        const telemetry::Entry *selected = pool.find(key);
+        const telemetry::Entry* selected = pool.find(key);
         if ((key.quantity == telemetry::Quantity::receiver_voltage) ||
             (key.quantity == telemetry::Quantity::flight_battery_voltage)) {
-            for (const auto &candidate : pool.entries()) {
+            for (const auto& candidate : pool.entries()) {
                 if ((candidate.key.source == key.source) &&
                     (candidate.key.quantity == key.quantity) &&
                     (!selected || (candidate.key.instance < selected->key.instance))) {
@@ -208,8 +208,8 @@ constexpr void overview_voltage(const telemetry::Pool &pool, const telemetry::Ke
                  {tail.data(), tail.size()});
 }
 
-constexpr void render_physical_switches(coretx::ui::Framebuffer &display,
-                                        const std::array<SwitchPosition, switch_count> &positions,
+constexpr void render_physical_switches(coretx::ui::Framebuffer& display,
+                                        const std::array<SwitchPosition, switch_count>& positions,
                                         const std::uint32_t active,
                                         const std::uint32_t available) noexcept {
     using Layout = OverviewLayout;
@@ -262,15 +262,15 @@ constexpr void render_physical_switches(coretx::ui::Framebuffer &display,
 enum class OverviewSection : std::uint8_t { all, header, channel, footer };
 
 // Show the raw trim position only when one active additive mixer carries it.
-[[nodiscard]] constexpr int overview_trim_origin(const Diagnostics &state,
+[[nodiscard]] constexpr int overview_trim_origin(const Diagnostics& state,
                                                  const std::uint8_t channel) noexcept {
-    const auto &model = state.model();
-    const auto &controls = state.prepared().controls;
-    const auto &frame = state.evaluation().frame;
+    const auto& model = state.model();
+    const auto& controls = state.prepared().controls;
+    const auto& frame = state.evaluation().frame;
     int origin = -1;
     unsigned active_lines = 0;
     bool non_additive = false;
-    for (const auto &mix : model.mixes) {
+    for (const auto& mix : model.mixes) {
         if (mix.destination != channel) {
             continue;
         }
@@ -294,7 +294,7 @@ enum class OverviewSection : std::uint8_t { all, header, channel, footer };
             if (mix.source.kind != SourceKind::input) {
                 return -1;
             }
-            for (const auto &input : model.inputs) {
+            for (const auto& input : model.inputs) {
                 if ((input.destination != mix.source.index) ||
                     !coretx::detail::matches(input.condition, controls, frame.logical)) {
                     continue;
@@ -326,10 +326,10 @@ enum class OverviewSection : std::uint8_t { all, header, channel, footer };
     return origin;
 }
 
-constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer &display,
-                               const telemetry::Pool &pool, const RadioOutput output,
+constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer& display,
+                               const telemetry::Pool& pool, const RadioOutput output,
                                const TimestampUs now, const std::string_view model_name,
-                               const char *const model_error,
+                               const char* const model_error,
                                const OverviewSection section = OverviewSection::all,
                                const std::size_t selected_slot = 0) noexcept {
     using Layout = OverviewLayout;
@@ -460,13 +460,13 @@ constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer
     }
     display.compact(false);
 }
-constexpr void render_dashboard(const Diagnostics &state, const char *const adc_error,
-                                coretx::ui::Framebuffer &display, const SystemInfo &system = {},
-                                const telemetry::Pool &telemetry = {},
+constexpr void render_dashboard(const Diagnostics& state, const char* const adc_error,
+                                coretx::ui::Framebuffer& display, const SystemInfo& system = {},
+                                const telemetry::Pool& telemetry = {},
                                 const RadioOutput output = RadioOutput::off,
-                                const char *const input_error = nullptr, const TimestampUs now = {},
+                                const char* const input_error = nullptr, const TimestampUs now = {},
                                 const std::string_view model_name = "DIAG",
-                                const char *const model_error = nullptr) noexcept {
+                                const char* const model_error = nullptr) noexcept {
     using Layout = CalibrationLayout;
     display.clear();
     if ((state.phase() == CalibrationPhase::idle) && (state.page() == Diagnostics::system_page)) {

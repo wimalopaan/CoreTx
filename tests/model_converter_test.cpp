@@ -36,7 +36,7 @@ void seal(std::span<std::uint8_t> bytes) {
     coretx::storage::detail::Writer out{bytes.last(4)};
     out.word(coretx::storage::crc32(bytes.first(bytes.size() - 4)));
 }
-void word(md::Record &record, std::size_t offset, std::uint32_t value) {
+void word(md::Record& record, std::size_t offset, std::uint32_t value) {
     for (unsigned i{0}; i < 4; ++i) {
         record[offset + i] = static_cast<std::uint8_t>(value >> (i * 8));
     }
@@ -120,15 +120,15 @@ md::Record fixture(std::uint8_t version, std::uint8_t slot = 0, std::uint32_t ge
     seal(r);
     return r;
 }
-void fixture_lines(const md::Data &data, const std::uint8_t source_version) {
+void fixture_lines(const md::Data& data, const std::uint8_t source_version) {
     CHECK(data.model.inputs.size() == 1 && data.model.mixes.size() == 1);
-    const auto &input = data.model.inputs[0];
+    const auto& input = data.model.inputs[0];
     CHECK(input.destination == 0 && input.source.kind == coretx::SourceKind::analog);
     CHECK(input.source.index == 2 && input.source.inverted);
     CHECK(input.weight_percent.value() == -73 && input.offset_percent.value() == 37);
     CHECK(input.expo_percent.value() == -29 && input.side == coretx::InputSide::negative);
     CHECK(input.trim == coretx::TrimSource::stick3);
-    const auto &mix = data.model.mixes[0];
+    const auto& mix = data.model.mixes[0];
     CHECK(mix.destination == 3 && mix.source.kind == coretx::SourceKind::input);
     CHECK(mix.source.index == 0 && !mix.source.inverted);
     CHECK(mix.weight_percent.value() == -321 && mix.offset_percent.value() == 187);
@@ -212,7 +212,7 @@ void logical_operand_formats() {
                 continue;
             }
             CHECK(md::decode<true>(record, 0, tx, data, info) == 1);
-            const auto &line = data.model.logical_switches[0];
+            const auto& line = data.model.logical_switches[0];
             const auto expected =
                 version >= 13 || operand < 16 ? operand : operand - 16 + coretx::analog_count;
             CHECK(line.a == expected);
@@ -281,7 +281,7 @@ struct Memory {
 };
 using Converter = fw::ModelConverter<Memory>;
 using State = Converter::State;
-void put(const md::Record &r, unsigned slot, unsigned bank = 0) {
+void put(const md::Record& r, unsigned slot, unsigned bank = 0) {
     std::copy(r.begin(), r.end(),
               Memory::bytes.begin() + md::base + (slot * 2 + bank) * md::record_size);
 }
@@ -296,7 +296,7 @@ void directory(unsigned bank, unsigned active, std::uint32_t generation) {
     seal(r);
     std::copy(r.begin(), r.end(), Memory::bytes.begin() + md::directory_base + bank * 64);
 }
-State settle(Converter &c) {
+State settle(Converter& c) {
     for (unsigned i{0}; i < 10000; ++i) {
         c.service(coretx::TimestampUs{i * 1000});
         if (c.state() == State::preview || c.state() == State::complete ||
@@ -320,7 +320,7 @@ void seed() {
     std::fill_n(Memory::bytes.begin() + fw::calibration_storage::base_address,
                 2 * fw::calibration_storage::record_size, 0xFF);
 }
-void converted(const std::array<std::uint8_t, 16384> &original) {
+void converted(const std::array<std::uint8_t, 16384>& original) {
     CHECK(std::equal(original.begin(), original.begin() + md::base, Memory::bytes.begin()));
     CHECK(std::equal(original.begin() + md::directory_base,
                      original.begin() + fw::model_migration::address,
@@ -590,7 +590,7 @@ void fixture_contract() {
         CHECK(md::decode<true>(record, 0, tx, data, info) == 1);
         CHECK(record[4] == version && info.generation == 10);
         fixture_lines(data, version);
-        for (const auto &page : data.model.multiswitch) {
+        for (const auto& page : data.model.multiswitch) {
             CHECK(page.layout == coretx::MultiSwitchLayout::rows2_columns4);
         }
         CHECK(!data.model.tank.third_motor && data.model.tank.third_curve == 0);
@@ -610,7 +610,7 @@ void fixture_contract() {
         CHECK(converted_record[4] == fw::converter_target);
         CHECK(md::decode(converted_record, 0, tx, data, info) == 1 && info.generation == 11);
         fixture_lines(data, version);
-        for (const auto &page : data.model.multiswitch) {
+        for (const auto& page : data.model.multiswitch) {
             CHECK(page.layout == coretx::MultiSwitchLayout::rows2_columns4);
         }
         CHECK(!data.model.tank.third_motor && data.model.tank.third_curve == 0);
@@ -621,7 +621,7 @@ void fixture_contract() {
 void physical_stick_migration() {
     constexpr std::array<std::array<std::uint8_t, 4>, 4> modes{
         std::array<std::uint8_t, 4>{0, 2, 1, 3}, {0, 1, 2, 3}, {3, 1, 2, 0}, {3, 2, 1, 0}};
-    for (const auto &mapping : modes) {
+    for (const auto& mapping : modes) {
         Memory::reset();
         coretx::ControlSetup setup{};
         setup.calibration.fill({0, 2048, 4095});

@@ -50,7 +50,7 @@ class BoundedValue {
         return left.value_ == right.value_;
     }
 
-    friend constexpr auto operator<=>(const BoundedValue &, const BoundedValue &) noexcept
+    friend constexpr auto operator<=>(const BoundedValue&, const BoundedValue&) noexcept
         requires(sizeof(Rep) > sizeof(std::uint32_t))
     = default;
 

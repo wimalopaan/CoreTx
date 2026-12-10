@@ -13,8 +13,8 @@ class InterruptGuard {
         __DMB();
         __set_PRIMASK(previous_);
     }
-    InterruptGuard(const InterruptGuard &) = delete;
-    InterruptGuard &operator=(const InterruptGuard &) = delete;
+    InterruptGuard(const InterruptGuard&) = delete;
+    InterruptGuard& operator=(const InterruptGuard&) = delete;
 
   private:
     std::uint32_t previous_;
@@ -27,7 +27,7 @@ template <typename Io, typename Guard, typename Assignment> class RadioTimer {
     inline static constexpr auto irq_mask =
         (std::uint32_t{1} << Timer::irq) | (std::uint32_t{1} << Edge::irq);
     inline static constexpr auto gio2_line = Edge::line;
-    using Handler = DurationUs (*)(void *, bool) noexcept;
+    using Handler = DurationUs (*)(void*, bool) noexcept;
 
   public:
     RadioTimer() = delete;
@@ -37,7 +37,7 @@ template <typename Io, typename Guard, typename Assignment> class RadioTimer {
         return Clock<Io, Assignment::clock_timer>::sample();
     }
 
-    static void start(const Handler handler, void *const object) noexcept {
+    static void start(const Handler handler, void* const object) noexcept {
         const Guard guard{};
         stop();
         handler_ = handler;
@@ -101,14 +101,14 @@ template <typename Io, typename Guard, typename Assignment> class RadioTimer {
         Io::write(Timer::ccr1, (now() + delay).count());
     }
     inline static Handler handler_{};
-    inline static void *object_{};
+    inline static void* object_{};
 };
 
 template <typename Bus, typename Timer, typename Guard = InterruptGuard> class TimedAfhds2a {
   public:
     TimedAfhds2a() noexcept = default;
-    TimedAfhds2a(const TimedAfhds2a &) = delete;
-    TimedAfhds2a &operator=(const TimedAfhds2a &) = delete;
+    TimedAfhds2a(const TimedAfhds2a&) = delete;
+    TimedAfhds2a& operator=(const TimedAfhds2a&) = delete;
 
     struct Radio : Bus {
         [[nodiscard]] static A7105Info info() noexcept {
@@ -142,7 +142,7 @@ template <typename Bus, typename Timer, typename Guard = InterruptGuard> class T
         const Guard guard{};
         return core_.bind(now);
     }
-    void service(const TimestampUs, const afhds2a::Channels &channels, const bool valid,
+    void service(const TimestampUs, const afhds2a::Channels& channels, const bool valid,
                  const TimestampUs sampled_at) noexcept {
         const Guard guard{};
         channels_ = channels;
@@ -171,8 +171,8 @@ template <typename Bus, typename Timer, typename Guard = InterruptGuard> class T
     }
 
   private:
-    static DurationUs interrupt(void *const object, const bool gio2) noexcept {
-        auto &self = *static_cast<TimedAfhds2a *>(object);
+    static DurationUs interrupt(void* const object, const bool gio2) noexcept {
+        auto& self = *static_cast<TimedAfhds2a*>(object);
         if (gio2) {
             self.core_.gio2_event();
         }

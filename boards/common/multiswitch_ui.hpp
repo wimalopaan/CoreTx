@@ -45,8 +45,8 @@ multiswitch_at(const int x, const int y,
     return std::nullopt;
 }
 
-[[nodiscard]] constexpr std::string_view multiswitch_label(const MultiSwitchLabel &label,
-                                                           MultiSwitchLabel &buffer,
+[[nodiscard]] constexpr std::string_view multiswitch_label(const MultiSwitchLabel& label,
+                                                           MultiSwitchLabel& buffer,
                                                            const std::size_t index) noexcept {
     for (std::size_t i{0}; i < label.size(); ++i) {
         buffer[i] = label[i] == 0 ? ' ' : label[i];
@@ -64,15 +64,15 @@ multiswitch_at(const int x, const int y,
 }
 
 [[nodiscard]] constexpr std::string_view
-switch_condition_label(const Condition &condition,
-                       coretx::ui::detail::ConditionLabelBuffer &buffer) noexcept {
+switch_condition_label(const Condition& condition,
+                       coretx::ui::detail::ConditionLabelBuffer& buffer) noexcept {
     return coretx::ui::detail::condition_label(condition, buffer, switch_names);
 }
 
-constexpr void render_multiswitch(const MultiSwitchPage &page, const std::size_t slot,
+constexpr void render_multiswitch(const MultiSwitchPage& page, const std::size_t slot,
                                   const std::uint8_t switches,
                                   const std::optional<std::size_t> selected,
-                                  coretx::ui::Framebuffer &display,
+                                  coretx::ui::Framebuffer& display,
                                   const bool direct_control = false) noexcept {
     display.compact();
     const bool active = selected.has_value() || direct_control;
@@ -113,7 +113,7 @@ constexpr void render_multiswitch(const MultiSwitchPage &page, const std::size_t
 }
 
 constexpr void highlight_multiswitch(const MultiSwitchLayout layout, const std::size_t index,
-                                     coretx::ui::Framebuffer &display) noexcept {
+                                     coretx::ui::Framebuffer& display) noexcept {
     const auto rect = multiswitch_rect(layout, index);
     display.invert(rect.left, rect.top, rect.width, rect.height);
 }

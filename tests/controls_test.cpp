@@ -7,7 +7,7 @@
 
 namespace {
 
-void check(const bool condition, const char *const expression, const int line) {
+void check(const bool condition, const char* const expression, const int line) {
     if (!condition) {
         std::fprintf(stderr, "FAIL line %d: %s\n", line, expression);
         std::exit(EXIT_FAILURE);
@@ -109,7 +109,7 @@ constexpr bool invalid_configuration() {
     if (coretx::validate(coretx::ControlSetup{})) {
         return false;
     }
-    for (const auto &invalid :
+    for (const auto& invalid :
          std::array<coretx::AnalogCalibration, 4>{{{0, 0, 1}, {0, 1, 1}, {2, 1, 3}, {0, 3, 2}}}) {
         auto setup = asymmetric_setup();
         setup.calibration[2] = invalid;

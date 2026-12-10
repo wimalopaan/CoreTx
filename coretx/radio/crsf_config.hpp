@@ -76,7 +76,7 @@ class Reader {
         }
         const auto size = position_++ - start;
         // byte and character views have the same representation.
-        return {reinterpret_cast<const char *>(bytes_.data() + start), size};
+        return {reinterpret_cast<const char*>(bytes_.data() + start), size};
     }
     [[nodiscard]] constexpr bool valid() const noexcept { return valid_; }
     [[nodiscard]] constexpr bool remaining() const noexcept { return position_ < bytes_.size(); }
@@ -300,10 +300,10 @@ template <Limits L> class BasicClient {
     [[nodiscard]] Command command() const noexcept { return command_; }
     [[nodiscard]] bool pending_write() const noexcept { return writing_ || write_pending_; }
     [[nodiscard]] std::size_t device_count() const noexcept { return device_count_; }
-    [[nodiscard]] const Device &device(const std::size_t index) const noexcept {
+    [[nodiscard]] const Device& device(const std::size_t index) const noexcept {
         return devices_[index];
     }
-    [[nodiscard]] const Device *selected_device() const noexcept {
+    [[nodiscard]] const Device* selected_device() const noexcept {
         if (mode_ != Mode::parameters) {
             return nullptr;
         }
@@ -318,7 +318,7 @@ template <Limits L> class BasicClient {
     [[nodiscard]] std::uint8_t parent() const noexcept { return parent_[focus_]; }
     void pin(const std::uint8_t id) noexcept { pinned_ = id; }
     [[nodiscard]] std::optional<Parameter> parameter(const std::uint8_t id) const noexcept {
-        for (const auto &slot : slots_) {
+        for (const auto& slot : slots_) {
             if ((slot.length != 0) && (slot.id == id)) {
                 return parse(std::span{pool_}.subspan(slot.offset, slot.length));
             }
@@ -592,7 +592,7 @@ template <Limits L> class BasicClient {
     }
 
     // Called only when the UART DMA is idle; the supplied buffer is then owned by DMA.
-    [[nodiscard]] std::size_t next_frame(const TimestampUs now, Frame &frame) noexcept {
+    [[nodiscard]] std::size_t next_frame(const TimestampUs now, Frame& frame) noexcept {
         service(now);
         if ((mode_ == Mode::closed) || (error_ == Error::link) || waiting_) {
             return 0;
@@ -1003,7 +1003,7 @@ template <Limits L> class BasicClient {
         std::move(pool_.begin() + removed.offset + removed.length, pool_.begin() + pool_size_,
                   pool_.begin() + removed.offset);
         pool_size_ = static_cast<std::uint16_t>(pool_size_ - removed.length);
-        for (auto &slot : slots_) {
+        for (auto& slot : slots_) {
             if (slot.offset > removed.offset) {
                 slot.offset = static_cast<std::uint16_t>(slot.offset - removed.length);
             }
@@ -1019,7 +1019,7 @@ template <Limits L> class BasicClient {
         }
     }
     [[nodiscard]] bool cache(const std::uint8_t id, const std::span<const std::uint8_t> bytes,
-                             const Parameter &entry) noexcept {
+                             const Parameter& entry) noexcept {
         const auto size = entry.type == CRSF_FOLDER
                               ? std::min(entry.name.size(), std::size_t{32}) + 4
                               : bytes.size();
@@ -1106,7 +1106,7 @@ template <Limits L> class BasicClient {
         command_id_ = id;
         return true;
     }
-    [[nodiscard]] bool matches_write(const Parameter &entry) const noexcept {
+    [[nodiscard]] bool matches_write(const Parameter& entry) const noexcept {
         if (entry.type == CRSF_STRING) {
             if ((entry.text.size() + 1) != write_size_) {
                 return false;
@@ -1138,7 +1138,7 @@ template <Limits L> class BasicClient {
         refresh();
         set_error(error, id);
     }
-    void command_status(const Parameter &entry, const std::span<const std::uint8_t> bytes,
+    void command_status(const Parameter& entry, const std::span<const std::uint8_t> bytes,
                         const TimestampUs now) noexcept {
         writing_ = false;
         chunk_ = 0;
@@ -1194,14 +1194,14 @@ template <Limits L> class BasicClient {
             }
             ++device_count_;
         }
-        auto &device = devices_[slot];
+        auto& device = devices_[slot];
         device.address = address;
         device.parameters = bytes[reader.position() + 12];
         device.seen = now;
         device.name_length = static_cast<std::uint8_t>(std::min(name.size(), device.name.size()));
         std::copy_n(name.begin(), device.name_length, device.name.begin());
     }
-    [[nodiscard]] static std::size_t encode(Frame &frame, const std::uint8_t type,
+    [[nodiscard]] static std::size_t encode(Frame& frame, const std::uint8_t type,
                                             const std::uint8_t destination,
                                             const std::span<const std::uint8_t> payload) noexcept {
         const auto size = payload.size() + 6;

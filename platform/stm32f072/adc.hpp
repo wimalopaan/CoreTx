@@ -38,7 +38,7 @@ inline constexpr bool coherent_adc_snapshots = features::coherent_adc_snapshots;
 
 namespace detail {
 
-template <typename Io, typename Assignment, const auto &Inputs = Assignment::gimbal_inputs,
+template <typename Io, typename Assignment, const auto& Inputs = Assignment::gimbal_inputs,
           bool Coherent = coherent_adc_snapshots>
 class AdcState {
     using Registers = stm32f072::AdcTraits<Assignment::adc>;
@@ -197,7 +197,7 @@ class AdcState {
         return ScanEvent::complete;
     }
 
-    [[nodiscard]] constexpr const Samples &samples() const noexcept { return samples_; }
+    [[nodiscard]] constexpr const Samples& samples() const noexcept { return samples_; }
     [[nodiscard]] constexpr bool valid() const noexcept { return valid_; }
     [[nodiscard]] constexpr AdcError error() const noexcept { return error_; }
     [[nodiscard]] constexpr bool initializing() const noexcept { return enabling_; }
@@ -219,7 +219,7 @@ class AdcState {
     static constexpr std::size_t first_invalid_input() noexcept {
         std::uint32_t previous{};
         for (std::size_t i{0}; i < Inputs.size(); ++i) {
-            const auto &input = Inputs[i];
+            const auto& input = Inputs[i];
             const auto expected = Registers::channel(input.pin);
             if ((input.channel != expected) || (input.channel <= previous)) {
                 return i;
@@ -256,7 +256,7 @@ class AdcState {
 
     static constexpr std::uint32_t gpio_clocks() noexcept {
         std::uint32_t clocks{};
-        for (const auto &input : Inputs) {
+        for (const auto& input : Inputs) {
             clocks |= gpio_clock(input.pin);
         }
         return clocks;
@@ -289,7 +289,7 @@ class AdcState {
 
 } // namespace detail
 
-template <typename Io, typename Assignment, const auto &Inputs = Assignment::gimbal_inputs,
+template <typename Io, typename Assignment, const auto& Inputs = Assignment::gimbal_inputs,
           bool Coherent = coherent_adc_snapshots>
 class Adc {
     using State = detail::AdcState<Io, Assignment, Inputs, Coherent>;
@@ -308,7 +308,7 @@ class Adc {
     [[nodiscard]] static ScanEvent service(const TimestampUs now) noexcept {
         return state_.service(now);
     }
-    [[nodiscard]] static const Samples &samples() noexcept { return state_.samples(); }
+    [[nodiscard]] static const Samples& samples() noexcept { return state_.samples(); }
     [[nodiscard]] static bool valid() noexcept { return state_.valid(); }
     [[nodiscard]] static AdcError error() noexcept { return state_.error(); }
     [[nodiscard]] static bool initializing() noexcept { return state_.initializing(); }
@@ -321,7 +321,7 @@ class Adc {
     inline static constinit State state_{};
 };
 
-[[nodiscard]] constexpr const char *error_message(const AdcError error) noexcept {
+[[nodiscard]] constexpr const char* error_message(const AdcError error) noexcept {
     switch (error) {
     case AdcError::none:
         return nullptr;

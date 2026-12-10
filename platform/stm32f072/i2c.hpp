@@ -22,7 +22,7 @@ enum class I2cError : std::uint8_t {
     invalid_request
 };
 
-[[nodiscard]] constexpr const char *error_message(const I2cError error) noexcept {
+[[nodiscard]] constexpr const char* error_message(const I2cError error) noexcept {
     switch (error) {
     case I2cError::none:
         return nullptr;

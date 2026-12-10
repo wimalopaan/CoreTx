@@ -11,7 +11,7 @@ struct RadioSettings {
     afhds2a::RxId receiver{};
     RadioOutput output{};
     afhds2a::ChannelMode channel_mode{};
-    friend constexpr bool operator==(const RadioSettings &, const RadioSettings &) = default;
+    friend constexpr bool operator==(const RadioSettings&, const RadioSettings&) = default;
 };
 
 } // namespace coretx::firmware

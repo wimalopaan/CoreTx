@@ -9,8 +9,8 @@ namespace edgetx_reference {
 // Only validated models in CoreTX's supported subset may be supplied.
 class Pipeline {
   public:
-    [[nodiscard]] coretx::Frame evaluate(const coretx::Model &model,
-                                         const coretx::Controls &controls);
+    [[nodiscard]] coretx::Frame evaluate(const coretx::Model& model,
+                                         const coretx::Controls& controls);
 
   private:
     std::array<std::int16_t, coretx::input_count> inputs_{};

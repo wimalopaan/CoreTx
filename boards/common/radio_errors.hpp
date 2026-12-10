@@ -6,7 +6,7 @@
 
 namespace coretx::firmware {
 
-[[nodiscard]] constexpr const char *error_message(const A7105Error error) noexcept {
+[[nodiscard]] constexpr const char* error_message(const A7105Error error) noexcept {
     namespace tr = coretx::ui::tr;
     switch (error) {
     case A7105Error::none:
@@ -27,7 +27,7 @@ namespace coretx::firmware {
     return tr::unknown;
 }
 
-[[nodiscard]] constexpr const char *error_message(const Afhds2aError error) noexcept {
+[[nodiscard]] constexpr const char* error_message(const Afhds2aError error) noexcept {
     namespace tr = coretx::ui::tr;
     switch (error) {
     case Afhds2aError::none:

@@ -12,7 +12,7 @@ class DurationUs {
     constexpr DurationUs() noexcept = default;
     constexpr explicit DurationUs(const std::uint32_t value) noexcept : value_(value) {}
     [[nodiscard]] constexpr std::uint32_t count() const noexcept { return value_; }
-    constexpr bool operator==(const DurationUs &) const noexcept = default;
+    constexpr bool operator==(const DurationUs&) const noexcept = default;
     // Direct comparisons avoid an out-of-line three-way comparison on Cortex-M0 (-Os).
     [[nodiscard]] constexpr bool operator<(const DurationUs other) const noexcept {
         return value_ < other.value_;
@@ -49,7 +49,7 @@ class TimestampUs {
     constexpr TimestampUs() noexcept = default;
     constexpr explicit TimestampUs(const std::uint32_t value) noexcept : value_(value) {}
     [[nodiscard]] constexpr std::uint32_t count() const noexcept { return value_; }
-    constexpr bool operator==(const TimestampUs &) const noexcept = default;
+    constexpr bool operator==(const TimestampUs&) const noexcept = default;
 
     // Ordering absolute timestamps is ambiguous across the counter wrap.
     [[nodiscard]] friend constexpr DurationUs operator-(const TimestampUs now,

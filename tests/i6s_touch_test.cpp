@@ -43,7 +43,7 @@ struct Registers {
 
     constexpr std::uint32_t now_us() noexcept { return clock; }
 
-    constexpr std::uint32_t &cell(const std::uintptr_t address) {
+    constexpr std::uint32_t& cell(const std::uintptr_t address) {
         for (std::size_t i{0}; i < count; ++i) {
             if (cells[i].address == address) {
                 return cells[i].value;
@@ -119,7 +119,7 @@ struct Registers {
         } else {
             for (const auto port : {GPIOA_BASE, GPIOD_BASE}) {
                 if (address == (chip::Gpio::bsrr(port))) {
-                    auto &odr = cell(chip::Gpio::odr(port));
+                    auto& odr = cell(chip::Gpio::odr(port));
                     odr = (odr & ~(value >> 16)) | (value & 65535U);
                 }
             }
@@ -149,7 +149,7 @@ template <typename Scenario> using Fixture = coretx::test::RegisterFixture<Scena
 // at the same absolute timestamps.
 constexpr std::uint32_t boot_shift = hw::touch_boot_time.count() - 60'001U;
 
-template <typename Driver> bool start(Registers &io, std::uint32_t base = 0) {
+template <typename Driver> bool start(Registers& io, std::uint32_t base = 0) {
     const auto written = io.writes;
     base -= boot_shift;
     io.clock = base;
@@ -217,7 +217,7 @@ bool reset_waits() {
     using Test = Fixture<ResetWaits>;
     using Driver = hw::Touch<Test::Io>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     io.write_cost = 50;
     Driver::initialize();
     const auto requested = io.clock + 20'001U;
@@ -325,7 +325,7 @@ constexpr bool flicks() {
         Case{7, 0, 100, Key::none},
     };
     for (const std::uint32_t base : {0U, 0xFFFF0000U}) {
-        for (const auto &c : cases) {
+        for (const auto& c : cases) {
             hw::TouchNavigation nav{};
             hw::TouchSample sample{0, 0, 64, 32, 1, hw::Gesture::none, true};
             if (nav.service(TimestampUs{base}, &sample, true, true) != Key::none) {
@@ -429,7 +429,7 @@ bool hardware() {
     using Driver = hw::Touch<Test::Io>;
     for (const std::uint32_t base : {0U, 0xFFFFF000U}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         io.cell(chip::Gpio::moder(GPIOB_BASE)) = 1U << 30;
         io.cell(chip::Gpio::odr(GPIOB_BASE)) = 1U << 15;
         if (!start<Driver>(io, base)) {
@@ -585,7 +585,7 @@ bool delayed_reports() {
     using Driver = hw::Touch<Test::Io>;
     for (const std::uint32_t base : {0U, 0xFFFFF000U}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         if (!start<Driver>(io, base)) {
             return false;
         }
@@ -650,7 +650,7 @@ bool latched_interrupt() {
     constexpr auto rising = chip::Exti::rtsr;
     for (const std::uint32_t base : {0U, 0xFFFFF000U}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         io.cell(Edge::route_register) = ~Edge::route_mask;
         io.cell(mask) = touch_line | 4U;
         io.cell(falling) = 4U;
@@ -734,7 +734,7 @@ bool trace_gaps() {
     using Test = Fixture<TraceGaps>;
     using Driver = hw::Touch<Test::Io>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     if (!start<Driver>(io)) {
         return false;
     }
@@ -776,7 +776,7 @@ bool sparse_reports() {
     using Driver = hw::Touch<Test::Io>;
     for (const std::uint32_t base : {0U, 0xFFFFF000U}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         if (!start<Driver>(io, base)) {
             return false;
         }
@@ -824,7 +824,7 @@ bool inferred_taps() {
     for (const std::uint32_t base : {0U, 0xFFF80000U}) {
         for (unsigned mode{0}; mode < (fw::features::multiswitch ? 3U : 1U); ++mode) {
             Test::reset_registers();
-            auto &io = Test::registers;
+            auto& io = Test::registers;
             if (!start<Driver>(io, base)) {
                 return false;
             }
@@ -914,7 +914,7 @@ constexpr bool dashboard_taps() {
     constexpr std::array taps{Tap{40, 24, Key::none}, Tap{40, 4, Key::up}, Tap{40, 50, Key::ok},
                               Tap{90, 50, Key::cancel}};
     for (const bool enabled : {false, true}) {
-        for (const auto &tap : taps) {
+        for (const auto& tap : taps) {
             hw::TouchNavigation nav{};
             hw::TouchSample sample{0, 0, tap.x, tap.y, 1, hw::Gesture::none};
             if (nav.service(coretx::TimestampUs{0}, &sample, true, enabled) != Key::none) {
@@ -955,7 +955,7 @@ bool cooperative_reports() {
     for (const std::uint32_t base : {0U, 0xFFFE7900U}) {
         for (const std::uint32_t delay : {25U, 5000U}) {
             Test::reset_registers();
-            auto &io = Test::registers;
+            auto& io = Test::registers;
             if (!start<Driver>(io, base)) {
                 return false;
             }
@@ -1006,7 +1006,7 @@ bool report_taps() {
     for (const std::uint32_t base : {0U, 0xFFFE7900U}) {
         for (unsigned mode{0}; mode < (fw::features::multiswitch ? 3U : 1U); ++mode) {
             Test::reset_registers();
-            auto &io = Test::registers;
+            auto& io = Test::registers;
             if (!start<Driver>(io, base)) {
                 return false;
             }
@@ -1059,7 +1059,7 @@ bool polled_release_taps() {
     for (const std::uint32_t base : {0U, 0xFFFE7900U}) {
         for (unsigned mode{0}; mode < (fw::features::multiswitch ? 3U : 1U); ++mode) {
             Test::reset_registers();
-            auto &io = Test::registers;
+            auto& io = Test::registers;
             if (!start<Driver>(io, base)) {
                 return false;
             }
@@ -1122,7 +1122,7 @@ bool recovering_reports() {
     using Driver = hw::Touch<Test::Io>;
     for (const std::uint32_t base : {0U, 0xFFFE0000U}) {
         Test::reset_registers();
-        auto &io = Test::registers;
+        auto& io = Test::registers;
         if (!start<Driver>(io, base)) {
             return false;
         }
@@ -1223,7 +1223,7 @@ bool failures() {
     for (std::size_t i{0}; i < masks.size(); ++i) {
         {
             PartialTest::reset_registers();
-            auto &registers = PartialTest::registers;
+            auto& registers = PartialTest::registers;
             if (!start<Partial>(registers)) {
                 return false;
             }
@@ -1236,7 +1236,7 @@ bool failures() {
             }
         }
         TransferTest::reset_registers();
-        auto &io = TransferTest::registers;
+        auto& io = TransferTest::registers;
         if (!start<Transfer>(io)) {
             return false;
         }
@@ -1256,7 +1256,7 @@ bool failures() {
         }
     }
     PacketTest::reset_registers();
-    auto &io = PacketTest::registers;
+    auto& io = PacketTest::registers;
     if (!start<Packet>(io)) {
         return false;
     }
@@ -1276,7 +1276,7 @@ bool register_reads() {
     using Test = Fixture<RegisterReads>;
     using Driver = hw::Touch<Test::Io>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     if (!start<Driver>(io)) {
         return false;
     }
@@ -1401,7 +1401,7 @@ constexpr bool setup_navigation() {
 bool setup_gpio() {
     using Test = Fixture<SetupGpio>;
     Test::reset_registers();
-    auto &io = Test::registers;
+    auto& io = Test::registers;
     constexpr auto a_mode = chip::Gpio::moder(GPIOA_BASE);
     constexpr auto d_mode = chip::Gpio::moder(GPIOD_BASE);
     constexpr auto d_output = chip::Gpio::odr(GPIOD_BASE);
