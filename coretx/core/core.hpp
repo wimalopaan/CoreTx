@@ -28,10 +28,16 @@ inline constexpr std::size_t physical_switch_count = 16;
 inline constexpr std::size_t switch_count = physical_switch_count + trim_count;
 inline constexpr std::size_t input_count = 8;
 inline constexpr std::size_t channel_count = 16;
-inline constexpr std::size_t max_input_lines = 16;
-inline constexpr std::size_t max_mix_lines = 24;
-inline constexpr std::size_t logical_switch_count = 8;
-// MultiSwitch button states M11..M48 follow L1..L8 in the condition index space.
+inline constexpr std::size_t max_input_lines = firmware::features::t12 ? 64 : 16;
+inline constexpr std::size_t max_mix_lines = firmware::features::t12 ? 64 : 24;
+inline constexpr std::size_t legacy_logical_switch_count = 8;
+inline constexpr std::size_t logical_switch_count =
+    firmware::features::t12 ? 64 : legacy_logical_switch_count;
+using LogicalMask = std::conditional_t<firmware::features::t12, std::uint64_t, std::uint8_t>;
+[[nodiscard]] constexpr LogicalMask logical_bit(const std::size_t index) noexcept {
+    return static_cast<LogicalMask>(LogicalMask{1} << index);
+}
+// MultiSwitch button states M11..M48 follow the logical switches.
 inline constexpr std::size_t multiswitch_switch_count = 32;
 inline constexpr std::size_t multiswitch_switch_base = switch_count + logical_switch_count;
 inline constexpr std::size_t condition_count = multiswitch_switch_base + multiswitch_switch_count;
@@ -163,7 +169,7 @@ class Condition {
                                            (inverted ? inverted_mask : 0U))) {}
 
     [[nodiscard]] constexpr bool enabled() const noexcept { return (flags_ & enabled_mask) != 0; }
-    // Physical switches, trim rockers, L1..L8, then M11..M48 (down=true, up=false).
+    // Physical switches, trim rockers, logical switches, then M11..M48.
     [[nodiscard]] constexpr std::uint8_t index() const noexcept { return index_; }
     [[nodiscard]] constexpr SwitchPosition position() const noexcept {
         return static_cast<SwitchPosition>(static_cast<int>(flags_ & position_mask) - 1);
@@ -213,7 +219,7 @@ enum class LogicalFunction : std::uint8_t {
 struct LogicalSwitch {
     LogicalFunction function{};
     // Comparisons: analogs followed by physical switches/trim rockers.
-    // Boolean functions: condition indices (switches, trim rockers, L1..L8, M11..M48).
+    // Boolean functions: condition indices (switches, trim rockers, logical switches, M11..M48).
     std::uint8_t a{};
     std::uint8_t b{};
     SwitchPosition position_a{SwitchPosition::up};
@@ -228,14 +234,14 @@ struct LogicalState {
     std::array<std::int16_t, input_count> inputs{};
     // Zero means no trim; the magnitude is the one-based stick and the sign its direction.
     std::array<std::int8_t, input_count> input_trims{};
-    std::uint8_t latches{};
+    LogicalMask latches{};
     [[no_unique_address]]
     std::conditional_t<firmware::features::tankmix, bool, firmware::DisabledFeature> tank_reverse{};
 };
 
 struct LogicalFrame {
-    std::uint8_t available{};
-    std::uint8_t active{};
+    LogicalMask available{};
+    LogicalMask active{};
 };
 
 enum class InputSide : std::uint8_t { both, negative, positive };
@@ -357,7 +363,7 @@ struct MultiSwitchControl {
     constexpr bool set_condition(const Condition& value) noexcept {
         if (!valid_switch_position(value.position()) ||
             (value.enabled() &&
-             ((value.index() >= (switch_count + logical_switch_count)) ||
+             ((value.index() >= (switch_count + legacy_logical_switch_count)) ||
               ((value.index() >= switch_count) && (value.position() != SwitchPosition::up) &&
                (value.position() != SwitchPosition::down))))) {
             return false;

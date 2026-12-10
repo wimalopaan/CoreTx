@@ -95,12 +95,12 @@ test("input assistance preserves scaled integers and rejects empty or imprecise 
   }
 });
 
-test("USB model protocol handles complete uploads and rejects corrupt or misordered downloads", async () => {
-  const bytes = Uint8Array.from({ length: 768 }, (_, i) => i & 255);
+for (const size of [768, 1792]) test(`USB model protocol validates ${size}-byte records`, async () => {
+  const bytes = Uint8Array.from({ length: size }, (_, i) => i & 255);
   assert.equal(modelCRC32(new TextEncoder().encode("123456789")), 0xcbf43926);
   const info = new Uint8Array(6);
   const infoView = new DataView(info.buffer);
-  infoView.setUint16(0, 768, true);
+  infoView.setUint16(0, size, true);
   infoView.setUint32(2, modelCRC32(bytes), true);
   const rows = [];
   for (let offset = 0; offset < bytes.length; offset += 32) {
@@ -122,15 +122,17 @@ test("USB model protocol handles complete uploads and rejects corrupt or misorde
     },
   });
   const download = mock([packet(0x80), packet(0x81, info), ...rows, packet(0x83)]);
-  assert.deepEqual(await receiveUSBModel(download, 2), bytes);
+  assert.deepEqual(await receiveUSBModel(download, 2, size), bytes);
   assert.deepEqual(download.writes, [packet(1), packet(2, Uint8Array.of(2))]);
   const wrongOffset = mock([packet(0x80), packet(0x81, info), rows[1], packet(0x83)]);
-  await assert.rejects(receiveUSBModel(wrongOffset, 2), /Datenblock/);
+  await assert.rejects(receiveUSBModel(wrongOffset, 2, size), /Datenblock/);
+  const wrongSize = mock([packet(0x80), packet(0x81, info)]);
+  await assert.rejects(receiveUSBModel(wrongSize, 2, size === 768 ? 1792 : 768), /Modellgroesse/);
   const badInfo = info.slice();
   badInfo[2] ^= 1;
   const wrongCRC = mock([packet(0x80), packet(0x81, badInfo), ...rows, packet(0x83)]);
-  await assert.rejects(receiveUSBModel(wrongCRC, 2), /CRC/);
-  const upload = mock([packet(0x80), packet(0x80), ...Array(24).fill(packet(0x80)), packet(0x84), packet(0x85)]);
+  await assert.rejects(receiveUSBModel(wrongCRC, 2, size), /CRC/);
+  const upload = mock([packet(0x80), packet(0x80), ...Array(size / 32).fill(packet(0x80)), packet(0x84), packet(0x85)]);
   let confirmed = false;
   await sendUSBModel(upload, 3, bytes, () => { confirmed = true; });
   assert.equal(confirmed, true);
@@ -139,7 +141,7 @@ test("USB model protocol handles complete uploads and rejects corrupt or misorde
   assert.equal(new DataView(upload.writes[1].payload.buffer).getUint16(1, true), bytes.length);
   assert.equal(new DataView(upload.writes[1].payload.buffer).getUint32(3, true), modelCRC32(bytes));
   assert.equal(upload.writes.at(-1).type, 5);
-  assert.equal(upload.writes.length, 27);
+  assert.equal(upload.writes.length, size / 32 + 3);
 });
 
 test("sender detection decodes the physical board and selects only its released image", async () => {

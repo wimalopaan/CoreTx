@@ -9,7 +9,7 @@
 #include <memory>
 
 namespace coretx::firmware::models {
-static_assert((directory_base + 128) <= 16'384);
+static_assert((directory_base + 128) <= memory_size);
 // Curve references reuse line padding; packed labels and tank metadata retain the journal size.
 static_assert((34 + 2 + (max_input_lines * coretx::storage::detail::packed_model::input_bytes) +
                (max_mix_lines * coretx::storage::detail::packed_model::mix_bytes) +
@@ -163,8 +163,10 @@ constexpr bool encode(const Data& data, const std::size_t index, const bool pres
 }
 
 // 0: erased, 1: valid, 2: damaged, 3: incompatible version, 4: unavailable module.
-template <bool Historical = false>
-constexpr int decode(const Record& record, const std::size_t index, const afhds2a::TxId transmitter,
+template <bool Historical = false, bool LegacyT12 = false>
+constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t, legacy_record_size>,
+                                               Record>& record,
+                     const std::size_t index, const afhds2a::TxId transmitter,
                      Data& data, Info& info) noexcept {
     if (std::all_of(record.begin(), record.end(), [](auto b) { return b == 0xFF; })) {
         return 0;
@@ -176,10 +178,10 @@ constexpr int decode(const Record& record, const std::size_t index, const afhds2
     coretx::storage::detail::Reader crc{std::span{record}.last(4)};
     std::uint32_t checksum{};
     crc.word(checksum);
-    if (checksum != coretx::storage::crc32(std::span{record}.first(record_size - 4))) {
+    if (checksum != coretx::storage::crc32(std::span{record}.first(record.size() - 4))) {
         return 2;
     }
-    coretx::storage::detail::Reader in{std::span{record}.first(record_size - 4)};
+    coretx::storage::detail::Reader in{std::span{record}.first(record.size() - 4)};
     std::uint32_t identifier{};
     std::uint8_t version{}, slot{};
     in.word(identifier);
@@ -188,14 +190,19 @@ constexpr int decode(const Record& record, const std::size_t index, const afhds2
     if (identifier != magic) {
         return 2;
     }
-    if constexpr (Historical) {
+    if constexpr (LegacyT12) {
+        static_assert(features::t12 || !LegacyT12);
+        if (version != 15) {
+            return 3;
+        }
+    } else if constexpr (Historical) {
         if ((version > format_version) || (version < coretx::storage::oldest_format_version)) {
             return 3;
         }
     } else if (version != format_version) {
         return 3;
     }
-    const auto source_format = Historical ? version : format_version;
+    const auto source_format = Historical || LegacyT12 ? version : format_version;
     if (slot != index) {
         return 2;
     }
@@ -230,11 +237,18 @@ constexpr int decode(const Record& record, const std::size_t index, const afhds2
     for (auto& ch : data.name) {
         ch = static_cast<char>(in.byte());
     }
-    if (!coretx::storage::detail::transfer_model_counts(in, data.model) ||
-        !coretx::storage::detail::transfer_model_lines<!Historical>(
+    if (!coretx::storage::detail::transfer_model_counts(in, data.model)) {
+        return 2;
+    }
+    if constexpr (LegacyT12) {
+        if (data.model.inputs.size() > 16 || data.model.mixes.size() > 24) {
+            return 2;
+        }
+    }
+    if (!coretx::storage::detail::transfer_model_lines<!Historical && !LegacyT12>(
             in, data.model, source_format >= 8, source_format >= 11, source_format) ||
-        !coretx::storage::detail::transfer_model_extension<!Historical>(in, data.model,
-                                                                        source_format) ||
+        !coretx::storage::detail::transfer_model_extension<!Historical && !LegacyT12>(
+            in, data.model, source_format) ||
         !coretx::storage::detail::transfer_multiswitch(in, data.model, source_format >= 8,
                                                        source_format >= 12) ||
         !coretx::storage::detail::transfer_dashboard_options(in, data.model, source_format >= 7) ||

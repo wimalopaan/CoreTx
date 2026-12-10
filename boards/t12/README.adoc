@@ -86,13 +86,15 @@ sectors. Verify the actual erase/write range before programming.
 
 The firmware runs on the internal 16 MHz HSI, not the final 120 MHz system clock.
 Both module power enables start low. Inherited DMA, timers and serial peripherals
-are reset; audio starts muted and haptic remains disabled. Model conversion is not enabled.
+are reset; audio starts muted and haptic remains disabled. The main firmware does not convert models.
 The DAC plays CoreTX control clicks and shutdown tones; voice playback is not supported.
 
 === Application and storage
 
-By default, the application uses the onboard 32 KiB I²C EEPROM. It uses the
-same CoreTX layout and eight model slots as the i6X, not the OpenTX format.
+By default, the application uses the onboard 32 KiB I²C EEPROM. It provides eight
+model slots, each with up to 64 input lines, 64 mixer lines and 64 logical switches.
+T12 models use format 16; the i6X and i6S keep format 15 and their existing limits.
+Input and mixer line limits are totals per model, not per input or channel.
 Back up existing OpenTX settings and models before starting CoreTX. They are
 not imported, and CoreTX writes may overwrite them. If CoreTX offers to reset
 the models, confirm only after backing them up.
@@ -102,8 +104,8 @@ To use the SD card *instead* of the EEPROM, configure with
 The application uses only the selected backend; it does not copy data between
 them. Back up the SD card before the first hardware test. Insert a FAT16/FAT32-formatted
 SDHC/SDXC card (not exFAT) before turning on the radio. The application creates
-`CORETX.BIN` in the root directory. It uses the shared CoreTX record format for
-calibration, input settings and eight model slots, but never opens EdgeTX model
+`CORETX.BIN` in the root directory. It uses the T12 storage layout for calibration,
+input settings and eight model slots, but never opens EdgeTX model
 or radio files. An existing `CORETX.BIN` with invalid size or signature is not
 overwritten. If initialization of a new file is interrupted, back up or rename
 the incomplete file on a PC before trying again. Do not remove the card while
@@ -115,12 +117,37 @@ ranges and confirm again. Hold ENTER to open the normal menu; UP/LEFT and
 DOWN/RIGHT navigate, ENTER confirms and EXIT goes back. The power button requests
 normal shutdown and waits for storage to finish.
 
+=== Keep existing CoreTX models when upgrading from v28
+
+Back up the complete EEPROM or SD `CORETX.BIN` before upgrading. Do not confirm
+a model reset in the new firmware if you want to keep your old models.
+
+* *Onboard EEPROM:* Flash `build-t12/coretx-t12-converter.hex` at the same
+  application address as the main image. It keeps RF off and validates the old
+  records before offering conversion. Hold ENTER to confirm. Wait for
+  `Conversion complete`, switch off and flash the new main firmware.
+  If conversion is interrupted after it starts writing, restore the original
+  EEPROM backup before retrying. Do not run v28 against the converted EEPROM.
+* *SD card:* On the PC, keep the old `CORETX.BIN` as a backup and run:
++
+[source,shell]
+----
+cmake --preset build
+cmake --build --preset build --target coretx-t12-convert-storage
+build/coretx-t12-convert-storage CORETX-v28.BIN CORETX-v16.BIN
+----
++
+  Copy the resulting file to the card as `CORETX.BIN`. The same tool accepts a
+  complete raw 32 KiB EEPROM dump and creates a converted raw dump. It never
+  overwrites the input or an existing output file.
+
 === USB model transfer
 
 Configure with `cmake --preset t12 -DCORETX_USB=ON`, then build as above.
-With the radio running and RF off, connect USB and use the browser simulator's
-model transfer via Web Serial. It uses the same protocol and confirmation
-flow as the i6X/i6S. This does not provide automatic DFU entry or T12 flashing
+With the radio running and RF off, connect USB and select *Jumper T12 USB (model file)*
+in the browser's model transfer panel. Download models as files or restore a T12
+file to the active model after confirming on the radio. The i6X/i6S simulator
+cannot edit or import these larger T12 model files. This does not provide automatic DFU entry or T12 flashing
 through the browser. USB enumeration and transfer still need a hardware check.
 
 === External CRSF

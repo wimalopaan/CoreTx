@@ -233,6 +233,7 @@ export class SerialLink {
 }
 
 export const MODEL_RECORD_SIZE = 768;
+export const T12_MODEL_RECORD_SIZE = 1792;
 
 export function modelCRC32(bytes) {
   let crc = 0xffffffff;
@@ -679,15 +680,16 @@ async function fetchReleaseFirmware(entry) {
   return bytes;
 }
 
-export async function receiveUSBModel(link, slot) {
+export async function receiveUSBModel(link, slot, size = MODEL_RECORD_SIZE) {
   if (!Number.isInteger(slot) || slot < 0 || slot > 7) throw new Error(t("Ungueltiger Sender-Slot"));
   await link.write(1);
   await link.expect(0x80);
   await link.write(2, Uint8Array.of(slot));
   const header = await link.expect(0x81, undefined, 6);
   const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
-  if (view.getUint16(0, true) !== MODEL_RECORD_SIZE) throw new Error(t("Ungueltige Modellgroesse"));
-  const bytes = new Uint8Array(MODEL_RECORD_SIZE);
+  if ((size !== MODEL_RECORD_SIZE && size !== T12_MODEL_RECORD_SIZE) ||
+      view.getUint16(0, true) !== size) throw new Error(t("Ungueltige Modellgroesse"));
+  const bytes = new Uint8Array(size);
   let offset = 0;
   for (;;) {
     const frame = await link.frame();
@@ -705,7 +707,8 @@ export async function receiveUSBModel(link, slot) {
 }
 
 export async function sendUSBModel(link, slot, bytes, onConfirm = () => {}) {
-  if (!(bytes instanceof Uint8Array) || bytes.length !== MODEL_RECORD_SIZE)
+  if (!(bytes instanceof Uint8Array) ||
+      (bytes.length !== MODEL_RECORD_SIZE && bytes.length !== T12_MODEL_RECORD_SIZE))
     throw new Error(t("Ungueltige Modellgroesse"));
   if (!Number.isInteger(slot) || slot < 0 || slot > 7) throw new Error(t("Ungueltiger Sender-Slot"));
   await link.write(1);
@@ -1406,6 +1409,11 @@ const ENGLISH = {
   "Eingabehilfe-Einstellung konnte nicht gespeichert werden: {0}": "Could not save input assistance setting: {0}",
   "Eingabehilfe-Einstellung konnte nicht gelesen werden: {0}": "Could not read input assistance setting: {0}",
   "Modelltransfer gesperrt: Teststand erst uebernehmen oder Browser-Stand wiederherstellen.": "Model transfer blocked: apply staged data or restore browser data first.",
+  "T12-Modell herunterladen": "Download T12 model",
+  "T12-Modell heruntergeladen.": "T12 model downloaded.",
+  "Datei → T12": "File → T12",
+  "Sender → Simulator": "Transmitter → Simulator",
+  "Simulator → Sender": "Simulator → Transmitter",
   "Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten.": "Model transfer: turn simulator RF off, close menus and wait for saving.",
   "Das aktive Sender-Modell ersetzen": "Replace the active transmitter model",
   "Das aktive Simulator-Modell ersetzen": "Replace the active simulator model",
@@ -2036,7 +2044,15 @@ function startBrowser() {
     elements.restore.disabled = !module || changing || usbBusy;
     const usbUnavailable = !serialSupported || !active || serialTransition || Boolean(serialLink);
     elements["usb-read-model"].disabled = usbUnavailable;
-    elements["usb-write-model"].disabled = usbUnavailable;
+    const t12FileMode = elements["usb-transport"].value === "t12";
+    const modelFile = $("usb-model-file");
+    modelFile.hidden = !t12FileMode;
+    modelFile.disabled = usbUnavailable;
+    elements["usb-write-model"].disabled = usbUnavailable || (t12FileMode && !modelFile.files.length);
+    elements["usb-read-model"].textContent = t12FileMode ?
+      t("T12-Modell herunterladen") : t("Sender → Simulator");
+    elements["usb-write-model"].textContent = t12FileMode ?
+      t("Datei → T12") : t("Simulator → Sender");
     elements["usb-slot"].disabled = usbUnavailable;
     elements["usb-transport"].disabled = usbUnavailable;
     $("firmware-open").disabled = usbBusy || serialTransition || Boolean(serialLink);
@@ -4114,24 +4130,28 @@ function startBrowser() {
   async function transferUSBModel(toSender) {
     if (usbBusy || !initialized || changing || failed || serialLink || serialOpening || serialClosing)
       return;
-    if (staged || protectedStorage) {
+    const transport = elements["usb-transport"].value;
+    const t12FileMode = transport === "t12";
+    if (!t12FileMode && (staged || protectedStorage)) {
       notice(t("Modelltransfer gesperrt: Teststand erst uebernehmen oder Browser-Stand wiederherstellen."), true);
       return;
     }
-    if (module._sim_model_export() !== 0) {
+    if (!t12FileMode && module._sim_model_export() !== 0) {
       notice(t("Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten."), true);
       return;
     }
-    const target = module._sim_model_slot();
+    const target = t12FileMode ? null : module._sim_model_slot();
     const senderSlot = Number(elements["usb-slot"].value);
-    const rawSerial = elements["usb-transport"].value === "raw";
+    const rawSerial = transport === "raw";
     const activeModule = module;
     const activeProfile = profile;
-    const source = module.HEAPU8.slice(module._sim_model_buffer(),
+    const source = t12FileMode ? null : module.HEAPU8.slice(module._sim_model_buffer(),
       module._sim_model_buffer() + MODEL_RECORD_SIZE);
-    const action = toSender ? t("Das aktive Sender-Modell ersetzen") : t("Das aktive Simulator-Modell ersetzen");
+    const t12File = t12FileMode && toSender ? $("usb-model-file").files[0] : null;
+    const action = toSender ? t("Das aktive Sender-Modell ersetzen") :
+      t12FileMode ? t("T12-Modell herunterladen") : t("Das aktive Simulator-Modell ersetzen");
     if (!window.confirm(t`${action}?\n\nVorher das EEPROM sichern. HF muss ausgeschaltet sein. ` +
-      t("Sender und Simulator muessen jeweils das gewuenschte Modell aktiv haben."))) return;
+      (t12FileMode ? "" : t("Sender und Simulator muessen jeweils das gewuenschte Modell aktiv haben.")))) return;
     usbBusy = true;
     updateEnabled();
     let port;
@@ -4139,6 +4159,12 @@ function startBrowser() {
     let opened = false;
     let error = null;
     try {
+      let upload = source;
+      if (t12FileMode && toSender) {
+        if (!t12File || t12File.size !== T12_MODEL_RECORD_SIZE)
+          throw new Error(t("Ungueltige Modellgroesse"));
+        upload = new Uint8Array(await t12File.arrayBuffer());
+      }
       elements["usb-model-status"].textContent = rawSerial
         ? t("UART-Adapter auswaehlen (300 Baud) ...") : t("USB-Port auswaehlen ...");
       port = await navigator.serial.requestPort();
@@ -4150,10 +4176,19 @@ function startBrowser() {
         ? t("Modelltransfer mit 300 Baud; bitte etwa eine Minute warten ...") : t("Modelltransfer ...");
       link = new ModelSerial(port);
       if (toSender) {
-        await sendUSBModel(link, senderSlot, source, () => {
+        await sendUSBModel(link, senderSlot, upload, () => {
           elements["usb-model-status"].textContent = t("Am Sender das Ersetzen des Modells bestaetigen.");
         });
         elements["usb-model-status"].textContent = t("Modell auf dem Sender gespeichert; HF bleibt aus.");
+      } else if (t12FileMode) {
+        const received = await receiveUSBModel(link, senderSlot, T12_MODEL_RECORD_SIZE);
+        const url = URL.createObjectURL(new Blob([received], { type: "application/octet-stream" }));
+        const download = document.createElement("a");
+        download.href = url;
+        download.download = `coretx-t12-model-${senderSlot + 1}.bin`;
+        download.click();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+        elements["usb-model-status"].textContent = t("T12-Modell heruntergeladen.");
       } else {
         const received = await receiveUSBModel(link, senderSlot);
         if (module !== activeModule || profile !== activeProfile || module._sim_model_slot() !== target ||
@@ -4195,6 +4230,8 @@ function startBrowser() {
   }
   elements["usb-read-model"].addEventListener("click", () => void transferUSBModel(false));
   elements["usb-write-model"].addEventListener("click", () => void transferUSBModel(true));
+  elements["usb-transport"].addEventListener("change", updateEnabled);
+  $("usb-model-file").addEventListener("change", updateEnabled);
   elements.download.addEventListener("click", () => {
     try {
       const bytes = snapshot();

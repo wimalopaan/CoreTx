@@ -295,6 +295,7 @@
         <label for="usb-transport" data-en="Connection">Verbindung</label>
         <select id="usb-transport">
           <option value="usb">USB CDC</option>
+          <option value="t12" data-en="Jumper T12 USB (model file)">Jumper T12 USB (Modelldatei)</option>
           <option value="raw" data-en="Raw Serial (300 baud, special cable)">Raw Serial (300 Baud, Spezialkabel)</option>
         </select>
         <label for="usb-slot" data-en="Active transmitter model">Aktives Sender-Modell</label>
@@ -305,6 +306,7 @@
         </select>
         <button id="usb-read-model" type="button" data-en="Transmitter &rarr; Simulator" disabled>Sender &rarr; Simulator</button>
         <button id="usb-write-model" type="button" data-en="Simulator &rarr; Transmitter" disabled>Simulator &rarr; Sender</button>
+        <input id="usb-model-file" type="file" accept=".bin" aria-label="T12 model file" hidden>
       </div>
       <p class="hint" data-en="Raw Serial requires compatible firmware and a 3.3 V UART adapter: TX to D-/PA11, RX to D+/PA12, common ground; leave VBUS disconnected. Not a normal USB cable to the PC! A transfer takes about one minute.">Raw Serial braucht passende Firmware und einen 3,3-V-UART-Adapter:
         TX an D-/PA11, RX an D+/PA12, gemeinsame Masse; VBUS bleibt frei.

@@ -45,7 +45,7 @@ constexpr void map_sticks(Model& model,
     }
 }
 static_assert((address % record_size) == 0);
-static_assert(address + record_size <= 16'384);
+static_assert(address + record_size <= models::memory_size);
 
 constexpr void encode(const Kind kind, const std::uint16_t target, Record& record) noexcept {
     record.fill(0xFF);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/t12/board.hpp"
 #include "boards/t12/driver.hpp"
+#include "boards/t12/model_conversion.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -231,6 +232,112 @@ void battery_scaling_uses_the_stock_divider_and_calibration() {
     CHECK(battery_millivolts(4095) == 14'089);
 }
 
+void expanded_model_round_trips_and_evaluates_l64() {
+    using namespace coretx;
+    namespace models = firmware::models;
+    constexpr afhds2a::TxId transmitter{0x12345678};
+    constexpr auto l64 = static_cast<std::uint8_t>(switch_count + 63);
+    models::Data data{models::empty_model}, decoded{models::empty_model};
+    data.radio.transmitter = transmitter;
+    CHECK(data.model.inputs.try_resize(64) && data.model.mixes.try_resize(64));
+    for (std::size_t i{0}; i < 63; ++i) {
+        data.model.logical_switches[i] = {LogicalFunction::and_,
+                                           static_cast<std::uint8_t>(switch_count + i + 1),
+                                           static_cast<std::uint8_t>(switch_count + i + 1),
+                                           SwitchPosition::down, SwitchPosition::down};
+    }
+    data.model.logical_switches.back().function = LogicalFunction::greater;
+    data.model.inputs[63].destination = 7;
+    data.model.inputs[63].condition = {true, l64, SwitchPosition::down};
+    data.model.mixes[63].destination = 15;
+    data.model.mixes[63].source.index = 7;
+    data.model.mixes[63].condition = {true, l64, SwitchPosition::down};
+    data.model.mixes[63].curve = 4;
+    models::Record bank{};
+    models::Info info{};
+    CHECK(models::encode(data, 7, true, 12, bank));
+    CHECK(models::decode(bank, 7, transmitter, decoded, info) == 1);
+    CHECK(info.present && info.generation == 12);
+    CHECK(decoded.model.inputs.size() == 64 && decoded.model.mixes.size() == 64);
+    CHECK(decoded.model.inputs[63].condition.index() == l64);
+    CHECK(decoded.model.mixes[63].condition.index() == l64 && decoded.model.mixes[63].curve == 4);
+    Controls controls{};
+    controls.analogs[0] = 100;
+    const auto on = evaluate(decoded.model, controls);
+    CHECK(on.frame.logical.active == std::numeric_limits<LogicalMask>::max());
+    CHECK(on.frame.active_input_lines[63] && on.frame.active_mix_lines[63]);
+    controls.analogs[0] = -100;
+    CHECK(evaluate(decoded.model, controls).frame.logical.active == 0);
+    decoded.model.logical_switches.back() =
+        {LogicalFunction::or_, static_cast<std::uint8_t>(switch_count), 0};
+    CHECK(validate(decoded.model).code == ErrorCode::logical_cycle);
+}
+
+void legacy_t12_banks_convert_without_changing_sender_settings() {
+    using namespace coretx;
+    namespace models = firmware::models;
+    namespace codec = storage::detail;
+    constexpr afhds2a::TxId transmitter{0x12345678};
+    constexpr auto settings = firmware::input_storage::base_address;
+    std::array<std::uint8_t, models::legacy_memory_size> source{};
+    std::array<std::uint8_t, models::memory_size> target{};
+    source.fill(0xFF);
+    source[settings] = 0x49;
+    source[firmware::calibration_storage::base_address] = 0x43;
+    constexpr std::size_t slot{7};
+    models::Data data{models::empty_model};
+    data.radio.transmitter = transmitter;
+    data.hardware_revision = 7;
+    models::four_channel_model(data.model);
+    data.model.logical_switches[7].function = LogicalFunction::greater;
+    data.model.inputs[3].condition = {true, static_cast<std::uint8_t>(switch_count + 7),
+                                     SwitchPosition::down};
+    models::Record current{};
+    CHECK(models::encode(data, slot, true, 42, current));
+    auto legacy = std::span{source}.subspan(models::legacy_base + (slot * 2 + 1) *
+                                                                models::legacy_record_size,
+                                            models::legacy_record_size);
+    std::ranges::copy(std::span{current}.first(34), legacy.begin());
+    legacy[4] = 15;
+    data.model.inputs[2].condition = {
+        true, static_cast<std::uint8_t>(switch_count + legacy_logical_switch_count),
+        SwitchPosition::down};
+    const auto& model = data.model;
+    codec::Writer out{legacy.first(legacy.size() - 4), 34};
+    CHECK(codec::transfer_model_counts(out, model));
+    CHECK(codec::transfer_model_lines<true>(out, model, true));
+    CHECK(codec::transfer_model_extension(out, model, 15));
+    CHECK(codec::transfer_multiswitch(out, model, true, true));
+    CHECK(codec::transfer_dashboard_options(out, model));
+    CHECK(codec::transfer_multiswitch_controls(out, model));
+    CHECK(models::transfer_curves(out, model, true));
+    CHECK(codec::transfer_tank(out, model));
+    codec::Writer crc{legacy.last(4)};
+    crc.word(storage::crc32(legacy.first(legacy.size() - 4)));
+    auto directory = std::span{source}.subspan(models::legacy_directory_base, 64);
+    codec::Writer dir{directory};
+    dir.word(models::directory_magic);
+    dir.field(std::uint8_t{1});
+    dir.field(static_cast<std::uint8_t>(slot));
+    dir.word(std::uint32_t{2});
+    codec::Writer dir_crc{directory.last(4)};
+    dir_crc.word(storage::crc32(directory.first(60)));
+    CHECK(model_conversion::convert(source, target, transmitter) == nullptr);
+    CHECK(target[settings] == 0x49 &&
+          target[firmware::calibration_storage::base_address] == 0x43);
+    CHECK(std::ranges::equal(directory, std::span{target}.subspan(models::directory_base, 64)));
+    std::ranges::copy(std::span{target}.subspan(models::bank_address(slot, 1), current.size()),
+                      current.begin());
+    models::Info info{};
+    CHECK(models::decode(current, slot, transmitter, data, info) == 1);
+    CHECK(info.present && info.generation == 42 && data.hardware_revision == 7);
+    CHECK(data.model.inputs[2].condition.index() == multiswitch_switch_base);
+    CHECK(data.model.inputs[3].condition.index() == switch_count + 7);
+    CHECK(data.model.logical_switches[63].function == LogicalFunction::disabled);
+    legacy[100] ^= 1;
+    CHECK(model_conversion::convert(source, target, transmitter) != nullptr);
+}
+
 void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
     using namespace coretx;
     using Module = t12::Board<FakeIo>::CrsfModule;
@@ -293,6 +400,8 @@ void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
 } // namespace
 
 int main() {
+    expanded_model_round_trips_and_evaluates_l64();
+    legacy_t12_banks_convert_without_changing_sender_settings();
     battery_scaling_uses_the_stock_divider_and_calibration();
     buzzer_plays_click_and_stops_at_midscale();
     safety_preloads_power_and_rf_before_output_mode();

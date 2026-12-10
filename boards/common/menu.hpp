@@ -151,7 +151,7 @@ switch_choices(const Diagnostics& diagnostics, const std::uint32_t multiswitch =
     }
     for (std::size_t i{0}; i < logical_switch_count; ++i) {
         if (diagnostics.model().logical_switches[i].function != LogicalFunction::disabled) {
-            choices.logical |= static_cast<std::uint8_t>(1U << i);
+            choices.logical |= logical_bit(i);
         }
     }
     return choices;
@@ -987,6 +987,13 @@ class Menu {
                                  menu_detail::logical_functions[static_cast<std::size_t>(
                                      store.data().model.logical_switches[i].function)],
                                  ink);
+                    if constexpr (features::t12) {
+                        const auto logical = diagnostics.evaluation().frame.logical;
+                        if (diagnostics.output_valid() && (logical.available & logical_bit(i)) != 0) {
+                            display.text(121, y, (logical.active & logical_bit(i)) != 0 ? "1" : "0",
+                                         ink);
+                        }
+                    }
                 } else {
                     render_logical_field(display, i, y, ink, diagnostics);
                 }
@@ -1450,9 +1457,8 @@ class Menu {
                : screen_ == MenuScreen::multiswitch        ? multiswitch_page_count + 1
                : screen_ == MenuScreen::multiswitch_page   ? multiswitch_function_count + 2
                : screen_ == MenuScreen::multiswitch_button ? 5
-               : (screen_ == MenuScreen::dashboard_channels) ||
-                       (screen_ == MenuScreen::logical_switches)
-                   ? 8
+               : screen_ == MenuScreen::dashboard_channels ? 8
+               : screen_ == MenuScreen::logical_switches   ? logical_switch_count
                : screen_ == MenuScreen::logical_editor ? menu_detail::logical_fields.size()
                : screen_ == MenuScreen::rf
                    ? 1 + (features::a7105 ? 2U : 0U) + (features::crsf ? 1U : 0U)

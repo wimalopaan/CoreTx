@@ -3,12 +3,17 @@
 
 #include "boards/common/storage_probe.hpp"
 
+#include <array>
 #include <span>
 
 namespace coretx::firmware {
 
 struct SdStorage {
     inline static constexpr std::size_t page_size = 64;
+    inline static constexpr std::size_t sector_size = 512;
+    inline static constexpr std::array<std::uint8_t, 8> legacy_signature{'C', 'T', 'X', 'T', '1',
+                                                                         '2', 1, 0};
+    inline static constexpr std::array<std::uint8_t, 8> signature{'C', 'T', 'X', 'T', '1', '2', 2, 0};
     static void initialize() noexcept;
     static void probe(TimestampUs now) noexcept;
     static firmware::StorageProbeResult result() noexcept;

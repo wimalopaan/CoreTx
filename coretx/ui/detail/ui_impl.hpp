@@ -952,7 +952,7 @@ constexpr detail::SwitchChoices ModelEditor::switch_choices(const Model& model) 
     choices.middle |= virtual_switches;
     for (std::size_t i{0}; i < logical_switch_count; ++i) {
         if (model.logical_switches[i].function != LogicalFunction::disabled) {
-            choices.logical |= static_cast<std::uint8_t>(1U << i);
+            choices.logical |= logical_bit(i);
         }
     }
     return choices;

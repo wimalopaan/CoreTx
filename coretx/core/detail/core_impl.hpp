@@ -10,6 +10,7 @@
 #include "coretx/utility/fixed_bitset.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <limits>
 #include <utility>
 
@@ -146,7 +147,7 @@ constexpr bool matches(const Condition& condition, const Controls& controls,
                 (condition.position() == SwitchPosition::down)) != condition.inverted();
     }
     if (condition.index() >= switch_count) {
-        const auto bit = 1U << (condition.index() - switch_count);
+        const auto bit = logical_bit(condition.index() - switch_count);
         if ((logical.available & bit) == 0) {
             return false;
         }
@@ -178,14 +179,63 @@ constexpr bool valid_logical_operand(const Model& model, const std::uint8_t inde
            (model.logical_switches[index - switch_count].function != LogicalFunction::disabled);
 }
 
-constexpr std::uint8_t dependencies(const LogicalSwitch& line) noexcept {
+constexpr LogicalMask dependencies(const LogicalSwitch& line) noexcept {
     if (!boolean_function(line.function)) {
         return 0;
     }
-    const auto bit = [](const std::uint8_t index) constexpr -> unsigned {
-        return logical_index(index) ? (1U << (index - switch_count)) : 0U;
+    const auto bit = [](const std::uint8_t index) constexpr -> LogicalMask {
+        return logical_index(index) ? logical_bit(index - switch_count) : LogicalMask{};
     };
-    return static_cast<std::uint8_t>(bit(line.a) | bit(line.b));
+    return static_cast<LogicalMask>(bit(line.a) | bit(line.b));
+}
+
+constexpr bool visit_logical_in_order(const Model& model, auto visit) noexcept {
+    LogicalMask done{};
+    if constexpr (firmware::features::t12) {
+        std::array<std::uint8_t, logical_switch_count> pending{};
+        LogicalMask visiting{};
+        for (std::size_t root{0}; root < logical_switch_count; ++root) {
+            if ((done & logical_bit(root)) != 0) {
+                continue;
+            }
+            pending[0] = static_cast<std::uint8_t>(root);
+            visiting = logical_bit(root);
+            std::size_t depth{1};
+            while (depth != 0) {
+                const auto i = pending[depth - 1];
+                const auto wait =
+                    static_cast<LogicalMask>(dependencies(model.logical_switches[i]) & ~done);
+                if (wait != 0) {
+                    if ((visiting & wait) != 0) {
+                        return false;
+                    }
+                    const auto next = static_cast<std::uint8_t>(std::countr_zero(wait));
+                    pending[depth++] = next;
+                    visiting |= logical_bit(next);
+                } else {
+                    visit(i);
+                    done |= logical_bit(i);
+                    visiting &= ~logical_bit(i);
+                    --depth;
+                }
+            }
+        }
+    } else {
+        for (std::size_t pass{0}; pass < logical_switch_count; ++pass) {
+            const auto previous = done;
+            for (std::size_t i{0}; i < logical_switch_count; ++i) {
+                const auto bit = logical_bit(i);
+                if ((done & bit) == 0 && (dependencies(model.logical_switches[i]) & ~done) == 0) {
+                    visit(i);
+                    done |= bit;
+                }
+            }
+            if (previous == done || done == std::numeric_limits<LogicalMask>::max()) {
+                break;
+            }
+        }
+    }
+    return done == std::numeric_limits<LogicalMask>::max();
 }
 
 constexpr Status validate_logical(const Model& model) noexcept {
@@ -209,34 +259,23 @@ constexpr Status validate_logical(const Model& model) noexcept {
             }
         }
     }
-    std::uint8_t resolved{};
-    for (std::size_t pass{0}; pass < logical_switch_count; ++pass) {
-        for (std::size_t i{0}; i < logical_switch_count; ++i) {
-            if ((dependencies(model.logical_switches[i]) & ~resolved) == 0) {
-                resolved |= static_cast<std::uint8_t>(1U << i);
-            }
-        }
-    }
-    if (resolved != 0xFF) {
-        return {ErrorCode::logical_cycle, Stage::model, 0};
-    }
     // MultiSwitch states feed back one cycle late; button conditions must not depend on them.
-    std::uint8_t multiswitch_dependent{};
-    for (std::size_t pass{0}; pass < logical_switch_count; ++pass) {
-        for (std::size_t i{0}; i < logical_switch_count; ++i) {
+    LogicalMask multiswitch_dependent{};
+    if (!visit_logical_in_order(model, [&](const std::size_t i) constexpr {
             const auto& line = model.logical_switches[i];
             if (boolean_function(line.function) &&
                 (multiswitch_index(line.a) || multiswitch_index(line.b) ||
                  ((dependencies(line) & multiswitch_dependent) != 0))) {
-                multiswitch_dependent |= static_cast<std::uint8_t>(1U << i);
+                multiswitch_dependent |= logical_bit(i);
             }
-        }
+        })) {
+        return {ErrorCode::logical_cycle, Stage::model, 0};
     }
     for (std::size_t page{0}; page < model.multiswitch.size(); ++page) {
         for (std::size_t button{0}; button < multiswitch_function_count; ++button) {
             const auto condition = model.multiswitch[page].controls[button].condition();
             if (condition.enabled() && logical_index(condition.index()) &&
-                ((multiswitch_dependent & (1U << (condition.index() - switch_count))) != 0)) {
+                ((multiswitch_dependent & logical_bit(condition.index() - switch_count)) != 0)) {
                 return {ErrorCode::logical_cycle, Stage::model,
                         page * multiswitch_function_count + button};
             }
@@ -267,104 +306,97 @@ constexpr Status validate_logical(const Model& model) noexcept {
 constexpr LogicalFrame evaluate_logical(const Model& model, const Controls& controls,
                                         LogicalState& state) noexcept {
     LogicalFrame result{};
-    std::uint8_t resolved{};
-    for (std::size_t pass{0}; pass < logical_switch_count; ++pass) {
-        for (std::size_t i{0}; i < logical_switch_count; ++i) {
-            const auto bit = static_cast<std::uint8_t>(1U << i);
-            const auto& line = model.logical_switches[i];
-            if (((resolved & bit) != 0) || ((dependencies(line) & ~resolved) != 0)) {
-                continue;
+    (void)visit_logical_in_order(model, [&](const std::size_t i) constexpr {
+        const auto bit = logical_bit(i);
+        const auto& line = model.logical_switches[i];
+        if (line.function == LogicalFunction::disabled) {
+            return;
+        }
+        bool value{};
+        if (boolean_function(line.function)) {
+            const auto available = [&](const std::uint8_t index,
+                                       const SwitchPosition position) constexpr {
+                return index < switch_count
+                           ? physical_condition_available(index, position, controls)
+                       : multiswitch_index(index)
+                           ? multiswitch_available(index, controls)
+                           : ((result.available & logical_bit(index - switch_count)) != 0);
+            };
+            if (!available(line.a, line.position_a) || !available(line.b, line.position_b)) {
+                return;
             }
-            resolved |= bit;
-            if (line.function == LogicalFunction::disabled) {
-                continue;
-            }
-            bool value{};
-            if (boolean_function(line.function)) {
-                const auto available = [&](const std::uint8_t index,
-                                           const SwitchPosition position) constexpr {
-                    return index < switch_count
-                               ? physical_condition_available(index, position, controls)
-                           : multiswitch_index(index)
-                               ? multiswitch_available(index, controls)
-                               : ((result.available & (1U << (index - switch_count))) != 0);
-                };
-                if (!available(line.a, line.position_a) || !available(line.b, line.position_b)) {
-                    continue;
-                }
-                const bool a =
-                    matches({true, line.a, line.position_a, line.inverted_a}, controls, result);
-                const bool b =
-                    matches({true, line.b, line.position_b, line.inverted_b}, controls, result);
-                switch (line.function) {
-                case LogicalFunction::and_:
-                    value = a && b;
-                    break;
-                case LogicalFunction::or_:
-                    value = a || b;
-                    break;
-                case LogicalFunction::xor_:
-                    value = a != b;
-                    break;
-                case LogicalFunction::srff:
-                    value = !b && (a || ((state.latches & bit) != 0));
-                    if (value) {
-                        state.latches |= bit;
-                    } else {
-                        state.latches &= static_cast<std::uint8_t>(~bit);
-                    }
-                    break;
-                default:
-                    break;
-                }
-            } else {
-                std::int16_t source{};
-                const auto resolved = resolve_source(
-                    comparison_source(line.a), controls.active_analogs, controls.active_switches);
-                if (resolved.kind == SourceKind::analog) {
-                    if ((controls.active_analogs & (1U << resolved.index)) == 0) {
-                        continue;
-                    }
-                    source = controls.analogs[resolved.index];
+            const bool a =
+                matches({true, line.a, line.position_a, line.inverted_a}, controls, result);
+            const bool b =
+                matches({true, line.b, line.position_b, line.inverted_b}, controls, result);
+            switch (line.function) {
+            case LogicalFunction::and_:
+                value = a && b;
+                break;
+            case LogicalFunction::or_:
+                value = a || b;
+                break;
+            case LogicalFunction::xor_:
+                value = a != b;
+                break;
+            case LogicalFunction::srff:
+                value = !b && (a || ((state.latches & bit) != 0));
+                if (value) {
+                    state.latches |= bit;
                 } else {
-                    const auto index = resolved.index;
-                    if ((controls.active_switches & (1U << index)) == 0) {
-                        continue;
-                    }
-                    source = switch_value(controls.switches[index]);
+                    state.latches &= static_cast<LogicalMask>(~bit);
                 }
-                if (line.inverted_a) {
-                    source = static_cast<std::int16_t>(-source);
-                }
-                switch (line.function) {
-                case LogicalFunction::greater:
-                    value = source > line.threshold;
-                    break;
-                case LogicalFunction::less:
-                    value = source < line.threshold;
-                    break;
-                case LogicalFunction::equal:
-                    value = source == line.threshold;
-                    break;
-                case LogicalFunction::not_equal:
-                    value = source != line.threshold;
-                    break;
-                case LogicalFunction::greater_equal:
-                    value = source >= line.threshold;
-                    break;
-                case LogicalFunction::less_equal:
-                    value = source <= line.threshold;
-                    break;
-                default:
-                    break;
-                }
+                break;
+            default:
+                break;
             }
-            result.available |= bit;
-            if (value != line.inverted) {
-                result.active |= bit;
+        } else {
+            std::int16_t source{};
+            const auto resolved = resolve_source(comparison_source(line.a), controls.active_analogs,
+                                                 controls.active_switches);
+            if (resolved.kind == SourceKind::analog) {
+                if ((controls.active_analogs & (1U << resolved.index)) == 0) {
+                    return;
+                }
+                source = controls.analogs[resolved.index];
+            } else {
+                const auto index = resolved.index;
+                if ((controls.active_switches & (1U << index)) == 0) {
+                    return;
+                }
+                source = switch_value(controls.switches[index]);
+            }
+            if (line.inverted_a) {
+                source = static_cast<std::int16_t>(-source);
+            }
+            switch (line.function) {
+            case LogicalFunction::greater:
+                value = source > line.threshold;
+                break;
+            case LogicalFunction::less:
+                value = source < line.threshold;
+                break;
+            case LogicalFunction::equal:
+                value = source == line.threshold;
+                break;
+            case LogicalFunction::not_equal:
+                value = source != line.threshold;
+                break;
+            case LogicalFunction::greater_equal:
+                value = source >= line.threshold;
+                break;
+            case LogicalFunction::less_equal:
+                value = source <= line.threshold;
+                break;
+            default:
+                break;
             }
         }
-    }
+        result.available |= bit;
+        if (value != line.inverted) {
+            result.active |= bit;
+        }
+    });
     return result;
 }
 

@@ -146,11 +146,13 @@ inline constexpr unsigned binary_condition_code = switch_count * switch_position
 inline constexpr std::uint8_t input_code = 32;
 inline constexpr std::uint8_t maximum_code = 48;
 inline constexpr std::uint8_t switch_code = 64;
+inline constexpr auto wire_multiswitch_base = switch_count + legacy_logical_switch_count;
 static_assert((analog_count <= input_code) && (input_count <= (maximum_code - input_code)));
 static_assert((binary_condition_code + (condition_count - switch_count) * 2) <=
               (1U << condition_code_bits));
 static_assert(static_cast<int>(SwitchPosition::pos6) + 2 == switch_positions);
-static_assert(condition_count <= ((1U << source_code_bits) - switch_code));
+static_assert(wire_multiswitch_base + multiswitch_switch_count <=
+              ((1U << source_code_bits) - switch_code));
 inline constexpr unsigned input_destination_bits = 3;
 inline constexpr unsigned output_destination_bits = 4;
 inline constexpr unsigned side_bits = 2;
@@ -160,7 +162,8 @@ inline constexpr unsigned byte_bits = std::numeric_limits<std::uint8_t>::digits;
 } // namespace packed_model
 inline constexpr std::size_t maximum_payload =
     2 + calibration_count * 8 + max_input_lines * packed_model::input_bytes +
-    max_mix_lines * packed_model::mix_bytes + channel_count * packed_model::output_bytes + 64 +
+    max_mix_lines * packed_model::mix_bytes + channel_count * packed_model::output_bytes + 8 +
+    logical_switch_count * 7 +
     multiswitch_page_count * 51 + 1 +
     multiswitch_page_count * multiswitch_function_count * sizeof(MultiSwitchControl) + trim_count +
     1 + curve_count * 8 + max_input_lines + max_mix_lines + 5 + (max_mix_lines + 3) / 4;
@@ -271,8 +274,11 @@ constexpr std::uint8_t source_code(const Source& source,
         break;
     }
     // An unrepresentable source exceeds the field and fails the write.
-    return static_cast<std::uint8_t>(source.index < limit ? base + source.index
-                                                          : 1U << bits::source_code_bits);
+    auto index = static_cast<std::size_t>(source.index);
+    if (source.kind == SourceKind::switch_position && multiswitch_index(index)) {
+        index = index - multiswitch_switch_base + bits::wire_multiswitch_base;
+    }
+    return static_cast<std::uint8_t>(index < limit ? base + index : 1U << bits::source_code_bits);
 }
 
 template <bool CurrentOnly = false>
@@ -294,6 +300,10 @@ constexpr void decode_source(const std::uint8_t code, Source& source,
         base = bits::switch_code;
     }
     source.index = static_cast<std::uint8_t>(code - base);
+    if (source.kind == SourceKind::switch_position && source.index >= bits::wire_multiswitch_base) {
+        source.index = static_cast<std::uint8_t>(source.index - bits::wire_multiswitch_base +
+                                                 multiswitch_switch_base);
+    }
 }
 
 constexpr std::uint16_t condition_code(const Condition& condition) noexcept {
@@ -328,6 +338,17 @@ constexpr void decode_condition(const std::uint16_t code, Condition& condition) 
                                 ? static_cast<std::uint8_t>(switch_count + binary / 2)
                                 : std::numeric_limits<std::uint8_t>::max());
         condition.set_position((binary % 2) != 0 ? SwitchPosition::down : SwitchPosition::up);
+    }
+}
+
+constexpr void expand_legacy_condition_index(std::uint8_t& index) noexcept {
+    if constexpr (firmware::features::t12) {
+        if (index >= packed_model::wire_multiswitch_base) {
+            index = index < packed_model::wire_multiswitch_base + multiswitch_switch_count
+                        ? static_cast<std::uint8_t>(index - packed_model::wire_multiswitch_base +
+                                                    multiswitch_switch_base)
+                        : std::numeric_limits<std::uint8_t>::max();
+        }
     }
 }
 
@@ -368,6 +389,11 @@ constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
             fields.field(bits::condition_code_bits, code);
             if constexpr (!std::is_const_v<ModelType>) {
                 decode_condition(code, line.condition);
+                if (!CurrentOnly && source_format < 16) {
+                    auto index = line.condition.index();
+                    expand_legacy_condition_index(index);
+                    line.condition.set_index(index);
+                }
             }
         } else {
             auto index = line.condition.index();
@@ -525,7 +551,10 @@ transfer_model_extension(Archive& archive, Snapshot& model,
     for (auto& channel : model.dashboard_channels) {
         archive.field(channel);
     }
-    for (auto& line : model.logical_switches) {
+    const auto count = !CurrentOnly && source_format < 16 ? legacy_logical_switch_count
+                                                         : logical_switch_count;
+    for (std::size_t n{0}; n < count; ++n) {
+        auto& line = model.logical_switches[n];
         auto function = static_cast<std::uint8_t>(static_cast<unsigned>(line.function) |
                                                   (line.inverted ? 0x80U : 0U));
         auto flags_a =
@@ -573,12 +602,22 @@ transfer_model_extension(Archive& archive, Snapshot& model,
                 archive.reject(archive.position - 7);
             }
             line.function = static_cast<LogicalFunction>(function & 0x7FU);
+            if (!CurrentOnly && source_format < 16 &&
+                coretx::detail::boolean_function(line.function)) {
+                expand_legacy_condition_index(line.a);
+                expand_legacy_condition_index(line.b);
+            }
             line.inverted = (function & 0x80U) != 0;
             line.position_a = static_cast<SwitchPosition>(static_cast<int>(flags_a & 0xFU) - 1);
             line.position_b = static_cast<SwitchPosition>(static_cast<int>(flags_b & 0xFU) - 1);
             line.inverted_a = (flags_a & 0x10U) != 0;
             line.inverted_b = (flags_b & 0x10U) != 0;
             line.threshold = static_cast<std::int16_t>(threshold);
+        }
+    }
+    if constexpr (!std::is_const_v<Snapshot>) {
+        for (auto i{count}; i < model.logical_switches.size(); ++i) {
+            model.logical_switches[i] = {};
         }
     }
     return archive.good;

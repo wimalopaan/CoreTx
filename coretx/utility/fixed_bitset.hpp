@@ -4,11 +4,13 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace coretx {
 
 template <std::size_t Count> class FixedBitset {
-    static_assert((Count > 0) && (Count <= 32), "FixedBitset requires 1 to 32 bits");
+    static_assert((Count > 0) && (Count <= 64), "FixedBitset requires 1 to 64 bits");
+    using Bits = std::conditional_t<(Count <= 32), std::uint32_t, std::uint64_t>;
 
   public:
     [[nodiscard]] static constexpr std::size_t size() noexcept { return Count; }
@@ -27,7 +29,7 @@ template <std::size_t Count> class FixedBitset {
 
   private:
     // Indexed operations require index < Count, as with FixedVector.
-    [[nodiscard]] static constexpr std::uint32_t mask(const std::size_t index) noexcept {
+    [[nodiscard]] static constexpr Bits mask(const std::size_t index) noexcept {
 #if defined(__STDC_HOSTED__) && !__STDC_HOSTED__ && (defined(__GNUC__) || defined(__clang__))
         if (index >= Count) {
             __builtin_trap();
@@ -35,10 +37,10 @@ template <std::size_t Count> class FixedBitset {
 #else
         assert(index < Count);
 #endif
-        return std::uint32_t{1} << index;
+        return Bits{1} << index;
     }
 
-    std::uint32_t bits_{};
+    Bits bits_{};
 };
 
 } // namespace coretx

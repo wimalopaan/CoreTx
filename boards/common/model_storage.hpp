@@ -375,8 +375,7 @@ template <typename Memory> class ModelStorage {
     };
     using Transfer = SlotTransfer<Memory>;
     [[nodiscard]] constexpr std::uint16_t record_address() const noexcept {
-        return static_cast<std::uint16_t>(models::base +
-                                          (target_ * 2 + bank_) * models::record_size);
+        return models::bank_address(target_, bank_);
     }
     [[nodiscard]] constexpr std::span<std::uint8_t> directory_page() noexcept {
         return std::span{record_}.first(Memory::page_size);
@@ -467,6 +466,12 @@ template <typename Memory> class ModelStorage {
             return false;
         case Stage::reset:
             ++reset_index_;
+            if constexpr (features::t12) {
+                if ((models::base + reset_index_ * Memory::page_size) ==
+                    models::legacy_directory_base) {
+                    reset_index_ += models::bank_gap / Memory::page_size;
+                }
+            }
             if ((models::base + reset_index_ * Memory::page_size) == model_migration::address) {
                 ++reset_index_;
             }

@@ -54,7 +54,7 @@ struct OverviewLayout {
         coretx::ui::Framebuffer::width / static_cast<int>(physical_switch_count);
     static constexpr int logical_switches_y = switches_y + character_height;
     static constexpr int logical_switch_spacing =
-        coretx::ui::Framebuffer::width / static_cast<int>(logical_switch_count);
+        coretx::ui::Framebuffer::width / static_cast<int>(legacy_logical_switch_count);
     static constexpr int message_y = 24;
 };
 
@@ -430,8 +430,8 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
                                  state.output_valid() ? state.prepared().controls.switches
                                                       : state.raw().switches,
                                  active, state.valid() ? active : std::uint16_t{0});
-        for (std::size_t i{0}; i < logical_switch_count; ++i) {
-            const auto bit = 1U << i;
+        for (std::size_t i{0}; i < legacy_logical_switch_count; ++i) {
+            const auto bit = logical_bit(i);
             const auto logical = state.evaluation().frame.logical;
             const bool disabled =
                 state.model().logical_switches[i].function == LogicalFunction::disabled;

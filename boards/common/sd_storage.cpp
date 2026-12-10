@@ -15,8 +15,8 @@ namespace {
 using firmware::I2cError;
 using firmware::StorageProbeState;
 constexpr char path[] = "0:/CORETX.BIN";
-constexpr std::array<std::uint8_t, 8> signature{'C', 'T', 'X', 'T', '1', '2', 1, 0};
-constexpr std::size_t sector_size = 512;
+constexpr auto signature = SdStorage::signature;
+constexpr auto sector_size = SdStorage::sector_size;
 constexpr std::size_t page_count = firmware::models::memory_size / SdStorage::page_size;
 static_assert(firmware::models::memory_size % SdStorage::page_size == 0);
 constexpr auto file_size = (page_count + 1U) * sector_size;

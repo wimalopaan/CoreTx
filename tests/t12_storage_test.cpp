@@ -139,7 +139,7 @@ template <typename Store> void step(Store& store, Diagnostics& diagnostics, cons
 }
 
 template <typename Store> void run_until_ready(Store& store, Diagnostics& diagnostics) {
-    for (unsigned i = 0; i < 2500; ++i) {
+    for (unsigned i = 0; i < 8000; ++i) {
         step(store, diagnostics, i);
         if (store.models.editable() && store.shutdown_ready()) {
             return;
@@ -226,7 +226,7 @@ void occupied_eeprom_uses_model_recovery() {
     Diagnostics diagnostics{true};
     EepromStore store{true};
     store.initialize(transmitter);
-    for (unsigned i = 0; i < 250; ++i) {
+    for (unsigned i = 0; i < 1000; ++i) {
         step(store, diagnostics, i);
     }
     CHECK(store.models.recovery_required());
@@ -248,7 +248,7 @@ void reject_unknown_file_and_stop_on_media_error() {
 
     format_test_volume();
     SdStorage::initialize();
-    for (unsigned i = 0; i < 300 && SdStorage::state() == StorageProbeState::scanning; ++i) {
+    for (unsigned i = 0; i < 600 && SdStorage::state() == StorageProbeState::scanning; ++i) {
         SdStorage::probe({});
     }
     CHECK(SdStorage::state() == StorageProbeState::found);

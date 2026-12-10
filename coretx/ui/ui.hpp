@@ -35,7 +35,7 @@ struct SwitchChoices {
     std::uint16_t six_position{};
     std::uint32_t middle{};
     std::uint32_t multiswitch{};
-    std::uint8_t logical{};
+    LogicalMask logical{};
 };
 
 [[nodiscard]] constexpr bool binary_condition(const std::size_t index) noexcept {
@@ -85,7 +85,7 @@ struct SwitchChoices {
     }
     if (logical_index(index)) {
         return (position == SwitchPosition::down) &&
-               ((choices.logical & (1U << (index - switch_count))) != 0);
+               ((choices.logical & logical_bit(index - switch_count)) != 0);
     }
     return (position == SwitchPosition::down) && multiswitch_index(index) &&
            ((choices.multiswitch & (1U << (index - multiswitch_switch_base))) != 0);
@@ -127,7 +127,11 @@ using ConditionLabelBuffer = std::array<char, 1 + condition_switch_name_max_char
     }
     if (logical_index(condition.index())) {
         buffer[size++] = 'L';
-        buffer[size++] = static_cast<char>('1' + (condition.index() - switch_count));
+        const auto number = condition.index() - switch_count + 1;
+        if (number >= 10) {
+            buffer[size++] = static_cast<char>('0' + number / 10);
+        }
+        buffer[size++] = static_cast<char>('0' + number % 10);
     } else if (multiswitch_index(condition.index())) {
         const auto index = condition.index() - multiswitch_switch_base;
         buffer[size++] = 'M';
