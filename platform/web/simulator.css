@@ -140,6 +140,8 @@ body[data-model-view="editor"] .text-help, body[data-model-view="editor"] #contr
 .stick-edge { align-self: start; display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .stick-edge:empty, .edge-buttons:empty { display: none; }
 .edge-buttons { display: flex; flex-direction: column; gap: 10px; }
+.t12-edge { align-self: center; flex-direction: row; gap: 8px; padding-inline: 4px; }
+.t12-edge .switch-control { min-width: 44px; }
 .push-control { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: .75rem; color: var(--muted); }
 .push-button { width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; border: 3px solid #4d6472; background: radial-gradient(circle at 40% 35%, #3a4c58, #1a2730 70%); box-shadow: 0 3px 6px #0009, inset 0 1px 2px #ffffff22; touch-action: none; }
 .push-button:hover:not(:disabled) { background: radial-gradient(circle at 40% 35%, #44596700, #1f303b 70%), #2a3d49; }

@@ -1332,6 +1332,7 @@ const ENGLISH = {
   "unten": "lower",
   "{0} Stellungen; mit Klick, Enter oder Leertaste umschalten.": "{0} positions; toggle with click, Enter or Space.",
   "{0} Slider, selbstneutralisierend": "{0} self-centring slider",
+  "{0} Schieber, ohne Rueckstellung": "{0} non-centring slider",
   "{0} Drehpoti": "{0} rotary pot",
   "{0}: ziehen, federt auf Mitte zurueck": "{0}: drag; springs back to centre",
   "{0}: senkrecht ziehen, Mausrad oder Pfeiltasten; Doppelklick stellt Mitte ein": "{0}: drag vertically, use wheel or arrow keys; double-click to centre",
@@ -2805,7 +2806,7 @@ function startBrowser() {
       holds.delete(id);
     }
     digitalPushes = [];
-    if (profile === "i6x") edges.forEach(({ buttons }) => buttons.replaceChildren());
+    if (profile !== "i6s") edges.forEach(({ buttons }) => buttons.replaceChildren());
     for (let i = 0; i < DIGITAL_INPUTS; i++) module._sim_set_switch(4 + i, 0);
     DIGITAL_NAMES[profile].forEach((name, i) => {
       const mode = (modes >> (2 * i)) & 3;
@@ -2828,18 +2829,19 @@ function startBrowser() {
           module._sim_set_switch(5 + i, position === 2 ? 2 : 0);
         } else module._sim_set_switch(4 + i, position);
       });
-      digitalSwitches.append(buildSwitch(name, 4 + i, threeWay, threeWay ? 1 : 0, apply));
+      const container = profile === "t12" ? edges[i].buttons : digitalSwitches;
+      container.append(buildSwitch(name, 4 + i, threeWay, threeWay ? 1 : 0, apply));
     });
   }
 
-  // i6X: VRA/VRB are free-running rotary pots between the sticks; i6S: self-centering
-  // side sliders next to the sticks.
+  // i6X uses centre knobs; i6S and T12 use side sliders, but only i6S self-centres.
   function buildPot(index, slider) {
     return buildAnalogPot(index, slider, false);
   }
 
   function buildAnalogPot(index, slider, auxiliary) {
     const name = auxiliary ? hardwareState.aux[index].name : AXES[index][0];
+    const selfCentres = slider && profile === "i6s";
     const current = () => auxiliary ? auxiliaryRaw[index] : analogs[index];
     const set = value => auxiliary ? setAuxiliary(index, value) : setAnalog(index, value);
     const wrapper = document.createElement("div");
@@ -2848,11 +2850,12 @@ function startBrowser() {
     control.className = slider ? "pot-slider" : "pot-knob";
     control.tabIndex = 0;
     control.setAttribute("role", "slider");
-    control.setAttribute("aria-label", slider ? t`${name} Slider, selbstneutralisierend` : t`${name} Drehpoti`);
+    control.setAttribute("aria-label", selfCentres ? t`${name} Slider, selbstneutralisierend`
+      : slider ? t`${name} Schieber, ohne Rueckstellung` : t`${name} Drehpoti`);
     control.setAttribute("aria-orientation", "vertical");
     control.setAttribute("aria-valuemin", "0");
     control.setAttribute("aria-valuemax", "4095");
-    control.title = slider ? t`${name}: ziehen, federt auf Mitte zurueck`
+    control.title = selfCentres ? t`${name}: ziehen, federt auf Mitte zurueck`
       : t`${name}: senkrecht ziehen, Mausrad oder Pfeiltasten; Doppelklick stellt Mitte ein`;
     const thumb = document.createElement("span");
     thumb.className = slider ? "pot-thumb" : "pot-marker";
@@ -2876,7 +2879,7 @@ function startBrowser() {
       if (pointer === null) return;
       pointer = null;
       control.classList.remove("held");
-      if (slider) set(2048);
+      if (selfCentres) set(2048);
     };
     pointerReleases.add(release);
     dynamicReleases.add(release);
@@ -2908,7 +2911,7 @@ function startBrowser() {
       event.stopPropagation();
       set(value);
     });
-    if (slider) {
+    if (selfCentres) {
       control.addEventListener("keyup", () => { if (pointer === null) set(2048); });
       control.addEventListener("blur", () => { if (pointer === null) set(2048); });
     } else {
@@ -2935,11 +2938,11 @@ function startBrowser() {
   function buildPots() {
     document.querySelectorAll(".pot-control, .stick-edge").forEach(element => element.remove());
     potViews.length = 0;
-    const slider = profile === "i6s";
-    // Outer columns of the stick row: SE/SF push buttons and the i6S side sliders.
+    const slider = profile !== "i6x";
     edges = ["left", "right"].map(side => {
       const edge = document.createElement("div");
       edge.className = `stick-edge ${side}`;
+      edge.classList.toggle("t12-edge", profile === "t12");
       const buttons = document.createElement("div");
       buttons.className = "edge-buttons";
       edge.append(buttons);
@@ -2950,7 +2953,10 @@ function startBrowser() {
     const [vra, vrb] = [4, 5].map(index => hardwareState
       ? buildAuxiliary(index, slider) : buildPot(index, slider));
     if (slider) {
-      if (vra) edges[0].edge.append(vra);
+      if (vra) {
+        if (profile === "t12") edges[0].edge.prepend(vra);
+        else edges[0].edge.append(vra);
+      }
       if (vrb) edges[1].edge.append(vrb);
     } else
       elements.pots.append(...[vra, vrb].filter(Boolean));

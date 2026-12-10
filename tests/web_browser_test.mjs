@@ -958,6 +958,26 @@ try {
     buttons => buttons.map(button => button.textContent)), ["Hoch", "Runter", "Links", "Rechts", "ENTER", "EXIT"]);
   assert.equal(await t12.locator(".navigation [data-touch]").count(), 0);
   assert.equal(await t12.locator(".trim-pair button").count(), 8);
+  for (const [side, name, switchName] of [["left", "VRA", "SG"], ["right", "VRB", "SH"]]) {
+    const edge = t12.locator(`.stick-edge.${side}`);
+    const slider = edge.getByRole("slider", { name: `${name} Schieber, ohne Rueckstellung`, exact: true });
+    const toggle = edge.getByRole("button", { name: `Schalter ${switchName}`, exact: true });
+    await slider.waitFor();
+    await toggle.waitFor();
+    const sliderBounds = await slider.boundingBox();
+    const switchBounds = await toggle.boundingBox();
+    assert.ok(side === "left" ? sliderBounds.x + sliderBounds.width <= switchBounds.x
+      : switchBounds.x + switchBounds.width <= sliderBounds.x, `${name} sits outside ${switchName}`);
+    await t12.mouse.move(sliderBounds.x + sliderBounds.width / 2, sliderBounds.y + sliderBounds.height / 2);
+    await t12.mouse.down();
+    await t12.mouse.move(sliderBounds.x + sliderBounds.width / 2, sliderBounds.y + sliderBounds.height / 4);
+    await t12.mouse.up();
+    const position = Number(await slider.getAttribute("aria-valuenow"));
+    assert.ok(position > 2900 && position < 3200, `${name} keeps its position after dragging`);
+    await slider.press("ArrowUp");
+    await slider.blur();
+    assert.equal(Number(await slider.getAttribute("aria-valuenow")), position + 64);
+  }
   const t12Trim = t12.getByRole("button", { name: "Trimmung RH erhoehen", exact: true });
   await t12Trim.hover();
   await t12.mouse.down();
