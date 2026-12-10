@@ -63,9 +63,8 @@ cmake --build --preset i6x --target memory-report
 Die separaten `MinSizeRel`-Builds liegen unter
 `build-i6x/memory-report-builds/`; normale Firmware-Builds bleiben unveraendert.
 Der Vergleich verwendet eine eigene Konfiguration, nicht die optionalen
-Feature-Einstellungen des aufrufenden Builds. Bluetooth wird nur in diesen
-Report-Builds ausdruecklich eingeschaltet und in der Optionsliste als Abweichung
-vom Standard gekennzeichnet; regulaer bleibt `CORETX_BLUETOOTH=OFF`.
+Feature-Einstellungen des aufrufenden Builds. Bluetooth ist wie in der
+Standard-Senderfirmware einkompiliert.
 USB und Raw Serial schliessen
 sich dabei gegenseitig aus. Die abschliessende Uebersicht zeigt Flash,
 statisches RAM, reservierten Stack und verbleibendes RAM in Bytes.
@@ -612,11 +611,12 @@ benötigt `CORETX_STM32F072=ON`, Spezialkabel und `CORETX_USB=OFF`.
 |Externes UART-CRSF-Modul.
 |`CORETX_MULTISWITCH` |`ON`
 |MultiSwitch-Dashboards und SET4-Befehle; nur mit `CORETX_CRSF=ON` wirksam.
-|`CORETX_BLUETOOTH` |`OFF`
+|`CORETX_BLUETOOTH` |STM32 mit CRSF und MultiSwitch: `ON`; sonst `OFF`
 |RoboRemo-ASCII-Steuerung/-Rückmeldung der MultiSwitch-Schalter und BT-Analoggeber über eine separate UART.
  Benötigt `CORETX_MULTISWITCH=ON` und `CORETX_CRSF=ON`; Bluetooth kann auch bei
  internem HF oder ausgeschalteter HF die Mxy-Zustände bedienen.
- Senderweit einstellbare Baudrate; siehe link:PERIPHERALS_de.adoc#bluetooth[Bluetooth].
+ In den Sendereinstellungen anfangs ausgeschaltet; siehe link:PERIPHERALS_de.adoc#bluetooth[Bluetooth].
+ Bei bestehendem CMake-Cache überschreibt `-DCORETX_BLUETOOTH=ON` ein gespeichertes `OFF`.
 |`CORETX_MODUL_TANKMIX` |`ON`
 |Kettenmischer, Einstellungsmenü und interne Richtungsbedingungen einkompilieren.
  Bei `OFF` werden Modelle mit aktivem Modul abgewiesen und Schreibzugriffe

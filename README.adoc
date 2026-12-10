@@ -163,9 +163,9 @@ WASM simulator, not transmitter firmware or model-storage formats.
   M11..M48 (page, button) for conditions, logical switches and as input/mixer
   sources, even with the internal RF module. They start off after power-up or
   model change and are not saved.
-* *Bluetooth / RoboRemo:* optional with `CORETX_BLUETOOTH=ON`, using an HC-05 or
-  another transparent UART Bluetooth module, with a sender-wide selectable
-  baudrate. RoboRemo controls M11..M48 and receives effective states, including
+* *Bluetooth / RoboRemo:* included in standard transmitter firmware, initially
+  disabled in radio setup. Uses an HC-05 or another transparent UART Bluetooth
+  module with a sender-wide selectable baudrate. RoboRemo controls M11..M48 and receives effective states, including
   local operation and condition-driven changes; `sync` requests a full snapshot.
   Six virtual analog sources VRH..VRM offer OFF/BT; VRC..VRF on i6X and
   VRC..VRG on i6S additionally offer BT mode.

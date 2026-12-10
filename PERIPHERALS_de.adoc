@@ -20,8 +20,8 @@ Neutrale Kanalausgabe ist kein garantierter Motor-Aus-Failsafe.
 [[bluetooth]]
 == Optionales UART-Bluetooth-Modul / RoboRemo
 
-Mit `-DCORETX_BLUETOOTH=ON` wird eine unabhängige UART für ein HC-05 oder
-ein anderes transparentes UART-Bluetooth-Modul einkompiliert. Voraussetzung sind
+Die Standard-Senderfirmware unterstützt ein HC-05 oder ein anderes
+transparentes Bluetooth-Modul an einer separaten UART. Voraussetzung sind
 `CORETX_MULTISWITCH=ON` und `CORETX_CRSF=ON`; externes CRSF bleibt parallel nutzbar.
 USB wird dafür nicht verwendet oder umverdrahtet.
 

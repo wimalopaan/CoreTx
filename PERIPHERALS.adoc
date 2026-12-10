@@ -20,8 +20,8 @@ propellers for all tests. Neutral output is not a guaranteed motor-off failsafe.
 [[bluetooth]]
 == Optional UART Bluetooth module / RoboRemo
 
-`-DCORETX_BLUETOOTH=ON` enables a separate UART for an HC-05 or another
-transparent UART Bluetooth module. It requires `CORETX_MULTISWITCH=ON` and
+Standard transmitter firmware includes support for an HC-05 or another
+transparent Bluetooth module on a separate UART. It requires `CORETX_MULTISWITCH=ON` and
 `CORETX_CRSF=ON`; external CRSF remains usable at the same time. USB is unchanged.
 
 [cols="1,2,2",options="header"]
