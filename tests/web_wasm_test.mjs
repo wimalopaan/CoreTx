@@ -9,6 +9,7 @@ const { encodeModelTemplate, decodeModelTemplate, parseModelTemplate } =
   await import(`data:text/javascript;base64,${Buffer.from(templateSource).toString("base64")}`);
 const basicTemplate = parseModelTemplate(await readFile(new URL("../templates/grundmodell.coretx.json", import.meta.url), "utf8"));
 const jetTemplate = parseModelTemplate(await readFile(new URL("../templates/drei-jet-boot.coretx.json", import.meta.url), "utf8"));
+const emptyTemplate = parseModelTemplate(await readFile(new URL("../templates/leeres-modell.coretx.json", import.meta.url), "utf8"));
 
 for (const directory of process.argv.slice(2)) {
   const profile = directory.includes("i6s") ? "i6s" : "i6x";
@@ -422,6 +423,14 @@ for (const directory of process.argv.slice(2)) {
     assert.deepEqual(module.HEAPU8.slice(address, address + 16384), eeprom,
       "Unavailable tank templates never write EEPROM");
   }
+  reset();
+  const emptyWords = encodeModelTemplate(emptyTemplate, profile);
+  assert.equal(loadWords(emptyWords), 0, module.UTF8ToString(module._sim_editor_error()));
+  assert.equal(module._sim_editor_apply(editorState().token), 0);
+  step(50);
+  module._sim_init();
+  step(50);
+  assert.deepEqual(templateWords(), emptyWords, "Empty model survives native storage and restart");
   reset();
   const jetWords = encodeModelTemplate(jetTemplate, profile);
   assert.equal(loadWords(jetWords), 0, module.UTF8ToString(module._sim_editor_error()));

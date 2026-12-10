@@ -1,0 +1,128 @@
+{
+  "format": "coretx-template",
+  "version": 1,
+  "name": "Leeres Modell",
+  "description": "Startpunkt fuer eigene Modelle ohne Input- oder Mischerzeilen. Standardwege fuer alle 16 Outputs, keine aktiven logischen Schalter oder Modellmodule. Fuer i6X und i6S.",
+  "inputs": [],
+  "mixers": [],
+  "outputs": [
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false },
+    { "minimum_percent": -100, "maximum_percent": 100, "subtrim_percent": 0, "reversed": false }
+  ],
+  "logical_switches": [
+    { "function": "disabled", "a": "RH", "b": "RH", "position_a": "up", "position_b": "up", "threshold_percent": 0, "inverted_a": false, "inverted_b": false, "inverted": false },
+    { "function": "disabled", "a": "RH", "b": "RH", "position_a": "up", "position_b": "up", "threshold_percent": 0, "inverted_a": false, "inverted_b": false, "inverted": false },
+    { "function": "disabled", "a": "RH", "b": "RH", "position_a": "up", "position_b": "up", "threshold_percent": 0, "inverted_a": false, "inverted_b": false, "inverted": false },
+    { "function": "disabled", "a": "RH", "b": "RH", "position_a": "up", "position_b": "up", "threshold_percent": 0, "inverted_a": false, "inverted_b": false, "inverted": false },
+    { "function": "disabled", "a": "RH", "b": "RH", "position_a": "up", "position_b": "up", "threshold_percent": 0, "inverted_a": false, "inverted_b": false, "inverted": false },
+    { "function": "disabled", "a": "RH", "b": "RH", "position_a": "up", "position_b": "up", "threshold_percent": 0, "inverted_a": false, "inverted_b": false, "inverted": false },
+    { "function": "disabled", "a": "RH", "b": "RH", "position_a": "up", "position_b": "up", "threshold_percent": 0, "inverted_a": false, "inverted_b": false, "inverted": false },
+    { "function": "disabled", "a": "RH", "b": "RH", "position_a": "up", "position_b": "up", "threshold_percent": 0, "inverted_a": false, "inverted_b": false, "inverted": false }
+  ],
+  "curves": [
+    { "x": [-50, 0, 50], "y": [-100, -50, 0, 50, 100] },
+    { "x": [-50, 0, 50], "y": [-100, -50, 0, 50, 100] },
+    { "x": [-50, 0, 50], "y": [-100, -50, 0, 50, 100] },
+    { "x": [-50, 0, 50], "y": [-100, -50, 0, 50, 100] }
+  ],
+  "dashboard": {
+    "channels": ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"],
+    "crsf": false
+  },
+  "multiswitch": {
+    "pages": [
+      {
+        "address": -1,
+        "momentary": [false, false, false, false, false, false, false, false],
+        "layout": "2x4",
+        "buttons": [
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 1, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 2, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 3, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 4, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 5, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 6, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 7, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 8, "address": -1, "label": "" }
+        ]
+      },
+      {
+        "address": -1,
+        "momentary": [false, false, false, false, false, false, false, false],
+        "layout": "2x4",
+        "buttons": [
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 1, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 2, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 3, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 4, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 5, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 6, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 7, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 8, "address": -1, "label": "" }
+        ]
+      },
+      {
+        "address": -1,
+        "momentary": [false, false, false, false, false, false, false, false],
+        "layout": "2x4",
+        "buttons": [
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 1, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 2, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 3, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 4, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 5, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 6, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 7, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 8, "address": -1, "label": "" }
+        ]
+      },
+      {
+        "address": -1,
+        "momentary": [false, false, false, false, false, false, false, false],
+        "layout": "2x4",
+        "buttons": [
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 1, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 2, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 3, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 4, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 5, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 6, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 7, "address": -1, "label": "" },
+          { "condition": { "enabled": false, "switch": "SA", "position": "up", "inverted": false }, "output": 8, "address": -1, "label": "" }
+        ]
+      }
+    ],
+    "beep": true
+  },
+  "trims": {
+    "steps": [0, 0, 0, 0],
+    "switches": [false, false, false, false]
+  },
+  "tank": {
+    "enabled": false,
+    "drive_input": "I1",
+    "steering_input": "I2",
+    "left_channel": "CH1",
+    "right_channel": "CH2",
+    "steering_percent": 100,
+    "hysteresis_percent": 3,
+    "reverse_steering": true,
+    "third_motor": false,
+    "third_channel": "CH3",
+    "third_curve": "none"
+  }
+}

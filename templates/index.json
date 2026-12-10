@@ -11,6 +11,11 @@
       "file": "drei-jet-boot.coretx.json",
       "name": "Drei-Jet-Boot",
       "description": "LV Gas, RH Ruder. CH1/2 Aussenmotoren, CH3 Mitteljet ab 40 Prozent, CH4/5 Ruder, CH6/7 Umkehrklappen. Rueckwaertsgas max. 20 Prozent, innere Klappe bei wenig Gas und vollem Ruder umgekehrt. Keine Drehzahlmessung. Fuer i6X und i6S."
+    },
+    {
+      "file": "leeres-modell.coretx.json",
+      "name": "Leeres Modell",
+      "description": "Startpunkt ohne Inputs und Mischer mit Standardwegen fuer alle 16 Outputs. Fuer i6X und i6S."
     }
   ]
 }

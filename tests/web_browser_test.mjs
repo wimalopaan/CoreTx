@@ -1344,6 +1344,14 @@ try {
     assert.equal(jetTemplate.name, "Drei-Jet-Boot");
     assert.equal(jetTemplate.mixers.length, 11);
     assert.equal(jetTemplate.logical_switches.filter(line => line.function !== "disabled").length, 8);
+    await editor.locator("#template-choice").selectOption("leeres-modell.coretx.json");
+    await editor.locator("#template-load").click();
+    await editor.waitForFunction(() => document.querySelector("#template-status").textContent.includes('Template "Leeres Modell" als Entwurf'));
+    const emptyTemplate = await exportTemplate();
+    assert.equal(emptyTemplate.name, "Leeres Modell");
+    assert.deepEqual(emptyTemplate.inputs, []);
+    assert.deepEqual(emptyTemplate.mixers, []);
+    assert.equal(emptyTemplate.outputs.length, 16);
     await editor.locator("#template-choice").selectOption("grundmodell.coretx.json");
     await editor.locator("#template-load").click();
     await editor.waitForFunction(() => document.querySelector("#template-status").textContent.includes('Template "Vierkanal-Grundmodell" als Entwurf'));

@@ -5,6 +5,8 @@ mit der Endung `.coretx.json`. Es gibt keine Teilimporte und keine stillen
 Standardwerte fuer fehlende Abschnitte. Am einfachsten entsteht ein Template
 ueber *Modell-Editor -> Komplette Modell-Templates -> Template exportieren*.
 `grundmodell.coretx.json` ist ein komplettes Vierkanal-Beispiel fuer i6X und i6S.
+`leeres-modell.coretx.json` ist fuer beide Profile ein Startpunkt ohne Input- und
+Mischerzeilen, mit Standardwegen fuer alle 16 Outputs.
 
 == Laden und Exportieren
 
