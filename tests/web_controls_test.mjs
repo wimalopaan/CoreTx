@@ -162,17 +162,32 @@ test("sender detection decodes the physical board and selects only its released 
     /Senderkennung/);
 });
 
-test("STM32 DFU erases only touched pages and writes and verifies a partial final block", async () => {
-  const descriptor = Uint8Array.of(9, 2, 27, 0, 1, 1, 0, 0x80, 50,
-    9, 4, 0, 0, 0, 0xfe, 1, 2, 4, 9, 0x21, 0x0b, 0, 0, 0, 4, 0x1a, 1);
+test("STM32 DFU erases only touched pages and writes and verifies a partial final block", async (test) => {
+  const descriptor = Uint8Array.of(9, 2, 36, 0, 1, 1, 0, 0xc0, 50,
+    9, 4, 0, 0, 0, 0xfe, 1, 2, 4, 9, 4, 0, 1, 0, 0xfe, 1, 2, 5,
+    9, 0x21, 0x0b, 0, 0, 0, 8, 0x1a, 1);
   const alternate = { alternateSetting: 0, interfaceClass: 0xfe, interfaceSubclass: 1,
-    interfaceProtocol: 2, interfaceName: "@Internal Flash  /0x08000000/064*002Kg" };
-  const configuration = { configurationValue: 1, interfaces: [{ interfaceNumber: 0, alternates: [alternate] }] };
+    interfaceProtocol: 2, interfaceName: "@Internal Flash  /0x08000000/032*0002Kg" };
+  const configuration = { configurationValue: 1, interfaces: [{ interfaceNumber: 0,
+    alternates: [alternate, { ...alternate, alternateSetting: 1, interfaceName: "@Option Bytes  /0x1FFFF800/01*016 e" }] }] };
   const flash = new Uint8Array(131072);
+  const flashName = Buffer.from("@Internal Flash  /0x08000000/064*0002Kg", "utf16le");
+  const flashString = Uint8Array.of(flashName.length + 2, 3, ...flashName);
   const erased = [];
   let state = 2;
+  let rdp = false;
+  let supportsUnprotect = false;
+  let unprotectStarted = false;
+  let unprotectCommands = 0;
   let address = 0x08000000;
   let corrupt = false;
+  let writeDelay = 55080;
+  let writingBlock = false;
+  let slowErase = false;
+  let extraErasePolls = 0;
+  let extraAddressPolls = 0;
+  let settingAddress = false;
+  let now = 0;
   const transfer = bytes => ({ status: "ok", data: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength) });
   const device = {
     vendorId: 0x0483, productId: 0xdf11, configuration, configurations: [configuration],
@@ -182,37 +197,125 @@ test("STM32 DFU erases only touched pages and writes and verifies a partial fina
     async controlTransferOut(setup, bytes) {
       if (setup.request === 1) {
         assert.ok(state === 2 || state === 5);
+        writingBlock = setup.value >= 2;
+        settingAddress = setup.value === 0 && bytes[0] === 0x21;
         if (setup.value === 0) {
-          const target = new DataView(bytes.buffer, bytes.byteOffset).getUint32(1, true);
-          if (bytes[0] === 0x41) { erased.push(target); flash.fill(255, target - 0x08000000, target - 0x08000000 + 2048); }
-          else { assert.equal(bytes[0], 0x21); address = target; }
-        } else flash.set(bytes, address - 0x08000000 + (setup.value - 2) * 1024);
+          if (bytes.length === 1) {
+            if (bytes[0] === 0x92) {
+              assert.ok(rdp && supportsUnprotect);
+              ++unprotectCommands;
+            } else {
+              assert.equal(bytes[0], 0x41);
+              erased.push("all");
+              flash.fill(255);
+            }
+          } else {
+            const target = new DataView(bytes.buffer, bytes.byteOffset).getUint32(1, true);
+            if (bytes[0] === 0x41) {
+              erased.push(target);
+              flash.fill(255, target - 0x08000000, target - 0x08000000 + 2048);
+              if (slowErase) extraErasePolls = 2;
+            } else { assert.equal(bytes[0], 0x21); address = target; }
+          }
+        } else flash.set(bytes, address - 0x08000000 + (setup.value - 2) * 2048);
         state = 4;
       } else {
-        assert.equal(setup.request, 6);
+        assert.equal(setup.request, state === 10 ? 4 : 6);
         state = 2;
       }
       return { status: "ok", bytesWritten: bytes.length };
     },
     async controlTransferIn(setup, length) {
-      if (setup.requestType === "standard") return transfer(descriptor.subarray(0, length));
+      if (setup.requestType === "standard") {
+        assert.equal(setup.request, 6);
+        if (setup.value === 0x0200) return transfer(descriptor.subarray(0, length));
+        if (setup.value === 0x0300) {
+          assert.equal(setup.index, 0);
+          return transfer(Uint8Array.of(4, 3, 9, 4).subarray(0, length));
+        }
+        assert.deepEqual([setup.value, setup.index], [0x0304, 0x0409]);
+        return transfer(flashString.subarray(0, length));
+      }
       if (setup.request === 3) {
-        const response = transfer(Uint8Array.of(0, 1, 0, 0, state, 0));
-        if (state === 4) state = 5;
+        const delay = state === 4 && writingBlock ? writeDelay : 1;
+        const response = transfer(Uint8Array.of(state === 10 ? 0x0b : 0, delay & 255, (delay >> 8) & 255,
+          delay >> 16, state, 0));
+        if (state === 4) {
+          if (unprotectCommands && rdp) {
+            unprotectStarted = true;
+            rdp = false;
+          }
+          if (settingAddress && extraAddressPolls > 0) {
+            --extraAddressPolls;
+            now += 16000;
+          } else if (extraErasePolls > 0) {
+            --extraErasePolls;
+            now += 61000;
+          } else {
+            state = 5;
+          }
+        }
         return response;
       }
       assert.equal(setup.request, 2);
       assert.ok(state === 2 || state === 9);
+      if (setup.value === 0) {
+        assert.ok(rdp);
+        state = supportsUnprotect ? 2 : 9;
+        return transfer(supportsUnprotect ? Uint8Array.of(0, 0x21, 0x41, 0x92) : Uint8Array.of(0, 0x21, 0x41));
+      }
+      if (rdp) {
+        state = 10;
+        return { status: "stall" };
+      }
       state = 9;
-      const start = address - 0x08000000 + (setup.value - 2) * 1024;
+      const start = address - 0x08000000 + (setup.value - 2) * 2048;
       const data = flash.slice(start, start + length);
       if (corrupt) data[0] ^= 1;
       return transfer(data);
     },
     async close() { this.opened = false; },
   };
+  const incompatible = new Stm32Dfu();
+  await assert.rejects(incompatible.open(device), /128-KiB-Flash/);
+  await incompatible.close();
+  assert.equal(erased.length, 0);
+  alternate.interfaceName = null;
+  rdp = true;
+  const unknownRdp = new Stm32Dfu();
+  await unknownRdp.open(device);
+  assert.equal(unknownRdp.rdpLevel, null);
+  await assert.rejects(unknownRdp.unprotect(), /nicht verfuegbar/);
+  await unknownRdp.close();
+  supportsUnprotect = true;
+  const protectedDfu = new Stm32Dfu();
+  await protectedDfu.open(device);
+  assert.equal(protectedDfu.rdpLevel, 1);
+  await assert.rejects(protectedDfu.readFlash(8, () => {}), /Leseschutz/);
+  await assert.rejects(protectedDfu.flash(new Uint8Array(8), () => {}, { massErase: true }), /Leseschutz/);
+  assert.equal(erased.length, 0);
+  assert.equal(unprotectCommands, 0);
+  await protectedDfu.unprotect();
+  assert.equal(unprotectCommands, 1);
+  assert.ok(unprotectStarted, "GETSTATUS must trigger the command");
+  await protectedDfu.close();
+  state = 2;
   const dfu = new Stm32Dfu();
   await dfu.open(device);
+  assert.equal(dfu.rdpLevel, 0);
+  await assert.rejects(dfu.unprotect(), /nicht verfuegbar/);
+  flash[0] = flash[flash.length - 1] = 42;
+  const readback = new Uint8Array(flash.length);
+  const polls = [];
+  const debug = test.mock.method(console, "debug", (_label, poll) => polls.push(poll));
+  await dfu.readFlash(readback.length, (offset, data) => readback.set(data, offset));
+  debug.mock.restore();
+  assert.deepEqual(polls.map(({ state }) => state), [4, 5]);
+  assert.equal(polls[0].pollIntervalMs, null);
+  assert.equal(polls[0].waitMs, null);
+  assert.ok(Number.isFinite(polls[1].waitMs) && polls[1].pollIntervalMs >= polls[1].waitMs);
+  assert.deepEqual(readback, flash);
+  assert.equal(erased.length, 0);
   const image = Uint8Array.from({ length: 2101 }, (_, i) => i % 251);
   const vectors = new DataView(image.buffer);
   vectors.setUint32(0, 0x20004000, true);
@@ -220,14 +323,68 @@ test("STM32 DFU erases only touched pages and writes and verifies a partial fina
   const progress = [];
   await assert.rejects(dfu.flash(new Uint8Array(8), () => {}), /Firmware-BIN/);
   assert.equal(erased.length, 0);
-  await dfu.flash(image, (value, stage) => progress.push([value, stage]));
+  const setTimeout = globalThis.setTimeout;
+  test.mock.method(globalThis, "setTimeout", (callback, delay) =>
+    setTimeout(callback, delay === writeDelay ? 1 : delay));
+  await dfu.flash(image, (...event) => progress.push(event));
+  test.mock.restoreAll();
   assert.deepEqual(erased, [0x08000000, 0x08000800]);
   assert.deepEqual(flash.slice(0, image.length), image);
   assert.equal(flash[image.length], 255);
   assert.equal(flash[4096], 0);
-  assert.deepEqual(progress.at(-1), [1, "verify"]);
+  assert.deepEqual(progress.map(([, ...step]) => step), [
+    ["erase", 0, 2], ["erase", 1, 2], ["erase", 2, 2],
+    ["write", 0, 2], ["write", 1, 2], ["write", 2, 2],
+    ["verify", 0, 2], ["verify", 1, 2], ["verify", 2, 2],
+  ]);
+  assert.equal(progress.at(-1)[0], 1);
+  const verifyClock = test.mock.method(performance, "now", () => now);
+  extraAddressPolls = 1;
+  const verifyProgress = [];
+  await dfu.verifyFirmware(image, (...step) => verifyProgress.push(step));
+  assert.deepEqual(verifyProgress, [[1, 2], [2, 2]]);
+  assert.deepEqual(erased, [0x08000000, 0x08000800]);
+  extraAddressPolls = 8;
+  await assert.rejects(dfu.verifyFirmware(image, () => assert.fail("upload before address is ready")),
+    /DFU-Zeitlimit: Adresse setzen/);
+  verifyClock.mock.restore();
+  extraAddressPolls = 0;
+  state = 2;
+  writeDelay = 1;
+  const massProgress = [];
+  await dfu.flash(image, (...event) => massProgress.push(event), { massErase: true });
+  assert.deepEqual(erased.slice(2), ["all"]);
+  assert.deepEqual(massProgress.slice(0, 2), [[0, "mass-erase", 0, 1], [0.2, "mass-erase", 1, 1]]);
+  assert.equal(flash[4096], 255);
+  assert.deepEqual(flash.slice(0, image.length), image);
   corrupt = true;
   await assert.rejects(dfu.flash(image, () => {}), /Lesepruefung.*Offset 0/);
+  await device.controlTransferOut({ request: 6 }, new Uint8Array());
+  corrupt = false;
+  slowErase = true;
+  const clock = test.mock.method(performance, "now", () => now);
+  const warnings = [];
+  await dfu.flash(image, () => {}, { onSlowErase: address => warnings.push(address) });
+  assert.deepEqual(warnings, ["0x08000000", "0x08000800"]);
+  assert.deepEqual(flash.slice(0, image.length), image);
+  const controller = new AbortController();
+  const stop = new Error("Operator stopped the erase");
+  const erasedBeforeStop = erased.length;
+  const stopProgress = [];
+  await assert.rejects(dfu.flash(image, (_value, stage, done) => stopProgress.push([stage, done]), {
+    signal: controller.signal,
+    onSlowErase: () => controller.abort(stop),
+  }), error => error === stop);
+  assert.deepEqual(stopProgress, [["erase", 0]]);
+  assert.deepEqual(erased.slice(erasedBeforeStop), [0x08000000]);
+  assert.equal(flash[0], 255, "Flash data must not be written after stopping the erase");
+  clock.mock.restore();
+  await device.controlTransferOut({ request: 6 }, new Uint8Array());
+  slowErase = false;
+  extraErasePolls = 0;
+  writeDelay = 120000;
+  await assert.rejects(dfu.flash(image, () => {}),
+    /DFU-Zeitlimit: Schreiben bei 0x08000000.*Status 0, Zustand 4/);
   await dfu.close();
 });
 

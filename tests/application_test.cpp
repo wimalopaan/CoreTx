@@ -4148,6 +4148,34 @@ bool usb_idle_touch_menu() {
         if (!app.diagnostics().calibrated() || app.menu().visible()) {
             return false;
         }
+        if (connected) {
+            if (!app.usb_confirm_dfu()) {
+                return false;
+            }
+            pump();
+            const auto prompt_draw = c.draws;
+            const auto tap_ok = [&] {
+                c.touch_sample = {0, 0, 12, 53, 1, s::Gesture::none};
+                pump();
+                c.touch_sample.contacts = 0;
+                pump();
+            };
+            c.finish_frame = false;
+            tap_ok();
+            if (app.usb_transfer_state() != fw::UsbTransferState::dfu_confirm) {
+                return false;
+            }
+            c.finish_frame = true;
+            pump();
+            if (c.draws != prompt_draw) {
+                return false;
+            }
+            tap_ok();
+            if (app.usb_transfer_state() != fw::UsbTransferState::dfu_approved) {
+                return false;
+            }
+            app.usb_end();
+        }
         c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
         for (unsigned i{0}; i < 42; ++i) {
             pump();

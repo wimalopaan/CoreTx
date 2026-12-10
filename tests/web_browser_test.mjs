@@ -64,6 +64,10 @@ try {
   await page.waitForFunction(() => document.querySelector("#firmware-release").textContent === "Release v23.");
   assert.ok(await page.locator("#firmware-dialog").isVisible());
   assert.equal(await page.locator("#firmware-board").inputValue(), "", "physical board must not default to the simulator profile");
+  assert.ok(await page.locator("#firmware-read").isDisabled(), "reading requires a selected DFU device");
+  assert.equal(await page.locator("#firmware-stop").isVisible(), false);
+  assert.equal(await page.locator("#firmware-unprotect").isVisible(), false);
+  assert.equal(await page.locator("#firmware-mass-erase").isChecked(), false, "mass erase must be opt-in");
   assert.ok(await page.locator("#firmware-write").isDisabled(), "flashing requires a separately selected DFU device");
   await page.evaluate(async () => {
     const { ui } = await (await fetch("./coretx-i6x.json")).json();
@@ -77,16 +81,26 @@ try {
         this.writable = new WritableStream({ write(frame) {
           const command = frame[3];
           window.flasherCommands.push(command);
-          if (command === 7) input.enqueue(encodeUSBFrame(0x86, Uint8Array.of(2, 2, 23, 0, 1)));
+          if (command === 7) input.enqueue(window.legacyTransmitter
+            ? encodeUSBFrame(0xff, Uint8Array.of(10))
+            : encodeUSBFrame(0x86, Uint8Array.of(2, 2, 23, 0, 1)));
           if (command === 8) {
-            input.enqueue(encodeUSBFrame(0x84));
-            window.confirmTransmitterDfu = () => input.enqueue(encodeUSBFrame(0x80));
+            if (window.dfuUnavailable === "prepare") {
+              input.enqueue(encodeUSBFrame(0xff, Uint8Array.of(1)));
+            } else {
+              input.enqueue(encodeUSBFrame(0x84));
+              window.confirmTransmitterDfu = () => input.enqueue(encodeUSBFrame(0x80));
+            }
           }
-          if (command === 9) setTimeout(() => {
-            const event = new Event("disconnect");
-            Object.defineProperty(event, "port", { value: port });
-            serial.dispatchEvent(event);
-          }, 0);
+          if (command === 9) {
+            if (window.dfuUnavailable === "reset") {
+              input.enqueue(encodeUSBFrame(0xff, Uint8Array.of(1)));
+            } else setTimeout(() => {
+              const event = new Event("disconnect");
+              Object.defineProperty(event, "port", { value: port });
+              serial.dispatchEvent(event);
+            }, 0);
+          }
         } });
       },
       async setSignals() {},
@@ -94,21 +108,108 @@ try {
     };
     serial.requestPort = async () => port;
   });
+  await page.evaluate(() => { window.legacyTransmitter = true; });
+  await page.locator("#firmware-detect").click();
+  await page.waitForFunction(() => document.querySelector("#firmware-status").textContent.includes("USB verbunden, aber"));
+  assert.equal(await page.locator("#firmware-board").inputValue(), "");
+  assert.ok(await page.locator("#firmware-reboot").isDisabled());
+  await page.evaluate(() => { window.legacyTransmitter = false; window.flasherCommands = []; });
   await page.locator("#firmware-detect").click();
   await page.waitForFunction(() => document.querySelector("#firmware-device").textContent.includes("FS-i6S"));
   assert.equal(await page.locator("#profile").inputValue(), "i6x");
   assert.equal(await page.locator("#firmware-board").inputValue(), "i6s");
   assert.ok(await page.locator("#firmware-board").isDisabled());
   assert.equal(await page.locator("#firmware-language").inputValue(), "en");
+  const dfuRefused = () => document.querySelector("#firmware-status").textContent.includes("HF auf AUS stellen");
+  await page.evaluate(() => { window.dfuUnavailable = "prepare"; });
+  await page.locator("#firmware-reboot").click();
+  await page.waitForFunction(dfuRefused);
+  assert.deepEqual(await page.evaluate(() => window.flasherCommands), [7, 7, 8]);
+  await page.evaluate(() => { window.dfuUnavailable = "reset"; window.flasherCommands = []; });
   await page.locator("#firmware-reboot").click();
   await page.waitForFunction(() => typeof window.confirmTransmitterDfu === "function");
-  assert.deepEqual(await page.evaluate(() => window.flasherCommands), [7, 7, 8]);
+  await page.evaluate(() => { window.confirmTransmitterDfu(); delete window.confirmTransmitterDfu; });
+  await page.waitForFunction(dfuRefused);
+  assert.deepEqual(await page.evaluate(() => window.flasherCommands), [7, 8, 9]);
+  await page.evaluate(() => { window.dfuUnavailable = undefined; window.flasherCommands = []; });
+  await page.locator("#firmware-reboot").click();
+  await page.waitForFunction(() => typeof window.confirmTransmitterDfu === "function");
+  assert.deepEqual(await page.evaluate(() => window.flasherCommands), [7, 8]);
   await page.evaluate(() => window.confirmTransmitterDfu());
   await page.waitForFunction(() => document.querySelector("#firmware-status").textContent.startsWith("Sender getrennt."));
-  assert.deepEqual(await page.evaluate(() => window.flasherCommands), [7, 7, 8, 9]);
+  assert.deepEqual(await page.evaluate(() => window.flasherCommands), [7, 8, 9]);
   await page.evaluate(() => { delete navigator.serial.requestPort; });
+  await page.evaluate(async () => {
+    const { ui } = await (await fetch("./coretx-i6x.json")).json();
+    const { Stm32Dfu } = await import(`./simulator.js?build=${ui}`);
+    const { open, unprotect, flash, verifyFirmware } = Stm32Dfu.prototype;
+    let level = 1;
+    let unprotectCalls = 0;
+    const firstOpen = new Promise(resolve => { window.finishDfuOpen = resolve; });
+    navigator.usb.requestDevice = async () => ({});
+    Stm32Dfu.prototype.open = async function (device) {
+      await firstOpen;
+      this.device = device;
+      this.rdpLevel = level;
+      this.blockSize = 2048;
+    };
+    Stm32Dfu.prototype.unprotect = async function () {
+      ++unprotectCalls;
+      level = 0;
+    };
+    Stm32Dfu.prototype.flash = async (_bytes, progress) => {
+      progress(0.7, "verify", 0, 1);
+      throw new Error("DFU busy");
+    };
+    Stm32Dfu.prototype.verifyFirmware = async (bytes, progress) => {
+      window.verifiedBytes = [...bytes];
+      progress(1, 1);
+    };
+    window.unprotectCalls = () => unprotectCalls;
+    window.restoreDfu = () => {
+      delete navigator.usb.requestDevice;
+      Object.assign(Stm32Dfu.prototype, { open, unprotect, flash, verifyFirmware });
+    };
+  });
+  await page.locator("#firmware-connect").click();
+  await page.waitForFunction(() => document.querySelector("#firmware-status").textContent.includes("Flash-Layout und Leseschutz"));
+  assert.ok(await page.locator("#firmware-connect").isDisabled());
+  await page.evaluate(() => window.finishDfuOpen());
+  await page.waitForFunction(() => document.querySelector("#firmware-rdp").textContent.includes("RDP Level 1"));
+  assert.ok(await page.locator("#firmware-read").isDisabled());
+  assert.ok(await page.locator("#firmware-verify").isDisabled());
+  assert.ok(await page.locator("#firmware-write").isDisabled());
+  assert.ok(await page.locator("#firmware-mass-erase").isDisabled());
+  const unprotect = page.locator("#firmware-unprotect");
+  assert.ok(await unprotect.isVisible());
+  const acceptDialog = page.listeners("dialog")[0];
+  page.off("dialog", acceptDialog);
+  let warning;
+  page.once("dialog", dialog => { warning = dialog.message(); return dialog.dismiss(); });
+  await unprotect.click();
+  assert.match(warning, /alle 128 KiB.*geloescht/);
+  assert.equal(await page.evaluate(() => window.unprotectCalls()), 0);
+  page.on("dialog", acceptDialog);
+  await unprotect.click();
+  await page.waitForFunction(() => document.querySelector("#firmware-status").textContent.startsWith("DFU-Entsperrung gestartet."));
+  assert.equal(await page.evaluate(() => window.unprotectCalls()), 1);
+  assert.ok(await page.locator("#firmware-write").isDisabled(), "a new DFU connection is required");
+  await page.locator("#firmware-connect").click();
+  await page.waitForFunction(() => document.querySelector("#firmware-rdp").textContent.includes("RDP Level 0"));
+  assert.equal(await unprotect.isVisible(), false);
+  assert.ok(await page.locator("#firmware-write").isEnabled());
   await page.locator("#firmware-source").selectOption("local");
   assert.ok(await page.locator("#firmware-file").isVisible());
+  const image = Buffer.from([0, 0x40, 0, 0x20, 9, 0, 0, 8, 0, 0]);
+  await page.locator("#firmware-file").setInputFiles({ name: "test.bin", mimeType: "application/octet-stream", buffer: image });
+  await page.locator("#firmware-write").click();
+  await page.waitForFunction(() => document.querySelector("#firmware-status").textContent.includes("Schreibbloecke bestaetigt, aber Lesepruefung fehlgeschlagen: DFU busy"));
+  assert.ok(await page.locator("#firmware-verify").isDisabled());
+  await page.locator("#firmware-connect").click();
+  await page.locator("#firmware-verify").click();
+  await page.waitForFunction(() => document.querySelector("#firmware-status").textContent.startsWith("Firmware stimmt mit dem ausgewaehlten Abbild ueberein."));
+  assert.deepEqual(await page.evaluate(() => window.verifiedBytes), [...image]);
+  await page.evaluate(() => window.restoreDfu());
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("#firmware-dialog").isVisible(), false);
   const profileLabelBesideSelector = () => page.evaluate(() => {

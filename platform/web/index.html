@@ -345,14 +345,23 @@
       <input id="firmware-file" type="file" accept=".bin,application/octet-stream" aria-label="Lokale BIN-Datei" data-en-aria-label="Local BIN file" hidden>
     </div>
     <p id="firmware-release" class="hint" role="status"></p>
+    <p><label><input id="firmware-mass-erase" type="checkbox">
+      <span data-en="Mass erase before writing (all 128 KiB of internal flash)">Mass Erase vor dem Schreiben (alle 128 KiB des internen Flashs)</span>
+    </label></p>
     <p class="hint" data-en="If detection or restart is unavailable, enter ROM DFU manually. Connect only the intended DFU device: the STM32 bootloader does not identify the transmitter model.">Falls Erkennung oder Neustart nicht verfuegbar sind, ROM-DFU manuell starten. Nur das beabsichtigte DFU-Geraet anschliessen: Der STM32-Bootloader identifiziert das Sendermodell nicht.</p>
     <p><a href="https://github.com/wimalopaan/CoreTx/releases/latest" target="_blank" rel="noopener noreferrer" data-en="CoreTX downloads">CoreTX-Downloads</a> ·
       <a href="https://github.com/wimalopaan/CoreTx/blob/main/BUILDING_de.adoc#dfu-update" target="_blank" rel="noopener noreferrer" data-en="DFU instructions">DFU-Anleitung</a></p>
     <div class="storage-actions">
       <button id="firmware-connect" type="button" data-en="Select DFU device">DFU-Geraet auswaehlen</button>
+      <button id="firmware-read" type="button" data-en="Read flash checksum" disabled>Flash-Pruefsumme lesen</button>
+      <button id="firmware-verify" type="button" data-en="Verify firmware without writing" disabled>Firmware ohne Schreiben pruefen</button>
       <button id="firmware-write" class="danger" type="button" data-en="Write firmware" disabled>Firmware schreiben</button>
+      <button id="firmware-unprotect" class="danger" type="button" data-en="Remove readout protection and erase flash" hidden>Leseschutz aufheben und Flash loeschen</button>
+      <button id="firmware-stop" class="danger" type="button" data-en="Stop flashing" hidden>Flashen abbrechen</button>
     </div>
+    <p id="firmware-rdp" class="hint" role="status"></p>
     <progress id="firmware-progress" max="1" value="0" aria-label="Flash-Fortschritt" data-en-aria-label="Flash progress" hidden></progress>
+    <span id="firmware-counter" class="hint"></span>
     <p id="firmware-status" class="hint" role="status"></p>
   </dialog>
   <footer><span data-en="CoreTX &middot; Native transmitter firmware in the browser &middot; Optional CRSF hardware connection via Web Serial">CoreTX &middot; Native Sender-Firmware im Browser &middot; Optionale CRSF-Hardwareverbindung ueber Web Serial</span><br>

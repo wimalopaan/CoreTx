@@ -614,6 +614,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
     }
     constexpr void service_display(const TimestampUs now) noexcept {
+        if constexpr (features::model_transfer) {
+            // Keep the static DFU prompt visible without blocking OK on repeat LCD transfers.
+            if ((transfer_.state == UsbTransferState::dfu_confirm) && transfer_.confirm_drawn &&
+                (recovery_ == Recovery::none) && !shutting_down()) {
+                return;
+            }
+        }
         if (!Display::busy() &&
             ((overview_phase_ != 0) || ((now - drawn_at_) >= redraw_interval))) {
             render();

@@ -331,6 +331,11 @@ const FLASH_START = 0x08000000;
 const FLASH_SIZE = 128 * 1024;
 const DFU_FILTER = { vendorId: 0x0483, productId: 0xdf11 };
 const DFU = { download: 1, upload: 2, status: 3, clear: 4, abort: 6 };
+const DFUSE_READ_UNPROTECT = 0x92;
+const DFU_ERASE_WARNING_MS = 60000;
+// The i6S took over 55 seconds to program a single 2 KiB block in a native DFU trace.
+const DFU_WRITE_TIMEOUT_MS = 120000;
+const DFU_VERIFY_ADDRESS_TIMEOUT_MS = 120000;
 
 export async function readTransmitterInfo(link) {
   await link.write(7);
@@ -361,7 +366,7 @@ export function dfuFlashPages(name) {
   let offset = 0;
   const pages = [];
   for (const region of match[1].split(",")) {
-    const geometry = /^(\d{1,3})\*(\d{1,3})([ BK])g$/.exec(region.trimEnd());
+    const geometry = /^(\d+)\*(\d+)([ BK])g$/.exec(region.trimEnd());
     if (!geometry) throw invalid();
     const size = Number(geometry[2]) * (geometry[3] === "K" ? 1024 : 1);
     const count = Number(geometry[1]);
@@ -382,9 +387,29 @@ function binaryDescriptorLength(view, offset) {
   return length;
 }
 
+class DfuReadoutProtectionError extends Error {
+  constructor() {
+    super(t("Der STM32 meldet aktiven Leseschutz (RDP)."));
+  }
+}
+
 export class Stm32Dfu {
+  async stringDescriptor(index, language) {
+    const setup = { requestType: "standard", recipient: "device", request: 6,
+      value: 0x0300 | index, index: language };
+    const header = await this.read(setup, 2);
+    const length = header.getUint8(0);
+    if (header.getUint8(1) !== 3 || length < 4 || length % 2)
+      throw new Error(t("Ungueltiger DFU-USB-Deskriptor"));
+    const descriptor = await this.read(setup, length);
+    if (descriptor.getUint8(0) !== length || descriptor.getUint8(1) !== 3)
+      throw new Error(t("Ungueltiger DFU-USB-Deskriptor"));
+    return descriptor;
+  }
+
   async open(device) {
     this.device = device;
+    this.rdpLevel = undefined;
     if (device.vendorId !== DFU_FILTER.vendorId || device.productId !== DFU_FILTER.productId)
       throw new Error(t("Kein STM32-ROM-DFU-Geraet"));
     await device.open();
@@ -394,7 +419,7 @@ export class Stm32Dfu {
       alt.interfaceSubclass === 1 && alt.interfaceProtocol === 2));
     if (!iface) throw new Error(t("Kein STM32-ROM-DFU-Geraet"));
     this.index = iface.interfaceNumber;
-    this.pages = dfuFlashPages(iface.alternates.find(alt => alt.alternateSetting === 0).interfaceName);
+    let name = iface.alternates.find(alt => alt.alternateSetting === 0).interfaceName;
     const configuration = device.configurations.findIndex(entry =>
       entry.configurationValue === device.configuration.configurationValue);
     const descriptor = { requestType: "standard", recipient: "device", request: 6,
@@ -405,11 +430,17 @@ export class Stm32Dfu {
       throw new Error(t("Ungueltiger DFU-USB-Deskriptor"));
     const all = await this.read(descriptor, total);
     let active = false;
+    let nameIndex = 0;
     for (let offset = 0; offset < total;) {
       const length = binaryDescriptorLength(all, offset);
       const type = all.getUint8(offset + 1);
-      if (type === 4) active = length >= 9 &&
-        all.getUint8(offset + 2) === this.index;
+      if (type === 4) {
+        active = length >= 9 && all.getUint8(offset + 2) === this.index;
+        if (active && all.getUint8(offset + 3) === 0 &&
+            all.getUint8(offset + 5) === 0xfe && all.getUint8(offset + 6) === 1 &&
+            all.getUint8(offset + 7) === 2)
+          nameIndex = all.getUint8(offset + 8);
+      }
       if (active && type === 0x21 && length >= 9) {
         const attributes = all.getUint8(offset + 2);
         this.blockSize = all.getUint16(offset + 5, true);
@@ -421,12 +452,41 @@ export class Stm32Dfu {
       offset += length;
     }
     if (!this.blockSize) throw new Error(t("Ungueltiger DFU-USB-Deskriptor"));
+    if (!name && nameIndex) {
+      // WebUSB may omit the interface name even when the bootloader provides it.
+      const languages = await this.stringDescriptor(0, 0);
+      const text = await this.stringDescriptor(nameIndex, languages.getUint16(2, true));
+      name = new TextDecoder("utf-16le", { fatal: true }).decode(
+        new Uint8Array(text.buffer, text.byteOffset + 2, text.byteLength - 2));
+    }
+    if (!name) throw new Error(t("DFU-Flash-Geometrie konnte nicht aus dem USB-Deskriptor gelesen werden"));
+    this.pages = dfuFlashPages(name);
     await device.claimInterface(this.index);
     await device.selectAlternateInterface(this.index, 0);
-    const state = await this.status();
+    const state = await this.status({ checkProtection: false });
     if (state.state === 10) await this.send(DFU.clear);
     else if (state.state === 5 || state.state === 9) await this.send(DFU.abort);
-    await this.requireIdle();
+    try {
+      await this.readFlash(8, () => {});
+      this.rdpLevel = 0;
+    } catch (error) {
+      if (!(error instanceof DfuReadoutProtectionError)) throw error;
+      await this.send(DFU.clear);
+      await this.requireIdle();
+      const result = await device.controlTransferIn(this.request(DFU.upload, 0), 16);
+      if (result.status !== "ok" || !result.data?.byteLength || result.data.getUint8(0) !== 0)
+        throw new Error(t("Leseschutz erkannt, aber die DFU-Befehlsliste konnte nicht gelesen werden."));
+      const commands = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
+      // Level 1 permits Read Unprotect; level 2 disables the normal ROM boot path.
+      const { error: commandError, state: commandState } = await this.status();
+      if (!commandError && commandState === 9) {
+        await this.send(DFU.abort);
+        await this.requireIdle();
+      } else if (commandError || commandState !== 2) {
+        throw new Error(t`DFU nicht bereit (Status ${commandError}, Zustand ${commandState})`);
+      }
+      this.rdpLevel = commands.includes(DFUSE_READ_UNPROTECT) ? 1 : null;
+    }
   }
 
   request(request, value = 0) {
@@ -446,10 +506,13 @@ export class Stm32Dfu {
       throw new Error(t`DFU-Schreibfehler bei USB-Anfrage ${request}`);
   }
 
-  async status() {
+  async status({ checkProtection = true } = {}) {
     const data = await this.read(this.request(DFU.status), 6);
+    const error = data.getUint8(0);
+    const state = data.getUint8(4);
+    if (checkProtection && error === 0x0b && state === 10) throw new DfuReadoutProtectionError();
     const delay = data.getUint16(1, true) | (data.getUint8(3) << 16);
-    return { error: data.getUint8(0), delay, state: data.getUint8(4) };
+    return { error, delay, state };
   }
 
   async requireIdle() {
@@ -457,53 +520,133 @@ export class Stm32Dfu {
     if (error || state !== 2) throw new Error(t`DFU nicht bereit (Status ${error}, Zustand ${state})`);
   }
 
-  async download(block, bytes) {
+  async unprotect() {
+    if (this.rdpLevel !== 1)
+      throw new Error(t("DFU-Aufhebung des Leseschutzes ist fuer dieses Geraet nicht verfuegbar."));
+    await this.requireIdle();
+    this.rdpLevel = undefined;
+    await this.send(DFU.download, 0, Uint8Array.of(DFUSE_READ_UNPROTECT));
+    const { error, state } = await this.status();
+    if (error || state !== 4)
+      throw new Error(t`DFU-Aufhebung des Leseschutzes nicht bestaetigt (Status ${error}, Zustand ${state}).`);
+  }
+
+  async download(block, bytes, phase, address, { timeout = 15000, onSlow, signal } = {}) {
+    const target = `0x${address.toString(16).padStart(8, "0")}`;
+    const started = performance.now();
+    let previousPoll = null;
+    let waitMs = null;
+    let warned = false;
+    signal?.throwIfAborted();
     await this.send(DFU.download, block, bytes);
-    const deadline = Date.now() + 15000;
     for (;;) {
+      signal?.throwIfAborted();
+      const pollStarted = performance.now();
+      const visibility = globalThis.document?.visibilityState ?? null;
       const { error, delay, state } = await this.status();
+      const statusReceived = performance.now();
+      const elapsed = statusReceived - started;
+      console.debug("[CoreTX DFU]", { phase, address: target, block, error, state,
+        visibility, delayMs: delay, elapsedMs: Math.round(elapsed),
+        pollIntervalMs: previousPoll === null ? null : Math.round(pollStarted - previousPoll),
+        waitMs, statusMs: Math.round(statusReceived - pollStarted) });
+      previousPoll = pollStarted;
+      signal?.throwIfAborted();
       if (!error && state === 5) return;
-      if (error || state !== 4 || Date.now() + delay >= deadline)
-        throw new Error(t`DFU-Schreiben fehlgeschlagen (Status ${error}, Zustand ${state})`);
-      await new Promise(resolve => setTimeout(resolve, Math.max(delay, 1)));
+      if (error || state !== 4)
+        throw new Error(t`DFU: ${t(phase)} bei ${target} fehlgeschlagen (Status ${error}, Zustand ${state})`);
+      if (onSlow) {
+        if (!warned && elapsed >= timeout) {
+          warned = true;
+          onSlow(target);
+        }
+      } else if (elapsed + delay >= timeout) {
+        throw new Error(t`DFU-Zeitlimit: ${t(phase)} bei ${target}; Bootloader weiter beschaeftigt (Status ${error}, Zustand ${state}, Warteintervall ${delay} ms)`);
+      }
+      const waitStarted = performance.now();
+      signal?.throwIfAborted();
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          signal?.removeEventListener("abort", abort);
+          resolve();
+        }, Math.max(delay, 1));
+        function abort() {
+          clearTimeout(timer);
+          reject(signal.reason);
+        }
+        signal?.addEventListener("abort", abort, { once: true });
+      });
+      waitMs = Math.round(performance.now() - waitStarted);
     }
   }
 
-  async address(command, address) {
+  async address(command, address, options) {
     const bytes = new Uint8Array(5);
     bytes[0] = command;
     new DataView(bytes.buffer).setUint32(1, address, true);
-    await this.download(0, bytes);
+    await this.download(0, bytes, command === 0x41 ? "Seite loeschen" : "Adresse setzen", address, options);
   }
 
-  async flash(bytes, progress) {
+  async readFlash(length, receive, addressOptions) {
+    if (this.rdpLevel === 1 || this.rdpLevel === null) throw new DfuReadoutProtectionError();
+    await this.requireIdle();
+    await this.address(0x21, FLASH_START, addressOptions);
+    await this.send(DFU.abort);
+    for (let offset = 0, block = 2; offset < length; offset += this.blockSize, ++block) {
+      const size = Math.min(this.blockSize, length - offset);
+      let data;
+      try {
+        data = await this.read(this.request(DFU.upload, block), size);
+      } catch (error) {
+        // A protected STM32 can reject UPLOAD and report errVENDOR only via GETSTATUS.
+        await this.status();
+        throw error;
+      }
+      receive(offset, new Uint8Array(data.buffer, data.byteOffset, size));
+    }
+    await this.send(DFU.abort);
+    await this.requireIdle();
+  }
+
+  async flash(bytes, progress, { onSlowErase = () => {}, signal, massErase = false } = {}) {
+    if (this.rdpLevel !== 0) throw new DfuReadoutProtectionError();
     validateFirmwareImage(bytes);
     await this.requireIdle();
-    const pages = this.pages.filter(address => address - FLASH_START < bytes.length);
-    for (const [index, address] of pages.entries()) {
-      await this.address(0x41, address);
-      progress(0.2 * (index + 1) / pages.length, "erase");
+    const eraseOptions = { timeout: DFU_ERASE_WARNING_MS, onSlow: onSlowErase, signal };
+    if (massErase) {
+      progress(0, "mass-erase", 0, 1);
+      await this.download(0, Uint8Array.of(0x41), "Komplettloeschung", FLASH_START, eraseOptions);
+      progress(0.2, "mass-erase", 1, 1);
+    } else {
+      const pages = this.pages.filter(address => address - FLASH_START < bytes.length);
+      progress(0, "erase", 0, pages.length);
+      for (const [index, address] of pages.entries()) {
+        await this.address(0x41, address, eraseOptions);
+        progress(0.2 * (index + 1) / pages.length, "erase", index + 1, pages.length);
+      }
     }
+    const blocks = Math.ceil(bytes.length / this.blockSize);
+    progress(0.2, "write", 0, blocks);
     await this.address(0x21, FLASH_START);
     for (let offset = 0, block = 2; offset < bytes.length; offset += this.blockSize, ++block) {
-      await this.download(block, bytes.subarray(offset, offset + this.blockSize));
-      progress(0.2 + 0.5 * Math.min(offset + this.blockSize, bytes.length) / bytes.length, "write");
+      await this.download(block, bytes.subarray(offset, offset + this.blockSize),
+        "Schreiben", FLASH_START + offset, { timeout: DFU_WRITE_TIMEOUT_MS });
+      progress(0.2 + 0.5 * Math.min(offset + this.blockSize, bytes.length) / bytes.length, "write", block - 1, blocks);
     }
+    progress(0.7, "verify", 0, blocks);
     await this.send(DFU.abort);
-    await this.requireIdle();
-    await this.address(0x21, FLASH_START);
-    await this.send(DFU.abort);
-    for (let offset = 0, block = 2; offset < bytes.length; offset += this.blockSize, ++block) {
-      const length = Math.min(this.blockSize, bytes.length - offset);
-      const actual = await this.read(this.request(DFU.upload, block), length);
-      for (let byte = 0; byte < length; ++byte) {
-        if (actual.getUint8(byte) !== bytes[offset + byte])
+    await this.verifyFirmware(bytes, (done, total) => progress(0.7 + 0.3 * done / total, "verify", done, total));
+  }
+
+  async verifyFirmware(bytes, progress) {
+    const blocks = Math.ceil(bytes.length / this.blockSize);
+    await this.readFlash(bytes.length, (offset, actual) => {
+      for (let byte = 0; byte < actual.length; ++byte) {
+        if (actual[byte] !== bytes[offset + byte])
           throw new Error(t`Firmware-Lesepruefung fehlgeschlagen bei Offset ${offset + byte}`);
       }
-      progress(0.7 + 0.3 * (offset + length) / bytes.length, "verify");
-    }
-    await this.send(DFU.abort);
-    await this.requireIdle();
+      progress(offset / this.blockSize + 1, blocks);
+    }, { timeout: DFU_VERIFY_ADDRESS_TIMEOUT_MS });
   }
 
   async close() {
@@ -522,13 +665,16 @@ export function releaseFirmwareEntry(manifest, board, language) {
     path: `./firmware/${tag}/coretx-${board}-${language}.bin` };
 }
 
+async function sha256(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 async function fetchReleaseFirmware(entry) {
   const response = await fetch(entry.path, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error(t`Firmware-Download fehlgeschlagen: HTTP ${response.status}`);
   const bytes = new Uint8Array(await response.arrayBuffer());
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  const hash = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
-  if (bytes.length !== entry.size || hash !== entry.sha256)
+  if (bytes.length !== entry.size || await sha256(bytes) !== entry.sha256)
     throw new Error(t("Firmware-Pruefsumme oder Groesse stimmt nicht"));
   return bytes;
 }
@@ -893,12 +1039,39 @@ const ENGLISH = {
   "Ungueltige Firmwaregroesse": "Invalid firmware size",
   "Keine gueltige STM32F072-Firmware-BIN": "Not a valid STM32F072 firmware BIN",
   "DFU meldet keinen kompatiblen internen 128-KiB-Flash": "DFU does not report compatible 128 KiB internal flash",
+  "DFU-Flash-Geometrie konnte nicht aus dem USB-Deskriptor gelesen werden": "Could not read the DFU flash layout from the USB descriptor",
   "Ungueltiger DFU-USB-Deskriptor": "Invalid DFU USB descriptor",
   "Kein STM32-ROM-DFU-Geraet": "Not an STM32 ROM DFU device",
   "DFU-Lesefehler bei USB-Anfrage {0}": "DFU read error on USB request {0}",
   "DFU-Schreibfehler bei USB-Anfrage {0}": "DFU write error on USB request {0}",
   "DFU nicht bereit (Status {0}, Zustand {1})": "DFU not ready (status {0}, state {1})",
-  "DFU-Schreiben fehlgeschlagen (Status {0}, Zustand {1})": "DFU write failed (status {0}, state {1})",
+  "Seite loeschen": "Erase page",
+  "Komplettloeschung": "Mass erase",
+  "Adresse setzen": "Set address",
+  "Schreiben": "Write",
+  "DFU: {0} bei {1} fehlgeschlagen (Status {2}, Zustand {3})": "DFU: {0} failed at {1} (status {2}, state {3})",
+  "DFU-Zeitlimit: {0} bei {1}; Bootloader weiter beschaeftigt (Status {2}, Zustand {3}, Warteintervall {4} ms)": "DFU timeout: {0} at {1}; bootloader still busy (status {2}, state {3}, poll interval {4} ms)",
+  "Interner Flash wird nur gelesen ...": "Reading internal flash without writing ...",
+  "Der STM32 meldet aktiven Leseschutz (RDP).": "The STM32 reports active readout protection (RDP).",
+  "Leseschutz erkannt, aber die DFU-Befehlsliste konnte nicht gelesen werden.": "Readout protection was detected, but the DFU command list could not be read.",
+  "DFU-Aufhebung des Leseschutzes ist fuer dieses Geraet nicht verfuegbar.": "Removing readout protection through DFU is not available on this device.",
+  "DFU-Aufhebung des Leseschutzes nicht bestaetigt (Status {0}, Zustand {1}).": "DFU did not acknowledge removal of readout protection (status {0}, state {1}).",
+  "RDP Level 0: Interner Flash ist lesbar.": "RDP level 0: Internal flash is readable.",
+  "RDP Level 1: Leseschutz aktiv. Aufheben loescht den gesamten internen Flash.": "RDP level 1: Readout protection is active. Removing it erases all internal flash.",
+  "Leseschutz aktiv. RDP-Level nicht bestimmbar; der Bootloader bietet keine DFU-Entsperrung an.": "Readout protection is active. RDP level is unknown; the bootloader does not offer DFU unprotect.",
+  "Leseschutz am ausgewaehlten STM32-Geraet aufheben? Dabei werden alle 128 KiB des internen Flashs geloescht. Der Sender startet erst nach dem erneuten Flashen wieder normal.": "Remove readout protection on the selected STM32 device? All 128 KiB of internal flash will be erased. The transmitter will not start normally until firmware is flashed again.",
+  "DFU-Entsperrung gestartet. USB und Versorgung angeschlossen lassen. Danach das Geraet im ROM-DFU-Modus erneut verbinden und RDP Level 0 pruefen.": "DFU unprotect started. Keep USB and power connected. Then reconnect the device in ROM DFU mode and check for RDP level 0.",
+  "DFU-Entsperrung nicht bestaetigt: {0} Vor einem weiteren Versuch im ROM-DFU-Modus neu verbinden und das RDP-Level pruefen.": "DFU unprotect not confirmed: {0} Reconnect in ROM DFU mode and check the RDP level before retrying.",
+  "DFU loescht Seite {0} seit mindestens 60 Sekunden. Der Bootloader ist weiter beschaeftigt; Abfragen laufen weiter.": "DFU has been erasing page {0} for at least 60 seconds. The bootloader is still busy; polling continues.",
+  "DFU-Komplettloeschung laeuft seit mindestens 60 Sekunden. Der Bootloader ist weiter beschaeftigt; Abfragen laufen weiter.": "DFU mass erase has been running for at least 60 seconds. The bootloader is still busy; polling continues.",
+  "Alle 128 KiB des internen Flashs werden geloescht, auch der Bereich ausserhalb des Firmware-Abbilds.": "All 128 KiB of internal flash will be erased, including the area outside the firmware image.",
+  "Der gesamte interne Flash wird geloescht ...": "Erasing the entire internal flash ...",
+  "Seiten: {0}/{1}": "Pages: {0}/{1}",
+  "Bloecke: {0}/{1}": "Blocks: {0}/{1}",
+  "Loeschvorgaenge: {0}/{1}": "Erase operations: {0}/{1}",
+  "Flashen wirklich abbrechen? Der laufende Loeschbefehl kann weiterlaufen. Die Firmware kann unvollstaendig sein; den Sender nicht normal starten.": "Stop flashing? The current erase may continue. The firmware may be incomplete; do not start the transmitter normally.",
+  "Flashen abgebrochen. Die Firmware kann unvollstaendig sein; den Sender nicht normal starten.": "Flashing stopped. The firmware may be incomplete; do not start the transmitter normally.",
+  "SHA-256 des internen Flashs (128 KiB): {0}": "SHA-256 of internal flash (128 KiB): {0}",
   "Firmware-Lesepruefung fehlgeschlagen bei Offset {0}": "Firmware read-back verification failed at offset {0}",
   "Ungueltiger Firmware-Katalog": "Invalid firmware catalog",
   "Firmware-Download fehlgeschlagen: HTTP {0}": "Firmware download failed: HTTP {0}",
@@ -909,17 +1082,21 @@ const ENGLISH = {
   "Release {0}.": "Release {0}.",
   "Kein Release-Katalog verfuegbar ({0}). Eine lokale BIN kann geladen werden.": "Release catalog unavailable ({0}). A local BIN can be loaded.",
   "WebUSB erfordert Chromium und HTTPS oder localhost.": "WebUSB requires Chromium and HTTPS or localhost.",
-  "Diese CoreTX-Firmware meldet kein Sendermodell. DFU manuell starten.": "This CoreTX firmware does not report its board. Enter DFU manually.",
+  "USB verbunden, aber diese CoreTX-Firmware unterstuetzt keine Sendererkennung. DFU manuell starten und das Sendermodell selbst waehlen.": "USB connected, but this CoreTX firmware does not support transmitter detection. Enter DFU manually and select the transmitter model yourself.",
   "Am Sender DFU bestaetigen. HF muss ausgeschaltet und der Sender im Hauptbildschirm sein.": "Confirm DFU on the transmitter. RF must be off and the transmitter must be on its home screen.",
+  "DFU-Neustart abgelehnt. Am Sender HF auf AUS stellen, Menues schliessen und laufende Speichervorgaenge abwarten.": "DFU restart rejected. Set RF to OFF on the transmitter, close its menus and wait for any pending saves.",
   "Senderidentitaet hat sich geaendert. Sender erneut erkennen.": "Transmitter identity changed. Detect the transmitter again.",
   "DFU-Neustart nicht erkannt. Sender pruefen oder DFU manuell starten.": "DFU restart not detected. Check the transmitter or enter DFU manually.",
   "Sender getrennt. Jetzt das STM32-ROM-DFU-Geraet auswaehlen.": "Transmitter disconnected. Now select the STM32 ROM DFU device.",
+  "DFU-Geraet wird geprueft: Flash-Layout und Leseschutz. Bitte warten; der Flash wird nicht veraendert.": "Checking the DFU device: flash layout and readout protection. Please wait; flash contents are not changed.",
   "DFU verbunden. Sendermodell vor dem Schreiben pruefen.": "DFU connected. Check the transmitter model before writing.",
   "DFU-Geraet getrennt.": "DFU device disconnected.",
   "Interner Flash wird geloescht ...": "Erasing internal flash ...",
   "Firmware wird geschrieben ...": "Writing firmware ...",
   "Firmware wird zur Kontrolle zurueckgelesen ...": "Reading firmware back to verify ...",
   "Firmware geschrieben und verifiziert. Sender normal neu starten.": "Firmware written and verified. Restart the transmitter normally.",
+  "Firmware stimmt mit dem ausgewaehlten Abbild ueberein. Sender normal neu starten.": "Firmware matches the selected image. Restart the transmitter normally.",
+  "Schreibbloecke bestaetigt, aber Lesepruefung fehlgeschlagen: {0} Im ROM-DFU-Modus erneut verbinden und mit demselben Abbild ohne Schreiben pruefen.": "Write blocks acknowledged, but verification failed: {0} Reconnect in ROM DFU mode and verify against the same image without writing.",
   "Flashen fehlgeschlagen. Sender in DFU lassen und erneut verbinden: {0}": "Flashing failed. Leave the transmitter in DFU mode and reconnect: {0}",
   "Nicht abgeschlossen: {0}": "Not completed: {0}",
   "{0} auf {1} schreiben? Die Auswahl muss zum angeschlossenen DFU-Sender passen. Die aktuelle Firmware wird ersetzt.": "Write {0} to {1}? The selection must match the connected DFU transmitter. This replaces its current firmware.",
@@ -3620,7 +3797,8 @@ function startBrowser() {
   elements.language.addEventListener("change", () => void changeProfile(profile, false, elements.language.value));
 
   const flashUI = Object.fromEntries(["open", "close", "detect", "reboot", "board", "language",
-    "source", "file", "connect", "write", "progress", "device", "release", "status"]
+    "source", "file", "mass-erase", "connect", "read", "verify", "write", "unprotect", "stop", "progress",
+    "counter", "device", "rdp", "release", "status"]
     .map(name => [name, $(`firmware-${name}`)]));
   const boardLabels = { i6x: "FlySky FS-i6X", i6s: "FlySky FS-i6S" };
   const webUSB = Boolean(window.isSecureContext && navigator.usb);
@@ -3628,19 +3806,28 @@ function startBrowser() {
   let detected = null;
   let dfu = null;
   let firmwareCatalog = null;
+  let eraseAbort = null;
 
   function updateFlasher() {
     const local = flashUI.source.value === "local";
+    const rdp = dfu?.rdpLevel;
     flashUI.close.disabled = flasherBusy;
     flashUI.detect.disabled = flasherBusy || !serialSupported || Boolean(dfu);
     flashUI.reboot.disabled = flashUI.detect.disabled || !detected?.dfu;
     flashUI.connect.disabled = flasherBusy || !webUSB || Boolean(dfu);
     flashUI.board.disabled = flasherBusy || Boolean(detected);
     flashUI.language.disabled = flashUI.source.disabled = flashUI.file.disabled = flasherBusy;
+    flashUI["mass-erase"].disabled = flasherBusy || Boolean(dfu && rdp !== 0);
     flashUI.file.hidden = !local;
     flashUI.release.hidden = local;
-    flashUI.write.disabled = flasherBusy || !dfu || !flashUI.board.value ||
+    flashUI.read.disabled = flasherBusy || rdp !== 0;
+    flashUI.verify.disabled = flashUI.write.disabled = flasherBusy || rdp !== 0 || !flashUI.board.value ||
       !(local ? flashUI.file.files.length : firmwareCatalog);
+    flashUI.unprotect.hidden = rdp !== 1;
+    flashUI.unprotect.disabled = flasherBusy || rdp !== 1;
+    flashUI.rdp.textContent = rdp === 0 ? t("RDP Level 0: Interner Flash ist lesbar.")
+      : rdp === 1 ? t("RDP Level 1: Leseschutz aktiv. Aufheben loescht den gesamten internen Flash.")
+      : rdp === null ? t("Leseschutz aktiv. RDP-Level nicht bestimmbar; der Bootloader bietet keine DFU-Entsperrung an.") : "";
     flashUI.device.textContent = detected ? t`Erkannt: ${boardLabels[detected.board]}, CoreTX v${detected.version}, ${t(detected.language === "de" ? "Deutsch" : "Englisch")}.` +
       (detected.dfu ? "" : ` ${t("Automatischer DFU-Neustart nicht verfuegbar.")}`) :
       t("Kein Sender erkannt. Board bei manuellem DFU-Einstieg selbst waehlen.");
@@ -3705,7 +3892,9 @@ function startBrowser() {
     detected = firmwareCatalog = null;
     flashUI.board.value = flashUI.file.value = "";
     flashUI.source.value = "release";
+    flashUI["mass-erase"].checked = false;
     flashUI.progress.hidden = true;
+    flashUI.counter.textContent = "";
     flashUI.release.textContent = "";
     const device = dfu;
     dfu = null;
@@ -3725,7 +3914,7 @@ function startBrowser() {
       flashUI.language.value = detected.language;
     } catch (error) {
       if (error.transferCode !== 10) throw error;
-      flashUI.status.textContent = t("Diese CoreTX-Firmware meldet kein Sendermodell. DFU manuell starten.");
+      flashUI.status.textContent = t("USB verbunden, aber diese CoreTX-Firmware unterstuetzt keine Sendererkennung. DFU manuell starten und das Sendermodell selbst waehlen.");
     }
   }));
 
@@ -3770,13 +3959,17 @@ function startBrowser() {
         clearTimeout(timeout);
         listener.abort();
       }
-    }, () => disconnected);
+    }, () => disconnected).catch(error => {
+      if (error.transferCode !== 1) throw error;
+      throw new Error(t("DFU-Neustart abgelehnt. Am Sender HF auf AUS stellen, Menues schliessen und laufende Speichervorgaenge abwarten."), { cause: error });
+    });
     detected.dfu = false;
     flashUI.status.textContent = t("Sender getrennt. Jetzt das STM32-ROM-DFU-Geraet auswaehlen.");
   }));
 
   flashUI.connect.addEventListener("click", () => void flashOperation(async () => {
     const device = await navigator.usb.requestDevice({ filters: [DFU_FILTER] });
+    flashUI.status.textContent = t("DFU-Geraet wird geprueft: Flash-Layout und Leseschutz. Bitte warten; der Flash wird nicht veraendert.");
     const session = new Stm32Dfu();
     try {
       await session.open(device);
@@ -3786,6 +3979,7 @@ function startBrowser() {
     }
     dfu = session;
     flashUI.progress.hidden = true;
+    flashUI.counter.textContent = "";
     flashUI.status.textContent = t("DFU verbunden. Sendermodell vor dem Schreiben pruefen.");
   }));
   navigator.usb?.addEventListener("disconnect", event => {
@@ -3794,8 +3988,49 @@ function startBrowser() {
     if (!flasherBusy) flashUI.status.textContent = t("DFU-Geraet getrennt.");
     updateFlasher();
   });
-  flashUI.write.addEventListener("click", () => void flashOperation(async () => {
+  flashUI.unprotect.addEventListener("click", () => void flashOperation(async () => {
     const session = dfu;
+    if (session?.rdpLevel !== 1 || !window.confirm(t("Leseschutz am ausgewaehlten STM32-Geraet aufheben? Dabei werden alle 128 KiB des internen Flashs geloescht. Der Sender startet erst nach dem erneuten Flashen wieder normal."))) return;
+    firmwareWriting = true;
+    try {
+      await session.unprotect();
+      flashUI.status.textContent = t("DFU-Entsperrung gestartet. USB und Versorgung angeschlossen lassen. Danach das Geraet im ROM-DFU-Modus erneut verbinden und RDP Level 0 pruefen.");
+    } catch (error) {
+      throw new Error(t`DFU-Entsperrung nicht bestaetigt: ${error.message} Vor einem weiteren Versuch im ROM-DFU-Modus neu verbinden und das RDP-Level pruefen.`, { cause: error });
+    } finally {
+      firmwareWriting = false;
+      dfu = null;
+      await session.close();
+    }
+  }));
+  flashUI.read.addEventListener("click", () => void flashOperation(async () => {
+    const session = dfu;
+    const bytes = new Uint8Array(FLASH_SIZE);
+    const blocks = Math.ceil(bytes.length / session.blockSize);
+    flashUI.status.textContent = t("Interner Flash wird nur gelesen ...");
+    flashUI.progress.value = 0;
+    flashUI.progress.hidden = false;
+    flashUI.counter.textContent = t`Bloecke: ${0}/${blocks}`;
+    try {
+      await session.readFlash(bytes.length, (offset, block) => {
+        bytes.set(block, offset);
+        flashUI.progress.value = (offset + block.length) / bytes.length;
+        flashUI.counter.textContent = t`Bloecke: ${offset / session.blockSize + 1}/${blocks}`;
+      });
+      flashUI.status.textContent = t`SHA-256 des internen Flashs (128 KiB): ${await sha256(bytes)}`;
+    } finally {
+      dfu = null;
+      await session.close();
+    }
+  }));
+  flashUI.stop.addEventListener("click", () => {
+    if (!eraseAbort || flashUI.stop.hidden) return;
+    if (window.confirm(t("Flashen wirklich abbrechen? Der laufende Loeschbefehl kann weiterlaufen. Die Firmware kann unvollstaendig sein; den Sender nicht normal starten."))) {
+      flashUI.stop.hidden = true;
+      eraseAbort.abort(new Error(t("Flashen abgebrochen. Die Firmware kann unvollstaendig sein; den Sender nicht normal starten.")));
+    }
+  });
+  async function selectedFirmware() {
     const board = flashUI.board.value;
     const language = flashUI.language.value;
     const file = flashUI.source.value === "local" ? flashUI.file.files[0] : null;
@@ -3804,23 +4039,72 @@ function startBrowser() {
     const bytes = file ? new Uint8Array(await file.arrayBuffer()) : await fetchReleaseFirmware(entry);
     validateFirmwareImage(bytes);
     const image = file?.name ?? `CoreTX ${entry.tag} (${language.toUpperCase()})`;
+    return { board, file, bytes, image };
+  }
+
+  flashUI.verify.addEventListener("click", () => void flashOperation(async () => {
+    const session = dfu;
+    const { bytes } = await selectedFirmware();
+    flashUI.status.textContent = t("Firmware wird zur Kontrolle zurueckgelesen ...");
+    flashUI.progress.value = 0;
+    flashUI.progress.hidden = false;
+    flashUI.counter.textContent = t`Bloecke: ${0}/${Math.ceil(bytes.length / session.blockSize)}`;
+    try {
+      await session.verifyFirmware(bytes, (done, total) => {
+        flashUI.progress.value = done / total;
+        flashUI.counter.textContent = t`Bloecke: ${done}/${total}`;
+      });
+      flashUI.status.textContent = t("Firmware stimmt mit dem ausgewaehlten Abbild ueberein. Sender normal neu starten.");
+    } finally {
+      dfu = null;
+      await session.close();
+    }
+  }));
+  flashUI.write.addEventListener("click", () => void flashOperation(async () => {
+    const session = dfu;
+    const massErase = flashUI["mass-erase"].checked;
+    const { board, file, bytes, image } = await selectedFirmware();
     let confirmation = t`${image} auf ${boardLabels[board]} schreiben? Die Auswahl muss zum angeschlossenen DFU-Sender passen. Die aktuelle Firmware wird ersetzt.`;
     if (file) confirmation += `\n\n${t("Der Browser kann bei einer lokalen BIN weder Board noch Sprache verifizieren.")}`;
+    if (massErase) confirmation += `\n\n${t("Alle 128 KiB des internen Flashs werden geloescht, auch der Bereich ausserhalb des Firmware-Abbilds.")}`;
     if (!window.confirm(confirmation)) return;
     flashUI.progress.value = 0;
     flashUI.progress.hidden = false;
+    flashUI.counter.textContent = "";
     firmwareWriting = true;
-    const messages = { erase: "Interner Flash wird geloescht ...", write: "Firmware wird geschrieben ...",
+    const controller = new AbortController();
+    eraseAbort = controller;
+    const messages = { erase: "Interner Flash wird geloescht ...", "mass-erase": "Der gesamte interne Flash wird geloescht ...",
+      write: "Firmware wird geschrieben ...",
       verify: "Firmware wird zur Kontrolle zurueckgelesen ..." };
+    flashUI.status.textContent = t(messages[massErase ? "mass-erase" : "erase"]);
+    let verifying = false;
     try {
-      await session.flash(bytes, (value, stage) => {
+      await session.flash(bytes, (value, stage, done, total) => {
+        verifying = stage === "verify";
+        flashUI.stop.hidden = true;
         flashUI.progress.value = value;
+        flashUI.counter.textContent = stage === "erase" ? t`Seiten: ${done}/${total}`
+          : stage === "mass-erase" ? t`Loeschvorgaenge: ${done}/${total}` : t`Bloecke: ${done}/${total}`;
         flashUI.status.textContent = t(messages[stage]);
+      }, {
+        massErase,
+        signal: controller.signal,
+        onSlowErase: address => {
+          flashUI.stop.hidden = false;
+          flashUI.status.textContent = massErase
+            ? t("DFU-Komplettloeschung laeuft seit mindestens 60 Sekunden. Der Bootloader ist weiter beschaeftigt; Abfragen laufen weiter.")
+            : t`DFU loescht Seite ${address} seit mindestens 60 Sekunden. Der Bootloader ist weiter beschaeftigt; Abfragen laufen weiter.`;
+        },
       });
       flashUI.status.textContent = t("Firmware geschrieben und verifiziert. Sender normal neu starten.");
     } catch (error) {
-      flashUI.status.textContent = t`Flashen fehlgeschlagen. Sender in DFU lassen und erneut verbinden: ${error.message}`;
+      flashUI.status.textContent = error === controller.signal.reason ? error.message
+        : verifying ? t`Schreibbloecke bestaetigt, aber Lesepruefung fehlgeschlagen: ${error.message} Im ROM-DFU-Modus erneut verbinden und mit demselben Abbild ohne Schreiben pruefen.`
+        : t`Flashen fehlgeschlagen. Sender in DFU lassen und erneut verbinden: ${error.message}`;
     } finally {
+      eraseAbort = null;
+      flashUI.stop.hidden = true;
       firmwareWriting = false;
       dfu = null;
       await session.close();
