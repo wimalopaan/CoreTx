@@ -3146,6 +3146,30 @@ template <template <typename> typename BoardPolicy> bool active_model_background
             (app.models().data().model.mixes[0].weight_percent.value() != 61)) {
             return false;
         }
+        if (app.models().background_loading() == fw::features::full_model_scan_on_startup) {
+            return false;
+        }
+        bool overview_drawn_during_scan{};
+        for (unsigned i{0}; app.models().background_loading() && (i < 1000); ++i) {
+            if ((app.output() != fw::RadioOutput::off) || c.powered || c.internal_active ||
+                app.models().editable() || (c.eeprom != before)) {
+                return false;
+            }
+            (void)step(app, c, c.now + 1000U);
+            if (i == 60) {
+                coretx::ui::Framebuffer loading{};
+                using Layout = fw::OverviewLayout;
+                loading.text(Layout::left, Layout::message_y, coretx::ui::tr::models_loading);
+                constexpr auto offset = (Layout::message_y / 8) * coretx::ui::Framebuffer::width;
+                overview_drawn_during_scan =
+                    !std::equal(loading.bytes().begin() + offset,
+                                loading.bytes().begin() + offset + coretx::ui::Framebuffer::width,
+                                c.display_bytes.begin() + offset);
+            }
+        }
+        if (overview_drawn_during_scan == fw::features::full_model_scan_on_startup) {
+            return false;
+        }
         if (app.models().busy() || (c.eeprom != before) ||
             (app.models().editable() != (failure == 0)) ||
             (app.output() != (failure == 0 ? data.radio.output : fw::RadioOutput::off)) ||

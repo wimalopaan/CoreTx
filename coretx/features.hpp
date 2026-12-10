@@ -9,7 +9,8 @@
     !defined(CORETX_CRSF_REMOTE_TIMEOUT_MS) || !defined(CORETX_CRSF_REMOTE_RETRIES) ||             \
     !defined(CORETX_CRSF_PARAMETER_IDS) || !defined(CORETX_CRSF_CACHE_BYTES) ||                    \
     !defined(CORETX_I6S_TOUCH_THRESHOLD) || !defined(CORETX_MODUL_TANKMIX) ||                      \
-    !defined(CORETX_STORAGE_CONVERTER) || !defined(CORETX_BLUETOOTH)
+    !defined(CORETX_STORAGE_CONVERTER) || !defined(CORETX_BLUETOOTH) ||                           \
+    !defined(CORETX_FULL_MODEL_SCAN_ON_STARTUP)
 #error "Define firmware features through the coretx CMake target"
 #endif
 
@@ -38,6 +39,7 @@ inline constexpr bool t12_sd_storage = false;
 inline constexpr bool extended_inputs = CORETX_EXTENDED_INPUTS != 0;
 inline constexpr bool secure_ui = CORETX_SECURE_UI != 0;
 inline constexpr bool i2c_fast_mode = CORETX_I2C_FAST_MODE != 0;
+inline constexpr bool full_model_scan_on_startup = CORETX_FULL_MODEL_SCAN_ON_STARTUP != 0;
 #if defined(CORETX_I6S_TOUCH_TRACE) && CORETX_I6S_TOUCH_TRACE
 inline constexpr bool i6s_touch_trace = true;
 #else

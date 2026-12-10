@@ -597,9 +597,10 @@ bool readable_old_formats_require_conversion() {
             Store store{};
             store.initialize(tx);
             (void)settle(store);
+            const bool exposed = !fw::features::full_model_scan_on_startup && slot != 0;
             if (!store.loaded() || store.editable() || store.busy() ||
                 (store.can_convert() != fw::features::storage_converter) ||
-                !store.recovery_required() || store.save() || store.take_changed() ||
+                !store.recovery_required() || store.save() || (store.take_changed() != exposed) ||
                 (store.message() != coretx::ui::tr::models_version) ||
                 (store.detected_version() != version) ||
                 (store.expected_version() != md::format_version) || (c.bytes != before) ||
@@ -722,11 +723,22 @@ bool active_first_loading() {
                 return false;
             }
         }
-        if (!store.loaded() || store.background_loading() || store.busy() || !store.editable() ||
-            !store.take_changed() || (c.reads != 195) || (store.active() != active) ||
+        constexpr bool early = !fw::features::full_model_scan_on_startup;
+        if (!store.loaded() || (store.background_loading() != early) || (store.busy() != early) ||
+            (store.editable() == early) || !store.take_changed() ||
+            (c.reads != (early ? 27 : 195)) || (store.active() != active) ||
             (store.entries()[active].bank != 1) ||
             (store.data().model.inputs[0].weight_percent.value() != 73)) {
             return false;
+        }
+        if (early && (store.save() || store.create(false) || store.select(active))) {
+            return false;
+        }
+        for (unsigned i{0}; store.background_loading() && (i < 300); ++i) {
+            tick(store);
+            if (store.take_changed() || (store.data().model.inputs[0].weight_percent.value() != 73)) {
+                return false;
+            }
         }
         fw::Diagnostics diagnostics{};
         diagnostics.use_model(store.data().model);
@@ -747,12 +759,6 @@ bool active_first_loading() {
             (menu.requested_output() !=
              (fw::features::crsf ? RadioOutput::external : RadioOutput::off))) {
             return false;
-        }
-        for (unsigned i{0}; store.background_loading() && (i < 300); ++i) {
-            tick(store);
-            if (store.take_changed() || (store.data().model.inputs[0].weight_percent.value() != 73)) {
-                return false;
-            }
         }
         if (!store.editable() || store.busy() || (c.reads != 195) || (c.writes != 0)) {
             return false;
@@ -797,6 +803,9 @@ bool background_loading_errors() {
         store.initialize(tx);
         for (unsigned i{0}; !store.loaded() && (i < 1000); ++i) {
             tick(store);
+        }
+        if (store.take_changed() != !fw::features::full_model_scan_on_startup) {
+            return false;
         }
         for (unsigned i{0}; store.background_loading() && (i < 300); ++i) {
             tick(store);
@@ -2463,8 +2472,8 @@ int main() {
     if constexpr (fw::features::tankmix) {
         check(tank_codec(), "maximum-size firmware tank settings and module ownership roundtrip");
     }
-    check(active_first_loading(), "all model banks are checked before exposing the active model");
-    check(background_loading_errors(), "errors in inactive models block startup and all writes");
+    check(active_first_loading(), "startup scan follows the configured model exposure policy");
+    check(background_loading_errors(), "errors in inactive models block writes in either mode");
     check(obsolete_models_can_be_recreated(), "obsolete models rejected, explicit reset allowed");
     check(readable_old_formats_require_conversion(),
           "readable old formats require consent, preserve data on conversion and reboot normally");

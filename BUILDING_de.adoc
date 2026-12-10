@@ -668,6 +668,10 @@ benötigt `CORETX_STM32F072=ON`, Spezialkabel und `CORETX_USB=OFF`.
 |`CORETX_I2C_FAST_MODE` |`ON`
 |EEPROM-I2C2 mit etwa 400 kHz; OFF wählt 100 kHz.
  Der Touch-Bus des i6S bleibt unverändert.
+|`CORETX_FULL_MODEL_SCAN_ON_STARTUP` |`OFF`
+|Das aktive Modell nach Prüfung seiner beiden Speicherbänke anzeigen und auswerten,
+ die übrigen Plätze im Hintergrund prüfen. HF und Modellschreibzugriffe warten weiterhin
+ auf die vollständige Prüfung. `ON` verzögert auch die Anzeige des aktiven Modells.
 |`CORETX_CRSF_REMOTE_TIMEOUT_MS` |`1000`
 |CRSF-Parameterlese-Timeout je Anfrage für Empfänger und andere Geräte hinter der Funkstrecke,
  100..10000 ms. Das TX-Modul selbst behält 500 ms.

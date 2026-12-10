@@ -399,6 +399,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             select_output(RadioOutput::off, now);
         }
         // Live field previews must not be journaled by an asynchronous receiver update.
+        const bool models_loading_in_background = storage_.models.background_loading();
         if (settings_applied_ && !menu_.pending_model_edit()) {
             storage_.service_models(now, storage_.models.data().model, settings_);
         }
@@ -422,10 +423,15 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 internal_.set_channel_mode(settings_.channel_mode);
             }
             const auto selected_output =
-                features::t12 || model_applied_ || shutting_down() ? RadioOutput::off
-                                                                   : settings_.output;
+                features::t12 || model_applied_ || shutting_down() ||
+                        storage_.models.background_loading()
+                    ? RadioOutput::off
+                    : settings_.output;
             model_applied_ = true;
             select_output(selected_output, Board::now_us());
+        } else if (!features::t12 && models_loading_in_background && storage_.models.editable() &&
+                   !shutting_down()) {
+            select_output(settings_.output, Board::now_us());
         }
         if constexpr (Input::touch || features::t12) {
             if (!startup_calibration_checked_ && input_applied_ &&
@@ -1145,9 +1151,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 return {"--", message, false};
             }
         }
+        const bool scanning_in_background = models.background_loading();
         return {models.loaded() ? std::string_view{models.data().name.data()} : "--",
-                !models.loaded() || !models.editable() ? models.message() : nullptr,
-                models.loaded() && models.busy() && !models.background_loading()};
+                !scanning_in_background && (!models.loaded() || !models.editable())
+                    ? models.message()
+                    : nullptr,
+                models.loaded() && models.busy() && !scanning_in_background};
     }
     // Touch or ADC failures take precedence over all other notices.
     [[nodiscard]] constexpr const char* input_notice() const noexcept {

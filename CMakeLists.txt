@@ -36,6 +36,7 @@ endif()
 option(CORETX_EXTENDED_INPUTS "Enable optional i6X/i6S analog and digital hardware inputs" ON)
 option(CORETX_SECURE_UI "Require RF OFF for protected UI operations" OFF)
 option(CORETX_I2C_FAST_MODE "Use 400 kHz Fast mode instead of 100 kHz for storage I2C" ON)
+option(CORETX_FULL_MODEL_SCAN_ON_STARTUP "Check all model slots before exposing the active model" OFF)
 set(CORETX_CRSF_REMOTE_TIMEOUT_MS "1000" CACHE STRING
     "CRSF parameter read timeout per request for receivers/remote devices in ms (100..10000)")
 set(CORETX_CRSF_REMOTE_RETRIES "9" CACHE STRING
@@ -100,6 +101,7 @@ target_compile_definitions(coretx INTERFACE
     CORETX_EXTENDED_INPUTS=$<BOOL:${CORETX_EXTENDED_INPUTS}>
     CORETX_SECURE_UI=$<BOOL:${CORETX_SECURE_UI}>
     CORETX_I2C_FAST_MODE=$<BOOL:${CORETX_I2C_FAST_MODE}>
+    CORETX_FULL_MODEL_SCAN_ON_STARTUP=$<BOOL:${CORETX_FULL_MODEL_SCAN_ON_STARTUP}>
     CORETX_CRSF_REMOTE_TIMEOUT_MS=${CORETX_CRSF_REMOTE_TIMEOUT_MS}
     CORETX_CRSF_REMOTE_RETRIES=${CORETX_CRSF_REMOTE_RETRIES}
     CORETX_CRSF_PARAMETER_IDS=${CORETX_CRSF_PARAMETER_IDS}

@@ -719,9 +719,14 @@ template <typename Memory> class ModelStorage {
         slot_empty_ = true;
         bank_ = 0;
         if (stage_ == Stage::active_scan) {
-            // No model is exposed until every slot and both banks have been checked.
             stage_ = Stage::background_scan;
             target_ = active_ == 0 ? 1 : 0;
+            if constexpr (!features::full_model_scan_on_startup) {
+                if (entry.valid && entry.present) {
+                    loaded_ = changed_ = true;
+                    return false;
+                }
+            }
             return true;
         }
         ++target_;

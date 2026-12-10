@@ -627,6 +627,10 @@ requires `CORETX_STM32F072=ON`, a special cable and `CORETX_USB=OFF`.
 |`CORETX_I2C_FAST_MODE` |`ON`
 |EEPROM I2C2 at approximately 400 kHz; OFF selects 100 kHz.
  Does not change the i6S touch bus.
+|`CORETX_FULL_MODEL_SCAN_ON_STARTUP` |`OFF`
+|Show and evaluate the active model after checking both of its banks, then scan the other slots
+ in the background. RF and model writes still wait for the full check.
+ `ON` also delays exposing the active model until all slots have been checked.
 |`CORETX_CRSF_REMOTE_TIMEOUT_MS` |`1000`
 |CRSF parameter read timeout per request for receivers and other devices behind the RF link,
  100..10000 ms. The TX module itself keeps 500 ms.
