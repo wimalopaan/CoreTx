@@ -49,6 +49,12 @@
       "cacheVariables": { "CORETX_BOARD": "I6S" }
     },
     {
+      "name": "web-sim",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-web-sim",
+      "cacheVariables": { "CORETX_WEB_SITE": "ON" }
+    },
+    {
       "name": "t12",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-t12",
@@ -74,7 +80,8 @@
     { "name": "i6s", "configurePreset": "i6s" },
     { "name": "i6x-raw-serial", "configurePreset": "i6x-raw-serial" },
     { "name": "i6s-raw-serial", "configurePreset": "i6s-raw-serial" },
-    { "name": "t12", "configurePreset": "t12" }
+    { "name": "t12", "configurePreset": "t12" },
+    { "name": "web-sim", "configurePreset": "web-sim" }
   ],
   "testPresets": [
     {
@@ -86,6 +93,36 @@
       "name": "sanitize",
       "configurePreset": "sanitize",
       "output": { "outputOnFailure": true }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "i6x",
+      "steps": [
+        { "type": "configure", "name": "i6x" },
+        { "type": "build", "name": "i6x" }
+      ]
+    },
+    {
+      "name": "i6s",
+      "steps": [
+        { "type": "configure", "name": "i6s" },
+        { "type": "build", "name": "i6s" }
+      ]
+    },
+    {
+      "name": "t12",
+      "steps": [
+        { "type": "configure", "name": "t12" },
+        { "type": "build", "name": "t12" }
+      ]
+    },
+    {
+      "name": "web-sim",
+      "steps": [
+        { "type": "configure", "name": "web-sim" },
+        { "type": "build", "name": "web-sim" }
+      ]
     }
   ]
 }

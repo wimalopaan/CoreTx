@@ -65,8 +65,7 @@ connected battery with a multimeter while the radio is on. Set
 
 [source,shell]
 ----
-cmake --preset t12
-cmake --build --preset t12
+cmake --workflow --preset t12
 ctest --test-dir build-t12 --output-on-failure
 ----
 
@@ -100,7 +99,8 @@ not imported, and CoreTX writes may overwrite them. If CoreTX offers to reset
 the models, confirm only after backing them up.
 
 To use the SD card *instead* of the EEPROM, configure with
-`cmake --preset t12 -DCORETX_T12_SD_STORAGE=ON` before building (default `OFF`).
+`cmake --preset t12 -DCORETX_T12_SD_STORAGE=ON` (default `OFF`), then run
+`cmake --build --preset t12`.
 The application uses only the selected backend; it does not copy data between
 them. Back up the SD card before the first hardware test. Insert a FAT16/FAT32-formatted
 SDHC/SDXC card (not exFAT) before turning on the radio. The application creates
@@ -143,7 +143,7 @@ build/coretx-t12-convert-storage CORETX-v28.BIN CORETX-v16.BIN
 
 === USB model transfer
 
-Configure with `cmake --preset t12 -DCORETX_USB=ON`, then build as above.
+Configure with `cmake --preset t12 -DCORETX_USB=ON`, then run `cmake --build --preset t12`.
 With the radio running and RF off, connect USB and select *Jumper T12 USB (model file)*
 in the browser's model transfer panel. Download models as files or restore a T12
 file to the active model after confirming on the radio. The i6X/i6S simulator

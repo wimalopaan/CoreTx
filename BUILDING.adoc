@@ -20,10 +20,8 @@ Use separate host and firmware build directories.
 
 [source,shell]
 ----
-cmake --preset i6x
-cmake --build --preset i6x
-cmake --preset i6s
-cmake --build --preset i6s
+cmake --workflow --preset i6x
+cmake --workflow --preset i6s
 ----
 
 Each board build produces both English and German menu images:
@@ -124,8 +122,7 @@ not T12 MAX or RadioMaster TX12:
 
 [source,shell]
 ----
-cmake --preset t12
-cmake --build --preset t12
+cmake --workflow --preset t12
 ----
 
 `build-t12/coretx-t12.{elf,bin,hex}` provides the normal menu and saves
@@ -135,7 +132,8 @@ models before using the EEPROM build; it does not import them. To use
 `cmake --preset t12 -DCORETX_T12_SD_STORAGE=ON` before building (default `OFF`).
 The firmware still needs a hardware test. It starts with RF off and supports
 only an external CRSF module. To exclude CRSF entirely, configure with
-`cmake --preset t12 -DCORETX_CRSF=OFF`.
+`cmake --preset t12 -DCORETX_CRSF=OFF`. After configuring either variant,
+run `cmake --build --preset t12`.
 
 The application starts at *`0x08008000`*, not `0x08000000`; the first 32 KiB
 remain reserved for the existing bootloader. The BIN is not an EdgeTX full-flash
@@ -506,28 +504,12 @@ transmitter firmware and storage formats do not change.
 
 === Building and running
 
-Build all three profiles in both languages with Emscripten 7.x, CMake >= 3.30 and Ninja, then serve them
-together over HTTP (not `file://`). These commands use Bash:
+Build all three profiles in both languages with Emscripten 7.x, CMake >= 3.30 and Ninja.
+The workflow assembles the site in `build-web-site/`. Serve it over HTTP (not `file://`):
 
 [source,shell]
 ----
-for profile in i6x i6s t12; do
-  for language in DE EN; do
-    directory="build-web-$profile"
-    if [ "$language" = EN ]; then directory="$directory-en"; fi
-    emcmake cmake -S . -B "$directory" -G Ninja \
-      -DCORETX_WEB=ON -DCORETX_BOARD="${profile^^}" \
-      -DTRANSLATION="$language" -DCMAKE_BUILD_TYPE=Release
-    cmake --build "$directory" --parallel 2
-  done
-done
-mkdir -p build-web-site
-cp platform/web/{index.html,simulator.js,simulator.css,logo.png} build-web-site/
-for profile in i6x i6s t12; do
-  for suffix in "" -en; do
-    cp "build-web-$profile$suffix/coretx-$profile$suffix".{js,wasm,json} build-web-site/
-  done
-done
+cmake --workflow --preset web-sim
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build-web-site
 ----
 

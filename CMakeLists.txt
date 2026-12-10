@@ -1,4 +1,11 @@
 cmake_minimum_required(VERSION 3.30)
+option(CORETX_WEB_SITE "Assemble the browser simulator for all boards and languages" OFF)
+if(CORETX_WEB_SITE)
+    project(CoreTXWebSite LANGUAGES NONE)
+    include(cmake/web_site.cmake)
+    return()
+endif()
+
 project(CoreTX LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 26)

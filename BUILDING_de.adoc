@@ -21,10 +21,8 @@ Für Host und Firmware getrennte Build-Verzeichnisse verwenden.
 
 [source,shell]
 ----
-cmake --preset i6x
-cmake --build --preset i6x
-cmake --preset i6s
-cmake --build --preset i6s
+cmake --workflow --preset i6x
+cmake --workflow --preset i6s
 ----
 
 Jeder Board-Build erzeugt die englische und deutsche Menüversion:
@@ -130,8 +128,7 @@ STM32F205* gebaut, nicht für T12 MAX oder RadioMaster TX12:
 
 [source,shell]
 ----
-cmake --preset t12
-cmake --build --preset t12
+cmake --workflow --preset t12
 ----
 
 `build-t12/coretx-t12.{elf,bin,hex}` bietet das normale Menü und speichert
@@ -141,7 +138,8 @@ importiert. Für `CORETX.BIN` auf der SD-Karte stattdessen vor dem Build mit
 `cmake --preset t12 -DCORETX_T12_SD_STORAGE=ON` konfigurieren (Standard `OFF`).
 Die Firmware wurde noch nicht am Sender geprüft. Sie startet mit HF aus und
 unterstützt nur ein externes CRSF-Modul. Für einen Build ganz ohne CRSF
-`cmake --preset t12 -DCORETX_CRSF=OFF` verwenden.
+`cmake --preset t12 -DCORETX_CRSF=OFF` verwenden. Beide Varianten nach
+dem Konfigurieren mit `cmake --build --preset t12` bauen.
 
 Die Anwendung beginnt bei *`0x08008000`*, nicht bei `0x08000000`; die ersten
 32 KiB bleiben für den vorhandenen Bootloader reserviert. Die BIN ist kein
@@ -541,32 +539,17 @@ Sender-Firmware und Speicherformat werden durch diese Browser-Funktion nicht gea
 
 === Bauen und starten
 
-Mit Emscripten 7.x, CMake >= 3.30 und Ninja alle drei Profile in beiden Sprachen bauen und gemeinsam
-ueber HTTP ausliefern; direktes Oeffnen per `file://` funktioniert nicht:
+Mit Emscripten 7.x, CMake >= 3.30 und Ninja alle drei Profile in beiden Sprachen bauen.
+Der Workflow legt die Website in `build-web-site/` ab. Sie muss ueber HTTP ausgeliefert
+werden; direktes Oeffnen per `file://` funktioniert nicht:
 
 [source,shell]
 ----
-for profile in i6x i6s t12; do
-  for language in DE EN; do
-    directory="build-web-$profile"
-    if [ "$language" = EN ]; then directory="$directory-en"; fi
-    emcmake cmake -S . -B "$directory" -G Ninja \
-      -DCORETX_WEB=ON -DCORETX_BOARD="${profile^^}" \
-      -DTRANSLATION="$language" -DCMAKE_BUILD_TYPE=Release
-    cmake --build "$directory" --parallel 2
-  done
-done
-mkdir -p build-web-site
-cp platform/web/{index.html,simulator.js,simulator.css,logo.png} build-web-site/
-for profile in i6x i6s t12; do
-  for suffix in "" -en; do
-    cp "build-web-$profile$suffix/coretx-$profile$suffix".{js,wasm,json} build-web-site/
-  done
-done
+cmake --workflow --preset web-sim
 python3 -m http.server 8080 --bind 127.0.0.1 --directory build-web-site
 ----
 
-Dann `http://127.0.0.1:8080` oeffnen. Die Kommandos verwenden Bash.
+Dann `http://127.0.0.1:8080` oeffnen.
 Falls das Emscripten-Paket seine Werkzeuge nicht in `PATH` eintraegt, zuerst dessen
 Umgebung aktivieren beziehungsweise beispielsweise `/usr/lib/emscripten` zu `PATH`
 hinzufuegen.
