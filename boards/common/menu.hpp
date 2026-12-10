@@ -403,11 +403,10 @@ class Menu {
                 const int direction = key == Key::up ? 1 : -1;
                 if (text) {
                     constexpr auto alphabet = menu_detail::label_characters;
-                    auto index = alphabet.find(multiswitch_label_[multiswitch_cursor_]);
-                    if (index == std::string_view::npos) {
-                        index = 0;
-                    }
-                    index = (index + (direction > 0 ? 1 : alphabet.size() - 1)) % alphabet.size();
+                    const auto found = alphabet.find(multiswitch_label_[multiswitch_cursor_]);
+                    const auto index = ((found == std::string_view::npos ? 0 : found) +
+                                        (direction > 0 ? 1 : alphabet.size() - 1)) %
+                                       alphabet.size();
                     multiswitch_label_[multiswitch_cursor_] = alphabet[index];
                 } else if ((screen_ == MenuScreen::multiswitch_button) && (selected_ == 4)) {
                     draft_value_ =
@@ -442,14 +441,15 @@ class Menu {
                                                                (draft_value_ != 0 ? bit : 0U));
                 } else {
                     auto &control = page.controls[multiswitch_button_];
-                    bool valid{};
-                    if (selected_ == 2) {
-                        valid = control.set_output(static_cast<std::uint8_t>(draft_value_));
-                    } else if (selected_ == 3) {
-                        valid = control.set_address(draft_value_);
-                    } else {
-                        valid = control.set_condition(menu_detail::select_condition(draft_value_));
-                    }
+                    const bool valid = [this, &control] {
+                        if (selected_ == 2) {
+                            return control.set_output(static_cast<std::uint8_t>(draft_value_));
+                        }
+                        if (selected_ == 3) {
+                            return control.set_address(draft_value_);
+                        }
+                        return control.set_condition(menu_detail::select_condition(draft_value_));
+                    }();
                     if (!valid) {
                         page = old;
                         notice_ = coretx::ui::tr::multiswitch_invalid;
@@ -597,11 +597,10 @@ class Menu {
             if (key == Key::ok) {
                 selected_ = (selected_ + 1) % (name_.size() - 1);
             } else if ((key == Key::up) || (key == Key::down)) {
-                auto index = alphabet.find(name_[selected_]);
-                if (index == std::string_view::npos) {
-                    index = 0;
-                }
-                index = (index + (key == Key::up ? 1 : alphabet.size() - 1)) % alphabet.size();
+                const auto found = alphabet.find(name_[selected_]);
+                const auto index = ((found == std::string_view::npos ? 0 : found) +
+                                    (key == Key::up ? 1 : alphabet.size() - 1)) %
+                                   alphabet.size();
                 name_[selected_] = alphabet[index];
             } else if (key == Key::ok_long) {
                 for (auto i{name_.size() - 1}; i > 0; --i) {

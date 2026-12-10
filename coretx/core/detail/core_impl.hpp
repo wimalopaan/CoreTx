@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace coretx {
 
@@ -443,14 +444,15 @@ constexpr std::int32_t mix_trim(const MixLine &line, const Controls &controls,
     if (!line.carry_trim) {
         return 0;
     }
-    std::int8_t origin{-1};
-    bool reverse{};
-    if ((line.source.kind == SourceKind::analog) && (line.source.index < trim_count)) {
-        origin = static_cast<std::int8_t>(line.source.index);
-    } else if (line.source.kind == SourceKind::input) {
-        origin = origins[line.source.index];
-        reverse = reversed[line.source.index];
-    }
+    const auto [origin, reverse] = [&line, &origins, &reversed]() -> std::pair<std::int8_t, bool> {
+        if ((line.source.kind == SourceKind::analog) && (line.source.index < trim_count)) {
+            return {static_cast<std::int8_t>(line.source.index), false};
+        }
+        if (line.source.kind == SourceKind::input) {
+            return {origins[line.source.index], reversed[line.source.index]};
+        }
+        return {-1, false};
+    }();
     if (origin < 0) {
         return 0;
     }

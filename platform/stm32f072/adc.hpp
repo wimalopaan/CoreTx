@@ -146,13 +146,12 @@ class AdcState {
             (void)fail(AdcError::sequence);
             return ScanEvent::failed;
         }
-        bool second_half{};
-        auto ready_flag = Dma::complete;
-        if constexpr (Coherent) {
-            second_half = remaining > scan_count_;
-            // A zero count is the circular reload boundary, not a stable half.
-            ready_flag = remaining == 0 ? 0U : second_half ? Dma::complete : Dma::half;
-        }
+        const bool second_half = Coherent && (remaining > scan_count_);
+        // In circular mode, a zero count is the reload boundary, not a stable half.
+        const auto ready_flag = !Coherent        ? Dma::complete
+                                : remaining == 0 ? 0U
+                                : second_half    ? Dma::complete
+                                                 : Dma::half;
         if ((dma_flags & ready_flag) == 0) {
             // A late service call is not a stalled ADC if DMA has completed a scan.
             if ((now - started_) >= scan_timeout_us) {
