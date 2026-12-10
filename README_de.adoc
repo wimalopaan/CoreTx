@@ -80,7 +80,7 @@ Niemals eine i6X-Firmware auf einen i6S übertragen oder umgekehrt.
 
 Das Preset `t12` baut die experimentelle Anwendung mit normalem Menü,
 Kalibrierung, Modellspeicher im EEPROM (wahlweise SD-Karte) und externem CRSF.
-Die Anwendung startet mit HF aus; das separate Diagnoseabbild kann nicht senden.
+Die Firmware startet mit HF aus.
 Siehe link:boards/t12/README.adoc[T12-Portierungsstand und besondere Flashgrenzen].
 
 == Sticks und Trimmungen

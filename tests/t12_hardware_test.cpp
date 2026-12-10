@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/t12/board.hpp"
-#include "boards/t12/diagnostic.hpp"
 #include "boards/t12/driver.hpp"
 
 #include <cstdio>
@@ -154,7 +153,9 @@ void inputs_and_lcd_do_not_enable_rf_or_access_storage() {
     coretx::ui::Framebuffer display{};
     display.pixel(0, 0);
     display.pixel(127, 63);
-    Board::lcd_frame(display);
+    for (std::size_t page = 0; page < 8; ++page) {
+        Board::lcd_page(display, page);
+    }
     CHECK(FakeIo::lcd_bytes.size() == 8 * 131);
     CHECK(FakeIo::lcd_bytes[0] == std::pair(false, std::uint8_t{0x10}));
     CHECK(FakeIo::lcd_bytes[1] == std::pair(false, std::uint8_t{0xB0}));
@@ -175,47 +176,6 @@ void inputs_and_lcd_do_not_enable_rf_or_access_storage() {
     }
 }
 
-void core_evaluation_inverts_axes_and_debounces_navigation() {
-    Diagnostic diagnostic{};
-    Snapshot snapshot{};
-    snapshot.adc = {0, 2048, 4095, 2048, 0, 4095, 3000};
-    CHECK(diagnostic.update(snapshot));
-    const auto &channels = diagnostic.evaluation().frame.channels;
-    CHECK(channels[0] == 1024);
-    CHECK(channels[1] == 0);
-    CHECK(channels[2] == -1024);
-    CHECK(channels[3] == 0);
-    CHECK(channels[4] == -1024);
-    CHECK(channels[5] == 1024);
-    snapshot.keys = 2;
-    CHECK(diagnostic.update(snapshot));
-    CHECK(diagnostic.page() == 0);
-    CHECK(diagnostic.update(snapshot));
-    CHECK(diagnostic.page() == 1);
-    for (unsigned i = 0; i < 10; ++i)
-        CHECK(diagnostic.update(snapshot));
-    CHECK(diagnostic.page() == 1);
-    snapshot.keys = 0;
-    CHECK(diagnostic.update(snapshot));
-    CHECK(diagnostic.update(snapshot));
-    snapshot.keys = 4;
-    CHECK(diagnostic.update(snapshot));
-    CHECK(diagnostic.update(snapshot));
-    CHECK(diagnostic.page() == 0);
-    snapshot.adc[0] = 4096;
-    CHECK(!diagnostic.update(snapshot));
-    snapshot.adc[0] = 2048;
-    snapshot.switch_contacts[2] = 3;
-    CHECK(!diagnostic.update(snapshot));
-    snapshot.switch_contacts[2] = 0;
-    CHECK(diagnostic.update(snapshot));
-    coretx::ui::Framebuffer display{};
-    diagnostic.render(display, snapshot);
-    bool lit{};
-    for (const auto byte : display.bytes())
-        lit = lit || byte != 0;
-    CHECK(lit);
-}
 void application_controls() {
     using namespace coretx;
     using coretx::firmware::Key;
@@ -304,7 +264,6 @@ int main() {
     safety_preloads_power_and_rf_before_output_mode();
     clock_and_adc_failures_are_reported();
     inputs_and_lcd_do_not_enable_rf_or_access_storage();
-    core_evaluation_inverts_axes_and_debounces_navigation();
     application_controls();
     crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry();
 }

@@ -21,12 +21,6 @@ template <typename Io, typename Pins> struct Lcd {
         }
     }
 
-    static void frame(const ui::Framebuffer& display) noexcept {
-        for (std::size_t page = 0; page < 8; ++page) {
-            Lcd::page(display, page);
-        }
-    }
-
     static void page(const ui::Framebuffer& display, const std::size_t index) noexcept {
         write(0x10, false);
         write(static_cast<std::uint8_t>(0xB0U | index), false);

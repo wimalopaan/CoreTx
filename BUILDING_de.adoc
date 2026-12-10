@@ -125,8 +125,8 @@ die Menüeinstellung ersetzt keine sichere Hardware-Abschaltung.
 
 == Jumper T12: experimenteller Portierungsstart
 
-Für die ursprüngliche *Jumper T12 mit STM32F205*, nicht T12 MAX oder RadioMaster
-TX12, gibt es zwei experimentelle Abbilder:
+So wird die experimentelle Firmware für die ursprüngliche *Jumper T12 mit
+STM32F205* gebaut, nicht für T12 MAX oder RadioMaster TX12:
 
 [source,shell]
 ----
@@ -134,15 +134,12 @@ cmake --preset t12
 cmake --build --preset t12
 ----
 
-`build-t12/coretx-t12-diagnostic.{elf,bin,hex}` prüft LCD, Tasten, Trimmungen,
-Schalter und analoge Eingänge und zeigt sechs unkalibrierte CoreTX-Kanäle an.
 `build-t12/coretx-t12.{elf,bin,hex}` bietet das normale Menü und speichert
 Kalibrierung, Einstellungen und Modelle im eingebauten I²C-EEPROM. Vor der
 Nutzung des EEPROM-Builds vorhandene OpenTX-Modelle sichern; sie werden nicht
 importiert. Für `CORETX.BIN` auf der SD-Karte stattdessen vor dem Build mit
 `cmake --preset t12 -DCORETX_T12_SD_STORAGE=ON` konfigurieren (Standard `OFF`).
-Die Diagnose wurde am Sender bestätigt; die Anwendung wurde noch nicht am Sender geprüft.
-Die Diagnose kann nicht senden. Die Anwendung startet mit HF aus und
+Die Firmware wurde noch nicht am Sender geprüft. Sie startet mit HF aus und
 unterstützt nur ein externes CRSF-Modul. Für einen Build ganz ohne CRSF
 `cmake --preset t12 -DCORETX_CRSF=OFF` verwenden.
 

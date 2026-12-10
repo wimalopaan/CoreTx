@@ -2,10 +2,8 @@
 
 This port targets the *original Jumper T12 / STM32F205xE*, not the T12 MAX,
 RadioMaster TX12, or another similarly named transmitter.
-The hardware diagnostic has been exercised on an original T12: LCD, controls
-and power-off worked. The separate application image adds the normal CoreTX menu,
-calibration, model storage and experimental external CRSF. The application
-starts with RF off and has not yet run on hardware.
+The firmware includes the normal CoreTX menu, calibration, model storage and
+experimental external CRSF. It starts with RF off and has not yet run on hardware.
 
 == Source of the hardware assignments
 
@@ -26,7 +24,7 @@ no EdgeTX HAL or runtime is linked.
 As with the i6X, the board directory owns pin assignments, input mapping and
 board wiring. The STM32F2 drivers and runtime hooks live in `platform/stm32f2/`.
 The normal firmware uses the same `boards/common/main.cpp` and sender application
-as the i6X/i6S. Only the RF-free T12 diagnostic has a separate entry point.
+as the i6X/i6S.
 CRSF framing and channel scheduling, EEPROM record handling, and the
 power-button state machine are also shared through `boards/common/`.
 
@@ -66,11 +64,9 @@ cmake --build --preset t12
 ctest --test-dir build-t12 --output-on-failure
 ----
 
-`build-t12/coretx-t12.{elf,bin,hex}` is the application with external CRSF.
-`build-t12/coretx-t12-diagnostic.{elf,bin,hex}` is the independent diagnostic,
-which does not access storage. Both have a map and resource report.
-Both images start at *`0x08008000`* and reserve the first
-32 KiB for the existing bootloader and reserves 8 KiB SRAM for the stack.
+`build-t12/coretx-t12.{elf,bin,hex}` is the application with external CRSF,
+with a map and resource report alongside it. The image starts at *`0x08008000`*
+and reserves the first 32 KiB for the existing bootloader and 8 KiB SRAM for the stack.
 The BIN is *application-only*, not an EdgeTX full-flash/update file.
 Do not flash it at `0x08000000`, prepend a dummy bootloader, mass-erase the MCU,
 or use an i6X/i6S flashing procedure. Loading through the EdgeTX SD-card/USB
@@ -82,7 +78,7 @@ disconnect model power and arrange SWD recovery. Use an address-aware SWD
 programmer with the ELF/HEX application region only, preserving the bootloader
 sectors. Verify the actual erase/write range before programming.
 
-Both images run on the internal 16 MHz HSI, not the final 120 MHz system clock.
+The firmware runs on the internal 16 MHz HSI, not the final 120 MHz system clock.
 Both module power enables start low. Inherited DMA, timers and serial peripherals
 are reset; audio is muted and haptic disabled. USB and model conversion are not enabled.
 
@@ -125,18 +121,6 @@ Channel output, telemetry and parameter access still require a bench check on
 the original T12. Check the channel failsafe and link continuity during model
 saves (especially with SD storage) before using a powered model. For a build
 that cannot transmit, configure T12 with `-DCORETX_CRSF=OFF`.
-
-=== Diagnostic
-
-Four pages display raw ADC values, key/trim/contact bitmasks, six uncalibrated
-CoreTX passthrough channels and an LCD grid. Arrow keys / ENTER change pages;
-EXIT returns to ADC. Key order and trim order in the table are the bit order.
-The initial power-on press is ignored; after releasing it, hold the power button
-for two seconds to shut down. ADC or invalid switch/evaluator errors stop the
-diagnostic with an LCD error; remove the battery if shutdown is unavailable.
-Faults also blink the backlight: one pulse for clock startup (before LCD
-initialization), two for an LCD-reported diagnostic error, three for a CPU fault.
-RF remains disabled.
 
 == Remaining port work
 

@@ -9,13 +9,14 @@ endif()
 
 include(cmake/cmsis.cmake)
 
-function(coretx_t12_image target)
+set(target coretx-t12)
 set(rf_label "RF OFF")
-if(target STREQUAL "coretx-t12" AND CORETX_CRSF)
+if(CORETX_CRSF)
     set(rf_label "external CRSF")
 endif()
 add_executable(${target}
-    ${ARGN}
+    boards/common/main.cpp
+    platform/stm32f2/sender_runtime.cpp
     "${PROJECT_SOURCE_DIR}/platform/stm32f2/startup.S")
 set_target_properties(${target} PROPERTIES
     SUFFIX ".elf"
@@ -44,10 +45,6 @@ add_custom_command(TARGET ${target} POST_BUILD
         "--output=${PROJECT_BINARY_DIR}/${target}-resource-report.txt"
         "--target=Jumper T12 / STM32F205xE / ${target} (${rf_label}; bootloader reserved)"
     VERBATIM)
-endfunction()
-
-coretx_t12_image(coretx-t12-diagnostic boards/t12/diagnostic_main.cpp)
-coretx_t12_image(coretx-t12 boards/common/main.cpp platform/stm32f2/sender_runtime.cpp)
 target_compile_definitions(coretx-t12 PRIVATE CORETX_T12=1)
 target_link_libraries(coretx-t12 PRIVATE coretx_stm32f072_cmsis)
 if(CORETX_T12_SD_STORAGE)
@@ -57,15 +54,10 @@ if(CORETX_T12_SD_STORAGE)
     target_compile_definitions(coretx-t12 PRIVATE CORETX_T12_SD_STORAGE=1)
     target_link_libraries(coretx-t12 PRIVATE coretx_t12_fatfs)
 endif()
-foreach(target IN ITEMS coretx-t12-diagnostic coretx-t12)
-    target_link_libraries(${target} PRIVATE -Wl,--start-group c gcc -Wl,--end-group)
-endforeach()
+target_link_libraries(coretx-t12 PRIVATE -Wl,--start-group c gcc -Wl,--end-group)
 
 include(CTest)
 if(BUILD_TESTING)
-    add_test(NAME coretx_t12_image
-        COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/t12_image_test.py"
-            "${CMAKE_CXX_COMPILER}" "${PROJECT_BINARY_DIR}/coretx-t12-diagnostic.bin" 0)
     add_test(NAME coretx_t12_application_image
         COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/t12_image_test.py"
             "${CMAKE_CXX_COMPILER}" "${PROJECT_BINARY_DIR}/coretx-t12.bin" "$<BOOL:${CORETX_CRSF}>")

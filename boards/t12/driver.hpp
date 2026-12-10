@@ -74,10 +74,6 @@ template <typename Io> struct Driver {
         stm32f2::drive<Io>(backlight, false);
     }
 
-    static void lcd_frame(const ui::Framebuffer &display) noexcept {
-        Lcd::frame(display);
-    }
-
     static void lcd_page(const ui::Framebuffer& display, const std::size_t page) noexcept {
         Lcd::page(display, page);
     }

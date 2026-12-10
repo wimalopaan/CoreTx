@@ -76,7 +76,7 @@ Never flash an i6X image on an i6S or vice versa.
 
 The `t12` preset builds an experimental application with the normal menu,
 calibration, EEPROM model storage (optionally SD card) and external CRSF.
-The application starts with RF off; the separate hardware diagnostic cannot transmit.
+The firmware starts with RF off.
 See link:boards/t12/README.adoc[T12 status and application-only flashing precautions].
 
 == Browser simulator with USB hardware

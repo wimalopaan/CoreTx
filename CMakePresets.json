@@ -55,7 +55,7 @@
       "toolchainFile": "${sourceDir}/cmake/arm-none-eabi-gcc-m3.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "MinSizeRel",
-        "CORETX_T12_DIAGNOSTIC": "ON",
+        "CORETX_T12": "ON",
         "CORETX_MODUL_TANKMIX": "ON",
         "CORETX_A7105": "OFF",
         "CORETX_CRSF": "ON",
