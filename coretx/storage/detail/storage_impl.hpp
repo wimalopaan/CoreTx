@@ -448,6 +448,11 @@ template <typename Archive, typename Snapshot>
 constexpr bool transfer_multiswitch(Archive &archive, Snapshot &model,
                                     const bool packed_labels = false,
                                     const bool layouts = false) noexcept {
+    static_assert(multiswitch_function_count == 8 && multiswitch_label_length == 6,
+                  "The stored MultiSwitch layout requires eight six-character labels");
+    constexpr std::size_t characters_per_group = 8;
+    constexpr auto label_group_count =
+        multiswitch_function_count * multiswitch_label_length / characters_per_group;
     for (auto &page : model.multiswitch) {
         auto address = static_cast<std::uint16_t>(page.address);
         // Format 12: 9-bit address (256 = disabled), then two layout bits.
@@ -460,11 +465,12 @@ constexpr bool transfer_multiswitch(Archive &archive, Snapshot &model,
         archive.field(address);
         archive.field(page.momentary);
         if (packed_labels) {
-            for (std::size_t group{0}; group < 6; ++group) {
+            for (std::size_t group{0}; group < label_group_count; ++group) {
                 PackedFields fields{archive, 7};
-                for (std::size_t i{0}; i < 8; ++i) {
-                    const auto index = group * 8 + i;
-                    fields.field(7, page.labels[index / 6][index % 6]);
+                for (std::size_t i{0}; i < characters_per_group; ++i) {
+                    const auto index = group * characters_per_group + i;
+                    auto &label = page.labels[index / multiswitch_label_length];
+                    fields.field(7, label[index % multiswitch_label_length]);
                 }
                 if (!fields.finish()) {
                     return false;

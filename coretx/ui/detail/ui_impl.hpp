@@ -1581,7 +1581,7 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
                 detail::indexed_label(display, 98, y, input ? "I" : "CH", shown, ink);
             } else if (extra == 1) {
                 if (condition.enabled()) {
-                    std::array<char, 6> buffer{};
+                    detail::ConditionLabelBuffer buffer{};
                     display.text(98, y, detail::condition_label(condition, buffer, switch_names_),
                                  ink);
                 } else {

@@ -125,7 +125,7 @@ constexpr void condition(coretx::ui::Framebuffer &display, const int x, const in
     if (!condition.enabled()) {
         return;
     }
-    std::array<char, 6> buffer{};
+    coretx::ui::detail::ConditionLabelBuffer buffer{};
     const auto label = switch_condition_label(condition, buffer);
     const int left = std::min(x, coretx::ui::Framebuffer::width -
                                      static_cast<int>(label.size()) * display.character_width());
@@ -1217,7 +1217,7 @@ class Menu {
                 } else {
                     display.number(13 + digits * 6, y, address, ink);
                 }
-                std::array<char, 6> buffer{};
+                MultiSwitchLabel buffer{};
                 const auto label = multiswitch_label(page.labels[i - 1], buffer, i - 1);
                 display.text(38, y, label, ink);
                 display.compact();
@@ -1226,9 +1226,9 @@ class Menu {
                 display.text(120, y, (page.momentary & (1U << (i - 1))) != 0 ? "T" : "S", ink);
             } else if (i == 0) {
                 display.text(1, y, tr::multiswitch_text, ink);
-                std::array<char, 6> label = editing_ && (selected_ == 0)
-                                                ? multiswitch_label_
-                                                : page.labels[multiswitch_button_];
+                MultiSwitchLabel label = editing_ && (selected_ == 0)
+                                             ? multiswitch_label_
+                                             : page.labels[multiswitch_button_];
                 for (auto &character : label) {
                     if (character == 0) {
                         character = ' ';
@@ -1671,7 +1671,7 @@ class Menu {
     models::Name name_{};
     LogicalSwitch logical_draft_{};
     LogicalSwitch logical_saved_field_{};
-    std::array<char, 6> multiswitch_label_{};
+    MultiSwitchLabel multiswitch_label_{};
     MultiSwitchControl multiswitch_control_{};
     std::uint8_t multiswitch_slot_{}, multiswitch_button_{}, multiswitch_cursor_{};
     const char *notice_{};

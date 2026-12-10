@@ -286,6 +286,9 @@ struct Output {
 };
 
 inline constexpr std::size_t multiswitch_function_count = 8;
+inline constexpr std::size_t multiswitch_label_length = 6;
+using MultiSwitchLabel = std::array<char, multiswitch_label_length>;
+
 namespace multiswitch_control {
 inline constexpr unsigned byte_bits = std::numeric_limits<std::uint8_t>::digits;
 inline constexpr unsigned source_bits = 5;
@@ -388,7 +391,7 @@ struct MultiSwitchPage {
     std::int16_t address{-1};
     std::uint8_t momentary{};
     MultiSwitchLayout layout{MultiSwitchLayout::rows2_columns4};
-    std::array<std::array<char, 6>, multiswitch_function_count> labels{};
+    std::array<MultiSwitchLabel, multiswitch_function_count> labels{};
     std::array<MultiSwitchControl, multiswitch_function_count> controls{};
     constexpr MultiSwitchPage() noexcept {
         for (std::size_t i{0}; i < controls.size(); ++i) {

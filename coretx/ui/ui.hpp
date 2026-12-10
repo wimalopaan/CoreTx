@@ -112,8 +112,11 @@ struct SwitchChoices {
     }
 }
 
+inline constexpr std::size_t condition_switch_name_max_chars = 3;
+using ConditionLabelBuffer = std::array<char, 1 + condition_switch_name_max_chars + 1>;
+
 [[nodiscard]] constexpr std::string_view condition_label(const Condition &condition,
-                                                         std::array<char, 6> &buffer,
+                                                         ConditionLabelBuffer &buffer,
                                                          const SwitchNames &names) noexcept {
     if (!condition.enabled()) {
         return {};
@@ -132,7 +135,8 @@ struct SwitchChoices {
         buffer[size++] = static_cast<char>('1' + index % multiswitch_function_count);
     } else if ((condition.index() < switch_count) && !names[condition.index()].empty() &&
                valid_switch_position(condition.position())) {
-        for (const auto character : names[condition.index()].substr(0, 3)) {
+        for (const auto character :
+             names[condition.index()].substr(0, condition_switch_name_max_chars)) {
             buffer[size++] = character;
         }
         buffer[size++] = condition.position() == SwitchPosition::up     ? '^'
@@ -147,7 +151,7 @@ struct SwitchChoices {
 }
 
 [[nodiscard]] constexpr std::string_view condition_label(const Condition &condition,
-                                                         std::array<char, 6> &buffer,
+                                                         ConditionLabelBuffer &buffer,
                                                          const SwitchNames *const names) noexcept {
     constexpr SwitchNames unnamed{};
     return condition_label(condition, buffer, names ? *names : unnamed);

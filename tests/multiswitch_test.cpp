@@ -457,9 +457,9 @@ constexpr bool tile_rendering() {
     if (!display.pixel_at(101, 44) || display.pixel_at(34, 15)) {
         return false;
     }
-    std::array<char, 6> buffer{};
-    const std::array<char, 6> empty{};
-    const std::array<char, 6> padded{' ', 'H', 0, 'I', ' ', ' '};
+    coretx::MultiSwitchLabel buffer{};
+    const coretx::MultiSwitchLabel empty{};
+    const coretx::MultiSwitchLabel padded{' ', 'H', 0, 'I', ' ', ' '};
     return (fw::multiswitch_label(empty, buffer, 7) == "8") &&
            (fw::multiswitch_label(padded, buffer, 0) == "H I");
 }

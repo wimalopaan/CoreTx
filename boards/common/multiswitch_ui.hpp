@@ -45,8 +45,8 @@ multiswitch_at(const int x, const int y,
     return std::nullopt;
 }
 
-[[nodiscard]] constexpr std::string_view multiswitch_label(const std::array<char, 6> &label,
-                                                           std::array<char, 6> &buffer,
+[[nodiscard]] constexpr std::string_view multiswitch_label(const MultiSwitchLabel &label,
+                                                           MultiSwitchLabel &buffer,
                                                            const std::size_t index) noexcept {
     for (std::size_t i{0}; i < label.size(); ++i) {
         buffer[i] = label[i] == 0 ? ' ' : label[i];
@@ -64,7 +64,8 @@ multiswitch_at(const int x, const int y,
 }
 
 [[nodiscard]] constexpr std::string_view
-switch_condition_label(const Condition &condition, std::array<char, 6> &buffer) noexcept {
+switch_condition_label(const Condition &condition,
+                       coretx::ui::detail::ConditionLabelBuffer &buffer) noexcept {
     return coretx::ui::detail::condition_label(condition, buffer, switch_names);
 }
 
@@ -93,14 +94,15 @@ constexpr void render_multiswitch(const MultiSwitchPage &page, const std::size_t
             display.rectangle(left + 2, top + 2, width - 4, height - 4, !on);
             display.rectangle(left + 3, top + 3, width - 6, height - 6, on);
         }
-        std::array<char, 6> buffer{};
-        const auto label = multiswitch_label(page.labels[i], buffer, i);
+        MultiSwitchLabel label_buffer{};
+        const auto label = multiswitch_label(page.labels[i], label_buffer, i);
         const auto condition = page.controls[i].condition();
         const int offset = (height - 17) / 2;
         display.text(left + (width - static_cast<int>(label.size()) * 4) / 2,
                      top + offset + (condition.enabled() ? 3 : 4), label, !on);
         if (condition.enabled()) {
-            const auto source = switch_condition_label(condition, buffer);
+            coretx::ui::detail::ConditionLabelBuffer condition_buffer{};
+            const auto source = switch_condition_label(condition, condition_buffer);
             display.text(left + (width - static_cast<int>(source.size()) * 4) / 2, top + offset + 9,
                          source, !on);
         } else if (selected == i) {

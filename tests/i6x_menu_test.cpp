@@ -913,7 +913,7 @@ bool multiswitch_menu_persistence() {
     press(Key::up);
     press(Key::ok_long);
     if (!settle(store) ||
-        (store.data().model.multiswitch[3].labels[0] != std::array<char, 6>{'A', 'A'})) {
+        (store.data().model.multiswitch[3].labels[0] != coretx::MultiSwitchLabel{'A', 'A'})) {
         return false;
     }
     press(Key::down);

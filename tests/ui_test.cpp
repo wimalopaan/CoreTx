@@ -174,14 +174,18 @@ constexpr bool combined_condition_steps() {
     const auto l1 = step(sb_6, 1);
     const auto not_sa_up = step(0, -1);
     const auto label = [](const int choice) {
-        std::array<char, 6> buffer{};
+        d::ConditionLabelBuffer buffer{};
         constexpr coretx::ui::SwitchNames names{"SA", "SB"};
         return std::string(d::condition_label(d::select_condition(choice), buffer, names));
     };
+    constexpr coretx::ui::SwitchNames long_names{"SW1 long"};
+    d::ConditionLabelBuffer long_buffer{};
+    const auto long_label =
+        d::condition_label(d::select_condition(not_sa_up), long_buffer, long_names);
     return (step(sa_up, -1) == 0) && (step(l1, 1) == l1) && (not_sa_up == -sa_up) &&
            (step(-l1, -1) == -l1) && (label(sa_up) == "SA^") && (label(sa_down) == "SAv") &&
            (label(sb_1) == "SB1") && (label(sb_6) == "SB6") && (label(l1) == "L1") &&
-           (label(not_sa_up) == "!SA^") && (label(-l1) == "!L1") &&
+           (label(not_sa_up) == "!SA^") && (long_label == "!SW1^") && (label(-l1) == "!L1") &&
            (d::condition_choice({true, coretx::switch_count, coretx::SwitchPosition::up, false}) ==
             -l1) &&
            (label(d::condition_choice(

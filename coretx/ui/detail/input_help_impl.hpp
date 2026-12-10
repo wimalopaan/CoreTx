@@ -61,7 +61,7 @@ inline void condition_options(ValueInput &field, const SwitchChoices &choices,
         } else {
             const auto condition = select_condition(value);
             if (condition_available(condition, choices)) {
-                std::array<char, 6> label{};
+                ConditionLabelBuffer label{};
                 field.options.push_back(
                     {value, std::string{condition_label(condition, label, names)}});
             }
