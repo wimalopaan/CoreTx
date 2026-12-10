@@ -208,7 +208,7 @@ class AdcState {
     }
 
   private:
-    static constexpr std::uint32_t channel_mask(const std::size_t count = Inputs.size()) noexcept {
+    static constexpr std::uint32_t channel_mask(const std::size_t count) noexcept {
         std::uint32_t mask{};
         for (std::size_t i{0}; i < count; ++i) {
             mask |= Inputs[i].channel;
@@ -216,20 +216,43 @@ class AdcState {
         return mask;
     }
 
-    static constexpr bool inputs_valid() noexcept {
+    static constexpr std::size_t first_invalid_input() noexcept {
         std::uint32_t previous{};
-        for (const auto &input : Inputs) {
-            const auto &pin = input.pin;
-            const auto expected = Registers::channel(pin);
+        for (std::size_t i{0}; i < Inputs.size(); ++i) {
+            const auto &input = Inputs[i];
+            const auto expected = Registers::channel(input.pin);
             if ((input.channel != expected) || (input.channel <= previous)) {
-                return false;
+                return i;
             }
             previous = input.channel;
         }
-        return !Inputs.empty() &&
-               (static_cast<std::size_t>(std::popcount(channel_mask())) == Inputs.size());
+        return Inputs.size();
     }
-    static_assert(inputs_valid(), "ADC inputs must be valid, unique and in ascending scan order");
+
+    static constexpr auto invalid_input = first_invalid_input();
+    static_assert(!Inputs.empty(), "ADC input table must not be empty");
+    static_assert(invalid_input == Inputs.size(), [] {
+        constexpr std::string_view prefix = "Invalid ADC pin, channel or scan order at input index ";
+        constexpr auto width = [] {
+            std::size_t digits{1};
+            for (auto rest{invalid_input}; rest >= 10; rest /= 10) {
+                ++digits;
+            }
+            return digits;
+        }();
+        std::array<char, prefix.size() + width> message{};
+        std::copy(prefix.begin(), prefix.end(), message.begin());
+        auto index = invalid_input;
+        for (auto i{message.size()}; i > prefix.size(); --i) {
+            message[i - 1] = static_cast<char>('0' + index % 10);
+            index /= 10;
+        }
+        return message;
+    }());
+    static_assert(invalid_input != Inputs.size() ||
+                      (static_cast<std::size_t>(std::popcount(channel_mask(Inputs.size()))) ==
+                       Inputs.size()),
+                  "ADC inputs must have distinct one-bit channel masks");
 
     static constexpr std::uint32_t gpio_clocks() noexcept {
         std::uint32_t clocks{};
