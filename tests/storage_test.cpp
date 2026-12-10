@@ -44,8 +44,9 @@ constexpr store::State fixture() {
         auto &page = state.model.multiswitch[i];
         page.address = static_cast<std::int16_t>(i == 3 ? 255 : i);
         page.momentary = static_cast<std::uint8_t>(1U << i);
-        for (auto &label : page.labels)
+        for (auto &label : page.labels) {
             label = {'L', 'I', 'G', 'H', 'T', 'S'};
+        }
     }
     auto &control = state.model.multiswitch[3].controls[7];
     control.set_address(127);
@@ -67,22 +68,25 @@ constexpr bool packed_field_boundaries() {
     const std::uint8_t tail = 0x55;
     packed.field(32, value);
     packed.field(7, tail);
-    if (!packed.finish() || bytes != std::array<std::uint8_t, 5>{255, 255, 255, 255, tail})
+    if (!packed.finish() || bytes != std::array<std::uint8_t, 5>{255, 255, 255, 255, tail}) {
         return false;
+    }
     store::detail::Reader in{bytes};
     store::detail::PackedFields unpacked{in, bytes.size()};
     std::uint32_t restored{};
     std::uint8_t restored_tail{};
     unpacked.field(32, restored);
     unpacked.field(7, restored_tail);
-    if (!unpacked.finish() || restored != value || restored_tail != tail)
+    if (!unpacked.finish() || restored != value || restored_tail != tail) {
         return false;
+    }
     for (const std::int64_t invalid : {std::int64_t{-1}, std::int64_t{1} << 32}) {
         store::detail::Writer rejected_out{bytes};
         store::detail::PackedFields rejected{rejected_out, 4};
         rejected.field(32, invalid);
-        if (rejected.finish())
+        if (rejected.finish()) {
             return false;
+        }
     }
     return true;
 }
@@ -90,8 +94,9 @@ static_assert(packed_field_boundaries());
 
 constexpr bool roundtrip() {
     auto original = fixture();
-    for (std::size_t i = 0; i < original.model.multiswitch.size(); ++i)
+    for (std::size_t i = 0; i < original.model.multiswitch.size(); ++i) {
         original.model.multiswitch[i].layout = static_cast<coretx::MultiSwitchLayout>(i % 3);
+    }
     original.model.multiswitch[2].address = -1;
     store::Record record{};
     if (!store::encode(original, 0x12345678, record) || (record[0] != 'R') || (record[1] != 'C') ||
@@ -166,8 +171,9 @@ constexpr bool malformed_fields(const std::size_t first = 0, const std::size_t l
 constexpr bool malformed_dense_fields() {
     const auto original = fixture();
     store::Record good{};
-    if (!store::encode(original, 7, good))
+    if (!store::encode(original, 7, good)) {
         return false;
+    }
     struct Mutation {
         std::size_t offset;
         std::size_t bytes;
@@ -191,19 +197,22 @@ constexpr bool malformed_dense_fields() {
     for (const auto &mutation : mutations) {
         auto damaged = good;
         std::uint64_t word{};
-        for (std::size_t i = 0; i < mutation.bytes; ++i)
+        for (std::size_t i = 0; i < mutation.bytes; ++i) {
             word |= std::uint64_t{damaged[mutation.offset + i]} << (i * 8);
+        }
         const auto mask = ((std::uint64_t{1} << mutation.width) - 1) << mutation.shift;
         word = (word & ~mask) | (mutation.value << mutation.shift);
-        for (std::size_t i = 0; i < mutation.bytes; ++i)
+        for (std::size_t i = 0; i < mutation.bytes; ++i) {
             damaged[mutation.offset + i] = static_cast<std::uint8_t>(word >> (i * 8));
+        }
         reseal(damaged);
         auto destination = original;
         const auto result = store::decode(damaged, destination);
         store::Record unchanged{};
         if (result || (result.status.code != mutation.error) ||
-            !store::encode(destination, 7, unchanged) || (unchanged != good))
+            !store::encode(destination, 7, unchanged) || (unchanged != good)) {
             return false;
+        }
     }
     return true;
 }
@@ -311,7 +320,7 @@ constexpr bool same(const coretx::Condition &a, const coretx::Condition &b) {
 
 constexpr bool multiswitch_switch_storage() {
     namespace detail = store::detail;
-    for (std::uint8_t index = 0; index < coretx::condition_count; ++index)
+    for (std::uint8_t index = 0; index < coretx::condition_count; ++index) {
         for (int position = -1; position <= static_cast<int>(coretx::SwitchPosition::pos6);
              ++position) {
             const coretx::Condition condition{true, index,
@@ -319,16 +328,19 @@ constexpr bool multiswitch_switch_storage() {
             const auto code = detail::condition_code(condition);
             coretx::Condition decoded{};
             if (!coretx::detail::valid_condition(condition)) {
-                if (code < (1U << detail::packed_model::condition_code_bits))
+                if (code < (1U << detail::packed_model::condition_code_bits)) {
                     return false;
+                }
                 continue;
             }
             decoded.set_enabled(true);
             decoded.set_inverted(true);
             detail::decode_condition(code, decoded);
-            if (!same(decoded, condition))
+            if (!same(decoded, condition)) {
                 return false;
+            }
         }
+    }
     auto state = fixture();
     constexpr auto m48 = static_cast<std::uint8_t>(coretx::condition_count - 1);
     state.model.inputs[0].source = {coretx::SourceKind::switch_position, m48, true};
@@ -343,8 +355,9 @@ constexpr bool multiswitch_switch_storage() {
         (restored.model.inputs[0].source.index != m48) ||
         !restored.model.inputs[0].source.inverted ||
         !same(restored.model.inputs[0].condition, state.model.inputs[0].condition) ||
-        !same(restored.model.mixes[0].condition, state.model.mixes[0].condition))
+        !same(restored.model.mixes[0].condition, state.model.mixes[0].condition)) {
         return false;
+    }
     // Formats before 11 cannot represent M switches.
     std::array<std::uint8_t, store::slot_size> buffer{};
     detail::Writer old{buffer};
@@ -357,8 +370,9 @@ static_assert(multiswitch_switch_storage());
 constexpr bool obsolete_formats_are_rejected() {
     const auto original = fixture();
     store::Record current{};
-    if (!store::encode(original, 7, current))
+    if (!store::encode(original, 7, current)) {
         return false;
+    }
     for (std::uint8_t version = 1; version < store::oldest_format_version; ++version) {
         auto obsolete = current;
         obsolete[4] = version;
@@ -370,8 +384,9 @@ constexpr bool obsolete_formats_are_rejected() {
         if (result || (result.status.code != store::Error::obsolete) ||
             !store::encode(destination, 7, unchanged) || (unchanged != current) || !selected ||
             (selected.slot != 1) ||
-            (store::select(obsolete, obsolete).status.code != store::Error::no_valid_slot))
+            (store::select(obsolete, obsolete).status.code != store::Error::no_valid_slot)) {
             return false;
+        }
     }
     return true;
 }
@@ -385,15 +400,17 @@ constexpr bool sound_options() {
         state.model.multiswitch_beep = enabled;
         if (!store::encode(state, 7, record) || !store::decode(record, restored) ||
             (restored.model.multiswitch_beep != enabled) || !store::encode(restored, 7, upgraded) ||
-            (upgraded != record))
+            (upgraded != record)) {
             return false;
+        }
         // Recreate the prior payload, which has no curve extension.
         const store::detail::StateView<const coretx::Model, const coretx::ControlSetup> old{
             state.model, state.setup};
         record.fill(0xFF);
         store::detail::Writer payload{std::span{record}.subspan(store::header_size)};
-        if (!store::detail::transfer(payload, old, true, false, false, false, false, false, 6))
+        if (!store::detail::transfer(payload, old, true, false, false, false, false, false, 6)) {
             return false;
+        }
         store::detail::Writer header{std::span{record}.first(store::header_size)};
         header.word(store::detail::magic);
         header.field(std::uint16_t{6});
@@ -404,10 +421,12 @@ constexpr bool sound_options() {
         const auto result = store::decode(record, restored);
         if (enabled) {
             if (!result || !restored.model.multiswitch_beep ||
-                !store::encode(restored, 7, record) || (record != upgraded))
+                !store::encode(restored, 7, record) || (record != upgraded)) {
                 return false;
-        } else if (result || (result.status.code != store::Error::field))
+            }
+        } else if (result || (result.status.code != store::Error::field)) {
             return false;
+        }
     }
     return true;
 }
@@ -415,32 +434,41 @@ static_assert(sound_options());
 
 constexpr bool curve_storage() {
     auto state = fixture();
-    for (std::size_t i = 0; i < state.model.curves.size(); ++i)
+    for (std::size_t i = 0; i < state.model.curves.size(); ++i) {
         state.model.curves[i] = {{-75, -25, 60}, {80, -60, 30, -90, 50}};
-    for (std::size_t i = 0; i < state.model.inputs.size(); ++i)
+    }
+    for (std::size_t i = 0; i < state.model.inputs.size(); ++i) {
         state.model.inputs[i].curve = static_cast<std::uint8_t>(i % 5);
-    for (std::size_t i = 0; i < state.model.mixes.size(); ++i)
+    }
+    for (std::size_t i = 0; i < state.model.mixes.size(); ++i) {
         state.model.mixes[i].curve = static_cast<std::uint8_t>(i % 5);
+    }
     store::Record record{}, again{};
     store::State restored{};
     if (!store::encode(state, 42, record) || !store::decode(record, restored) ||
         (restored.model.curves != state.model.curves) || !store::encode(restored, 42, again) ||
-        (record != again))
+        (record != again)) {
         return false;
-    for (std::size_t i = 0; i < state.model.inputs.size(); ++i)
-        if (restored.model.inputs[i].curve != state.model.inputs[i].curve)
+    }
+    for (std::size_t i = 0; i < state.model.inputs.size(); ++i) {
+        if (restored.model.inputs[i].curve != state.model.inputs[i].curve) {
             return false;
-    for (std::size_t i = 0; i < state.model.mixes.size(); ++i)
-        if (restored.model.mixes[i].curve != state.model.mixes[i].curve)
+        }
+    }
+    for (std::size_t i = 0; i < state.model.mixes.size(); ++i) {
+        if (restored.model.mixes[i].curve != state.model.mixes[i].curve) {
             return false;
+        }
+    }
     // Corrupt the first inner x ordering and both kinds of serialized selection.
     for (const auto offset : {store::header_size + 772 + 1, store::header_size + 772 + 32,
                               store::header_size + 772 + 32 + coretx::max_input_lines}) {
         auto damaged = record;
         damaged[offset] = 127;
         reseal(damaged);
-        if (store::decode(damaged, restored).status.code != store::Error::model)
+        if (store::decode(damaged, restored).status.code != store::Error::model) {
             return false;
+        }
     }
     const auto original = fixture();
     for (std::uint16_t version = store::oldest_format_version; version < store::format_version;
@@ -450,8 +478,9 @@ constexpr bool curve_storage() {
         const store::detail::StateView<const coretx::Model, const coretx::ControlSetup> old{
             original.model, original.setup};
         if (!store::detail::transfer(payload, old, version >= 7, version >= 8, version >= 9,
-                                     version >= 10, version >= 11, version >= 12, version))
+                                     version >= 10, version >= 11, version >= 12, version)) {
             return false;
+        }
         store::detail::Writer header{std::span{record}.first(store::header_size)};
         header.word(store::detail::magic);
         header.field(version);
@@ -461,18 +490,24 @@ constexpr bool curve_storage() {
         reseal(record);
         restored = state;
         if (!store::decode_parts(record, restored.model, restored.setup) ||
-            (restored.model.curves != coretx::Model{}.curves))
+            (restored.model.curves != coretx::Model{}.curves)) {
             return false;
-        for (const auto &line : restored.model.inputs)
-            if (line.curve != 0)
+        }
+        for (const auto &line : restored.model.inputs) {
+            if (line.curve != 0) {
                 return false;
-        for (const auto &line : restored.model.mixes)
-            if (line.curve != 0)
+            }
+        }
+        for (const auto &line : restored.model.mixes) {
+            if (line.curve != 0) {
                 return false;
+            }
+        }
         restored = state;
         if (!store::select_into(record, record, restored) ||
-            (restored.model.curves != coretx::Model{}.curves))
+            (restored.model.curves != coretx::Model{}.curves)) {
             return false;
+        }
     }
     return true;
 }
@@ -489,8 +524,9 @@ constexpr bool tank_storage() {
     tank.third_motor = true;
     tank.third_channel = 14;
     if (!coretx::configure_tank(state.model, tank) ||
-        (state.model.mixes.size() != coretx::max_mix_lines))
+        (state.model.mixes.size() != coretx::max_mix_lines)) {
         return false;
+    }
     tank = state.model.tank;
     state.model.curves[tank.third_curve - 1].x[2] = 30;
     state.model.curves[tank.third_curve - 1].y.back() = 80;
@@ -498,11 +534,14 @@ constexpr bool tank_storage() {
     store::State restored{};
     if (!store::encode(state, 42, record) || !store::decode(record, restored) ||
         (restored.model.tank != tank) || (restored.model.curves != state.model.curves) ||
-        !store::encode(restored, 42, again) || (record != again))
+        !store::encode(restored, 42, again) || (record != again)) {
         return false;
-    for (std::size_t i = 0; i < state.model.mixes.size(); ++i)
-        if (restored.model.mixes[i].role != state.model.mixes[i].role)
+    }
+    for (std::size_t i = 0; i < state.model.mixes.size(); ++i) {
+        if (restored.model.mixes[i].role != state.model.mixes[i].role) {
             return false;
+        }
+    }
     auto no_reversal = tank;
     no_reversal.reverse_steering = false;
     store::Record no_reversal_record{};
@@ -510,26 +549,28 @@ constexpr bool tank_storage() {
         !store::encode(state, 42, no_reversal_record) ||
         !store::decode(no_reversal_record, restored) || restored.model.tank.reverse_steering ||
         !store::decode(record, restored) || !restored.model.tank.reverse_steering ||
-        !coretx::configure_tank(state.model, tank))
+        !coretx::configure_tank(state.model, tank)) {
         return false;
+    }
     const auto length = static_cast<std::size_t>(record[6] | (std::uint16_t{record[7]} << 8));
     const auto extension = store::header_size + length - 11;
     // Reject reserved config bits, altered ownership and truncated extension.
     for (const unsigned mutation : {0U, 1U, 2U}) {
         auto damaged = record;
-        if (mutation == 0)
+        if (mutation == 0) {
             damaged[extension + 4] |= 0x80;
-        else if (mutation == 1)
+        } else if (mutation == 1) {
             damaged[extension + 5] &= 0xFC;
-        else {
+        } else {
             damaged[store::header_size + length - 1] = 0xFF;
             store::detail::Writer header{std::span{damaged}.subspan(6, 2)};
             header.field(static_cast<std::uint16_t>(length - 1));
         }
         reseal(damaged);
         if (store::decode(damaged, restored) || !store::encode(restored, 42, again) ||
-            (again != record))
+            (again != record)) {
             return false;
+        }
     }
     // All supported old formats reset module state even during in-place decode.
     const auto original = fixture();
@@ -540,8 +581,9 @@ constexpr bool tank_storage() {
             original.model, original.setup};
         store::detail::Writer payload{std::span{old_record}.subspan(store::header_size)};
         if (!store::detail::transfer(payload, old, version >= 7, version >= 8, false, false, false,
-                                     false, version))
+                                     false, version)) {
             return false;
+        }
         store::detail::Writer header{std::span{old_record}.first(store::header_size)};
         header.word(store::detail::magic);
         header.field(version);
@@ -551,35 +593,42 @@ constexpr bool tank_storage() {
         reseal(old_record);
         restored = state;
         if (!store::decode_parts(old_record, restored.model, restored.setup) ||
-            (restored.model.tank != coretx::TankMixer{}))
+            (restored.model.tank != coretx::TankMixer{})) {
             return false;
-        for (const auto &line : restored.model.mixes)
-            if (line.role != coretx::MixRole::manual)
+        }
+        for (const auto &line : restored.model.mixes) {
+            if (line.role != coretx::MixRole::manual) {
                 return false;
+            }
+        }
     }
     // Full serialized snapshots prove configuration failures leave the complete model intact.
     auto conflict = tank;
     conflict.left_channel = 15;
     if ((coretx::configure_tank(state.model, conflict).code != coretx::ErrorCode::tank_conflict) ||
-        !store::encode(state, 42, again) || (again != record))
+        !store::encode(state, 42, again) || (again != record)) {
         return false;
+    }
     auto disabled = tank;
     disabled.enabled = false;
-    if (!coretx::configure_tank(state.model, disabled))
+    if (!coretx::configure_tank(state.model, disabled)) {
         return false;
+    }
     state.model.mixes.resize<19>();
     state.model.mixes[17].destination = 15;
     state.model.mixes[18].destination = 15;
     if (!store::encode(state, 42, record) ||
         (coretx::configure_tank(state.model, tank).code != coretx::ErrorCode::capacity) ||
-        !store::encode(state, 42, again) || (again != record))
+        !store::encode(state, 42, again) || (again != record)) {
         return false;
+    }
     // A final partially populated roles byte must have zero padding.
     state.model.mixes.clear();
     if (!state.model.mixes.try_push_back(coretx::MixLine{.destination = 15}) ||
         !state.model.mixes.try_push_back(coretx::MixLine{.destination = 15}) ||
-        !coretx::configure_tank(state.model, tank) || !store::encode(state, 42, record))
+        !coretx::configure_tank(state.model, tank) || !store::encode(state, 42, record)) {
         return false;
+    }
     const auto short_length = static_cast<std::size_t>(record[6] | (std::uint16_t{record[7]} << 8));
     record[store::header_size + short_length - 1] |= 0x80;
     reseal(record);
@@ -594,24 +643,27 @@ constexpr bool tank_unavailable_storage() {
     store::Record record{};
     store::State restored{};
     if (!store::encode(state, 42, record) || !store::decode(record, restored) ||
-        (restored.model.tank != state.model.tank))
+        (restored.model.tank != state.model.tank)) {
         return false;
+    }
     auto requested = state.model.tank;
     requested.enabled = true;
     const auto status = coretx::configure_tank(state.model, requested);
     store::Record unchanged{};
     if (status.code != coretx::ErrorCode::tank_unavailable ||
         status.stage != coretx::Stage::model || status.index != 0 ||
-        !store::encode(state, 42, unchanged) || unchanged != record)
+        !store::encode(state, 42, unchanged) || unchanged != record) {
         return false;
+    }
     const auto length = static_cast<std::size_t>(record[6] | (std::uint16_t{record[7]} << 8));
     const auto extension = store::header_size + length - 5 - (state.model.mixes.size() + 3) / 4;
     record[extension] |= 1;
     reseal(record);
     const auto unsupported = store::decode(record, restored);
     store::Record supported{};
-    if (!store::encode(state, 43, supported))
+    if (!store::encode(state, 43, supported)) {
         return false;
+    }
     const auto selection = store::select_into(record, supported, restored);
     return (unsupported.status.code == store::Error::module_unavailable) &&
            (selection.status.code == store::Error::module_unavailable);

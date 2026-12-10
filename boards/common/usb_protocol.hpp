@@ -68,21 +68,24 @@ constexpr void put_word(std::uint8_t *bytes, const std::uint16_t value) noexcept
     bytes[1] = static_cast<std::uint8_t>(value >> 8U);
 }
 constexpr void put_dword(std::uint8_t *bytes, const std::uint32_t value) noexcept {
-    for (unsigned i = 0; i < 4; ++i)
+    for (unsigned i = 0; i < 4; ++i) {
         bytes[i] = static_cast<std::uint8_t>(value >> (8U * i));
+    }
 }
 [[nodiscard]] constexpr std::size_t encode(const std::uint8_t type,
                                            const std::span<const std::uint8_t> payload,
                                            std::array<std::uint8_t, frame_size> &frame) noexcept {
-    if (payload.size() > max_payload)
+    if (payload.size() > max_payload) {
         return 0;
+    }
     frame[0] = 'C';
     frame[1] = 'T';
     frame[2] = 1;
     frame[3] = type;
     put_word(frame.data() + 4, static_cast<std::uint16_t>(payload.size()));
-    for (std::size_t i = 0; i < payload.size(); ++i)
+    for (std::size_t i = 0; i < payload.size(); ++i) {
         frame[header_size + i] = payload[i];
+    }
     const auto size = header_size + payload.size() + 4;
     put_dword(frame.data() + size - 4, coretx::storage::crc32(std::span{frame}.first(size - 4)));
     return size;
@@ -105,8 +108,9 @@ class Parser {
             }
             expected_ = header_size + payload + 4;
         }
-        if (size_ != expected_)
+        if (size_ != expected_) {
             return {};
+        }
         const auto valid = dword(buffer_.data() + expected_ - 4) ==
                            coretx::storage::crc32(std::span{buffer_}.first(expected_ - 4));
         const auto result = valid ? parse() : Request{Command::invalid};
@@ -126,21 +130,26 @@ class Parser {
         const auto *const payload = buffer_.data() + header_size;
         if (((command == Command::hello) || (command == Command::commit) ||
              (command == Command::abort)) &&
-            (length == 0))
+            (length == 0)) {
             return {command};
-        if ((command == Command::get) && (length == 1) && (payload[0] < models::count))
+        }
+        if ((command == Command::get) && (length == 1) && (payload[0] < models::count)) {
             return {command, {}, 0, 0, payload[0]};
+        }
         if ((command == Command::put) && (length == 7) && (payload[0] < models::count) &&
-            (word(payload + 1) == models::record_size))
+            (word(payload + 1) == models::record_size)) {
             return {command, {}, dword(payload + 3), 0, payload[0]};
+        }
         if ((command == Command::data) && (length >= 3) && (length <= max_payload)) {
             Request result{command};
             result.offset = word(payload);
             result.size = static_cast<std::uint8_t>(length - 2);
-            if (result.offset + result.size > models::record_size)
+            if (result.offset + result.size > models::record_size) {
                 return {Command::invalid};
-            for (std::size_t i = 0; i < result.size; ++i)
+            }
+            for (std::size_t i = 0; i < result.size; ++i) {
                 result.data[i] = payload[i + 2];
+            }
             return result;
         }
         return {Command::invalid};
@@ -153,8 +162,9 @@ class Parser {
 class Upload {
   public:
     [[nodiscard]] constexpr bool begin(const Request &request, models::Record &record) noexcept {
-        if ((request.command != Command::put) || (request.slot >= models::count) || active_)
+        if ((request.command != Command::put) || (request.slot >= models::count) || active_) {
             return false;
+        }
         record_ = &record;
         slot_ = request.slot;
         checksum_ = request.checksum;
@@ -166,17 +176,20 @@ class Upload {
     [[nodiscard]] constexpr bool append(const Request &request) noexcept {
         if (!active_ || complete_ || (request.command != Command::data) ||
             (request.offset != received_) || (request.size == 0) ||
-            (request.size > request.data.size()) || (received_ + request.size > record_->size()))
+            (request.size > request.data.size()) || (received_ + request.size > record_->size())) {
             return false;
-        for (std::size_t i = 0; i < request.size; ++i)
+        }
+        for (std::size_t i = 0; i < request.size; ++i) {
             (*record_)[received_ + i] = request.data[i];
+        }
         received_ += request.size;
         return true;
     }
     [[nodiscard]] constexpr bool finish() noexcept {
         if (!active_ || complete_ || (received_ != record_->size()) ||
-            (coretx::storage::crc32(*record_) != checksum_))
+            (coretx::storage::crc32(*record_) != checksum_)) {
             return false;
+        }
         complete_ = true;
         return true;
     }

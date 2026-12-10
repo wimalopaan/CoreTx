@@ -49,8 +49,9 @@ struct SwitchChoices {
 }
 
 [[nodiscard]] constexpr int condition_choice(const Condition &condition) noexcept {
-    if (!condition.enabled())
+    if (!condition.enabled()) {
         return 0;
+    }
     const auto position =
         binary_condition(condition.index()) ? SwitchPosition::down : condition.position();
     const int choice =
@@ -59,8 +60,9 @@ struct SwitchChoices {
 }
 
 [[nodiscard]] constexpr Condition select_condition(const int choice) noexcept {
-    if (choice == 0)
+    if (choice == 0) {
         return {};
+    }
     const int code = (choice < 0 ? -choice : choice) - 1;
     return {true, static_cast<std::uint8_t>(code / condition_positions),
             static_cast<SwitchPosition>(code % condition_positions - 1), choice < 0};
@@ -72,16 +74,19 @@ struct SwitchChoices {
     const auto position = condition.position();
     const bool binary = (position == SwitchPosition::up) || (position == SwitchPosition::down);
     if (index < switch_count) {
-        if ((choices.switches & (1U << index)) == 0)
+        if ((choices.switches & (1U << index)) == 0) {
             return false;
-        if ((choices.six_position & (1U << index)) != 0)
+        }
+        if ((choices.six_position & (1U << index)) != 0) {
             return (position >= SwitchPosition::pos1) && (position <= SwitchPosition::pos6);
+        }
         return binary ||
                ((position == SwitchPosition::middle) && ((choices.middle & (1U << index)) != 0));
     }
-    if (logical_index(index))
+    if (logical_index(index)) {
         return (position == SwitchPosition::down) &&
                ((choices.logical & (1U << (index - switch_count))) != 0);
+    }
     return (position == SwitchPosition::down) && multiswitch_index(index) &&
            ((choices.multiswitch & (1U << (index - multiswitch_switch_base))) != 0);
 }
@@ -97,22 +102,26 @@ struct SwitchChoices {
         const int candidate = next + direction < -maximum  ? -maximum
                               : next + direction > maximum ? maximum
                                                            : next + direction;
-        if (candidate == next)
+        if (candidate == next) {
             return choice;
+        }
         next = candidate;
-        if ((next == 0) || condition_available(select_condition(next), choices))
+        if ((next == 0) || condition_available(select_condition(next), choices)) {
             return next;
+        }
     }
 }
 
 [[nodiscard]] constexpr std::string_view condition_label(const Condition &condition,
                                                          std::array<char, 6> &buffer,
                                                          const SwitchNames &names) noexcept {
-    if (!condition.enabled())
+    if (!condition.enabled()) {
         return {};
+    }
     std::size_t size{};
-    if (condition_negated(condition))
+    if (condition_negated(condition)) {
         buffer[size++] = '!';
+    }
     if (logical_index(condition.index())) {
         buffer[size++] = 'L';
         buffer[size++] = static_cast<char>('1' + (condition.index() - switch_count));
@@ -123,15 +132,17 @@ struct SwitchChoices {
         buffer[size++] = static_cast<char>('1' + index % multiswitch_function_count);
     } else if ((condition.index() < switch_count) && !names[condition.index()].empty() &&
                valid_switch_position(condition.position())) {
-        for (const auto character : names[condition.index()].substr(0, 3))
+        for (const auto character : names[condition.index()].substr(0, 3)) {
             buffer[size++] = character;
+        }
         buffer[size++] = condition.position() == SwitchPosition::up     ? '^'
                          : condition.position() == SwitchPosition::down ? 'v'
                          : condition.position() == SwitchPosition::middle
                              ? '-'
                              : static_cast<char>('1' + static_cast<int>(condition.position()) - 2);
-    } else
+    } else {
         buffer[size++] = '?';
+    }
     return {buffer.data(), size};
 }
 

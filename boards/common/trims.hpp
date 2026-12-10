@@ -19,9 +19,11 @@ namespace coretx::firmware {
 
 [[nodiscard]] constexpr std::size_t trim_axis(const ControlSetup &setup,
                                               const std::size_t physical) noexcept {
-    for (std::size_t i = 0; i < trim_count; ++i)
-        if (setup.mapping[i].physical_index == physical)
+    for (std::size_t i = 0; i < trim_count; ++i) {
+        if (setup.mapping[i].physical_index == physical) {
             return i;
+        }
+    }
     return trim_count;
 }
 
@@ -44,24 +46,27 @@ class TrimKeys {
             return false;
         }
         bool repeat{};
-        if (buttons != previous_)
+        if (buttons != previous_) {
             pressed_at_ = repeated_at_ = now;
-        else if ((buttons != 0) && ((now - pressed_at_) >= repeat_delay) &&
+        } else if ((buttons != 0) && ((now - pressed_at_) >= repeat_delay) &&
                  ((now - repeated_at_) >= repeat_period)) {
             repeat = true;
             repeated_at_ = now;
         }
         bool changed{};
         for (std::size_t physical = 0; physical < trim_count; ++physical) {
-            if ((model.trim_switches & (1U << physical)) != 0)
+            if ((model.trim_switches & (1U << physical)) != 0) {
                 continue;
+            }
             const auto position = trim_position(buttons, physical);
             const auto before = trim_position(previous_, physical);
-            if ((position == SwitchPosition::middle) || (!repeat && (position == before)))
+            if ((position == SwitchPosition::middle) || (!repeat && (position == before))) {
                 continue;
+            }
             const auto axis = trim_axis(setup, physical);
-            if (axis == trim_count)
+            if (axis == trim_count) {
                 continue;
+            }
             auto &trim = model.trims[axis];
             const auto value =
                 std::clamp(trim.value() + (position == SwitchPosition::down ? 1 : -1),

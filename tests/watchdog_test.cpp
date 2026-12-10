@@ -35,11 +35,13 @@ struct Registers {
 
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
         for (std::size_t i = 0; i < count; ++i) {
-            if (cells[i].address == address)
+            if (cells[i].address == address) {
                 return cells[i].value;
+            }
         }
-        if (count == cells.size())
+        if (count == cells.size()) {
             std::abort();
+        }
         auto &entry = cells[count++];
         entry.address = address;
         return entry.value;
@@ -59,8 +61,9 @@ struct Registers {
     constexpr std::uint32_t read(const std::uintptr_t address) {
         if (address == chip::Iwdg::sr) {
             if (blocked || (pending != 0)) {
-                if (pending != 0)
+                if (pending != 0) {
                     --pending;
+                }
                 return IWDG_SR_PVU | IWDG_SR_RVU | IWDG_SR_WVU;
             }
             return 0;
@@ -83,17 +86,20 @@ struct Registers {
         }
         if ((address == chip::Iwdg::pr) || (address == chip::Iwdg::rlr) ||
             (address == chip::Iwdg::winr)) {
-            if (!unlocked)
+            if (!unlocked) {
                 return;
+            }
             pending = 1;
         }
-        if ((address == chip::Pwr::cr) && deny_backup)
+        if ((address == chip::Pwr::cr) && deny_backup) {
             return;
+        }
         if ((address == chip::Rtc::bkp0r) || (address == chip::Rtc::bkp1r) ||
             (address == chip::Rtc::bkp2r) || (address == chip::Rtc::bkp3r)) {
             if (corrupt_backup || ((cell(chip::Rcc::apb1enr) & RCC_APB1ENR_PWREN) == 0) ||
-                ((cell(chip::Pwr::cr) & PWR_CR_DBP) == 0))
+                ((cell(chip::Pwr::cr) & PWR_CR_DBP) == 0)) {
                 return;
+            }
         }
         cell(address) = (address == chip::Rcc::csr) && ((value & RCC_CSR_RMVF) != 0)
                             ? value & 0x00FF'FFFFU
@@ -118,21 +124,25 @@ bool reset_history() {
     if ((Driver::initialize() != Error::none) || (Driver::resets() != 0) ||
         ((io.cell(chip::Rcc::csr) & RCC_CSR_PORRSTF) != 0) ||
         ((io.cell(chip::Rcc::csr) & RCC_CSR_LSION) == 0) ||
-        ((io.cell(chip::Pwr::cr) & PWR_CR_DBP) != 0))
+        ((io.cell(chip::Pwr::cr) & PWR_CR_DBP) != 0)) {
         return false;
+    }
     unsigned expected{};
     for (const auto cause : std::array<std::uint32_t, 4>{RCC_CSR_IWDGRSTF, RCC_CSR_IWDGRSTF,
                                                          RCC_CSR_SFTRSTF, RCC_CSR_PINRSTF}) {
         io.reset(cause);
-        if (cause == RCC_CSR_IWDGRSTF)
+        if (cause == RCC_CSR_IWDGRSTF) {
             ++expected;
-        if ((Driver::initialize() != Error::none) || (Driver::resets() != expected))
+        }
+        if ((Driver::initialize() != Error::none) || (Driver::resets() != expected)) {
             return false;
+        }
     }
     io.cell(chip::Rtc::bkp1r) = 0xFFFF'FFFFU;
     io.reset(RCC_CSR_IWDGRSTF);
-    if ((Driver::initialize() != Error::none) || (Driver::resets() != 0xFFFF'FFFFU))
+    if ((Driver::initialize() != Error::none) || (Driver::resets() != 0xFFFF'FFFFU)) {
         return false;
+    }
     io.reset(RCC_CSR_PORRSTF | RCC_CSR_IWDGRSTF);
     return (Driver::initialize() == Error::none) && (Driver::resets() == 0);
 }
@@ -147,23 +157,29 @@ bool startup_and_refresh() {
         if ((Driver::initialize() != Error::none) || !io.started || io.early_feed ||
             (io.cell(chip::Iwdg::pr) != IWDG_PR_PR_2) ||
             (io.cell(chip::Iwdg::rlr) != State::startup_reload) ||
-            ((io.cell(chip::DbgMcu::apb1fz) & DBGMCU_APB1_FZ_DBG_IWDG_STOP) == 0))
+            ((io.cell(chip::DbgMcu::apb1fz) & DBGMCU_APB1_FZ_DBG_IWDG_STOP) == 0)) {
             return false;
+        }
         const coretx::TimestampUs now{raw};
         if ((Driver::start_runtime(now) != Error::none) ||
-            (io.cell(chip::Iwdg::rlr) != State::runtime_reload))
+            (io.cell(chip::Iwdg::rlr) != State::runtime_reload)) {
             return false;
-        const auto initial_feeds = io.feeds;
-        if ((Driver::service(now + 49'999_us) != Error::none) || (io.feeds != initial_feeds))
-            return false;
-        if ((Driver::service(now + 50_ms) != Error::none) || (io.feeds != (initial_feeds + 1)))
-            return false;
-        for (unsigned i = 0; i < 10; ++i) {
-            if (Driver::service(now + 50_ms) != Error::none)
-                return false;
         }
-        if ((io.feeds != (initial_feeds + 1)) || io.early_feed)
+        const auto initial_feeds = io.feeds;
+        if ((Driver::service(now + 49'999_us) != Error::none) || (io.feeds != initial_feeds)) {
             return false;
+        }
+        if ((Driver::service(now + 50_ms) != Error::none) || (io.feeds != (initial_feeds + 1))) {
+            return false;
+        }
+        for (unsigned i = 0; i < 10; ++i) {
+            if (Driver::service(now + 50_ms) != Error::none) {
+                return false;
+            }
+        }
+        if ((io.feeds != (initial_feeds + 1)) || io.early_feed) {
+            return false;
+        }
     }
     return true;
 }
@@ -174,38 +190,46 @@ bool fault_history() {
     using Driver = fw::Watchdog<Test::Io>;
     Test::reset_registers();
     auto &io = Test::registers;
-    if (Driver::initialize() != Error::none)
+    if (Driver::initialize() != Error::none) {
         return false;
+    }
     Driver::mark(1);
     Driver::record_failure(3);
     io.reset(RCC_CSR_IWDGRSTF);
     if ((Driver::initialize() != Error::none) || (Driver::last_fault() != 0x0301) ||
-        (io.cell(chip::Rtc::bkp2r) != 0) || ((io.cell(chip::Pwr::cr) & PWR_CR_DBP) != 0))
+        (io.cell(chip::Rtc::bkp2r) != 0) || ((io.cell(chip::Pwr::cr) & PWR_CR_DBP) != 0)) {
         return false;
+    }
     Driver::mark(2);
     Driver::mark(0);
     io.reset(RCC_CSR_IWDGRSTF);
-    if ((Driver::initialize() != Error::none) || (Driver::last_fault() != 0))
+    if ((Driver::initialize() != Error::none) || (Driver::last_fault() != 0)) {
         return false;
+    }
     Driver::record_failure(0x84);
     io.reset(RCC_CSR_PORRSTF);
-    if ((Driver::initialize() != Error::none) || (Driver::last_fault() != 0))
+    if ((Driver::initialize() != Error::none) || (Driver::last_fault() != 0)) {
         return false;
+    }
     io.cell(chip::Rtc::bkp3r) = 0;
     io.cell(chip::Rtc::bkp2r) = 0xFFFFFFFFU;
     io.reset(RCC_CSR_IWDGRSTF);
-    if ((Driver::initialize() != Error::none) || (Driver::last_fault() != 0))
+    if ((Driver::initialize() != Error::none) || (Driver::last_fault() != 0)) {
         return false;
+    }
     coretx::ui::Framebuffer display{}, expected{};
     fw::SystemInfo info{};
     info.watchdog_fault = 0x0301;
     fw::render_system(info, display);
     expected.compact();
     expected.text(fw::SystemLayout::board_name_x, fw::SystemLayout::sender_y, "F03:01");
-    for (int y = 8; y < 14; ++y)
-        for (int x = 96; x < 128; ++x)
-            if (display.pixel_at(x, y) != expected.pixel_at(x, y))
+    for (int y = 8; y < 14; ++y) {
+        for (int x = 96; x < 128; ++x) {
+            if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
+            }
+        }
+    }
     return true;
 }
 
@@ -223,19 +247,23 @@ bool errors_stop_feeding() {
                               : kind == 1 ? Error::backup_access
                               : kind == 2 ? Error::backup_verify
                                           : Error::none;
-        if (initialized != expected)
+        if (initialized != expected) {
             return false;
-        if ((io.cell(chip::Pwr::cr) & PWR_CR_DBP) != 0)
+        }
+        if ((io.cell(chip::Pwr::cr) & PWR_CR_DBP) != 0) {
             return false;
+        }
         if (kind == 3) {
             io.blocked = true;
-            if (Driver::start_runtime(coretx::TimestampUs{}) != Error::update_timeout)
+            if (Driver::start_runtime(coretx::TimestampUs{}) != Error::update_timeout) {
                 return false;
+            }
         }
         const auto feeds = io.feeds;
         if ((Driver::service(coretx::TimestampUs{1'000'000}) == Error::none) ||
-            (io.feeds != feeds) || io.early_feed)
+            (io.feeds != feeds) || io.early_feed) {
             return false;
+        }
     }
     return true;
 }
@@ -250,8 +278,9 @@ bool backup_and_window() {
     io.cell(chip::Iwdg::winr) = 1;
     if ((Driver::initialize() != Error::none) || (Driver::resets() != 1) ||
         ((io.cell(chip::Pwr::cr) & PWR_CR_DBP) == 0) ||
-        (io.cell(chip::Iwdg::winr) != IWDG_WINR_WIN) || io.early_feed)
+        (io.cell(chip::Iwdg::winr) != IWDG_WINR_WIN) || io.early_feed) {
         return false;
+    }
     const auto feeds = io.feeds;
     return (Driver::service(coretx::TimestampUs{1'000'000}) == Error::not_initialized) &&
            (io.feeds == feeds);
@@ -267,8 +296,9 @@ bool independent_watchdogs() {
     Failed::registers.blocked = true;
     if ((Driver::initialize() != Error::none) ||
         (Driver::start_runtime(coretx::TimestampUs{}) != Error::none) ||
-        (Broken::initialize() != Error::update_timeout))
+        (Broken::initialize() != Error::update_timeout)) {
         return false;
+    }
     const auto feeds = Healthy::registers.feeds;
     const auto broken_feeds = Failed::registers.feeds;
     return (Driver::service(coretx::TimestampUs{50000}) == Error::none) &&
@@ -286,20 +316,26 @@ constexpr bool counter_rendering() {
     expected.compact();
     expected.text(0, 55, coretx::ui::tr::watchdog_resets);
     expected.text(87, 55, "4294967295");
-    for (int y = 55; y < 61; ++y)
-        for (int x = 0; x < 128; ++x)
-            if (display.pixel_at(x, y) != expected.pixel_at(x, y))
+    for (int y = 55; y < 61; ++y) {
+        for (int x = 0; x < 128; ++x) {
+            if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
+            }
+        }
+    }
     fw::i6s::render_touch(display, {}, false, false, fw::i6s::TouchError::timeout, fw::Key::none, 0,
                           0xFFFF'FFFFU);
     expected.clear();
     expected.compact(false);
     expected.text(0, 9, coretx::ui::tr::watchdog_resets);
     expected.text(67, 9, "4294967295");
-    for (int y = 9; y < 16; ++y)
-        for (int x = 0; x < 128; ++x)
-            if (display.pixel_at(x, y) != expected.pixel_at(x, y))
+    for (int y = 9; y < 16; ++y) {
+        for (int x = 0; x < 128; ++x) {
+            if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
+            }
+        }
+    }
     return true;
 }
 

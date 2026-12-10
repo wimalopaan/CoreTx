@@ -9,8 +9,9 @@ namespace coretx::firmware::i6s {
 class SetupNavigation {
   public:
     constexpr void set_mode(const TimestampUs now, const bool active) noexcept {
-        if (active == active_)
+        if (active == active_) {
             return;
+        }
         active_ = active;
         blocked_ = true;
         jog_armed_ = false;
@@ -26,8 +27,9 @@ class SetupNavigation {
             changed_at_ = now;
         }
         const auto previous = held_;
-        if ((now - changed_at_) >= 20'000_us)
+        if ((now - changed_at_) >= 20'000_us) {
             held_ = candidate_;
+        }
         if (!active_ || !enabled) {
             blocked_ = true;
             jog_armed_ = false;
@@ -46,8 +48,9 @@ class SetupNavigation {
                 pressed_at_ = now;
                 long_sent_ = false;
                 blocked_ = previous != 0;
-            } else if (!long_sent_)
+            } else if (!long_sent_) {
                 key = previous == 1 ? Key::ok : Key::cancel;
+            }
         } else if ((held_ != 0) && (candidate_ == held_) && !long_sent_ &&
                    ((now - pressed_at_) >= 800'000_us)) {
             long_sent_ = true;
@@ -98,22 +101,25 @@ template <typename Io, typename Assignment = Hardware> class SetupControls {
         Io::write(stm32f072::Rcc::ahbenr,
                   Io::read(stm32f072::Rcc::ahbenr) | gpio_clocks(Assignment::rear_buttons));
         (void)Io::read(stm32f072::Rcc::ahbenr);
-        for (const auto pin : Assignment::rear_buttons)
+        for (const auto pin : Assignment::rear_buttons) {
             configure_input<Io>(pin);
+        }
         initialize_power_leds<Io, Assignment>();
     }
     constexpr void set_mode(const TimestampUs now, const bool active) noexcept {
         const auto was_on = navigation_.led_on();
         navigation_.set_mode(now, active);
-        if (was_on != navigation_.led_on())
+        if (was_on != navigation_.led_on()) {
             set_power_leds<Io, Assignment>(navigation_.led_on());
+        }
     }
     [[nodiscard]] static constexpr std::uint8_t sample_buttons() noexcept {
         std::uint8_t pressed{};
         for (std::size_t i = 0; i < Assignment::rear_buttons.size(); ++i) {
             const auto pin = Assignment::rear_buttons[i];
-            if ((Io::read(stm32f072::Gpio::idr(pin.port)) & (1U << pin.index)) == 0)
+            if ((Io::read(stm32f072::Gpio::idr(pin.port)) & (1U << pin.index)) == 0) {
                 pressed |= static_cast<std::uint8_t>(1U << i);
+            }
         }
         return pressed;
     }
@@ -122,8 +128,9 @@ template <typename Io, typename Assignment = Hardware> class SetupControls {
                                         const bool jog_enabled) noexcept {
         const auto was_on = navigation_.led_on();
         const auto key = navigation_.service(now, sample_buttons(), enabled, vra, vrb, jog_enabled);
-        if (was_on != navigation_.led_on())
+        if (was_on != navigation_.led_on()) {
             set_power_leds<Io, Assignment>(navigation_.led_on());
+        }
         return key;
     }
     [[nodiscard]] constexpr std::uint8_t buttons() const noexcept { return navigation_.buttons(); }

@@ -17,8 +17,9 @@ namespace coretx::web {
 // Some low-level editor errors are language-independent firmware diagnostics.
 [[nodiscard]] inline const char *localize_error(const char *message) noexcept {
 #if defined(CORETX_LANGUAGE_DE)
-    if (!message)
+    if (!message) {
         return nullptr;
+    }
     constexpr const char *messages[][2]{
         {"TANK READ ONLY", "Kettenmischer-Zeilen sind schreibgeschuetzt."},
         {"TANK CHANNEL", "Kanal ist durch den Kettenmischer belegt."},
@@ -57,9 +58,11 @@ namespace coretx::web {
         {"tank mixer module not compiled in", "Kettenmischer-Modul ist nicht verfuegbar."},
         {"unknown error", "Unbekannter Fehler."},
     };
-    for (const auto &entry : messages)
-        if (std::string_view{message} == entry[0])
+    for (const auto &entry : messages) {
+        if (std::string_view{message} == entry[0]) {
             return entry[1];
+        }
+    }
 #endif
     return message;
 }

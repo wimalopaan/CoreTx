@@ -13,10 +13,11 @@ constexpr void publish_telemetry(const crsf::Telemetry &decoder, telemetry::Pool
     using telemetry::Source;
     const auto &battery = decoder.battery();
     const telemetry::Key voltage{Source::crsf, flight_battery_voltage, battery.instance};
-    if (decoder.battery_fresh(now))
+    if (decoder.battery_fresh(now)) {
         pool.publish(voltage, std::int32_t{battery.decivolts} * 100, battery.updated_at);
-    else
+    } else {
         pool.invalidate(voltage);
+    }
     if (!decoder.fresh(now)) {
         pool.invalidate({Source::crsf, rssi, 1});
         pool.invalidate({Source::crsf, rssi, 2});
@@ -34,18 +35,20 @@ constexpr void publish_telemetry(const crsf::Telemetry &decoder, telemetry::Pool
 
 constexpr void publish_telemetry(const afhds2a::ReceiverTelemetry &reading,
                                  telemetry::Pool &pool) noexcept {
-    if (reading.received)
+    if (reading.received) {
         pool.publish({telemetry::Source::afhds2a, telemetry::Quantity::receiver_error},
                      reading.error_percent, reading.updated_at);
-    else
+    } else {
         pool.invalidate({telemetry::Source::afhds2a, telemetry::Quantity::receiver_error});
+    }
     const auto &voltage = reading.voltage;
     const telemetry::Key key{telemetry::Source::afhds2a, telemetry::Quantity::receiver_voltage,
                              voltage.instance};
-    if (voltage.received)
+    if (voltage.received) {
         pool.publish(key, std::int32_t{voltage.centivolts} * 10, voltage.updated_at);
-    else
+    } else {
         pool.invalidate(key);
+    }
 }
 
 } // namespace coretx::firmware

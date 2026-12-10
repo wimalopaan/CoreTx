@@ -49,16 +49,20 @@ template <typename Io, typename Assignment> class LcdState {
         frame_pending_ = true;
     }
     [[nodiscard]] constexpr LcdError service(const coretx::ui::Framebuffer &display) noexcept {
-        if (error_ != LcdError::none)
+        if (error_ != LcdError::none) {
             return error_;
+        }
         const auto started = Io::now_us();
         for (unsigned step = 0; step < service_step_limit; ++step) {
-            if ((advance(display) != LcdError::none) || !busy())
+            if ((advance(display) != LcdError::none) || !busy()) {
                 break;
-            if ((bus_ == Bus::idle) && (stage_ != Stage::ready))
+            }
+            if ((bus_ == Bus::idle) && (stage_ != Stage::ready)) {
                 break;
-            if ((Io::now_us() - started) >= service_budget)
+            }
+            if ((Io::now_us() - started) >= service_budget) {
                 break;
+            }
         }
         return error_;
     }
@@ -255,8 +259,9 @@ template <typename Io, typename Assignment> class Lcd {
 
     // Keep the buffer unchanged from begin_frame() until the transfer is complete.
     [[nodiscard]] static coretx::ui::Framebuffer &framebuffer() noexcept {
-        if (!framebuffer_)
+        if (!framebuffer_) {
             framebuffer_.emplace();
+        }
         return *framebuffer_;
     }
     [[nodiscard]] static LcdError initialize() noexcept { return state_.initialize(); }

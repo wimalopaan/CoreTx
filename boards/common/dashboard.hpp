@@ -133,8 +133,9 @@ constexpr void render_system(const SystemInfo &system, coretx::ui::Framebuffer &
         const std::array<char, 6> code{'F', digits[(fault >> 12) & 15U], digits[(fault >> 8) & 15U],
                                        ':', digits[(fault >> 4) & 15U],  digits[fault & 15U]};
         display.text(Layout::board_name_x, Layout::sender_y, {code.data(), code.size()});
-    } else
+    } else {
         display.text(Layout::board_name_x, Layout::sender_y, system.board_name);
+    }
     display.text(Layout::label_x, Layout::storage_y, "EEPROM");
     switch (system.storage_state) {
     case StorageProbeState::idle:
@@ -187,8 +188,9 @@ constexpr void overview_voltage(const telemetry::Pool &pool, const telemetry::Ke
             for (const auto &candidate : pool.entries()) {
                 if ((candidate.key.source == key.source) &&
                     (candidate.key.quantity == key.quantity) &&
-                    (!selected || (candidate.key.instance < selected->key.instance)))
+                    (!selected || (candidate.key.instance < selected->key.instance))) {
                     selected = &candidate;
+                }
             }
         }
         return selected;
@@ -216,8 +218,9 @@ constexpr void render_physical_switches(coretx::ui::Framebuffer &display,
                              : Layout::switch_spacing;
     std::size_t cell{};
     for (std::size_t i = 0; i < switch_count; ++i) {
-        if ((active & (1U << i)) == 0)
+        if ((active & (1U << i)) == 0) {
             continue;
+        }
         const auto position = positions[i];
         // Use the mixer switch names, with lowercase letters for potentiometers (VRA -> a).
         const auto full = switch_names[i];
@@ -244,12 +247,14 @@ constexpr void render_physical_switches(coretx::ui::Framebuffer &display,
                           (Layout::character_height - 1) /
                           (static_cast<int>(SwitchPosition::pos6) -
                            static_cast<int>(SwitchPosition::pos1));
-            if (label[1] == '?')
+            if (label[1] == '?') {
                 display.rectangle(x + spacing - 1, Layout::switches_y, 1, Layout::character_height);
-            else
+            } else {
                 display.rectangle(x + spacing - 1, Layout::switches_y + marker, 1, 1);
-        } else
+            }
+        } else {
             display.text(x, Layout::switches_y, {label.data(), label.size()});
+        }
         ++cell;
     }
 }
@@ -266,45 +271,55 @@ enum class OverviewSection : std::uint8_t { all, header, channel, footer };
     unsigned active_lines = 0;
     bool non_additive = false;
     for (const auto &mix : model.mixes) {
-        if (mix.destination != channel)
+        if (mix.destination != channel) {
             continue;
-        if constexpr (features::tankmix) {
-            if (!tank_mix_active(mix.role, frame))
-                continue;
         }
-        if (!coretx::detail::matches(mix.condition, controls, frame.logical))
+        if constexpr (features::tankmix) {
+            if (!tank_mix_active(mix.role, frame)) {
+                continue;
+            }
+        }
+        if (!coretx::detail::matches(mix.condition, controls, frame.logical)) {
             continue;
+        }
         ++active_lines;
         non_additive = non_additive || mix.multiplex != Multiplex::add;
-        if (!mix.carry_trim || mix.weight_percent.value() == 0)
+        if (!mix.carry_trim || mix.weight_percent.value() == 0) {
             continue;
+        }
         int candidate = -1;
-        if ((mix.source.kind == SourceKind::analog) && (mix.source.index < trim_count))
+        if ((mix.source.kind == SourceKind::analog) && (mix.source.index < trim_count)) {
             candidate = mix.source.index;
-        else if (mix.source.kind == SourceKind::input) {
+        } else if (mix.source.kind == SourceKind::input) {
             for (const auto &input : model.inputs) {
                 if ((input.destination != mix.source.index) ||
-                    !coretx::detail::matches(input.condition, controls, frame.logical))
+                    !coretx::detail::matches(input.condition, controls, frame.logical)) {
                     continue;
+                }
                 const auto value = coretx::detail::source_value(input.source, controls, frame);
                 if (((input.side == InputSide::negative) && (value >= 0)) ||
-                    ((input.side == InputSide::positive) && (value < 0)))
+                    ((input.side == InputSide::positive) && (value < 0))) {
                     continue;
+                }
                 candidate = coretx::detail::trim_origin(input);
                 break;
             }
         }
-        if (candidate < 0)
+        if (candidate < 0) {
             continue;
-        if (origin >= 0)
+        }
+        if (origin >= 0) {
             return -1;
+        }
         origin = candidate;
     }
-    if ((origin < 0) || ((active_lines > 1) && non_additive))
+    if ((origin < 0) || ((active_lines > 1) && non_additive)) {
         return -1;
+    }
     const auto physical = state.setup().mapping[static_cast<std::size_t>(origin)].physical_index;
-    if ((physical < trim_count) && ((model.trim_switches & (1U << physical)) != 0))
+    if ((physical < trim_count) && ((model.trim_switches & (1U << physical)) != 0)) {
         return -1;
+    }
     return origin;
 }
 
@@ -324,10 +339,10 @@ constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer
         const auto source = output == RadioOutput::internal   ? telemetry::Source::afhds2a
                             : output == RadioOutput::external ? telemetry::Source::crsf
                                                               : telemetry::Source::local;
-        if (output == RadioOutput::off)
+        if (output == RadioOutput::off) {
             display.text(Layout::rx_voltage_right - Layout::unavailable_width, Layout::voltage_y,
                          "--");
-        else
+        } else {
             overview_voltage(pool,
                              {source,
                               source == telemetry::Source::crsf
@@ -335,6 +350,7 @@ constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer
                                   : telemetry::Quantity::receiver_voltage,
                               0},
                              display, Layout::rx_voltage_right, now);
+        }
         const bool quality = output == RadioOutput::internal;
         display.text(Layout::signal_label_x, Layout::voltage_y, quality ? "LQ" : "RSSI");
         const auto signal =
@@ -344,13 +360,14 @@ constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer
                       {source,
                        quality ? telemetry::Quantity::receiver_error : telemetry::Quantity::rssi,
                        source == telemetry::Source::crsf ? std::uint8_t{1} : std::uint8_t{0}});
-        if (!signal || !signal->fresh(now))
+        if (!signal || !signal->fresh(now)) {
             display.text(Layout::right - Layout::unavailable_width, Layout::voltage_y, "--");
-        else if (quality) {
+        } else if (quality) {
             display.number(Layout::percent_x, Layout::voltage_y, 100 - signal->value);
             display.text(Layout::percent_x, Layout::voltage_y, "%");
-        } else
+        } else {
             display.number(Layout::right, Layout::voltage_y, signal->value);
+        }
         display.text(Layout::left, Layout::channel_heading_y, coretx::ui::tr::output_channels);
         const std::string_view name{model_name.data(),
                                     std::min(model_name.size(), Layout::model_name_characters)};
@@ -359,22 +376,24 @@ constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer
                      Layout::model_y, name);
     }
     if ((section == OverviewSection::all) || (section == OverviewSection::channel)) {
-        if (model_error)
+        if (model_error) {
             display.text(Layout::left, Layout::message_y, model_error);
-        else if (!state.calibrated())
+        } else if (!state.calibrated()) {
             display.text(Layout::left, Layout::message_y, coretx::ui::tr::need_cal);
-        else if (!state.output_valid())
+        } else if (!state.output_valid()) {
             display.text(Layout::left, Layout::message_y,
                          !state.valid()      ? coretx::ui::tr::wait_for_adc
                          : !state.prepared() ? coretx::ui::tr::control_error
                                              : error_message(state.evaluation().status.code));
-        else {
+        } else {
             for (std::size_t slot = 0; slot < overview_channel_count; ++slot) {
-                if ((section == OverviewSection::channel) && (slot != selected_slot))
+                if ((section == OverviewSection::channel) && (slot != selected_slot)) {
                     continue;
+                }
                 const auto channel = state.model().dashboard_channels[slot];
-                if (channel == 0)
+                if (channel == 0) {
                     continue;
+                }
                 const auto x = static_cast<int>(slot) * Layout::channel_spacing;
                 display.rectangle(x + Layout::bar_left, Layout::bar_top, Layout::bar_width,
                                   Layout::bar_height, false);
@@ -405,10 +424,11 @@ constexpr void render_overview(const Diagnostics &state, coretx::ui::Framebuffer
                 const int height =
                     ((value < 0 ? -static_cast<int>(value) : value) * Layout::maximum_fill_height) /
                     resolution;
-                if (height != 0)
+                if (height != 0) {
                     display.rectangle(x + Layout::fill_left,
                                       value > 0 ? Layout::zero_y - height : Layout::negative_fill_y,
                                       Layout::fill_width, height);
+                }
                 display.number(x + Layout::bar_right, Layout::channel_label_y, channel);
             }
         }
@@ -465,8 +485,9 @@ constexpr void render_dashboard(const Diagnostics &state, const char *const adc_
         display.text(Layout::left, Layout::instructions_y, coretx::ui::tr::sticks_to_mid);
         display.text(Layout::left, Layout::throttle_y, coretx::ui::tr::gas_also_mid);
         if constexpr (features::i6s) {
-            if (state.calibration_error() == CalibrationError::no_sample)
+            if (state.calibration_error() == CalibrationError::no_sample) {
                 display.text(Layout::left, Layout::capture_y, coretx::ui::tr::wait_for_adc);
+            }
             display.compact();
             display.text(0, 55, "OK");
             display.text(72, 55, coretx::ui::tr::touch_cancel);
@@ -501,8 +522,9 @@ constexpr void render_dashboard(const Diagnostics &state, const char *const adc_
         }
         for (std::size_t i = 0; i < Diagnostics::calibration_rows; ++i) {
             const auto row = state.calibration_row(state.calibration_first() + i);
-            if (!row)
+            if (!row) {
                 break;
+            }
             const auto y = Layout::range_first_y + static_cast<int>(i) * Layout::range_row_spacing;
             display.text(Layout::range_label_x, y, row->name);
             display.number(Layout::sample_right, y, row->sample);

@@ -27,8 +27,9 @@ class Buzzer {
         Io::write(Peripheral::psc, source_hz / timer_hz - 1U);
         Io::write(Peripheral::ccmr1, TIM_CCMR1_OC1M_1 | TIM_CCMR1_OC1M_2 | TIM_CCMR1_OC1PE);
         Io::write(Peripheral::ccer, TIM_CCER_CC1P);
-        if constexpr (Peripheral::main_output)
+        if constexpr (Peripheral::main_output) {
             Io::write(Peripheral::bdtr, TIM_BDTR_MOE);
+        }
         until_ = {};
         active_ = false;
     }
@@ -48,8 +49,9 @@ class Buzzer {
         active_ = true;
     }
     static void service(const TimestampUs now) noexcept {
-        if (active_ && ((now - until_) < DurationUs{0x8000'0000U}))
+        if (active_ && ((now - until_) < DurationUs{0x8000'0000U})) {
             stop();
+        }
     }
     static void stop() noexcept {
         Io::write(Peripheral::ccer, TIM_CCER_CC1P);

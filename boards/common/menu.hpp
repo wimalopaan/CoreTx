@@ -105,11 +105,13 @@ inline constexpr std::array logical_fields{tr::menu_function, tr::menu_operand_a
 constexpr void row(coretx::ui::Framebuffer &display, const std::size_t index,
                    const std::size_t selected, const std::size_t first,
                    const std::string_view label) noexcept {
-    if ((index < first) || (index >= (first + visible_rows)))
+    if ((index < first) || (index >= (first + visible_rows))) {
         return;
+    }
     const int y = list_y + static_cast<int>(index - first) * row_height;
-    if (index == selected)
+    if (index == selected) {
         display.rectangle(0, y - 1, 128, row_height);
+    }
     display.text(1, y, label, index != selected);
 }
 
@@ -120,8 +122,9 @@ constexpr void percent(coretx::ui::Framebuffer &display, const int right, const 
 
 constexpr void condition(coretx::ui::Framebuffer &display, const int x, const int y,
                          const Condition &condition, const bool ink) noexcept {
-    if (!condition.enabled())
+    if (!condition.enabled()) {
         return;
+    }
     std::array<char, 6> buffer{};
     const auto label = switch_condition_label(condition, buffer);
     const int left = std::min(x, coretx::ui::Framebuffer::width -
@@ -138,12 +141,16 @@ switch_choices(const Diagnostics &diagnostics, const std::uint32_t multiswitch =
     coretx::ui::detail::SwitchChoices choices{
         condition_switch_mask(diagnostics.analog_mask(), diagnostics.switch_mask()),
         diagnostics.six_mask(), 0, multiswitch, 0};
-    for (std::size_t i = 0; i < switch_count; ++i)
-        if ((i >= physical_switch_count) || diagnostics.three_position(i))
+    for (std::size_t i = 0; i < switch_count; ++i) {
+        if ((i >= physical_switch_count) || diagnostics.three_position(i)) {
             choices.middle |= 1U << i;
-    for (std::size_t i = 0; i < logical_switch_count; ++i)
-        if (diagnostics.model().logical_switches[i].function != LogicalFunction::disabled)
+        }
+    }
+    for (std::size_t i = 0; i < logical_switch_count; ++i) {
+        if (diagnostics.model().logical_switches[i].function != LogicalFunction::disabled) {
             choices.logical |= static_cast<std::uint8_t>(1U << i);
+        }
+    }
     return choices;
 }
 
@@ -185,8 +192,9 @@ class Menu {
         notice_ = nullptr;
     }
     constexpr void model_changed(const std::size_t index) noexcept {
-        if (screen_ == MenuScreen::models)
+        if (screen_ == MenuScreen::models) {
             selected_ = index;
+        }
     }
 
     template <typename Store>
@@ -210,15 +218,18 @@ class Menu {
             menu_detail::switch_choices(diagnostics, multiswitch_mask(diagnostics.model()));
         editor_.set_sources(diagnostics.analog_mask(), diagnostics.switch_mask(),
                             choices.six_position, choices.multiswitch, choices.middle);
-        if constexpr (features::web_input_help)
+        if constexpr (features::web_input_help) {
             editor_.set_switch_names(switch_names);
+        }
         can_initialize_ = store.can_initialize();
-        if (key == Key::none)
+        if (key == Key::none) {
             return {};
+        }
         auto &model = store.data().model;
         if (key == Key::cancel_long) {
-            if (editor_.editing())
+            if (editor_.editing()) {
                 editor_.handle(coretx::ui::Key::back, model);
+            }
             diagnostics.refresh_model();
             screen_ = MenuScreen::dashboard;
             editing_ = false;
@@ -229,9 +240,9 @@ class Menu {
                 if (editor_.editing() || (editor_.dialog() != coretx::ui::Dialog::none)) {
                     editor_.handle(coretx::ui::Key::back, model);
                     diagnostics.refresh_model();
-                } else if (details_)
+                } else if (details_) {
                     details_ = false;
-                else if (editor_.page() == coretx::ui::Page::curves) {
+                } else if (editor_.page() == coretx::ui::Page::curves) {
                     screen_ = MenuScreen::curves;
                     selected_ = editor_.selected_curve();
                 } else if (features::tankmix && (editor_.page() == coretx::ui::Page::tank)) {
@@ -242,8 +253,9 @@ class Menu {
                     selected_ = static_cast<std::size_t>(editor_.page()) - 1;
                 }
             } else if (editing_) {
-                if (screen_ == MenuScreen::logical_editor)
+                if (screen_ == MenuScreen::logical_editor) {
                     logical_draft_ = logical_saved_field_;
+                }
                 editing_ = false;
             } else if (screen_ == MenuScreen::logical_editor) {
                 screen_ = MenuScreen::logical_switches;
@@ -298,8 +310,9 @@ class Menu {
                                    (static_cast<unsigned>(model.trim_switches) >> physical) & 1U)
                              : model.trims[axis].value();
                     editing_ = true;
-                } else
+                } else {
                     move_selection(key, board::trim_buttons ? (trim_count * 2) : trim_count);
+                }
             } else if ((key == Key::up) || (key == Key::down)) {
                 draft_value_ = std::clamp(draft_value_ + (key == Key::up ? 1 : -1),
                                           mode ? 0 : int{TrimSteps::minimum},
@@ -307,18 +320,20 @@ class Menu {
             } else if (key == Key::ok) {
                 const auto old_modes = model.trim_switches;
                 const auto old_value = model.trims[axis];
-                if (mode)
+                if (mode) {
                     model.trim_switches = static_cast<std::uint8_t>(
                         (model.trim_switches & ~(1U << physical)) |
                         (static_cast<unsigned>(draft_value_) << physical));
-                else
+                } else {
                     (void)model.trims[axis].try_set(draft_value_);
+                }
                 if (!store.save()) {
                     model.trim_switches = old_modes;
                     model.trims[axis] = old_value;
                     notice_ = store.message();
-                } else
+                } else {
                     editing_ = false;
+                }
                 diagnostics.refresh_model();
             }
             return {};
@@ -341,8 +356,9 @@ class Menu {
                     multiswitch_slot_ = static_cast<std::uint8_t>(selected_);
                     selected_ = 0;
                     screen_ = MenuScreen::multiswitch_page;
-                } else
+                } else {
                     move_selection(key, row_count());
+                }
                 return {};
             }
             auto &page = model.multiswitch[multiswitch_slot_];
@@ -360,20 +376,21 @@ class Menu {
                 }
                 editing_ = true;
                 multiswitch_control_ = page.controls[multiswitch_button_];
-                if (screen_ == MenuScreen::multiswitch_page)
+                if (screen_ == MenuScreen::multiswitch_page) {
                     draft_value_ = selected_ == 0 ? page.address : static_cast<int>(page.layout);
-                else if (selected_ == 0) {
+                } else if (selected_ == 0) {
                     multiswitch_label_ = page.labels[multiswitch_button_];
                     multiswitch_cursor_ = 0;
-                } else if (selected_ == 1)
+                } else if (selected_ == 1) {
                     draft_value_ = static_cast<int>(
                         (static_cast<unsigned>(page.momentary) >> multiswitch_button_) & 1U);
-                else if (selected_ == 2)
+                } else if (selected_ == 2) {
                     draft_value_ = multiswitch_control_.output();
-                else if (selected_ == 3)
+                } else if (selected_ == 3) {
                     draft_value_ = multiswitch_control_.address();
-                else
+                } else {
                     draft_value_ = menu_detail::condition_choice(multiswitch_control_.condition());
+                }
                 return {};
             }
             const bool text = (screen_ == MenuScreen::multiswitch_button) && (selected_ == 0);
@@ -387,8 +404,9 @@ class Menu {
                 if (text) {
                     constexpr auto alphabet = menu_detail::label_characters;
                     auto index = alphabet.find(multiswitch_label_[multiswitch_cursor_]);
-                    if (index == std::string_view::npos)
+                    if (index == std::string_view::npos) {
                         index = 0;
+                    }
                     index = (index + (direction > 0 ? 1 : alphabet.size() - 1)) % alphabet.size();
                     multiswitch_label_[multiswitch_cursor_] = alphabet[index];
                 } else if ((screen_ == MenuScreen::multiswitch_button) && (selected_ == 4)) {
@@ -410,13 +428,14 @@ class Menu {
             }
             if ((text && (key == Key::ok_long)) || (!text && (key == Key::ok))) {
                 const auto old = page;
-                if (text)
+                if (text) {
                     page.labels[multiswitch_button_] = multiswitch_label_;
-                else if (screen_ == MenuScreen::multiswitch_page) {
-                    if (selected_ == 0)
+                } else if (screen_ == MenuScreen::multiswitch_page) {
+                    if (selected_ == 0) {
                         page.address = static_cast<std::int16_t>(draft_value_);
-                    else
+                    } else {
                         page.layout = static_cast<MultiSwitchLayout>(draft_value_);
+                    }
                 } else if (selected_ == 1) {
                     const auto bit = static_cast<std::uint8_t>(1U << multiswitch_button_);
                     page.momentary = static_cast<std::uint8_t>((page.momentary & ~bit) |
@@ -424,11 +443,11 @@ class Menu {
                 } else {
                     auto &control = page.controls[multiswitch_button_];
                     bool valid{};
-                    if (selected_ == 2)
+                    if (selected_ == 2) {
                         valid = control.set_output(static_cast<std::uint8_t>(draft_value_));
-                    else if (selected_ == 3)
+                    } else if (selected_ == 3) {
                         valid = control.set_address(draft_value_);
-                    else {
+                    } else {
                         valid = control.set_condition(menu_detail::select_condition(draft_value_));
                     }
                     if (!valid) {
@@ -447,8 +466,9 @@ class Menu {
                 if (!store.save()) {
                     page = old;
                     notice_ = store.message();
-                } else
+                } else {
                     editing_ = false;
+                }
                 diagnostics.constrain_page();
                 diagnostics.refresh_model();
             }
@@ -462,24 +482,26 @@ class Menu {
             }
             if (screen_ == MenuScreen::dashboard_channels) {
                 if (editing_) {
-                    if ((key == Key::up) || (key == Key::down))
+                    if ((key == Key::up) || (key == Key::down)) {
                         draft_value_ = std::clamp(draft_value_ + (key == Key::up ? 1 : -1), 0, 16);
-                    else if (key == Key::ok) {
+                    } else if (key == Key::ok) {
                         const auto old = model.dashboard_channels[selected_];
                         model.dashboard_channels[selected_] =
                             static_cast<std::uint8_t>(draft_value_);
                         if (!store.save()) {
                             model.dashboard_channels[selected_] = old;
                             notice_ = store.message();
-                        } else
+                        } else {
                             editing_ = false;
+                        }
                         diagnostics.refresh_model();
                     }
                 } else if (key == Key::ok) {
                     draft_value_ = model.dashboard_channels[selected_];
                     editing_ = true;
-                } else
+                } else {
                     move_selection(key, 8);
+                }
             } else if (screen_ == MenuScreen::logical_switches) {
                 if (key == Key::ok) {
                     logical_slot_ = selected_;
@@ -487,8 +509,9 @@ class Menu {
                     screen_ = MenuScreen::logical_editor;
                     selected_ = 0;
                     editing_ = false;
-                } else
+                } else {
                     move_selection(key, logical_switch_count);
+                }
             } else if (key == Key::ok_long) {
                 const auto old = model.logical_switches[logical_slot_];
                 model.logical_switches[logical_slot_] = logical_draft_;
@@ -503,17 +526,20 @@ class Menu {
                 }
                 diagnostics.refresh_model();
             } else if (key == Key::ok) {
-                if (!editing_)
+                if (!editing_) {
                     logical_saved_field_ = logical_draft_;
+                }
                 editing_ = !editing_;
             } else if (editing_) {
-                if ((key == Key::up) || (key == Key::down))
+                if ((key == Key::up) || (key == Key::down)) {
                     change_logical(
                         key == Key::up ? 1 : -1,
                         menu_detail::switch_choices(diagnostics, multiswitch_mask(model)),
                         diagnostics);
-            } else
+                }
+            } else {
                 move_selection(key, menu_detail::logical_fields.size());
+            }
             return {};
         }
         if (screen_ == MenuScreen::editor) {
@@ -533,15 +559,15 @@ class Menu {
                     : (key == Key::ok_long) && !editor_.editing() ? coretx::ui::Key::right
                                                                   : coretx::ui::Key::none,
                     model);
-            } else if ((key == Key::ok_long) && !details_)
+            } else if ((key == Key::ok_long) && !details_) {
                 editor_.handle(coretx::ui::Key::menu, model);
-            else if (editor_.dialog() != coretx::ui::Dialog::none)
+            } else if (editor_.dialog() != coretx::ui::Dialog::none) {
                 editor_.handle(key == Key::up     ? coretx::ui::Key::up
                                : key == Key::down ? coretx::ui::Key::down
                                : key == Key::ok   ? coretx::ui::Key::enter
                                                   : coretx::ui::Key::none,
                                model);
-            else if (details_)
+            } else if (details_) {
                 editor_.handle(key == Key::up     ? (editor_.editing() ? coretx::ui::Key::right
                                                                        : coretx::ui::Key::left)
                                : key == Key::down ? (editor_.editing() ? coretx::ui::Key::left
@@ -549,42 +575,48 @@ class Menu {
                                : key == Key::ok   ? coretx::ui::Key::enter
                                                   : coretx::ui::Key::none,
                                model);
-            else if (key == Key::ok) {
+            } else if (key == Key::ok) {
                 if ((editor_.page() == coretx::ui::Page::outputs) ||
                     (!model.inputs.empty() && (editor_.page() == coretx::ui::Page::inputs)) ||
-                    (!model.mixes.empty() && (editor_.page() == coretx::ui::Page::mixes)))
+                    (!model.mixes.empty() && (editor_.page() == coretx::ui::Page::mixes))) {
                     details_ = true;
-            } else
+                }
+            } else {
                 editor_.handle(key == Key::up     ? coretx::ui::Key::up
                                : key == Key::down ? coretx::ui::Key::down
                                                   : coretx::ui::Key::none,
                                model);
+            }
             diagnostics.refresh_model();
-            if (editor_.take_changed() && !store.save())
+            if (editor_.take_changed() && !store.save()) {
                 notice_ = store.message();
+            }
             return {};
         }
         if (screen_ == MenuScreen::rename) {
             constexpr auto alphabet = menu_detail::name_characters;
-            if (key == Key::ok)
+            if (key == Key::ok) {
                 selected_ = (selected_ + 1) % (name_.size() - 1);
-            else if ((key == Key::up) || (key == Key::down)) {
+            } else if ((key == Key::up) || (key == Key::down)) {
                 auto index = alphabet.find(name_[selected_]);
-                if (index == std::string_view::npos)
+                if (index == std::string_view::npos) {
                     index = 0;
+                }
                 index = (index + (key == Key::up ? 1 : alphabet.size() - 1)) % alphabet.size();
                 name_[selected_] = alphabet[index];
             } else if (key == Key::ok_long) {
                 for (auto i = name_.size() - 1; i > 0; --i) {
-                    if ((name_[i - 1] != ' ') && (name_[i - 1] != 0))
+                    if ((name_[i - 1] != ' ') && (name_[i - 1] != 0)) {
                         break;
+                    }
                     name_[i - 1] = 0;
                 }
                 if (store.rename(model_slot_, name_)) {
                     screen_ = MenuScreen::models;
                     selected_ = model_slot_;
-                } else
+                } else {
                     notice_ = store.message();
+                }
             }
             return {};
         }
@@ -600,30 +632,35 @@ class Menu {
                                                                     : 7;
                 const int minimum = 0;
                 draft_value_ += key == Key::up ? 1 : -1;
-                if (draft_value_ < minimum)
+                if (draft_value_ < minimum) {
                     draft_value_ = maximum;
-                if (draft_value_ > maximum)
+                }
+                if (draft_value_ > maximum) {
                     draft_value_ = minimum;
+                }
                 if ((screen_ == MenuScreen::rf) && (selected_ == 0)) {
                     for (int i = 0;
                          (i < 3) &&
                          (((draft_value_ == 1) && !features::a7105) ||
                           ((draft_value_ == 2) &&
                            (!features::crsf || !diagnostics.input_setup().external_module)));
-                         ++i)
+                         ++i) {
                         draft_value_ = (draft_value_ + (key == Key::up ? 1 : 2)) % 3;
+                    }
                 }
             } else if (key == Key::ok) {
                 editing_ = false;
                 if (screen_ == MenuScreen::radio) {
-                    if (features::bluetooth && (selected_ == menu_detail::bluetooth_baud_row))
+                    if (features::bluetooth && (selected_ == menu_detail::bluetooth_baud_row)) {
                         return MenuCommand::bluetooth_baud;
+                    }
                     if (features::crsf &&
                         (selected_ == menu_detail::external_module_polarity_row)) {
-                        if (output != RadioOutput::off)
+                        if (output != RadioOutput::off) {
                             notice_ = coretx::ui::tr::menu_rf_off;
-                        else
+                        } else {
                             return MenuCommand::external_module_polarity;
+                        }
                     }
                     return {};
                 }
@@ -634,11 +671,11 @@ class Menu {
             return {};
         }
         const auto size = row_count();
-        if ((key == Key::up) && (selected_ > 0))
+        if ((key == Key::up) && (selected_ > 0)) {
             --selected_;
-        else if ((key == Key::down) && ((selected_ + 1) < size))
+        } else if ((key == Key::down) && ((selected_ + 1) < size)) {
             ++selected_;
-        else if ((screen_ == MenuScreen::models) && ((key == Key::ok) || (key == Key::ok_long))) {
+        } else if ((screen_ == MenuScreen::models) && ((key == Key::ok) || (key == Key::ok_long))) {
             model_slot_ = selected_;
             screen_ = MenuScreen::model_actions;
             selected_ = 0;
@@ -654,9 +691,9 @@ class Menu {
             case MenuScreen::setup:
                 if (selected_ == menu_detail::review_row) {
                     if (store.data().hardware_revision ==
-                        diagnostics.input_setup().hardware_revision)
+                        diagnostics.input_setup().hardware_revision) {
                         notice_ = coretx::ui::tr::model_review_done;
-                    else {
+                    } else {
                         screen_ = MenuScreen::model_review;
                         selected_ = 0;
                     }
@@ -700,8 +737,9 @@ class Menu {
                 details_ = false;
                 break;
             case MenuScreen::radio:
-                if (features::crsf && (selected_ == 2))
+                if (features::crsf && (selected_ == 2)) {
                     return MenuCommand::crsf_config;
+                }
                 if (features::secure_ui && (output != RadioOutput::off)) {
                     notice_ = coretx::ui::tr::menu_rf_off;
                     break;
@@ -710,12 +748,15 @@ class Menu {
                     notice_ = store.message();
                     break;
                 }
-                if (selected_ == 0)
+                if (selected_ == 0) {
                     return MenuCommand::calibrate;
-                if (selected_ == 1)
+                }
+                if (selected_ == 1) {
                     return MenuCommand::input_setup;
-                if (selected_ == menu_detail::trim_beep_row)
+                }
+                if (selected_ == menu_detail::trim_beep_row) {
                     return MenuCommand::trim_beep;
+                }
                 if (selected_ == menu_detail::external_module_row) {
                     if (output == RadioOutput::external) {
                         notice_ = coretx::ui::tr::menu_rf_off;
@@ -733,8 +774,9 @@ class Menu {
                     editing_ = true;
                     break;
                 }
-                if (features::bluetooth && (selected_ == menu_detail::bluetooth_row))
+                if (features::bluetooth && (selected_ == menu_detail::bluetooth_row)) {
                     return MenuCommand::bluetooth;
+                }
                 if (features::bluetooth && (selected_ == menu_detail::bluetooth_baud_row)) {
                     draft_value_ = diagnostics.input_setup().bluetooth_baud;
                     editing_ = true;
@@ -756,8 +798,9 @@ class Menu {
                     notice_ = coretx::ui::tr::menu_rf_off;
                     break;
                 }
-                if (rf_field(selected_) == 2)
+                if (rf_field(selected_) == 2) {
                     return MenuCommand::bind;
+                }
                 draft_value_ =
                     rf_field(selected_) == 0   ? static_cast<int>(store.data().radio.output)
                     : rf_field(selected_) == 1 ? static_cast<int>(store.data().radio.channel_mode)
@@ -781,9 +824,11 @@ class Menu {
                         break;
                     }
                     name_ = store.entries()[model_slot_].name;
-                    for (std::size_t i = 0; (i + 1) < name_.size(); ++i)
-                        if (name_[i] == 0)
+                    for (std::size_t i = 0; (i + 1) < name_.size(); ++i) {
+                        if (name_[i] == 0) {
                             name_[i] = ' ';
+                        }
+                    }
                     screen_ = MenuScreen::rename;
                     selected_ = 0;
                 } else {
@@ -792,8 +837,9 @@ class Menu {
                     if (done) {
                         screen_ = MenuScreen::models;
                         selected_ = model_slot_;
-                    } else
+                    } else {
                         notice_ = store.message();
+                    }
                 }
                 break;
             case MenuScreen::delete_model:
@@ -801,8 +847,9 @@ class Menu {
                     if (store.erase(model_slot_)) {
                         screen_ = MenuScreen::models;
                         selected_ = model_slot_;
-                    } else
+                    } else {
                         notice_ = store.message();
+                    }
                 } else {
                     screen_ = MenuScreen::model_actions;
                     selected_ = 0;
@@ -821,8 +868,9 @@ class Menu {
                 const bool confirmed = selected_ == 1;
                 screen_ = MenuScreen::setup;
                 selected_ = menu_detail::review_row;
-                if (confirmed)
+                if (confirmed) {
                     return MenuCommand::model_review;
+                }
                 break;
             }
             default:
@@ -841,16 +889,18 @@ class Menu {
         display.clear();
         display.compact(false);
         display.text(0, 0, title());
-        if (screen_ == MenuScreen::logical_editor)
+        if (screen_ == MenuScreen::logical_editor) {
             coretx::ui::detail::indexed_label(display, 110, 0, "L", logical_slot_, true);
+        }
         if ((screen_ == MenuScreen::editor) && (editor_.page() == coretx::ui::Page::curves)) {
             coretx::ui::detail::indexed_label(display, 74, 0, "C", editor_.selected_curve(), true);
             display.text(98, 0, editor_.selected_field() == 0 ? "X %" : "Y %");
         }
         if (features::tankmix && (screen_ == MenuScreen::editor) &&
-            (editor_.page() == coretx::ui::Page::tank))
+            (editor_.page() == coretx::ui::Page::tank)) {
             display.small_text(100, 2,
                                tank_reversed(diagnostics.evaluation().frame) ? "REV" : "FWD");
+        }
         display.rectangle(0, 10, 128, 1);
         const auto first =
             selected_ >= menu_detail::visible_rows ? selected_ - menu_detail::visible_rows + 1 : 0;
@@ -866,10 +916,11 @@ class Menu {
                 row(display, i, selected_, first, "");
                 display.text(1, y, control_names[physical], ink);
                 display.text(22, y, mode ? tr::trim_mode : tr::trim_value, ink);
-                if (!mode && (axis < trim_count))
+                if (!mode && (axis < trim_count)) {
                     coretx::ui::detail::draw_source(
                         display, 56, y, {SourceKind::analog, static_cast<std::uint8_t>(axis)}, ink,
                         &switch_names);
+                }
                 const int value =
                     editing_ && (i == selected_) ? draft_value_
                     : mode ? static_cast<int>(
@@ -878,10 +929,11 @@ class Menu {
                                  1U)
                     : axis < trim_count ? store.data().model.trims[axis].value()
                                         : 0;
-                if (mode)
+                if (mode) {
                     display.text(88, y, value ? tr::trim_switch : tr::menu_trim, ink);
-                else
+                } else {
                     display.number(127, y, value, ink);
+                }
             }
         } else if ((screen_ == MenuScreen::multiswitch) ||
                    (screen_ == MenuScreen::multiswitch_page) ||
@@ -905,9 +957,9 @@ class Menu {
                     const int channel = (editing_ && (i == selected_))
                                             ? draft_value_
                                             : store.data().model.dashboard_channels[i];
-                    if (channel == 0)
+                    if (channel == 0) {
                         display.text(111, y, "--", ink);
-                    else {
+                    } else {
                         display.text(90, y, "CH", ink);
                         display.number(127, y, channel, ink);
                     }
@@ -917,8 +969,9 @@ class Menu {
                                  menu_detail::logical_functions[static_cast<std::size_t>(
                                      store.data().model.logical_switches[i].function)],
                                  ink);
-                } else
+                } else {
                     render_logical_field(display, i, y, ink, diagnostics);
+                }
             }
         } else if (screen_ == MenuScreen::models) {
             for (std::size_t i = first;
@@ -955,9 +1008,9 @@ class Menu {
                             : (i == menu_detail::crsf_dashboard_row) && features::crsf
                                 ? tr::menu_crsf_dashboard
                                 : labels[i];
-                } else if (screen_ == MenuScreen::curves)
+                } else if (screen_ == MenuScreen::curves) {
                     label = tr::menu_curve;
-                else if (screen_ == MenuScreen::radio)
+                } else if (screen_ == MenuScreen::radio) {
                     label = i == 0                                  ? tr::menu_calibration
                             : i == 1                                ? tr::menu_input_setup
                             : i == menu_detail::trim_beep_row       ? tr::menu_trim_beep
@@ -967,24 +1020,26 @@ class Menu {
                             : i == menu_detail::bluetooth_row      ? tr::menu_bluetooth
                             : i == menu_detail::bluetooth_baud_row ? tr::menu_bluetooth_baud
                                                                    : tr::menu_crsf_config;
-                else if (screen_ == MenuScreen::model_actions) {
+                } else if (screen_ == MenuScreen::model_actions) {
                     constexpr std::array labels{tr::menu_select, tr::menu_new,
                                                 tr::menu_copy,   tr::menu_rename,
                                                 tr::menu_delete, tr::menu_initialize_models};
                     label = labels[i];
                 } else if ((screen_ == MenuScreen::delete_model) ||
                            (screen_ == MenuScreen::initialize_models) ||
-                           (screen_ == MenuScreen::model_review))
+                           (screen_ == MenuScreen::model_review)) {
                     label = i == 0 ? tr::menu_no : tr::menu_yes;
-                else if (screen_ == MenuScreen::rf) {
+                } else if (screen_ == MenuScreen::rf) {
                     constexpr std::array labels{tr::radio_output, tr::menu_format, tr::menu_bind,
                                                 tr::menu_baud};
                     label = labels[rf_field(i)];
                 }
-                if (screen_ == MenuScreen::initialize_models)
+                if (screen_ == MenuScreen::initialize_models) {
                     display.small_text(0, 36, tr::menu_erase_models);
-                if (screen_ == MenuScreen::delete_model)
+                }
+                if (screen_ == MenuScreen::delete_model) {
                     display.text(0, 36, store.entries()[model_slot_].name.data());
+                }
                 if (screen_ == MenuScreen::model_review) {
                     display.small_text(0, 34, tr::model_review_question);
                     display.small_text(0, 42, tr::model_review_controls);
@@ -994,8 +1049,9 @@ class Menu {
                 const int y =
                     menu_detail::list_y + static_cast<int>(i - first) * menu_detail::row_height;
                 const bool ink = i != selected_;
-                if (screen_ == MenuScreen::curves)
+                if (screen_ == MenuScreen::curves) {
                     coretx::ui::detail::indexed_label(display, 110, y, "C", i, ink);
+                }
                 if ((screen_ == MenuScreen::radio) &&
                     ((i == menu_detail::trim_beep_row) || (i == menu_detail::external_module_row) ||
                      (features::bluetooth && (i == menu_detail::bluetooth_row)))) {
@@ -1051,11 +1107,11 @@ class Menu {
                             : value == 1 ? (output == RadioOutput::off ? "AFHDS2A OFF" : "AFHDS2A")
                                          : (output == RadioOutput::off ? "CRSF OFF" : "CRSF");
                         display.text(128 - static_cast<int>(backend.size()) * 6, y, backend, ink);
-                    } else if (field == 1)
+                    } else if (field == 1) {
                         display.text(98, y, value == 0 ? "14 RC" : "16 RC", ink);
-                    else if ((field == 2) && binding)
+                    } else if ((field == 2) && binding) {
                         display.small_text(96, y + 2, tr::radio_binding, ink);
-                    else if (field == 3) {
+                    } else if (field == 3) {
                         display.unsigned_number(
                             127, y, crsf_baudrates[static_cast<std::size_t>(value)].rate, ink);
                     }
@@ -1070,7 +1126,7 @@ class Menu {
             display.small_text(0, 52, menu_detail::tank_label(line.role));
             display.small_text(
                 104, 52, diagnostics.evaluation().frame.active_mix_lines[selected] ? "ON" : "OFF");
-        } else
+        } else {
             display.small_text(0, 52,
                                (screen_ == MenuScreen::model_actions) ||
                                        (screen_ == MenuScreen::delete_model)
@@ -1078,6 +1134,7 @@ class Menu {
                                           ? store.entries()[model_slot_].name.data()
                                           : tr::menu_empty)
                                    : store.data().name.data());
+        }
         const auto notice = notice_                        ? notice_
                             : screen_ == MenuScreen::editor ? editor_.notice()
                                                             : nullptr;
@@ -1086,7 +1143,7 @@ class Menu {
             display.small_text_centered(menu_detail::footer_split,
                                         coretx::ui::Framebuffer::width - menu_detail::footer_split,
                                         58, tr::touch_back);
-        } else
+        } else {
             display.small_text(
                 0, 58,
                 notice                            ? notice
@@ -1103,6 +1160,7 @@ class Menu {
                     ? tr::menu_curve_help
                 : (screen_ == MenuScreen::editor) && !details_ ? tr::menu_hold_help
                                                                : tr::menu_help);
+        }
     }
 
   private:
@@ -1126,22 +1184,24 @@ class Menu {
                 display.text(1, y, "MS", ink);
                 display.number(30, y, static_cast<std::int32_t>(i + 1), ink);
                 const auto address = model.multiswitch[i].address;
-                if (address < 0)
+                if (address < 0) {
                     display.text(128 - static_cast<int>(std::string_view{tr::radio_off}.size()) * 6,
                                  y, tr::radio_off, ink);
-                else
+                } else {
                     display.number(127, y, address, ink);
+                }
                 continue;
             }
             const auto &page = model.multiswitch[multiswitch_slot_];
             if ((screen_ == MenuScreen::multiswitch_page) && (i == 0)) {
                 display.text(1, y, tr::multiswitch_address, ink);
                 const int address = editing_ && (selected_ == 0) ? draft_value_ : page.address;
-                if (address < 0)
+                if (address < 0) {
                     display.text(128 - static_cast<int>(std::string_view{tr::radio_off}.size()) * 6,
                                  y, tr::radio_off, ink);
-                else
+                } else {
                     display.number(127, y, address, ink);
+                }
             } else if ((screen_ == MenuScreen::multiswitch_page) &&
                        (i == multiswitch_function_count + 1)) {
                 display.text(1, y, tr::multiswitch_layout, ink);
@@ -1155,10 +1215,11 @@ class Menu {
                 const int digits = address < 0 ? 3 : address >= 100 ? 3 : address >= 10 ? 2 : 1;
                 display.number(7, y, control.output() + 1, ink);
                 display.text(7, y, "@", ink);
-                if (address < 0)
+                if (address < 0) {
                     display.text(13, y, tr::radio_off, ink);
-                else
+                } else {
                     display.number(13 + digits * 6, y, address, ink);
+                }
                 std::array<char, 6> buffer{};
                 const auto label = multiswitch_label(page.labels[i - 1], buffer, i - 1);
                 display.text(38, y, label, ink);
@@ -1171,13 +1232,16 @@ class Menu {
                 std::array<char, 6> label = editing_ && (selected_ == 0)
                                                 ? multiswitch_label_
                                                 : page.labels[multiswitch_button_];
-                for (auto &character : label)
-                    if (character == 0)
+                for (auto &character : label) {
+                    if (character == 0) {
                         character = ' ';
+                    }
+                }
                 display.text(90, y, {label.data(), label.size()}, ink);
-                if (editing_ && (selected_ == 0))
+                if (editing_ && (selected_ == 0)) {
                     display.rectangle(90 + static_cast<int>(multiswitch_cursor_) * 6, y + 8, 5, 1,
                                       ink);
+                }
             } else if (i == 1) {
                 display.text(1, y, tr::multiswitch_type, ink);
                 const bool momentary = editing_ && (selected_ == 1)
@@ -1196,24 +1260,27 @@ class Menu {
                              : i == 3 ? tr::multiswitch_address
                                       : tr::multiswitch_source,
                              ink);
-                if (i == 2)
+                if (i == 2) {
                     display.number(127, y, (editing ? draft_value_ : control.output()) + 1, ink);
-                else if (i == 3) {
+                } else if (i == 3) {
                     const auto address = editing ? draft_value_ : control.address();
                     if (address < 0) {
                         const std::string_view inherited{tr::multiswitch_inherit};
                         display.text(127 - static_cast<int>(inherited.size()) * 6, y, inherited,
                                      ink);
-                    } else
+                    } else {
                         display.number(127, y, address, ink);
+                    }
                 } else {
                     auto condition = control.condition();
-                    if (editing)
+                    if (editing) {
                         condition = menu_detail::select_condition(draft_value_);
-                    if (condition.enabled())
+                    }
+                    if (condition.enabled()) {
                         menu_detail::condition(display, 101, y, condition, ink);
-                    else
+                    } else {
                         display.text(109, y, "---", ink);
+                    }
                 }
             }
         }
@@ -1221,20 +1288,23 @@ class Menu {
             display.compact();
             display.text(100, 2, "MS");
             display.number(115, 2, multiswitch_slot_ + 1);
-            if (screen_ == MenuScreen::multiswitch_button)
+            if (screen_ == MenuScreen::multiswitch_button) {
                 display.number(127, 2, multiswitch_button_ + 1);
+            }
             display.compact(false);
         }
     }
     constexpr void move_selection(const Key key, const std::size_t count) noexcept {
-        if ((key == Key::up) && (selected_ > 0))
+        if ((key == Key::up) && (selected_ > 0)) {
             --selected_;
-        else if ((key == Key::down) && ((selected_ + 1) < count))
+        } else if ((key == Key::down) && ((selected_ + 1) < count)) {
             ++selected_;
+        }
     }
     [[nodiscard]] static constexpr std::uint32_t multiswitch_mask(const Model &model) noexcept {
-        if constexpr (features::multiswitch)
+        if constexpr (features::multiswitch) {
             return coretx::multiswitch::available(model);
+        }
         return 0;
     }
     constexpr void change_logical(const int direction,
@@ -1276,17 +1346,20 @@ class Menu {
                 int choice = inverted ? -current : current;
                 for (;;) {
                     const auto next = change(choice, -sources, sources);
-                    if (next == choice)
+                    if (next == choice) {
                         return;
+                    }
                     choice = next;
-                    if (choice == 0)
+                    if (choice == 0) {
                         continue;
+                    }
                     const auto source = comparison_source(
                         static_cast<std::size_t>((choice < 0 ? -choice : choice) - 1));
                     if (source.kind == SourceKind::analog
                             ? (diagnostics.analog_mask() & (1U << source.index)) != 0
-                            : (diagnostics.switch_mask() & (1U << source.index)) != 0)
+                            : (diagnostics.switch_mask() & (1U << source.index)) != 0) {
                         break;
+                    }
                 }
                 inverted = choice < 0;
                 index = static_cast<std::uint8_t>((choice < 0 ? -choice : choice) - 1);
@@ -1294,37 +1367,41 @@ class Menu {
         } else if (selected_ == 3) {
             const auto current = coretx::ui::detail::to_percent(line.threshold);
             const auto next = change(current, -100, 100);
-            if (next != current)
+            if (next != current) {
                 line.threshold = static_cast<std::int16_t>(coretx::ui::detail::from_percent(next));
-        } else
+            }
+        } else {
             line.inverted = !line.inverted;
+        }
     }
     constexpr void render_logical_field(coretx::ui::Framebuffer &display, const std::size_t field,
                                         const int y, const bool ink,
                                         const Diagnostics &diagnostics) const noexcept {
         const auto &line = logical_draft_;
-        if (field == 0)
+        if (field == 0) {
             display.text(64, y,
                          menu_detail::logical_functions[static_cast<std::size_t>(line.function)],
                          ink);
-        else if ((field == 1) || (field == 2)) {
+        } else if ((field == 1) || (field == 2)) {
             const auto index = field == 1 ? line.a : line.b;
-            if (coretx::detail::boolean_function(line.function))
+            if (coretx::detail::boolean_function(line.function)) {
                 menu_detail::condition(
                     display, 96, y,
                     field == 1 ? Condition{true, index, line.position_a, line.inverted_a}
                                : Condition{true, index, line.position_b, line.inverted_b},
                     ink);
-            else if (field == 1) {
-                if (line.inverted_a)
+            } else if (field == 1) {
+                if (line.inverted_a) {
                     display.text(90, y, "-", ink);
+                }
                 coretx::ui::detail::draw_source(display, 96, y,
                                                 resolve_source(comparison_source(index),
                                                                diagnostics.analog_mask(),
                                                                diagnostics.switch_mask()),
                                                 ink, &switch_names);
-            } else
+            } else {
                 display.text(111, y, "--", ink);
+            }
         } else {
             const int value =
                 field == 3 ? coretx::ui::detail::to_percent(line.threshold) : line.inverted;
@@ -1423,21 +1500,24 @@ class Menu {
                 row(display, i, selected, first, menu_detail::tank_fields[i]);
                 const int value = i == selected ? editor_.field_value(model)
                                                 : coretx::ui::detail::tank_value(model.tank, i);
-                if ((i == 0) || (i == 7) || (i == 8))
+                if ((i == 0) || (i == 7) || (i == 8)) {
                     display.text(104, y, value ? tr::menu_yes : tr::menu_no, ink);
-                else if ((i <= 4) || (i == 9))
+                } else if ((i <= 4) || (i == 9)) {
                     coretx::ui::detail::indexed_label(display, 104, y, i <= 2 ? "I" : "CH",
                                                       static_cast<std::size_t>(value), ink);
-                else if (i == 10) {
-                    if (value != 0)
+                } else if (i == 10) {
+                    if (value != 0) {
                         coretx::ui::detail::indexed_label(display, 104, y, "C",
                                                           static_cast<std::size_t>(value - 1), ink);
-                    else
+                    } else {
                         display.text(104, y, "---", ink);
-                } else
+                    }
+                } else {
                     display.number(127, y, value, ink);
-                if (editor_.editing() && (i == selected))
+                }
+                if (editor_.editing() && (i == selected)) {
                     display.small_text(96, y + 2, "*", ink);
+                }
             }
             return;
         }
@@ -1453,14 +1533,16 @@ class Menu {
                                        : 0;
                 for (std::size_t i = first;
                      (i < menu_detail::actions.size()) && (i < (first + menu_detail::visible_rows));
-                     ++i)
+                     ++i) {
                     row(display, i, selected, first, menu_detail::actions[i]);
+                }
             } else {
                 row(display, 0, editor_.confirm_delete() ? 1 : 0, 0, tr::menu_no);
                 row(display, 1, editor_.confirm_delete() ? 1 : 0, 0, tr::menu_yes);
             }
-            if (editor_.notice())
+            if (editor_.notice()) {
                 display.small_text(64, 52, editor_.notice());
+            }
             return;
         }
         const auto selected = details_ ? editor_.selected_field() : editor_.selected_row(model);
@@ -1486,59 +1568,64 @@ class Menu {
                                        : menu_detail::output_fields[i];
                 row(display, i, selected, first, label);
                 const int value = editor_.field_value(model, static_cast<std::uint8_t>(i));
-                if ((page == coretx::ui::Page::outputs) && (i < 3))
+                if ((page == coretx::ui::Page::outputs) && (i < 3)) {
                     menu_detail::percent(display, 127, y, value, ink);
-                else if ((i == 0) && (page != coretx::ui::Page::outputs)) {
+                } else if ((i == 0) && (page != coretx::ui::Page::outputs)) {
                     const auto source = page == coretx::ui::Page::inputs
                                             ? model.inputs[editor_.selected_row(model)].source
                                             : model.mixes[editor_.selected_row(model)].source;
                     coretx::ui::detail::draw_source(display, 98, y,
                                                     resolve_source(source, analogs, switches), ink,
                                                     &switch_names);
-                } else if ((page == coretx::ui::Page::mixes) && (i == 3))
+                } else if ((page == coretx::ui::Page::mixes) && (i == 3)) {
                     display.text(116, y, value == 0 ? "+=" : value == 1 ? "*=" : ":=", ink);
-                else if ((page == coretx::ui::Page::inputs) && (i == 4)) {
-                    if (value < 2)
+                } else if ((page == coretx::ui::Page::inputs) && (i == 4)) {
+                    if (value < 2) {
                         display.text(104, y, value == 0 ? "AUTO" : tr::radio_off, ink);
-                    else
+                    } else {
                         coretx::ui::detail::draw_source(
                             display, 104, y,
                             {SourceKind::analog, static_cast<std::uint8_t>(value - 2)}, ink,
                             &switch_names);
-                } else if ((page == coretx::ui::Page::inputs) && (i == 5))
+                    }
+                } else if ((page == coretx::ui::Page::inputs) && (i == 5)) {
                     display.text(110, y, value == 0 ? "+/-" : value == 1 ? "-" : "+", ink);
-                else if (((page == coretx::ui::Page::outputs) && (i == 3)) ||
+                } else if (((page == coretx::ui::Page::outputs) && (i == 3)) ||
                          ((page == coretx::ui::Page::inputs) && (i == 6)) ||
                          ((page == coretx::ui::Page::mixes) && ((i == 4) || (i == 5)))) {
                     const std::string_view answer = value == 0 ? tr::menu_no : tr::menu_yes;
                     display.text(128 - static_cast<int>(answer.size()) * 6, y, answer, ink);
                 } else if ((i ==
                             static_cast<std::size_t>(page == coretx::ui::Page::inputs ? 7 : 6)) &&
-                           (page != coretx::ui::Page::outputs))
+                           (page != coretx::ui::Page::outputs)) {
                     coretx::ui::detail::indexed_label(display, 104, y,
                                                       page == coretx::ui::Page::inputs ? "I" : "CH",
                                                       static_cast<std::size_t>(value), ink);
-                else if ((i ==
+                } else if ((i ==
                           static_cast<std::size_t>(page == coretx::ui::Page::inputs ? 8 : 7)) &&
                          (page != coretx::ui::Page::outputs)) {
-                    if (value == 0)
+                    if (value == 0) {
                         display.text(110, y, tr::radio_off, ink);
-                    else
+                    } else {
                         menu_detail::condition(display, 98, y, menu_detail::select_condition(value),
                                                ink);
+                    }
                 } else if (((page == coretx::ui::Page::inputs) &&
                             (i == coretx::ui::detail::input_curve_field)) ||
                            ((page == coretx::ui::Page::mixes) &&
                             (i == coretx::ui::detail::mix_curve_field))) {
-                    if (value == 0)
+                    if (value == 0) {
                         display.text(110, y, tr::radio_off, ink);
-                    else
+                    } else {
                         coretx::ui::detail::indexed_label(display, 110, y, "C",
                                                           static_cast<std::size_t>(value - 1), ink);
-                } else
+                    }
+                } else {
                     display.number(127, y, value, ink);
-                if (editor_.editing() && (i == selected))
+                }
+                if (editor_.editing() && (i == selected)) {
                     display.small_text(88, y + 2, "*", ink);
+                }
             } else {
                 row(display, i, selected, first, "");
                 if (page == coretx::ui::Page::outputs) {

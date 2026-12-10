@@ -49,11 +49,13 @@ template <typename Io, typename Assignment> class BluetoothUart {
     [[nodiscard]] constexpr bool initialize(const std::uint32_t baud,
                                             const TimestampUs now) noexcept {
         stop();
-        if (baud < (stm32f072::cpu_hz + 65'534U) / 65'535U || baud > stm32f072::cpu_hz / 16U)
+        if (baud < (stm32f072::cpu_hz + 65'534U) / 65'535U || baud > stm32f072::cpu_hz / 16U) {
             return fail(BluetoothError::invalid_baud);
+        }
         const auto ticks = (stm32f072::cpu_hz + baud / 2U) / baud;
-        if (ticks < 16U || ticks > 65'535U)
+        if (ticks < 16U || ticks > 65'535U) {
             return fail(BluetoothError::invalid_baud);
+        }
         ticks_ = ticks;
         Io::write(stm32f072::Rcc::ahbenr, Io::read(stm32f072::Rcc::ahbenr) | gpio_clock(tx) |
                                               gpio_clock(rx) | RCC_AHBENR_DMA1EN);
@@ -117,15 +119,18 @@ template <typename Io, typename Assignment> class BluetoothUart {
     // Service/read within one ring's wire time while receiving (11.12 ms at 115200 baud).
     // Ambiguous full DMA laps are reported, never parsed.
     [[nodiscard]] constexpr bool service(const TimestampUs now) noexcept {
-        if (error_ != BluetoothError::none)
+        if (error_ != BluetoothError::none) {
             return false;
-        if (!observe_receive(now))
+        }
+        if (!observe_receive(now)) {
             return false;
+        }
         const auto flags = Io::read(Uart::isr);
         constexpr auto acknowledged = USART_ISR_TEACK | USART_ISR_REACK;
         if ((flags & acknowledged) != acknowledged) {
-            if (ready_ || now - started_ >= ready_timeout_us)
+            if (ready_ || now - started_ >= ready_timeout_us) {
                 return fail(BluetoothError::ready);
+            }
             return true;
         }
         ready_ = true;
@@ -158,13 +163,15 @@ template <typename Io, typename Assignment> class BluetoothUart {
     }
 
     [[nodiscard]] constexpr bool read(std::uint8_t &byte) noexcept {
-        if (error_ != BluetoothError::none || !observe_receive(Io::now_us()) || receive_size_ == 0)
+        if (error_ != BluetoothError::none || !observe_receive(Io::now_us()) || receive_size_ == 0) {
             return false;
+        }
         Io::barrier();
         const auto value = Io::read8(receive_buffer_.data() + receive_tail_);
         // Validate again before publishing a byte DMA might have overwritten during the copy.
-        if (!observe_receive(Io::now_us()))
+        if (!observe_receive(Io::now_us())) {
             return false;
+        }
         receive_tail_ = (receive_tail_ + 1U) % receive_buffer_size;
         --receive_size_;
         byte = value;
@@ -173,11 +180,13 @@ template <typename Io, typename Assignment> class BluetoothUart {
 
     // All-or-nothing enqueue; false with error()==none means retryable backpressure.
     [[nodiscard]] constexpr bool write(const std::span<const std::uint8_t> bytes) noexcept {
-        if (error_ != BluetoothError::none || bytes.size() > transmit_buffer_size - transmit_size_)
+        if (error_ != BluetoothError::none || bytes.size() > transmit_buffer_size - transmit_size_) {
             return false;
-        for (std::size_t i = 0; i < bytes.size(); ++i)
+        }
+        for (std::size_t i = 0; i < bytes.size(); ++i) {
             transmit_buffer_[(transmit_tail_ + transmit_size_ + i) % transmit_buffer_size] =
                 bytes[i];
+        }
         transmit_size_ += bytes.size();
         return true;
     }
@@ -198,28 +207,33 @@ template <typename Io, typename Assignment> class BluetoothUart {
             flags = Io::read(Rx::isr);
             remaining = Io::read(Rx::cndtr);
             const auto after = Io::read(Rx::isr);
-            if (((flags | after) & (Rx::error | Tx::error)) != 0)
+            if (((flags | after) & (Rx::error | Tx::error)) != 0) {
                 return fail(BluetoothError::dma);
+            }
             if ((flags & boundaries) == (after & boundaries)) {
                 stable = true;
                 break;
             }
         }
-        if (!stable || remaining > receive_buffer_size)
+        if (!stable || remaining > receive_buffer_size) {
             return fail(BluetoothError::sequence);
+        }
         const auto head = (receive_buffer_size - remaining) % receive_buffer_size;
         const auto produced = (head + receive_buffer_size - receive_head_) % receive_buffer_size;
         const DurationUs wrap_us{static_cast<std::uint32_t>(receive_buffer_size) * ticks_ * 10U /
                                  48U};
         if (((flags & boundaries) == boundaries && now - observed_ >= wrap_us) ||
             ((flags & Rx::complete) != 0 && head >= receive_head_) ||
-            produced >= receive_buffer_size - receive_size_)
+            produced >= receive_buffer_size - receive_size_) {
             return fail(BluetoothError::receive_overrun);
+        }
         // Clear only sampled flags, preserving boundaries crossed after the snapshot.
-        if ((flags & boundaries) != 0)
+        if ((flags & boundaries) != 0) {
             Io::write(Rx::ifcr, flags & boundaries);
-        if (Io::now_us() - now >= wrap_us)
+        }
+        if (Io::now_us() - now >= wrap_us) {
             return fail(BluetoothError::receive_overrun);
+        }
         receive_head_ = head;
         receive_size_ += produced;
         observed_ = now;

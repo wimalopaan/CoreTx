@@ -25,8 +25,9 @@ inline void quote(std::string &out, const std::string_view text) {
             out += "\\u00";
             out += hex[ch >> 4];
             out += hex[ch & 15];
-        } else
+        } else {
             out += static_cast<char>(ch);
+        }
     }
     out += '"';
 }
@@ -80,8 +81,9 @@ inline const char *validation_message(const Status &status) {
 }
 
 inline int error_section(const Status &status) {
-    if (status.code == ErrorCode::logical_cycle || status.code == ErrorCode::logical_settings)
+    if (status.code == ErrorCode::logical_cycle || status.code == ErrorCode::logical_settings) {
         return 3;
+    }
     return status.stage == Stage::inputs    ? 0
            : status.stage == Stage::mixes   ? 1
            : status.stage == Stage::outputs ? 2
@@ -91,13 +93,16 @@ inline ui::detail::SwitchChoices model_switch_choices(const firmware::Diagnostic
                                                       const Model &model) {
     auto choices = firmware::menu_detail::switch_choices(
         diagnostics, firmware::features::multiswitch ? multiswitch::available(model) : 0);
-    if constexpr (firmware::board::trim_buttons)
+    if constexpr (firmware::board::trim_buttons) {
         choices.switches = (choices.switches & ((1U << physical_switch_count) - 1U)) |
                            (std::uint32_t{model.trim_switches} << physical_switch_count);
+    }
     choices.logical = 0;
-    for (std::size_t i = 0; i < logical_switch_count; ++i)
-        if (model.logical_switches[i].function != LogicalFunction::disabled)
+    for (std::size_t i = 0; i < logical_switch_count; ++i) {
+        if (model.logical_switches[i].function != LogicalFunction::disabled) {
             choices.logical |= static_cast<std::uint8_t>(1U << i);
+        }
+    }
     return choices;
 }
 } // namespace editor_detail
@@ -114,13 +119,15 @@ class ModelEditor {
 
     template <typename App> int begin(const App &app) {
         error_.clear();
-        if (active_)
+        if (active_) {
             return fail(translate("Es ist bereits ein Modell-Entwurf offen.",
                                   "A model draft is already open."));
-        if (!app.model_editor_ready() || !capture(app, baseline_))
+        }
+        if (!app.model_editor_ready() || !capture(app, baseline_)) {
             return fail(translate(
                 "HF ausschalten und offene LCD-Eingaben oder Speichervorgaenge abschliessen.",
                 "Turn RF off and finish pending LCD edits or storage operations."));
+        }
         draft_ = app.models().data().model;
         input_setup_ = app.diagnostics().input_setup();
         active_ = true;
@@ -133,20 +140,23 @@ class ModelEditor {
     int confirm_review(App &app, const std::uint32_t token, const std::uint32_t stamp) {
         error_.clear();
         common(app);
-        if (active_ || token != token_ || stamp != stamp_)
+        if (active_ || token != token_ || stamp != stamp_) {
             return fail(translate("Modell oder Geberkonfiguration wurde geaendert.",
                                   "The model or input configuration changed."));
-        if (const auto error = app.confirm_model_review())
+        }
+        if (const auto error = app.confirm_model_review()) {
             return fail(localize_error(error));
+        }
         advance_token();
         return 0;
     }
 
     int discard(const std::uint32_t token) {
         error_.clear();
-        if (!active_ || token != token_)
+        if (!active_ || token != token_) {
             return fail(
                 translate("Der Modell-Entwurf wurde gewechselt.", "The model draft changed."));
+        }
         active_ = false;
         advance_token();
         return 0;
@@ -156,31 +166,38 @@ class ModelEditor {
     int set(const App &app, const std::uint32_t token, const int section, const int row,
             const int column, const double value) {
         error_.clear();
-        if (!editable(app, token))
+        if (!editable(app, token)) {
             return -1;
-        if (!std::isfinite(value) || std::trunc(value) != value || value < -10000 || value > 10000)
+        }
+        if (!std::isfinite(value) || std::trunc(value) != value || value < -10000 || value > 10000) {
             return fail(translate("Bitte einen gueltigen ganzzahligen Wert eingeben.",
                                   "Please enter a valid integer."));
-        if (!valid_cell(draft_, section, row, column) || managed(draft_, section, row))
+        }
+        if (!valid_cell(draft_, section, row, column) || managed(draft_, section, row)) {
             return fail(translate("Dieses Feld ist schreibgeschuetzt oder nicht vorhanden.",
                                   "This field is read-only or does not exist."));
+        }
         auto candidate = draft_;
         const auto field = metadata(app.diagnostics(), candidate, section, row, column);
-        if (field.id == 0)
+        if (field.id == 0) {
             return fail(translate("Dieses Feld ist fuer diese Funktion nicht verwendbar.",
                                   "This field is not available for this function."));
+        }
         const auto integer = static_cast<int>(value);
-        if (integer == field.value)
+        if (integer == field.value) {
             return 0;
-        if (!field.accepts(integer))
+        }
+        if (!field.accepts(integer)) {
             return fail(translate("Wert oder Auswahl liegt ausserhalb des erlaubten Bereichs.",
                                   "Value or selection is outside the allowed range."));
-        if (section == 3)
+        }
+        if (section == 3) {
             set_logical(candidate, row, column, integer);
-        else {
+        } else {
             auto editor = interface(app.diagnostics(), candidate, section, row, column);
-            if (const auto error = editor.submit_value(candidate, integer))
+            if (const auto error = editor.submit_value(candidate, integer)) {
                 return fail(error);
+            }
         }
         draft_ = candidate;
         changed();
@@ -192,22 +209,26 @@ class ModelEditor {
     int action(const App &app, const std::uint32_t token, const int section, const int row,
                const int action) {
         error_.clear();
-        if (!editable(app, token))
+        if (!editable(app, token)) {
             return -1;
+        }
         if (section < 0 || section > 1 || action < 0 || action > 4 || row < 0 ||
-            static_cast<std::size_t>(row) >= std::max<std::size_t>(1, count(draft_, section)))
+            static_cast<std::size_t>(row) >= std::max<std::size_t>(1, count(draft_, section))) {
             return fail(translate("Ungueltige Zeilenaktion.", "Invalid line action."));
-        if (action != 0 && managed(draft_, section, row))
+        }
+        if (action != 0 && managed(draft_, section, row)) {
             return fail(translate("Kettenmischer-Zeilen sind schreibgeschuetzt.",
                                   "Tank mixer lines are read-only."));
+        }
         auto candidate = draft_;
         const auto operation = static_cast<ui::LineAction>(action);
         const auto selected = static_cast<std::size_t>(row);
         const auto result = section == 0
                                 ? ui::detail::edit_lines(candidate.inputs, selected, operation)
                                 : ui::detail::edit_lines(candidate.mixes, selected, operation);
-        if (result.error)
+        if (result.error) {
             return fail(result.error);
+        }
         draft_ = candidate;
         changed();
         service(app);
@@ -216,20 +237,24 @@ class ModelEditor {
 
     template <typename App> int apply(App &app, const std::uint32_t token) {
         error_.clear();
-        if (!editable(app, token))
+        if (!editable(app, token)) {
             return -1;
-        if (!status_)
+        }
+        if (!status_) {
             return fail(editor_detail::validation_message(status_));
+        }
         auto data = app.models().data();
         data.model = draft_;
         firmware::models::Record record{};
-        if (!firmware::models::encode(data, app.models().active(), true, 0, record))
+        if (!firmware::models::encode(data, app.models().active(), true, 0, record)) {
             return fail(
                 translate("Modell konnte nicht kodiert werden.", "Could not encode model."));
-        if (record != baseline_ && !app.import_editor_model(record))
+        }
+        if (record != baseline_ && !app.import_editor_model(record)) {
             return fail(
                 translate("Modell konnte nicht gespeichert werden. Nativen Fehlerstatus pruefen.",
                           "Could not save model. Check native error status."));
+        }
         active_ = false;
         advance_token();
         return 0;
@@ -238,11 +263,13 @@ class ModelEditor {
     template <typename App>
     int export_template(const App &app, const std::span<std::int32_t> values) {
         error_.clear();
-        if (!app.models().loaded())
+        if (!app.models().loaded()) {
             return fail(translate("Modell ist noch nicht geladen.", "Model has not loaded yet."));
+        }
         const auto &model = active_ ? draft_ : app.models().data().model;
-        if (const auto status = validate(model); !status)
+        if (const auto status = validate(model); !status) {
             return fail(editor_detail::validation_message(status));
+        }
         const auto size = model_template::encode(model, values);
         return size ? static_cast<int>(size)
                     : fail(translate("Template konnte nicht exportiert werden.",
@@ -254,23 +281,28 @@ class ModelEditor {
                       const std::span<std::int32_t> values) {
         error_.clear();
         common(app);
-        if (token != token_ || stamp != stamp_)
+        if (token != token_ || stamp != stamp_) {
             return fail(
                 translate("Modell oder Entwurf wurde waehrend des Ladens geaendert. Erneut laden.",
                           "Model or draft changed while loading. Load again."));
+        }
         if (active_) {
-            if (!editable(app, token))
+            if (!editable(app, token)) {
                 return -1;
-        } else if (!app.model_editor_ready())
+            }
+        } else if (!app.model_editor_ready()) {
             return fail(translate(
                 "HF ausschalten und offene LCD-Eingaben oder Speichervorgaenge abschliessen.",
                 "Turn RF off and finish pending LCD edits or storage operations."));
+        }
         Model candidate{};
-        if (const auto error = model_template::decode(values, candidate))
+        if (const auto error = model_template::decode(values, candidate)) {
             return fail(error);
-        if (!coretx::detail::valid_tank(candidate.tank))
+        }
+        if (!coretx::detail::valid_tank(candidate.tank)) {
             return fail(translate("Ungueltige Kettenmischer-Einstellungen.",
                                   "Invalid tank mixer settings."));
+        }
         Status status{};
         if (candidate.tank.enabled) {
             if constexpr (firmware::features::tankmix) {
@@ -281,8 +313,9 @@ class ModelEditor {
                 status = {ErrorCode::tank_unavailable, Stage::model, 0};
             }
         }
-        if (status)
+        if (status) {
             status = validate(candidate);
+        }
         if (!status) {
             error_ = editor_detail::validation_message(status);
             const auto section = editor_detail::error_section(status);
@@ -302,13 +335,15 @@ class ModelEditor {
         auto data = app.models().data();
         data.model = candidate;
         Record record{};
-        if (!firmware::models::encode(data, app.models().active(), true, 0, record))
+        if (!firmware::models::encode(data, app.models().active(), true, 0, record)) {
             return fail(translate("Template passt nicht in das native Modellformat.",
                                   "Template does not fit the native model format."));
+        }
         if (!active_) {
-            if (!capture(app, baseline_))
+            if (!capture(app, baseline_)) {
                 return fail(translate("Aktuelles Modell konnte nicht gelesen werden.",
                                       "Could not read the current model."));
+            }
             input_setup_ = app.diagnostics().input_setup();
         }
         draft_ = candidate;
@@ -319,8 +354,9 @@ class ModelEditor {
     }
 
     template <typename App> void service(const App &app) {
-        if (!active_)
+        if (!active_) {
             return;
+        }
         if (status_ && app.diagnostics().output_valid()) {
             auto controls = app.diagnostics().prepared().controls;
             controls.trims = draft_.trims;
@@ -328,27 +364,32 @@ class ModelEditor {
                 controls.active_switches =
                     (controls.active_switches & ((1U << physical_switch_count) - 1U)) |
                     (std::uint32_t{draft_.trim_switches} << physical_switch_count);
-                for (std::size_t i = 0; i < trim_count; ++i)
+                for (std::size_t i = 0; i < trim_count; ++i) {
                     if ((draft_.trim_switches &
-                         (1U << app.diagnostics().setup().mapping[i].physical_index)) != 0)
+                         (1U << app.diagnostics().setup().mapping[i].physical_index)) != 0) {
                         controls.trims[i] = {};
+                    }
+                }
             }
             if constexpr (firmware::features::multiswitch) {
                 pages_.configure(draft_);
-                for (std::size_t page = 0; page < multiswitch_page_count; ++page)
-                    for (std::size_t button = 0; button < multiswitch_function_count; ++button)
+                for (std::size_t page = 0; page < multiswitch_page_count; ++page) {
+                    for (std::size_t button = 0; button < multiswitch_function_count; ++button) {
                         (void)pages_.set_manual(
                             page, button,
                             (controls.multiswitch &
                              (1U << (page * multiswitch_function_count + button))) != 0);
+                    }
+                }
                 pages_.update(std::nullopt, std::nullopt, std::nullopt, &controls,
                               preview_.frame.logical, controls.multiswitch);
                 controls.multiswitch = pages_.states();
                 controls.multiswitch_available = pages_.available();
             }
             preview_ = evaluate(draft_, controls, logical_);
-        } else
+        } else {
             preview_ = {{ErrorCode::control_value, Stage::controls, 0}, {}};
+        }
     }
 
     template <typename App> const char *state(const App &app) {
@@ -358,21 +399,24 @@ class ModelEditor {
             static_cast<bool>(evaluation) && app.diagnostics().output_valid() && !conflict(app);
         json_ += ",\"valid\":" + std::to_string(valid) + ",\"channels\":[";
         for (std::size_t i = 0; i < channel_count; ++i) {
-            if (i)
+            if (i) {
                 json_ += ',';
+            }
             json_ += std::to_string(ui::detail::to_percent(evaluation.frame.channels[i]));
         }
         json_ += "],\"inputsActive\":[";
         const auto &model = active_ ? draft_ : app.models().data().model;
         for (std::size_t i = 0; i < model.inputs.size(); ++i) {
-            if (i)
+            if (i) {
                 json_ += ',';
+            }
             json_ += std::to_string(evaluation.frame.active_input_lines[i]);
         }
         json_ += "],\"mixesActive\":[";
         for (std::size_t i = 0; i < model.mixes.size(); ++i) {
-            if (i)
+            if (i) {
                 json_ += ',';
+            }
             json_ += std::to_string(evaluation.frame.active_mix_lines[i]);
         }
         json_ += "],\"logicalAvailable\":" + std::to_string(evaluation.frame.logical.available) +
@@ -385,30 +429,34 @@ class ModelEditor {
         const auto &model = active_ ? draft_ : app.models().data().model;
         json_ += ",\"sections\":[";
         for (int section = 0; section < 4; ++section) {
-            if (section)
+            if (section) {
                 json_ += ',';
+            }
             json_ += "{\"capacity\":" +
                      std::to_string(section == 0   ? max_input_lines
                                     : section == 1 ? max_mix_lines
                                     : section == 2 ? channel_count
                                                    : logical_switch_count) +
                      ",\"rows\":[";
-            if (app.models().loaded())
+            if (app.models().loaded()) {
                 for (std::size_t row = 0; row < count(model, section); ++row) {
-                    if (row)
+                    if (row) {
                         json_ += ',';
+                    }
                     json_ += "{\"managed\":" +
                              std::to_string(managed(model, section, static_cast<int>(row))) +
                              ",\"fields\":[";
                     const int columns = section == 0 ? 10 : section == 1 ? 9 : section == 2 ? 4 : 5;
                     for (int column = 0; column < columns; ++column) {
-                        if (column)
+                        if (column) {
                             json_ += ',';
+                        }
                         append_field(metadata(app.diagnostics(), model, section,
                                               static_cast<int>(row), column));
                     }
                     json_ += "]}";
                 }
+            }
             json_ += "]}";
         }
         json_ += "]}";
@@ -423,27 +471,33 @@ class ModelEditor {
     static std::string template_availability(const firmware::Diagnostics &diagnostics,
                                              const Model &model) {
         const auto choices = editor_detail::model_switch_choices(diagnostics, model);
-        if constexpr (!firmware::board::trim_buttons)
-            if (model.trim_switches != 0)
+        if constexpr (!firmware::board::trim_buttons) {
+            if (model.trim_switches != 0) {
                 return translate(
                     "Template verwendet Trimmschalter, die dieses Senderprofil nicht "
                     "unterstuetzt.",
                     "Template uses trim switches unsupported by this transmitter profile.");
+            }
+        }
         const auto condition_available = [&](Condition condition) {
-            if (!condition.enabled())
+            if (!condition.enabled()) {
                 return true;
-            if (condition.index() >= switch_count)
+            }
+            if (condition.index() >= switch_count) {
                 condition.set_position(SwitchPosition::down);
+            }
             return ui::detail::condition_available(condition, choices);
         };
         const auto source_available = [&](const Source &stored) {
             const auto source =
                 resolve_source(stored, diagnostics.analog_mask(), diagnostics.switch_mask());
-            if (source.kind == SourceKind::analog)
+            if (source.kind == SourceKind::analog) {
                 return (diagnostics.analog_mask() & (1U << source.index)) != 0;
+            }
             if (source.kind == SourceKind::switch_position) {
-                if (source.index < switch_count)
+                if (source.index < switch_count) {
                     return (diagnostics.switch_mask() & (1U << source.index)) != 0;
+                }
                 return multiswitch_index(source.index) &&
                        (choices.multiswitch & (1U << (source.index - multiswitch_switch_base))) !=
                            0;
@@ -451,24 +505,29 @@ class ModelEditor {
             return true;
         };
         const auto lines_available = [&](const auto &lines, const std::string_view name) {
-            for (std::size_t i = 0; i < lines.size(); ++i)
-                if (!source_available(lines[i].source) || !condition_available(lines[i].condition))
+            for (std::size_t i = 0; i < lines.size(); ++i) {
+                if (!source_available(lines[i].source) || !condition_available(lines[i].condition)) {
                     return std::string{name} + translate(", Zeile ", ", row ") +
                            std::to_string(i + 1) +
                            translate(": Quelle oder Schalterposition ist im Eingangssetup nicht "
                                      "verfuegbar.",
                                      ": Source or switch position is unavailable in input setup.");
+                }
+            }
             return std::string{};
         };
-        if (auto error = lines_available(model.inputs, "Inputs"); !error.empty())
+        if (auto error = lines_available(model.inputs, "Inputs"); !error.empty()) {
             return error;
+        }
         if (auto error = lines_available(model.mixes, translate("Mischer", "Mixers"));
-            !error.empty())
+            !error.empty()) {
             return error;
+        }
         for (std::size_t i = 0; i < logical_switch_count; ++i) {
             const auto &line = model.logical_switches[i];
-            if (line.function == LogicalFunction::disabled)
+            if (line.function == LogicalFunction::disabled) {
                 continue;
+            }
             const auto operand = [&](const bool second) {
                 return condition_available(
                     {true, second ? line.b : line.a, second ? line.position_b : line.position_a});
@@ -480,26 +539,33 @@ class ModelEditor {
                                                              : Source{SourceKind::switch_position,
                                                                       static_cast<std::uint8_t>(
                                                                           line.a - analog_count)});
-            if (!available)
+            if (!available) {
                 return translate("Logischer Schalter L", "Logical switch L") +
                        std::to_string(i + 1) +
                        translate(": Operand ist im Eingangssetup nicht verfuegbar.",
                                  ": Operand is unavailable in input setup.");
+            }
         }
-        if (!firmware::features::multiswitch && multiswitch::available(model) != 0)
+        if (!firmware::features::multiswitch && multiswitch::available(model) != 0) {
             return translate("Template benoetigt das MultiSwitch-Modul.",
                              "Template requires the MultiSwitch module.");
-        if (!firmware::features::crsf && model.crsf_dashboard)
+        }
+        if (!firmware::features::crsf && model.crsf_dashboard) {
             return translate("Template benoetigt CRSF fuer das Dashboard.",
                              "Template requires CRSF for the dashboard.");
-        for (std::size_t page = 0; page < multiswitch_page_count; ++page)
-            if (multiswitch::enabled(model.multiswitch[page]))
-                for (std::size_t button = 0; button < multiswitch_function_count; ++button)
-                    if (!condition_available(model.multiswitch[page].controls[button].condition()))
+        }
+        for (std::size_t page = 0; page < multiswitch_page_count; ++page) {
+            if (multiswitch::enabled(model.multiswitch[page])) {
+                for (std::size_t button = 0; button < multiswitch_function_count; ++button) {
+                    if (!condition_available(model.multiswitch[page].controls[button].condition())) {
                         return "MultiSwitch " + std::to_string(page + 1) +
                                translate(", Taste ", ", button ") + std::to_string(button + 1) +
                                translate(": Schalterposition nicht verfuegbar.",
                                          ": Switch position unavailable.");
+                    }
+                }
+            }
+        }
         return {};
     }
 
@@ -553,8 +619,9 @@ class ModelEditor {
         return true;
     }
     void advance_token() {
-        if (++token_ == 0)
+        if (++token_ == 0) {
             ++token_;
+        }
     }
     void changed() {
         advance_token();
@@ -592,11 +659,12 @@ class ModelEditor {
                              [&](const auto &option) { return option.value == field.value; })) {
                 std::string label = translate("Gespeichert (inaktiv): ", "Stored (inactive): ") +
                                     std::to_string(field.value);
-                if (column == 0)
+                if (column == 0) {
                     label = ui::detail::source_name(
                                 ui::detail::select_source(static_cast<int>(field.value), false),
                                 &firmware::switch_names) +
                             translate(" (inaktiv)", " (inactive)");
+                }
                 field.options.push_back({field.value, label});
             }
             return field;
@@ -608,9 +676,10 @@ class ModelEditor {
         const bool boolean = coretx::detail::boolean_function(line.function);
         if (column == 0) {
             field.value = static_cast<int>(line.function);
-            for (std::size_t i = 0; i < firmware::menu_detail::logical_functions.size(); ++i)
+            for (std::size_t i = 0; i < firmware::menu_detail::logical_functions.size(); ++i) {
                 field.options.push_back({static_cast<std::int64_t>(i),
                                          std::string{firmware::menu_detail::logical_functions[i]}});
+            }
         } else if (column == 1 || column == 2) {
             const auto index = column == 1 ? line.a : line.b;
             const auto inverted = column == 1 ? line.inverted_a : line.inverted_b;
@@ -624,11 +693,13 @@ class ModelEditor {
             } else if (column == 1) {
                 ui::detail::comparison_options(field, index, inverted, diagnostics.analog_mask(),
                                                diagnostics.switch_mask(), &firmware::switch_names);
-            } else
+            } else {
                 return {};
+            }
         } else if (column == 3) {
-            if (boolean || line.function == LogicalFunction::disabled)
+            if (boolean || line.function == LogicalFunction::disabled) {
                 return {};
+            }
             field.kind = ui::InputKind::number;
             field.value = ui::detail::to_percent(line.threshold);
             field.minimum = -100;
@@ -641,9 +712,10 @@ class ModelEditor {
         }
         if (field.kind == ui::InputKind::choice &&
             std::none_of(field.options.begin(), field.options.end(),
-                         [&](const auto &option) { return option.value == field.value; }))
+                         [&](const auto &option) { return option.value == field.value; })) {
             field.options.push_back(
                 {field.value, translate("Gespeichert (inaktiv)", "Stored (inactive)")});
+        }
         return field;
     }
     static void set_logical(Model &model, const int row, const int column, const int value) {
@@ -663,10 +735,11 @@ class ModelEditor {
                             : static_cast<std::uint8_t>((value < 0 ? -value : value) - 1);
             position = boolean ? condition.position() : SwitchPosition::up;
             inverted = boolean ? condition.inverted() : value < 0;
-        } else if (column == 3)
+        } else if (column == 3) {
             line.threshold = static_cast<std::int16_t>(ui::detail::from_percent(value));
-        else
+        } else {
             line.inverted = value != 0;
+        }
     }
     void append_field(const ui::ValueInput &field) {
         json_ += "{\"kind\":" + std::to_string(static_cast<int>(field.kind)) +
@@ -677,8 +750,9 @@ class ModelEditor {
         editor_detail::quote(json_, field.unit);
         json_ += ",\"options\":[";
         for (std::size_t i = 0; i < field.options.size(); ++i) {
-            if (i)
+            if (i) {
                 json_ += ',';
+            }
             json_ += "[" + std::to_string(field.options[i].value) + ",";
             editor_detail::quote(json_, field.options[i].label);
             json_ += "]";
@@ -691,8 +765,9 @@ class ModelEditor {
         if (current != observed_ || app.diagnostics().input_setup() != observed_inputs_) {
             observed_ = current;
             observed_inputs_ = app.diagnostics().input_setup();
-            if (++stamp_ == 0)
+            if (++stamp_ == 0) {
                 ++stamp_;
+            }
         }
         const auto status = active_ ? status_ : validate(app.models().data().model);
         bool dirty{};

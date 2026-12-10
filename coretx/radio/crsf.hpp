@@ -121,8 +121,9 @@ class Telemetry {
         if (valid_ && ((now - updated_) >= stale_us)) {
             valid_ = false;
         }
-        if (battery_.valid && ((now - battery_.updated_at) >= stale_us))
+        if (battery_.valid && ((now - battery_.updated_at) >= stale_us)) {
             battery_.valid = false;
+        }
     }
 
     constexpr void reset_stream() noexcept {
@@ -243,8 +244,9 @@ class Telemetry {
                     (at(2) == CRSF_FRAMETYPE_PARAMETER_SETTINGS_ENTRY) ||
                     (at(2) == CRSF_FRAMETYPE_PARAMETER_WRITE)) {
                     std::array<std::uint8_t, CRSF_MAX_PACKET_LEN> frame{};
-                    for (std::size_t i = 0; i < total; ++i)
+                    for (std::size_t i = 0; i < total; ++i) {
                         frame[i] = at(i);
+                    }
                     receiver.on_frame(std::span{frame}.first(total), now);
                 }
             }

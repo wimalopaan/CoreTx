@@ -137,13 +137,16 @@ class CrsfState : CrsfRegisters<Assignment> {
         configure_uart(now);
     }
     [[nodiscard]] constexpr bool set_baud(const std::size_t index, const TimestampUs now) noexcept {
-        if (!initialized_ || (index >= crsf_baudrates.size()))
+        if (!initialized_ || (index >= crsf_baudrates.size())) {
             return false;
-        if (requested_ == index)
+        }
+        if (requested_ == index) {
             return true;
+        }
         requested_ = index;
-        if (!busy_)
+        if (!busy_) {
             configure_uart(now);
+        }
         return true;
     }
     constexpr void next_baud(const TimestampUs now) noexcept {
@@ -249,8 +252,9 @@ class CrsfState : CrsfRegisters<Assignment> {
             Io::write(Rx::ifcr, Tx::clear);
             Io::write(Uart::icr, USART_ICR_TCCF);
             busy_ = false;
-            if (!configuration_frame_)
+            if (!configuration_frame_) {
                 ++frames_;
+            }
         }
         if (requested_ != active_) {
             configure_uart(now);
@@ -267,36 +271,44 @@ class CrsfState : CrsfRegisters<Assignment> {
             prepare_channels(now, channels);
         } else {
             const auto preparation_started = Io::now_us();
-            if constexpr (features::multiswitch)
+            if constexpr (features::multiswitch) {
                 multiswitch_slot = multiswitch ? multiswitch->due(now) : std::nullopt;
+            }
             const auto config_size = config_.next_frame_size();
-            if ((config_size != 0) && last_aux_multiswitch_)
+            if ((config_size != 0) && last_aux_multiswitch_) {
                 multiswitch_slot.reset();
+            }
             const auto size = multiswitch_slot ? coretx::multiswitch::Frame{}.size() : config_size;
             const auto wire_us = static_cast<std::uint32_t>(
                 (size * crsf_uart::bits_per_byte * crsf_uart::microseconds_per_second +
                  actual_baudrate() - 1U) /
                 actual_baudrate());
-            if ((size == 0) || ((elapsed.count() + wire_us + 100U) >= period.count()))
+            if ((size == 0) || ((elapsed.count() + wire_us + 100U) >= period.count())) {
                 return error_;
+            }
             if (multiswitch_slot) {
                 const auto frame = multiswitch->frame(*multiswitch_slot);
                 std::copy(frame.begin(), frame.end(), frame_.begin());
                 transmit_size_ = static_cast<std::uint8_t>(frame.size());
-            } else
+            } else {
                 transmit_size_ = static_cast<std::uint8_t>(config_.next_frame(now, frame_));
-            if (transmit_size_ == 0)
+            }
+            if (transmit_size_ == 0) {
                 return error_;
+            }
             const auto preparation = Io::now_us() - preparation_started;
             if (((elapsed.count() + preparation.count() + wire_us + 100U) >= period.count()) ||
                 (((now + preparation) - sampled_at) >= freshness_us)) {
-                if (!multiswitch_slot)
+                if (!multiswitch_slot) {
                     config_.defer_frame();
+                }
                 multiswitch_slot.reset();
-                if (((now + preparation) - sampled_at) >= freshness_us)
+                if (((now + preparation) - sampled_at) >= freshness_us) {
                     return error_;
-                if ((elapsed + preparation) < period)
+                }
+                if ((elapsed + preparation) < period) {
                     return error_;
+                }
                 configuration_frame_ = false;
                 prepare_channels(now + preparation, channels);
             }
@@ -310,8 +322,9 @@ class CrsfState : CrsfRegisters<Assignment> {
         busy_ = true;
         if (configuration_frame_) {
             last_aux_multiswitch_ = multiswitch_slot.has_value();
-            if (multiswitch_slot)
+            if (multiswitch_slot) {
                 multiswitch->sent(*multiswitch_slot, now);
+            }
         }
         return error_;
     }
@@ -535,8 +548,9 @@ template <typename Io, typename Assignment, typename Client> class Crsf {
 
   private:
     static detail::CrsfState<Io, Assignment, Client> &state() noexcept {
-        if (!state_storage_)
+        if (!state_storage_) {
             state_storage_.emplace();
+        }
         return *state_storage_;
     }
     // Construct in place so the zero-filled transport/configuration buffers stay in BSS.

@@ -53,9 +53,10 @@ constexpr void configure_alternate(const Pin pin, const std::uint8_t function,
     const auto shift = pin.index * mode_width;
     const auto af_shift = (pin.index % pins_per_afr) * af_width;
     configure_input<Io>(pin);
-    if (!pull_up)
+    if (!pull_up) {
         Io::write(stm32f072::Gpio::pupdr(port), Io::read(stm32f072::Gpio::pupdr(port)) &
                                                     ~(std::uint32_t{GPIO_PUPDR_PUPDR0} << shift));
+    }
     Io::write(stm32f072::Gpio::otyper(port), Io::read(stm32f072::Gpio::otyper(port)) &
                                                  ~(std::uint32_t{GPIO_OTYPER_OT_0} << pin.index));
     Io::write(stm32f072::Gpio::ospeedr(port), Io::read(stm32f072::Gpio::ospeedr(port)) |

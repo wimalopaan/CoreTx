@@ -51,16 +51,18 @@ template <typename Test> struct Memory {
         CHECK((data.size() <= page_size) && (((address % page_size) + data.size()) <= page_size));
         CHECK((address >= fw::input_storage::base_address) &&
               ((address + data.size()) <= (fw::input_storage::base_address + 256)));
-        if (memory.writes_left-- <= 0)
+        if (memory.writes_left-- <= 0) {
             return false;
+        }
         std::copy(data.begin(), data.end(), memory.bytes.begin() + address);
         return true;
     }
 };
 template <typename Store> void service(Store &store) {
-    for (unsigned i = 0; i < 32; ++i)
+    for (unsigned i = 0; i < 32; ++i) {
         store.service(TimestampUs{i * 1000U},
                       {fw::StorageProbeState::found, fw::I2cError::none, 1});
+    }
 }
 void journal() {
     struct Scenario {};
@@ -99,8 +101,9 @@ void journal() {
         memory.writes_left = prefix;
         CHECK(writing.save(second));
         service(writing);
-        if (prefix < 4)
+        if (prefix < 4) {
             CHECK(!writing.writable() && (writing.status() == fw::SettingsStatus::io_error));
+        }
         struct RebootScenario {};
         using RebootTest = test::FakeApplication<RebootScenario, MemoryState, Memory>;
         RebootTest::reset();
@@ -168,10 +171,11 @@ void journal() {
         RebootTest::context.bytes = memory.bytes;
         fw::InputStorage<RebootTest::Board> reboot;
         service(reboot);
-        if (generation == 0xFFFFFFFFU)
+        if (generation == 0xFFFFFFFFU) {
             CHECK(reboot.writable() && (reboot.setup() == first));
-        else
+        } else {
             CHECK(!reboot.writable() && (reboot.status() == fw::SettingsStatus::invalid));
+        }
     }
 }
 void newer_first_slot() {
@@ -255,8 +259,9 @@ void recovery() {
             auto edited = store.setup();
             edited.modes[4] = InputMode::pot_detent;
             CHECK(store.save(edited));
-        } else
+        } else {
             CHECK((store.status() == fw::SettingsStatus::io_error) && !store.writable());
+        }
         CHECK(
             std::equal(memory.bytes.begin(), memory.bytes.begin() + base, snapshot.bytes.begin()));
         CHECK(std::equal(memory.bytes.begin() + base + 256, memory.bytes.end(),
@@ -272,16 +277,18 @@ void recovery() {
             auto defaults = InputSetup{features::i6s};
             defaults.hardware_revision = 1;
             CHECK(reboot.setup() == (prefix == 1 ? old : defaults));
-        } else
+        } else {
             CHECK((reboot.status() == fw::SettingsStatus::invalid) && !reboot.writable());
+        }
     }
     memory = snapshot;
     Store verification{features::i6s};
     service(verification);
     CHECK(verification.recover(1));
-    for (unsigned i = 0; (i < 32) && (memory.writes_left > 95); ++i)
+    for (unsigned i = 0; (i < 32) && (memory.writes_left > 95); ++i) {
         verification.service(TimestampUs{i * 1000U},
                              {fw::StorageProbeState::found, fw::I2cError::none, 1});
+    }
     CHECK(memory.writes_left == 95);
     memory.bytes[base + 14] ^= 1;
     service(verification);
@@ -295,8 +302,9 @@ void recovery() {
         return menu.handle(value, diagnostics, output, false, busy, ui::tr::inputs_invalid,
                            recoverable);
     };
-    if constexpr (features::secure_ui)
+    if constexpr (features::secure_ui) {
         CHECK(key(fw::Key::ok, fw::RadioOutput::external) == fw::InputMenuCommand::none);
+    }
     CHECK(key(fw::Key::ok, fw::RadioOutput::off, true) == fw::InputMenuCommand::none);
     CHECK(key(fw::Key::ok) == fw::InputMenuCommand::none);
     CHECK(key(fw::Key::ok) == fw::InputMenuCommand::none); // No is selected initially.
@@ -306,8 +314,9 @@ void recovery() {
     CHECK(menu.visible());
     CHECK(key(fw::Key::ok) == fw::InputMenuCommand::none);
     CHECK(key(fw::Key::down) == fw::InputMenuCommand::none);
-    if constexpr (features::secure_ui)
+    if constexpr (features::secure_ui) {
         CHECK(key(fw::Key::ok, fw::RadioOutput::external) == fw::InputMenuCommand::none);
+    }
     CHECK(key(fw::Key::ok, fw::RadioOutput::off, true) == fw::InputMenuCommand::none);
     CHECK(key(fw::Key::ok) == fw::InputMenuCommand::recover);
     CHECK(menu.visible() && (diagnostics.input_setup() == InputSetup{features::i6s}));
@@ -359,13 +368,15 @@ void physical_input_reconfiguration() {
         const auto key = [&](fw::Key value) {
             return menu.handle(value, diagnostics, fw::RadioOutput::off, true, false, nullptr);
         };
-        for (std::size_t row = 0; row < index + (features::extended_inputs ? 1U : 0U); ++row)
+        for (std::size_t row = 0; row < index + (features::extended_inputs ? 1U : 0U); ++row) {
             key(fw::Key::down);
+        }
         key(fw::Key::ok);
         const int from = static_cast<int>(diagnostics.input_setup().modes[index]);
         const int to = static_cast<int>(mode);
-        for (int value = from; value != to; value += from < to ? 1 : -1)
+        for (int value = from; value != to; value += from < to ? 1 : -1) {
             key(from < to ? fw::Key::up : fw::Key::down);
+        }
         CHECK(key(fw::Key::ok) == fw::InputMenuCommand::save);
         CHECK(diagnostics.input_setup().modes[index] == mode);
     };
@@ -403,8 +414,9 @@ void physical_input_reconfiguration() {
               decode_pot(sample, diagnostics.input_setup().calibration[0], false));
     }
     const auto choices = fw::menu_detail::switch_choices(diagnostics);
-    for (const auto position : {SwitchPosition::up, SwitchPosition::middle, SwitchPosition::down})
+    for (const auto position : {SwitchPosition::up, SwitchPosition::middle, SwitchPosition::down}) {
         CHECK(ui::detail::condition_available({true, 0, position}, choices));
+    }
     CHECK(!ui::detail::condition_available({true, 0, SwitchPosition::pos6, true}, choices));
     ui::Interface editor{};
     editor.open(ui::Page::inputs);
@@ -508,22 +520,25 @@ void decoding() {
     CHECK(model.inputs[0].source.index == 5);
     editor.handle(ui::Key::back, model, controls);
     CHECK(model.inputs[0].source.index == 4);
-    for (unsigned i = 0; i < 8; ++i)
+    for (unsigned i = 0; i < 8; ++i) {
         editor.handle(ui::Key::right, model, controls);
+    }
     editor.handle(ui::Key::enter, model, controls);
     editor.handle(ui::Key::right, model, controls);
     editor.handle(ui::Key::enter, model, controls);
     CHECK((model.inputs[0].condition.index() == 1) &&
           (model.inputs[0].condition.position() == SwitchPosition::up));
     editor.handle(ui::Key::enter, model, controls);
-    for (unsigned i = 0; i < 3; ++i)
+    for (unsigned i = 0; i < 3; ++i) {
         editor.handle(ui::Key::right, model, controls);
+    }
     editor.handle(ui::Key::enter, model, controls);
     CHECK((model.inputs[0].condition.index() == 2) &&
           (model.inputs[0].condition.position() == SwitchPosition::pos1));
     editor.handle(ui::Key::enter, model, controls);
-    for (unsigned i = 0; i < 5; ++i)
+    for (unsigned i = 0; i < 5; ++i) {
         editor.handle(ui::Key::right, model, controls);
+    }
     editor.handle(ui::Key::enter, model, controls);
     CHECK((model.inputs[0].condition.index() == 2) &&
           (model.inputs[0].condition.position() == SwitchPosition::pos6));
@@ -548,9 +563,11 @@ struct Registers {
     unsigned writes{};
 
     std::uint32_t &cell(const std::uintptr_t address) {
-        for (std::size_t i = 0; i < count; ++i)
-            if (cells[i].address == address)
+        for (std::size_t i = 0; i < count; ++i) {
+            if (cells[i].address == address) {
                 return cells[i].value;
+            }
+        }
         CHECK(count < cells.size());
         cells[count].address = address;
         return cells[count++].value;
@@ -575,8 +592,9 @@ void hardware() {
             CHECK((registers.read(chip::Gpio::moder(pin.port)) & (3U << (2U * pin.index))) == 0);
             CHECK(((registers.read(chip::Gpio::pupdr(pin.port)) >> (2U * pin.index)) & 3U) == 1);
         };
-        for (const auto input : fw::Hardware::digital_inputs)
+        for (const auto input : fw::Hardware::digital_inputs) {
             check_pin(input.pin());
+        }
     }
     CHECK(Inputs::read() == (features::extended_inputs ? (features::i6s ? 31 : 3) : 0));
     Inputs::service(TimestampUs{100000}, true);
@@ -595,7 +613,7 @@ void hardware() {
     CHECK(registers.read(control) == 0);
     Inputs::configure(0);
     CHECK(Inputs::read() == 0);
-    if constexpr (features::extended_inputs)
+    if constexpr (features::extended_inputs) {
         for (const auto input : fw::Hardware::digital_inputs) {
             const auto pin = input.pin();
             const auto shift = 2U * pin.index;
@@ -606,6 +624,7 @@ void hardware() {
                            : input.released == fw::DigitalInput::Released::swdio ? 1U
                                                                                  : 2U));
         }
+    }
     if constexpr (features::extended_inputs && features::i6s) {
         const auto uart_mode = chip::Gpio::moder(GPIOB_BASE);
         const auto uart_pulls = chip::Gpio::pupdr(GPIOB_BASE);
@@ -834,9 +853,10 @@ void digital_configuration() {
         CHECK((diagnostics.switch_mask() & 0xF800U) == mask);
         CHECK((diagnostics.prepared().controls.active_switches & 0xF800U) == mask);
         CHECK(diagnostics.digital_pin_mask() == (features::extended_inputs ? 1U << i : 0U));
-        if constexpr (features::extended_inputs)
+        if constexpr (features::extended_inputs) {
             CHECK(diagnostics.prepared().controls.switches[auxiliary_count + i] ==
                   SwitchPosition::down);
+        }
         Model model{};
         model.inputs.resize<1>();
         model.inputs[0].source = {SourceKind::analog, 3, false};
@@ -848,8 +868,9 @@ void digital_configuration() {
         editor.handle(ui::Key::right, model, controls);
         CHECK(model.inputs[0].source.kind ==
               (features::extended_inputs ? SourceKind::switch_position : SourceKind::maximum));
-        if constexpr (features::extended_inputs)
+        if constexpr (features::extended_inputs) {
             CHECK(model.inputs[0].source.index == auxiliary_count + i);
+        }
         setup.set_digital_mode(i, DigitalInputMode::off);
         CHECK(diagnostics.set_input_setup(setup));
         CHECK((diagnostics.switch_mask() & 0xF800U) == 0);
@@ -860,11 +881,13 @@ void digital_configuration() {
         editor.handle(ui::Key::right, model, controls);
         CHECK(model.inputs[0].source.kind == SourceKind::maximum);
     }
-    if constexpr (!features::extended_inputs)
+    if constexpr (!features::extended_inputs) {
         return;
+    }
     for (const std::size_t pair : {0U, 2U}) {
-        if (!features::i6s && (pair == 2))
+        if (!features::i6s && (pair == 2)) {
             continue;
+        }
         setup.digital_modes = 0;
         setup.set_digital_mode(pair, DigitalInputMode::three_position);
         CHECK(diagnostics.set_input_setup(setup));
@@ -912,8 +935,9 @@ void digital_configuration() {
 }
 
 void extended_analog_sources() {
-    if constexpr (!features::extended_inputs)
+    if constexpr (!features::extended_inputs) {
         return;
+    }
     fw::Diagnostics diagnostics{features::i6s};
     auto calibration = diagnostics.setup();
     calibration.calibration.fill({0, 2048, 4095});
@@ -939,9 +963,9 @@ void extended_analog_sources() {
             Controls controls{};
             editor.handle(ui::Key::enter, model, controls);
             editor.handle(ui::Key::right, model, controls);
-            if (mode == InputMode::off)
+            if (mode == InputMode::off) {
                 CHECK(model.inputs[0].source.kind == SourceKind::maximum);
-            else if (mode == InputMode::pot) {
+            } else if (mode == InputMode::pot) {
                 CHECK(model.inputs[0].source.kind == SourceKind::analog);
                 CHECK(model.inputs[0].source.index == auxiliary_analog_indices[index]);
                 CHECK(diagnostics.prepared().controls.analogs[auxiliary_analog_indices[index]] ==
@@ -965,8 +989,9 @@ void extended_analog_sources() {
 }
 
 void digital_menu() {
-    if constexpr (!features::extended_inputs)
+    if constexpr (!features::extended_inputs) {
         return;
+    }
     fw::Diagnostics diagnostics{features::i6s};
     fw::InputMenu menu;
     menu.open();
@@ -975,8 +1000,9 @@ void digital_menu() {
     };
     const auto digital_row =
         7 + (features::bluetooth ? fw::Hardware::extra_analog.size() + virtual_analog_count : 0);
-    for (std::size_t i = 0; i < digital_row; ++i)
+    for (std::size_t i = 0; i < digital_row; ++i) {
         (void)key(fw::Key::down);
+    }
     (void)key(fw::Key::ok);
     (void)key(fw::Key::up);
     CHECK(key(fw::Key::ok) == fw::InputMenuCommand::save);
@@ -1003,8 +1029,9 @@ void digital_menu() {
 }
 
 void bluetooth_analog_sources() {
-    if constexpr (!features::bluetooth)
+    if constexpr (!features::bluetooth) {
         return;
+    }
     fw::Diagnostics diagnostics{features::i6s};
     auto calibration = diagnostics.setup();
     calibration.calibration.fill({0, 2048, 4095});
@@ -1012,8 +1039,9 @@ void bluetooth_analog_sources() {
     auto setup = diagnostics.input_setup();
     setup.modes.fill(InputMode::off);
     setup.bluetooth_virtual = 0x3F;
-    for (std::size_t i = 0; i < fw::Hardware::extra_analog.size(); ++i)
+    for (std::size_t i = 0; i < fw::Hardware::extra_analog.size(); ++i) {
         setup.modes[6 + i] = InputMode::bluetooth;
+    }
     CHECK(!setup.extra_analog && !setup.bluetooth);
     CHECK(diagnostics.set_input_setup(setup));
     std::array<std::uint16_t, 16> samples{};
@@ -1058,14 +1086,16 @@ void bluetooth_analog_sources() {
         return menu.handle(pressed, diagnostics, fw::RadioOutput::off, true, false, nullptr);
     };
     const auto extra_row = (features::extended_inputs ? 1U : 0U) + 6U;
-    for (std::size_t i = 0; i < extra_row; ++i)
+    for (std::size_t i = 0; i < extra_row; ++i) {
         (void)key(fw::Key::down);
+    }
     (void)key(fw::Key::ok);
     (void)key(features::extended_inputs ? fw::Key::down : fw::Key::up);
     CHECK(key(fw::Key::ok) == fw::InputMenuCommand::save);
     CHECK(diagnostics.input_setup().modes[6] == InputMode::bluetooth);
-    for (std::size_t i = 0; i < fw::Hardware::extra_analog.size(); ++i)
+    for (std::size_t i = 0; i < fw::Hardware::extra_analog.size(); ++i) {
         (void)key(fw::Key::down);
+    }
     for (std::size_t i = 0; i < virtual_analog_count; ++i) {
         (void)key(fw::Key::ok);
         (void)key(fw::Key::up);
@@ -1102,10 +1132,11 @@ void digital_journal() {
         CHECK(old.setup.external_module == !features::i6s);
         CHECK(old.setup.trim_beep == (version == 1));
         CHECK(!old.setup.bluetooth && (old.setup.bluetooth_baud == 0));
-        for (std::size_t i = 0; i < digital_input_count; ++i)
+        for (std::size_t i = 0; i < digital_input_count; ++i) {
             CHECK(old.setup.digital_mode(i) == ((features::i6s || (i < 2))
                                                     ? DigitalInputMode::two_position
                                                     : DigitalInputMode::off));
+        }
     }
     auto legacy = encoded;
     legacy[4] = 3;
@@ -1177,8 +1208,9 @@ void touch_hold() {
     fw::i6s::TouchSample sample{};
     sample.contacts = 1;
     CHECK(navigation.service(TimestampUs{0}, &sample, true) == fw::Key::none);
-    for (unsigned t = 20000; t < 800000; t += 20000)
+    for (unsigned t = 20000; t < 800000; t += 20000) {
         CHECK(navigation.service(TimestampUs{t}, &sample, true) == fw::Key::none);
+    }
     CHECK(navigation.service(TimestampUs{800000}, &sample, true) == fw::Key::ok_long);
     CHECK(navigation.service(TimestampUs{820000}, &sample, true) == fw::Key::none);
     sample.contacts = 0;

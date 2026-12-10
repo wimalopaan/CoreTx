@@ -37,10 +37,11 @@ struct Decoded {
         writer.field(axis.maximum);
     }
     std::uint32_t mapping{};
-    for (std::size_t i = 0; i < calibration_count; ++i)
+    for (std::size_t i = 0; i < calibration_count; ++i) {
         mapping |= static_cast<std::uint32_t>((setup.mapping[i].physical_index & 7U) |
                                               (setup.mapping[i].reversed ? 8U : 0U))
                    << (4U * i);
+    }
     writer.word(mapping);
     writer.word(coretx::storage::crc32(std::span{bytes}.first(record_size - 4)));
     return bytes;
@@ -64,19 +65,22 @@ struct Decoded {
     std::uint32_t stored{};
     reader.word(mapping);
     reader.word(stored);
-    if (stored != coretx::storage::crc32(std::span{bytes}.first(record_size - 4)))
+    if (stored != coretx::storage::crc32(std::span{bytes}.first(record_size - 4))) {
         return decoded;
+    }
     if (identifier != magic) {
-        if ((identifier & family_mask) == (magic & family_mask))
+        if ((identifier & family_mask) == (magic & family_mask)) {
             decoded.status = SettingsStatus::version;
+        }
         return decoded;
     }
     for (std::size_t i = 0; i < calibration_count; ++i) {
         const auto nibble = (mapping >> (4U * i)) & 0xFU;
         decoded.setup.mapping[i] = {static_cast<std::uint8_t>(nibble & 7U), (nibble & 8U) != 0};
     }
-    if (coretx::validate(decoded.setup))
+    if (coretx::validate(decoded.setup)) {
         decoded.status = SettingsStatus::ready;
+    }
     return decoded;
 }
 struct Codec {
@@ -108,39 +112,47 @@ class CalibrationStorage : public SettingsStorage<Memory, calibration_storage::C
 
   public:
     constexpr void save_setup(const Diagnostics &diagnostics) noexcept {
-        if (!Base::busy())
+        if (!Base::busy()) {
             (void)Base::save(diagnostics.setup());
+        }
     }
     [[nodiscard]] constexpr const char *label(const bool calibrated) const noexcept {
         const auto status = Base::status();
-        if (status == SettingsStatus::loading)
+        if (status == SettingsStatus::loading) {
             return coretx::ui::tr::load_cal;
-        if (status == SettingsStatus::saving)
+        }
+        if (status == SettingsStatus::saving) {
             return coretx::ui::tr::saving;
-        if (!calibrated)
+        }
+        if (!calibrated) {
             return coretx::ui::tr::need_cal;
+        }
         return (status == SettingsStatus::saved) || (status == SettingsStatus::ready)
                    ? coretx::ui::tr::ok_cal
                    : coretx::ui::tr::ram_cal;
     }
     constexpr void handle(const Key key, Diagnostics &diagnostics) noexcept {
-        if ((key == Key::ok) && Base::busy())
+        if ((key == Key::ok) && Base::busy()) {
             return;
+        }
         const auto phase = diagnostics.phase();
         diagnostics.handle(key);
         if ((key == Key::ok) && (phase == CalibrationPhase::range) &&
-            (diagnostics.phase() == CalibrationPhase::idle) && diagnostics.calibrated())
+            (diagnostics.phase() == CalibrationPhase::idle) && diagnostics.calibrated()) {
             (void)Base::save(diagnostics.setup());
+        }
     }
     constexpr void service(const TimestampUs now, const StorageProbeResult probe,
                            Diagnostics &diagnostics) noexcept {
         Base::service(now, probe);
-        if (applied_ || !Base::loaded() || Base::owns_memory())
+        if (applied_ || !Base::loaded() || Base::owns_memory()) {
             return;
+        }
         applied_ = true;
         if ((Base::status() == SettingsStatus::ready) &&
-            !diagnostics.restore_calibration(Base::value()))
+            !diagnostics.restore_calibration(Base::value())) {
             Base::reject();
+        }
     }
 
   private:

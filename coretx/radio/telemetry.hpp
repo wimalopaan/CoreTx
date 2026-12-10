@@ -92,8 +92,9 @@ class Pool {
         for (auto &entry : mutable_entries()) {
             if (entry.key == key) {
                 // Re-reading a decoder snapshot must not rejuvenate an expired sample.
-                if (entry.updated_at != sampled_at)
+                if (entry.updated_at != sampled_at) {
                     entry.valid = true;
+                }
                 entry.value = value;
                 entry.updated_at = sampled_at;
                 return;
@@ -107,24 +108,31 @@ class Pool {
     }
 
     constexpr void service(const TimestampUs now) noexcept {
-        for (auto &entry : mutable_entries())
-            if (!entry.fresh(now))
+        for (auto &entry : mutable_entries()) {
+            if (!entry.fresh(now)) {
                 entry.valid = false;
+            }
+        }
     }
 
     constexpr void invalidate(const Key key) noexcept {
-        for (auto &entry : mutable_entries())
-            if (entry.key == key)
+        for (auto &entry : mutable_entries()) {
+            if (entry.key == key) {
                 entry.valid = false;
+            }
+        }
     }
 
     constexpr void clear(const Source source) noexcept {
         std::uint8_t remaining{};
-        for (const auto &entry : entries())
-            if (entry.key.source != source)
+        for (const auto &entry : entries()) {
+            if (entry.key.source != source) {
                 values_[remaining++] = entry;
-        if (remaining < size_)
+            }
+        }
+        if (remaining < size_) {
             full_ = false;
+        }
         size_ = remaining;
     }
 
@@ -132,9 +140,11 @@ class Pool {
         return {values_.data(), size_};
     }
     [[nodiscard]] constexpr const Entry *find(const Key key) const noexcept {
-        for (const auto &entry : entries())
-            if (entry.key == key)
+        for (const auto &entry : entries()) {
+            if (entry.key == key) {
                 return &entry;
+            }
+        }
         return nullptr;
     }
     [[nodiscard]] constexpr bool full() const noexcept { return full_; }

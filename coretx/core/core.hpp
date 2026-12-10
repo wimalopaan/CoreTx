@@ -91,12 +91,13 @@ struct Source {
                                               const std::uint32_t switches) noexcept {
     if (source.kind == SourceKind::analog && source.index < analog_count &&
         (analogs & (1U << source.index)) == 0) {
-        for (std::size_t i = 0; i < auxiliary_count; ++i)
+        for (std::size_t i = 0; i < auxiliary_count; ++i) {
             if (source.index == auxiliary_analog_indices[i] && (switches & (1U << i)) != 0) {
                 source.kind = SourceKind::switch_position;
                 source.index = static_cast<std::uint8_t>(i);
                 break;
             }
+        }
     } else if (source.kind == SourceKind::switch_position && source.index < auxiliary_count &&
                (switches & (1U << source.index)) == 0 &&
                (analogs & (1U << auxiliary_analog_indices[source.index])) != 0) {
@@ -118,9 +119,11 @@ struct Source {
 
 [[nodiscard]] constexpr std::uint32_t condition_switch_mask(const std::uint32_t analogs,
                                                             std::uint32_t switches) noexcept {
-    for (std::size_t i = 0; i < auxiliary_count; ++i)
-        if ((analogs & (1U << auxiliary_analog_indices[i])) != 0)
+    for (std::size_t i = 0; i < auxiliary_count; ++i) {
+        if ((analogs & (1U << auxiliary_analog_indices[i])) != 0) {
             switches |= 1U << i;
+        }
+    }
     return switches;
 }
 
@@ -141,8 +144,9 @@ enum class SwitchPosition : std::int8_t {
 }
 
 [[nodiscard]] constexpr std::int16_t switch_value(const SwitchPosition position) noexcept {
-    if (position <= SwitchPosition::down)
+    if (position <= SwitchPosition::down) {
         return static_cast<std::int16_t>(static_cast<int>(position) * resolution);
+    }
     constexpr std::array<std::int16_t, 6> values{-1024, -614, -205, 205, 614, 1024};
     return valid_switch_position(position) ? values[static_cast<std::size_t>(position) - 2] : 0;
 }
@@ -310,8 +314,9 @@ struct MultiSwitchControl {
                                          multiswitch_control::output_shift);
     }
     constexpr bool set_output(const std::uint8_t value) noexcept {
-        if (value >= multiswitch_function_count)
+        if (value >= multiswitch_function_count) {
             return false;
+        }
         set_flags(static_cast<std::uint16_t>(
             (flags() & ~multiswitch_control::output_mask) |
             (std::uint16_t{value} << multiswitch_control::output_shift)));
@@ -321,8 +326,9 @@ struct MultiSwitchControl {
         return (flags() & multiswitch_control::address_override) != 0 ? bytes.back() : -1;
     }
     constexpr bool set_address(const int value) noexcept {
-        if ((value < -1) || (value > std::numeric_limits<std::uint8_t>::max()))
+        if ((value < -1) || (value > std::numeric_limits<std::uint8_t>::max())) {
             return false;
+        }
         bytes.back() = static_cast<std::uint8_t>(value < 0 ? 0 : value);
         set_flags(static_cast<std::uint16_t>(
             (std::uint32_t{flags()} & ~std::uint32_t{multiswitch_control::address_override}) |
@@ -346,8 +352,9 @@ struct MultiSwitchControl {
             (value.enabled() &&
              ((value.index() >= (switch_count + logical_switch_count)) ||
               ((value.index() >= switch_count) && (value.position() != SwitchPosition::up) &&
-               (value.position() != SwitchPosition::down)))))
+               (value.position() != SwitchPosition::down))))) {
             return false;
+        }
         set_flags(static_cast<std::uint16_t>(
             (std::uint32_t{flags()} &
              ~std::uint32_t{multiswitch_control::source_mask | multiswitch_control::position_mask |
@@ -383,8 +390,9 @@ struct MultiSwitchPage {
     std::array<std::array<char, 6>, multiswitch_function_count> labels{};
     std::array<MultiSwitchControl, multiswitch_function_count> controls{};
     constexpr MultiSwitchPage() noexcept {
-        for (std::size_t i = 0; i < controls.size(); ++i)
+        for (std::size_t i = 0; i < controls.size(); ++i) {
             controls[i].set_output(static_cast<std::uint8_t>(i));
+        }
     }
     constexpr bool operator==(const MultiSwitchPage &) const noexcept = default;
 };
@@ -437,10 +445,11 @@ struct Frame {
 };
 
 template <typename State> [[nodiscard]] constexpr bool tank_reversed(const State &state) noexcept {
-    if constexpr (firmware::features::tankmix)
+    if constexpr (firmware::features::tankmix) {
         return state.tank_reverse;
-    else
+    } else {
         return false;
+    }
 }
 
 enum class ErrorCode : std::uint8_t {

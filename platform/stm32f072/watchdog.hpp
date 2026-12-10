@@ -74,8 +74,9 @@ template <typename Io> class WatchdogState {
     [[nodiscard]] constexpr std::uint32_t resets() const noexcept { return resets_; }
     [[nodiscard]] constexpr std::uint32_t last_fault() const noexcept { return last_fault_; }
     static void mark(const std::uint8_t stage) noexcept {
-        if ((stage == 0) && (Io::read(stm32f072::Rtc::bkp2r) == 0))
+        if ((stage == 0) && (Io::read(stm32f072::Rtc::bkp2r) == 0)) {
             return;
+        }
         const auto power = Io::read(stm32f072::Pwr::cr);
         Io::write(stm32f072::Pwr::cr, power | PWR_CR_DBP);
         (void)Io::read(stm32f072::Pwr::cr);
@@ -133,8 +134,9 @@ template <typename Io> class WatchdogState {
         if (!power_on && (Io::read(stm32f072::Rtc::bkp0r) == magic)) {
             resets_ = Io::read(stm32f072::Rtc::bkp1r);
             if (((flags & RCC_CSR_IWDGRSTF) != 0) &&
-                (Io::read(stm32f072::Rtc::bkp3r) == fault_magic))
+                (Io::read(stm32f072::Rtc::bkp3r) == fault_magic)) {
                 last_fault_ = Io::read(stm32f072::Rtc::bkp2r);
+            }
         }
         if (!power_on && ((flags & RCC_CSR_IWDGRSTF) != 0) &&
             (resets_ != std::numeric_limits<std::uint32_t>::max())) {

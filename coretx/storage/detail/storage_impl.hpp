@@ -170,24 +170,29 @@ template <typename Archive> class PackedFields {
   public:
     constexpr PackedFields(Archive &archive, const std::size_t bytes) noexcept
         : archive_(archive), start_(archive.position), bytes_(bytes) {
-        if constexpr (std::is_same_v<Archive, Reader>)
-            for (std::size_t i = 0; i < bytes_; ++i)
+        if constexpr (std::is_same_v<Archive, Reader>) {
+            for (std::size_t i = 0; i < bytes_; ++i) {
                 word_ |= std::uint64_t{archive_.byte()} << (i * packed_model::byte_bits);
+            }
+        }
     }
     template <typename Value> constexpr void field(const unsigned width, Value &value) noexcept {
         using Type = std::remove_cv_t<Value>;
         if constexpr (std::is_same_v<Archive, Reader>) {
             const auto raw = get(width);
             if constexpr (requires { Type::minimum; }) {
-                if (!value.try_set(Type::minimum + static_cast<std::int32_t>(raw)))
+                if (!value.try_set(Type::minimum + static_cast<std::int32_t>(raw))) {
                     archive_.reject(start_);
-            } else
+                }
+            } else {
                 value = static_cast<Type>(raw);
+            }
         } else {
-            if constexpr (requires { Type::minimum; })
+            if constexpr (requires { Type::minimum; }) {
                 put(width, static_cast<std::uint64_t>(value.value() - Type::minimum));
-            else
+            } else {
                 put(width, static_cast<std::uint64_t>(value));
+            }
         }
     }
     template <typename Value>
@@ -199,11 +204,14 @@ template <typename Archive> class PackedFields {
     }
     constexpr bool finish() noexcept {
         if constexpr (std::is_same_v<Archive, Reader>) {
-            if ((word_ >> used_) != 0)
+            if ((word_ >> used_) != 0) {
                 archive_.reject(start_);
-        } else
-            for (std::size_t i = 0; i < bytes_; ++i)
+            }
+        } else {
+            for (std::size_t i = 0; i < bytes_; ++i) {
                 archive_.field(static_cast<std::uint8_t>(word_ >> (i * packed_model::byte_bits)));
+            }
+        }
         return archive_.good;
     }
 
@@ -217,8 +225,9 @@ template <typename Archive> class PackedFields {
     }
     [[gnu::noinline]] constexpr void put(const unsigned width, const std::uint64_t raw) noexcept {
         const auto mask = (std::uint64_t{1} << width) - 1;
-        if (raw > mask)
+        if (raw > mask) {
             archive_.good = false;
+        }
         word_ |= (raw & mask) << used_;
         used_ += width;
     }
@@ -272,9 +281,9 @@ constexpr void decode_source(const std::uint8_t code, Source &source,
     namespace bits = packed_model;
     const auto format = CurrentOnly ? format_version : version;
     std::uint8_t base{};
-    if (code < source_input_code(format))
+    if (code < source_input_code(format)) {
         source.kind = SourceKind::analog;
-    else if (code < source_maximum_code(format)) {
+    } else if (code < source_maximum_code(format)) {
         source.kind = SourceKind::input;
         base = source_input_code(format);
     } else if (code < bits::switch_code) {
@@ -291,15 +300,17 @@ constexpr std::uint16_t condition_code(const Condition &condition) noexcept {
     namespace bits = packed_model;
     const auto position = static_cast<int>(condition.position()) + 1;
     if ((condition.index() < switch_count) && (position >= 0) &&
-        (position < static_cast<int>(bits::switch_positions)))
+        (position < static_cast<int>(bits::switch_positions))) {
         return static_cast<std::uint16_t>(condition.index() * bits::switch_positions +
                                           static_cast<unsigned>(position));
+    }
     if ((condition.index() >= switch_count) && (condition.index() < condition_count) &&
         ((condition.position() == SwitchPosition::up) ||
-         (condition.position() == SwitchPosition::down)))
+         (condition.position() == SwitchPosition::down))) {
         return static_cast<std::uint16_t>(bits::binary_condition_code +
                                           (condition.index() - switch_count) * 2U +
                                           (condition.position() == SwitchPosition::down ? 1U : 0U));
+    }
     // An unrepresentable condition exceeds the field and fails the write.
     return 1U << bits::condition_code_bits;
 }
@@ -331,8 +342,9 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
         if (CurrentOnly || multiswitch_switches) {
             auto code = source_code<CurrentOnly>(line.source, source_format);
             fields.field(bits::source_code_bits, code);
-            if constexpr (!std::is_const_v<ModelType>)
+            if constexpr (!std::is_const_v<ModelType>) {
                 decode_source<CurrentOnly>(code, line.source, source_format);
+            }
         } else {
             fields.field(bits::source_kind_bits, line.source.kind);
             fields.field(bits::source_index_bits, line.source.index);
@@ -343,18 +355,20 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
         if ((line.source.kind == SourceKind::analog) &&
             (line.source.index >=
              source_input_code(CurrentOnly ? format_version : source_format))) {
-            if constexpr (std::is_same_v<Archive, Reader>)
+            if constexpr (std::is_same_v<Archive, Reader>) {
                 archive.reject(archive.position);
-            else
+            } else {
                 archive.good = false;
+            }
         }
         auto enabled = line.condition.enabled();
         fields.field(bits::flag_bits, enabled);
         if (CurrentOnly || multiswitch_switches) {
             auto code = condition_code(line.condition);
             fields.field(bits::condition_code_bits, code);
-            if constexpr (!std::is_const_v<ModelType>)
+            if constexpr (!std::is_const_v<ModelType>) {
                 decode_condition(code, line.condition);
+            }
         } else {
             auto index = line.condition.index();
             fields.field(bits::condition_index_bits, index);
@@ -374,11 +388,13 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
             line.condition.set_inverted(inverted);
             // Older formats had no M switches; their indices stay invalid.
             if (!CurrentOnly && !multiswitch_switches) {
-                if (line.condition.index() >= multiswitch_switch_base)
+                if (line.condition.index() >= multiswitch_switch_base) {
                     line.condition.set_index(std::numeric_limits<std::uint8_t>::max());
+                }
                 if ((line.source.kind == SourceKind::switch_position) &&
-                    (line.source.index >= multiswitch_switch_base))
+                    (line.source.index >= multiswitch_switch_base)) {
                     line.source.index = std::numeric_limits<std::uint8_t>::max();
+                }
             }
         }
     };
@@ -390,10 +406,12 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
         fields.field(line.weight_percent);
         fields.field(line.offset_percent);
         fields.field(line.expo_percent);
-        if (CurrentOnly || packed_curves)
+        if (CurrentOnly || packed_curves) {
             fields.field(3, line.curve);
-        if (!fields.finish())
+        }
+        if (!fields.finish()) {
             return false;
+        }
     }
     for (auto &line : model.mixes) {
         PackedFields fields{archive, bits::mix_bytes};
@@ -405,11 +423,13 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
         if (CurrentOnly || packed_curves) {
             auto curve = static_cast<std::uint8_t>(line.curve & 3U);
             fields.field(2, curve);
-            if constexpr (!std::is_const_v<ModelType>)
+            if constexpr (!std::is_const_v<ModelType>) {
                 line.curve = curve;
+            }
         }
-        if (!fields.finish())
+        if (!fields.finish()) {
             return false;
+        }
     }
     for (auto &output : model.outputs) {
         PackedFields fields{archive, bits::output_bytes};
@@ -417,8 +437,9 @@ constexpr bool transfer_model_lines(Archive &archive, ModelType &model,
         fields.field(output.maximum_permille);
         fields.field(output.subtrim_permille);
         fields.field(bits::flag_bits, output.reversed);
-        if (!fields.finish())
+        if (!fields.finish()) {
             return false;
+        }
     }
     return archive.good;
 }
@@ -430,10 +451,12 @@ constexpr bool transfer_multiswitch(Archive &archive, Snapshot &model,
     for (auto &page : model.multiswitch) {
         auto address = static_cast<std::uint16_t>(page.address);
         // Format 12: 9-bit address (256 = disabled), then two layout bits.
-        if constexpr (std::is_const_v<Snapshot>)
-            if (layouts)
+        if constexpr (std::is_const_v<Snapshot>) {
+            if (layouts) {
                 address = static_cast<std::uint16_t>((page.address < 0 ? 256U : address) |
                                                      (static_cast<unsigned>(page.layout) << 9));
+            }
+        }
         archive.field(address);
         archive.field(page.momentary);
         if (packed_labels) {
@@ -443,21 +466,26 @@ constexpr bool transfer_multiswitch(Archive &archive, Snapshot &model,
                     const auto index = group * 8 + i;
                     fields.field(7, page.labels[index / 6][index % 6]);
                 }
-                if (!fields.finish())
+                if (!fields.finish()) {
                     return false;
+                }
             }
-        } else
-            for (auto &label : page.labels)
+        } else {
+            for (auto &label : page.labels) {
                 for (auto &character : label) {
                     auto byte = static_cast<std::uint8_t>(character);
                     archive.field(byte);
-                    if constexpr (!std::is_const_v<Snapshot>)
+                    if constexpr (!std::is_const_v<Snapshot>) {
                         character = static_cast<char>(byte);
+                    }
                 }
+            }
+        }
         if constexpr (!std::is_const_v<Snapshot>) {
             if (layouts) {
-                if ((address & 0xF800U) != 0 || (address & 0x1FFU) > 256U)
+                if ((address & 0xF800U) != 0 || (address & 0x1FFU) > 256U) {
                     archive.reject(archive.position - (packed_labels ? 45 : 51));
+                }
                 page.layout = static_cast<MultiSwitchLayout>((address >> 9) & 3U);
                 page.address =
                     (address & 0x1FFU) == 256U ? -1 : static_cast<std::int16_t>(address & 0x1FFU);
@@ -488,8 +516,9 @@ template <bool CurrentOnly = false, typename Archive, typename Snapshot>
 constexpr bool
 transfer_model_extension(Archive &archive, Snapshot &model,
                          const std::uint16_t source_format = format_version) noexcept {
-    for (auto &channel : model.dashboard_channels)
+    for (auto &channel : model.dashboard_channels) {
         archive.field(channel);
+    }
     for (auto &line : model.logical_switches) {
         auto function = static_cast<std::uint8_t>(static_cast<unsigned>(line.function) |
                                                   (line.inverted ? 0x80U : 0U));
@@ -504,10 +533,11 @@ transfer_model_extension(Archive &archive, Snapshot &model,
             if constexpr (!std::is_same_v<Archive, Reader>) {
                 if (!CurrentOnly && (source_format < 13) &&
                     !coretx::detail::boolean_function(line.function)) {
-                    if ((index >= 16) && (index < analog_count))
+                    if ((index >= 16) && (index < analog_count)) {
                         archive.good = false;
-                    else if (index >= analog_count)
+                    } else if (index >= analog_count) {
                         stored = static_cast<std::uint8_t>(index - analog_count + 16);
+                    }
                 }
             }
             archive.field(stored);
@@ -515,10 +545,11 @@ transfer_model_extension(Archive &archive, Snapshot &model,
                 if (!CurrentOnly && (source_format < 13) &&
                     !coretx::detail::boolean_function(
                         static_cast<LogicalFunction>(function & 0x7FU))) {
-                    if (stored >= 16 + switch_count)
+                    if (stored >= 16 + switch_count) {
                         archive.reject(archive.position - 1);
-                    else if (stored >= 16)
+                    } else if (stored >= 16) {
                         stored = static_cast<std::uint8_t>(stored - 16 + analog_count);
+                    }
                 }
                 index = stored;
             }
@@ -532,8 +563,9 @@ transfer_model_extension(Archive &archive, Snapshot &model,
         archive.field(threshold);
         if constexpr (!std::is_const_v<Snapshot>) {
             if (((function & 0x7FU) > static_cast<unsigned>(LogicalFunction::srff)) ||
-                ((flags_a & 0xEFU) > 8U) || ((flags_b & 0xEFU) > 8U))
+                ((flags_a & 0xEFU) > 8U) || ((flags_b & 0xEFU) > 8U)) {
                 archive.reject(archive.position - 7);
+            }
             line.function = static_cast<LogicalFunction>(function & 0x7FU);
             line.inverted = (function & 0x80U) != 0;
             line.position_a = static_cast<SwitchPosition>(static_cast<int>(flags_a & 0xFU) - 1);
@@ -548,12 +580,16 @@ transfer_model_extension(Archive &archive, Snapshot &model,
 
 template <typename Archive, typename Snapshot>
 constexpr bool transfer_multiswitch_controls(Archive &archive, Snapshot &model) noexcept {
-    for (auto &page : model.multiswitch)
-        for (auto &control : page.controls)
-            for (auto &byte : control.bytes)
+    for (auto &page : model.multiswitch) {
+        for (auto &control : page.controls) {
+            for (auto &byte : control.bytes) {
                 archive.field(byte);
-    for (auto &trim : model.trims)
+            }
+        }
+    }
+    for (auto &trim : model.trims) {
         archive.field(trim);
+    }
     archive.field(model.trim_switches);
     return archive.good;
 }
@@ -566,8 +602,9 @@ constexpr bool transfer_dashboard_options(Archive &archive, Snapshot &model,
                                            (model.multiswitch_beep ? 0U : 2U));
     archive.field(flags);
     if constexpr (!std::is_const_v<Snapshot>) {
-        if (flags > (sound_options ? 3U : 1U))
+        if (flags > (sound_options ? 3U : 1U)) {
             archive.reject(archive.position - 1);
+        }
         model.crsf_dashboard = (flags & 1U) != 0;
         model.multiswitch_beep = (flags & 2U) == 0;
     }
@@ -580,10 +617,12 @@ constexpr bool transfer_curves(Archive &archive, Snapshot &model, const bool cur
     if (!curve_options) {
         if constexpr (!std::is_const_v<Snapshot>) {
             model.curves.fill(Curve{});
-            for (auto &line : model.inputs)
+            for (auto &line : model.inputs) {
                 line.curve = 0;
-            for (auto &line : model.mixes)
+            }
+            for (auto &line : model.mixes) {
                 line.curve = 0;
+            }
         }
         return archive.good;
     }
@@ -591,20 +630,25 @@ constexpr bool transfer_curves(Archive &archive, Snapshot &model, const bool cur
         const auto coordinate = [&](auto &value) constexpr {
             auto byte = static_cast<std::uint8_t>(value);
             archive.field(byte);
-            if constexpr (!std::is_const_v<Snapshot>)
+            if constexpr (!std::is_const_v<Snapshot>) {
                 value = static_cast<std::int8_t>(byte < 128 ? static_cast<int>(byte)
                                                             : static_cast<int>(byte) - 256);
+            }
         };
-        for (auto &x : curve.x)
+        for (auto &x : curve.x) {
             coordinate(x);
-        for (auto &y : curve.y)
+        }
+        for (auto &y : curve.y) {
             coordinate(y);
+        }
     }
     if (line_selections) {
-        for (auto &line : model.inputs)
+        for (auto &line : model.inputs) {
             archive.field(line.curve);
-        for (auto &line : model.mixes)
+        }
+        for (auto &line : model.mixes) {
             archive.field(line.curve);
+        }
     }
     return archive.good;
 }
@@ -615,8 +659,9 @@ constexpr bool transfer_tank(Archive &archive, Snapshot &model, const bool enabl
     if (!enabled) {
         if constexpr (!std::is_const_v<Snapshot>) {
             model.tank = {};
-            for (auto &line : model.mixes)
+            for (auto &line : model.mixes) {
                 line.role = MixRole::manual;
+            }
         }
         return archive.good;
     }
@@ -635,15 +680,18 @@ constexpr bool transfer_tank(Archive &archive, Snapshot &model, const bool enabl
         fields.field(1, model.tank.third_motor);
         fields.field(3, model.tank.third_curve);
     }
-    if (!fields.finish())
+    if (!fields.finish()) {
         return false;
-    if constexpr (!std::is_const_v<Snapshot>)
+    }
+    if constexpr (!std::is_const_v<Snapshot>) {
         model.tank.reverse_steering = !reversal_disabled;
+    }
     if (third_motor) {
         PackedFields motor{archive, 1};
         motor.field(4, model.tank.third_channel);
-        if (!motor.finish())
+        if (!motor.finish()) {
             return false;
+        }
     } else if constexpr (!std::is_const_v<Snapshot>) {
         model.tank.third_motor = false;
         model.tank.third_channel = TankMixer{}.third_channel;
@@ -656,16 +704,18 @@ constexpr bool transfer_tank(Archive &archive, Snapshot &model, const bool enabl
             auto role = model.mixes[i].role == MixRole::tank_third ? MixRole::tank_drive
                                                                    : model.mixes[i].role;
             roles.field(2, role);
-            if constexpr (!std::is_const_v<Snapshot>)
+            if constexpr (!std::is_const_v<Snapshot>) {
                 model.mixes[i].role =
                     third_motor && model.tank.third_motor &&
                             (model.mixes[i].destination == model.tank.third_channel) &&
                             (role == MixRole::tank_drive)
                         ? MixRole::tank_third
                         : role;
+            }
         }
-        if (!roles.finish())
+        if (!roles.finish()) {
             return false;
+        }
     }
     return archive.good;
 }
@@ -676,8 +726,9 @@ constexpr bool transfer(Archive &archive, Snapshot &state, const bool sound_opti
                         const bool third_motor = true, const bool multiswitch_switches = true,
                         const bool multiswitch_layouts = true,
                         const std::uint16_t source_format = format_version) noexcept {
-    if (!transfer_model_counts(archive, state.model))
+    if (!transfer_model_counts(archive, state.model)) {
         return false;
+    }
     for (auto &calibration : state.setup.calibration) {
         archive.field(calibration.minimum);
         archive.field(calibration.center);
@@ -748,8 +799,9 @@ template <typename Snapshot>
     if (version > format_version) {
         return {{Error::version, 4}, 0};
     }
-    if (version < oldest_format_version)
+    if (version < oldest_format_version) {
         return {{Error::obsolete, 4}, 0};
+    }
     if ((length > maximum_payload) ||
         !std::all_of(record.begin() + header_size + length, record.end(),
                      [](const auto value) { return value == 0xFF; })) {
@@ -880,8 +932,9 @@ constexpr Selection select_into(const std::span<const std::uint8_t> &first,
     const auto b = detail::decode_into(second, scratch);
     auto result =
         select_slots(a, b, std::equal(first.begin(), first.end(), second.begin(), second.end()));
-    if (result && (result.slot == 0))
+    if (result && (result.slot == 0)) {
         result.status = detail::decode_into(first, scratch).status;
+    }
     return result;
 }
 

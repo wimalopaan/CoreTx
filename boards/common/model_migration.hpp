@@ -18,8 +18,9 @@ struct Info {
 constexpr void map_sticks(Model &model,
                           const std::array<std::uint8_t, trim_count> &mapping) noexcept {
     const auto source = [&](Source &value) constexpr {
-        if ((value.kind == SourceKind::analog) && (value.index < trim_count))
+        if ((value.kind == SourceKind::analog) && (value.index < trim_count)) {
             value.index = mapping[value.index];
+        }
     };
     for (auto &input : model.inputs) {
         source(input.source);
@@ -30,14 +31,18 @@ constexpr void map_sticks(Model &model,
                                                  mapping[index]);
         }
     }
-    for (auto &mix : model.mixes)
+    for (auto &mix : model.mixes) {
         source(mix.source);
-    for (auto &logical : model.logical_switches)
-        if (!coretx::detail::boolean_function(logical.function) && logical.a < trim_count)
+    }
+    for (auto &logical : model.logical_switches) {
+        if (!coretx::detail::boolean_function(logical.function) && logical.a < trim_count) {
             logical.a = mapping[logical.a];
+        }
+    }
     const auto trims = model.trims;
-    for (std::size_t i = 0; i < trim_count; ++i)
+    for (std::size_t i = 0; i < trim_count; ++i) {
         model.trims[mapping[i]] = trims[i];
+    }
 }
 static_assert((address % record_size) == 0);
 static_assert(address + record_size <= 16'384);
@@ -54,8 +59,9 @@ constexpr void encode(const Kind kind, const std::uint16_t target, Record &recor
 }
 
 [[nodiscard]] constexpr Status decode(const Record &record, Info &info) noexcept {
-    if (std::all_of(record.begin(), record.end(), [](const auto b) { return b == 0xFF; }))
+    if (std::all_of(record.begin(), record.end(), [](const auto b) { return b == 0xFF; })) {
         return Status::empty;
+    }
     coretx::storage::detail::Reader in{record};
     coretx::storage::detail::Reader crc{std::span{record}.last(4)};
     std::uint32_t identifier{}, checksum{};
@@ -69,8 +75,9 @@ constexpr void encode(const Kind kind, const std::uint16_t target, Record &recor
         ((info.kind != Kind::conversion) && (info.kind != Kind::reset)) ||
         !std::all_of(record.begin() + 8, record.end() - 4,
                      [](const auto b) { return b == 0xFF; }) ||
-        (checksum != coretx::storage::crc32(std::span{record}.first(record_size - 4))))
+        (checksum != coretx::storage::crc32(std::span{record}.first(record_size - 4)))) {
         return Status::invalid;
+    }
     return Status::valid;
 }
 } // namespace coretx::firmware::model_migration

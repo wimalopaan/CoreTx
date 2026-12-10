@@ -22,22 +22,25 @@ struct MultiSwitchState {
     constexpr bool handle(const Key key, const bool operable, const char *&message,
                           const std::size_t count = coretx::multiswitch::switch_count) noexcept {
         if (select) {
-            if ((key == Key::cancel) || (key == Key::cancel_long))
+            if ((key == Key::cancel) || (key == Key::cancel_long)) {
                 select = false;
-            else if ((key == Key::up) || (key == Key::down))
+            } else if ((key == Key::up) || (key == Key::down)) {
                 selected = static_cast<std::uint8_t>(
                     (selected + (key == Key::down ? 1U : count - 1U)) % count);
-            else if ((key == Key::ok) && operable)
+            } else if ((key == Key::ok) && operable) {
                 tapped = selected;
+            }
             return true;
         }
-        if (key != Key::ok)
+        if (key != Key::ok) {
             return false;
+        }
         if (operable) {
             select = true;
             selected = 0;
-        } else
+        } else {
             message = coretx::ui::tr::crsf_select_external;
+        }
         return true;
     }
     [[nodiscard]] constexpr std::optional<std::size_t> selection() const noexcept {
@@ -66,29 +69,33 @@ template <typename Module, bool MultiSwitch> struct CrsfUi {
     }
     // Message explaining why the module cannot be configured, or nullptr.
     [[nodiscard]] static constexpr const char *unavailable(const bool external) noexcept {
-        if (!external)
+        if (!external) {
             return coretx::ui::tr::crsf_select_external;
-        if (Module::error() != CrsfError::none)
+        }
+        if (Module::error() != CrsfError::none) {
             return coretx::ui::tr::crsf_link;
+        }
         return nullptr;
     }
 
     // Opens, resumes or suspends the embedded menu when the dashboard page becomes (in)active.
     constexpr void sync_dashboard(const bool active, const TimestampUs now) noexcept {
         if (active == dashboard_active) {
-            if (active && !dashboard_interacting)
+            if (active && !dashboard_interacting) {
                 menu.handle(Key::none, Module::config(), now);
-            else if (!active && dashboard_saved && !menu.visible())
+            } else if (!active && dashboard_saved && !menu.visible()) {
                 menu.suspend(Module::config());
+            }
             return;
         }
         dashboard_active = active;
         dashboard_interacting = false;
         if (active) {
-            if (dashboard_saved)
+            if (dashboard_saved) {
                 menu.resume(Module::config(), now);
-            else
+            } else {
                 menu.open(Module::config(), now);
+            }
         } else {
             menu.suspend(Module::config());
             dashboard_saved = true;
@@ -108,16 +115,19 @@ template <typename Module, bool MultiSwitch> struct CrsfUi {
             } else if ((key == Key::cancel) &&
                        (client.mode() == coretx::crsf::config::Mode::devices) && !menu.editing()) {
                 dashboard_interacting = false;
-            } else
+            } else {
                 menu.handle(key, client, now);
+            }
             return true;
         }
-        if (key != Key::ok)
+        if (key != Key::ok) {
             return false;
-        if (const auto error = unavailable(external))
+        }
+        if (const auto error = unavailable(external)) {
             message = error;
-        else
+        } else {
             dashboard_interacting = true;
+        }
         return true;
     }
 

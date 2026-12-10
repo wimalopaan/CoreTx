@@ -192,8 +192,9 @@ constexpr std::array<std::uint8_t, 3> micro_glyph_definition(const char ch) noex
 
 inline constexpr auto micro_font_columns = [] {
     std::array<std::array<std::uint8_t, 3>, '~' - ' ' + 1> font{};
-    for (std::size_t i = 0; i < font.size(); ++i)
+    for (std::size_t i = 0; i < font.size(); ++i) {
         font[i] = micro_glyph_definition(static_cast<char>(' ' + i));
+    }
     return font;
 }();
 

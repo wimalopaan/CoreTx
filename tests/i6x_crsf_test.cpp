@@ -456,8 +456,9 @@ bool wiring_and_baudrates() {
     auto &io = Test::registers;
 
     coretx::crsf::Channels channels{};
-    if (Driver::set_baud(2, coretx::TimestampUs{0}))
+    if (Driver::set_baud(2, coretx::TimestampUs{0})) {
         return false;
+    }
     // Seed unrelated shared GPIO/DMA settings to catch destructive register writes.
     io.cell(chip::Gpio::moder(GPIOC_BASE)) = 1U << 18;
     io.cell(chip::Gpio::moder(GPIOD_BASE)) = 1U << 14;
@@ -466,8 +467,9 @@ bool wiring_and_baudrates() {
     io.cell(chip::Gpio::moder(GPIOA_BASE)) = adc_and_touch_modes;
     io.cell(reg::dma_isr) = DMA_ISR_TCIF1;
     Driver::initialize(coretx::TimestampUs{0});
-    if (Driver::set_baud(hw::crsf_baudrates.size(), coretx::TimestampUs{0}))
+    if (Driver::set_baud(hw::crsf_baudrates.size(), coretx::TimestampUs{0})) {
         return false;
+    }
     if (Driver::powered() || io.gate_glitch || (Driver::baudrate() != 400'000) ||
         ((io.cell(chip::Gpio::moder(power_pin.port)) & (3U << (power_pin.index * 2))) !=
          (1U << (power_pin.index * 2))) ||
@@ -487,15 +489,17 @@ bool wiring_and_baudrates() {
             (io.cell(chip::Gpio::moder(GPIOA_BASE)) != adc_and_touch_modes) ||
             ((io.cell(chip::Gpio::afr(GPIOB_BASE)) & 0xFF000000U) != 0) ||
             ((io.cell(chip::Syscfg::cfgr1) &
-              (SYSCFG_CFGR1_USART1TX_DMA_RMP | SYSCFG_CFGR1_USART1RX_DMA_RMP)) != 0))
+              (SYSCFG_CFGR1_USART1TX_DMA_RMP | SYSCFG_CFGR1_USART1RX_DMA_RMP)) != 0)) {
             return false;
+        }
     } else {
         if (((io.cell(chip::Gpio::moder(GPIOD_BASE)) & (3U << 10)) != (2U << 10)) ||
             ((io.cell(chip::Gpio::moder(GPIOA_BASE)) & (3U << 30)) != (2U << 30)) ||
             (((io.cell(chip::Gpio::afr(GPIOA_BASE, 1)) >> 28) & 0xFU) != 1) ||
             (((io.cell(chip::Gpio::afr(GPIOD_BASE)) >> 20) & 0xFU) != 0) ||
-            ((io.cell(chip::Syscfg::cfgr1) & SYSCFG_CFGR1_USART2_DMA_RMP) == 0))
+            ((io.cell(chip::Syscfg::cfgr1) & SYSCFG_CFGR1_USART2_DMA_RMP) == 0)) {
             return false;
+        }
     }
     constexpr std::array<std::uint32_t, 8> brr{417, 120, 115, 114, 52, 26, 0x15, 0x11};
     constexpr std::array<std::uint32_t, 8> periods{16'000, 4'000, 4'000, 4'000,
@@ -612,8 +616,9 @@ bool cooperative_transmission() {
         return false;
     }
     const auto old_brr = io.cell(reg::brr);
-    if (!Driver::set_baud(2, coretx::TimestampUs{start + 40'001U}))
+    if (!Driver::set_baud(2, coretx::TimestampUs{start + 40'001U})) {
         return false;
+    }
     if ((io.cell(reg::brr) != old_brr) || (Driver::baudrate() != 416'666)) {
         return false;
     }
@@ -632,52 +637,62 @@ bool configuration_arbitration() {
     Test::reset_registers();
     auto &io = Test::registers;
     coretx::crsf::Channels channels{};
-    for (std::size_t i = 0; i < channels.size(); ++i)
+    for (std::size_t i = 0; i < channels.size(); ++i) {
         channels[i] = static_cast<std::int16_t>(-1024 + static_cast<int>(i) * 128);
+    }
     Driver::initialize(coretx::TimestampUs{0});
     Driver::config().open(coretx::TimestampUs{0});
     if (Driver::service(coretx::TimestampUs{0}, channels, true, coretx::TimestampUs{0}) !=
-        hw::CrsfError::none)
+        hw::CrsfError::none) {
         return false;
+    }
     const auto rc = coretx::crsf::encode(channels);
     io.finish_dma();
     (void)Driver::service(coretx::TimestampUs{500}, channels, true, coretx::TimestampUs{500});
-    if ((io.transfers != 1) || !std::equal(rc.begin(), rc.end(), io.transmit))
+    if ((io.transfers != 1) || !std::equal(rc.begin(), rc.end(), io.transmit)) {
         return false;
+    }
     io.finish_wire();
     (void)Driver::service(coretx::TimestampUs{700}, channels, true, coretx::TimestampUs{700});
     if ((io.transfers != 2) || (io.cell(reg::tx_cndtr) != 6) ||
-        (io.transmit[2] != coretx::crsf::CRSF_FRAMETYPE_DEVICE_PING) || (Driver::frames() != 1))
+        (io.transmit[2] != coretx::crsf::CRSF_FRAMETYPE_DEVICE_PING) || (Driver::frames() != 1)) {
         return false;
+    }
     const std::array<std::uint8_t, 6> ping{io.transmit[0], io.transmit[1], io.transmit[2],
                                            io.transmit[3], io.transmit[4], io.transmit[5]};
     Driver::config().close();
     Driver::config().open(coretx::TimestampUs{800});
     (void)Driver::service(coretx::TimestampUs{800}, channels, true, coretx::TimestampUs{800});
-    if ((io.transfers != 2) || !std::equal(ping.begin(), ping.end(), io.transmit))
+    if ((io.transfers != 2) || !std::equal(ping.begin(), ping.end(), io.transmit)) {
         return false;
+    }
     io.finish_dma();
     io.finish_wire();
-    for (auto &channel : channels)
+    for (auto &channel : channels) {
         channel = static_cast<std::int16_t>(-channel);
+    }
     (void)Driver::service(coretx::TimestampUs{4000}, channels, true, coretx::TimestampUs{4000});
     const auto updated = coretx::crsf::encode(channels);
     if ((io.transfers != 3) || (Driver::frames() != 1) ||
-        !std::equal(updated.begin(), updated.end(), io.transmit))
+        !std::equal(updated.begin(), updated.end(), io.transmit)) {
         return false;
+    }
     io.finish_dma();
     io.finish_wire();
     io.clock_step = 500;
     (void)Driver::service(coretx::TimestampUs{7300}, channels, true, coretx::TimestampUs{7300});
     io.clock_step = 0;
-    if ((io.transfers != 3) || (Driver::config().next_frame_size() != 6))
+    if ((io.transfers != 3) || (Driver::config().next_frame_size() != 6)) {
         return false; // Preparation time consumed the remaining slot; the ping stays pending.
+    }
     (void)Driver::service(coretx::TimestampUs{7800}, channels, true, coretx::TimestampUs{7800});
-    if (io.transfers != 3)
+    if (io.transfers != 3) {
         return false;
+    }
     (void)Driver::service(coretx::TimestampUs{8000}, channels, true, coretx::TimestampUs{8000});
-    if ((io.transfers != 4) || (io.transmit[2] != coretx::crsf::CRSF_FRAMETYPE_RC_CHANNELS_PACKED))
+    if ((io.transfers != 4) || (io.transmit[2] != coretx::crsf::CRSF_FRAMETYPE_RC_CHANNELS_PACKED)) {
         return false;
+    }
     Driver::power_off();
     return (Driver::config().error() == coretx::crsf::config::Error::link) &&
            (io.cell(reg::tx_ccr) == 0);
@@ -695,8 +710,9 @@ bool multiswitch_arbitration() {
     coretx::multiswitch::Pages pages{};
     pages.configure(model);
     coretx::crsf::Channels channels{};
-    for (std::size_t i = 0; i < channels.size(); ++i)
+    for (std::size_t i = 0; i < channels.size(); ++i) {
         channels[i] = static_cast<std::int16_t>(-1024 + static_cast<int>(i) * 128);
+    }
     const auto service = [&](const std::uint32_t now, const bool valid = true) {
         return Driver::service(coretx::TimestampUs{now}, channels, valid, coretx::TimestampUs{now},
                                &pages);
@@ -707,76 +723,91 @@ bool multiswitch_arbitration() {
     };
     Driver::initialize(coretx::TimestampUs{0});
     Driver::config().open(coretx::TimestampUs{0});
-    if (service(0) != hw::CrsfError::none)
+    if (service(0) != hw::CrsfError::none) {
         return false;
+    }
     const auto rc = coretx::crsf::encode(channels);
-    if (!std::equal(rc.begin(), rc.end(), io.transmit))
+    if (!std::equal(rc.begin(), rc.end(), io.transmit)) {
         return false;
+    }
     io.finish_dma();
     service(500);
-    if ((io.transfers != 1) || (pages.due(coretx::TimestampUs{500}) != 0))
+    if ((io.transfers != 1) || (pages.due(coretx::TimestampUs{500}) != 0)) {
         return false;
+    }
     io.finish_wire();
     service(700);
     if constexpr (!coretx::firmware::features::multiswitch) {
         if ((io.cell(reg::tx_cndtr) != 6) ||
             (io.transmit[2] != coretx::crsf::CRSF_FRAMETYPE_DEVICE_PING) ||
-            (pages.due(coretx::TimestampUs{700}) != 0))
+            (pages.due(coretx::TimestampUs{700}) != 0)) {
             return false;
+        }
         finish();
         Driver::config().close();
         const auto transfers = io.transfers;
         service(1000);
-        if (io.transfers != transfers)
+        if (io.transfers != transfers) {
             return false;
+        }
         service(4000);
         return std::equal(rc.begin(), rc.end(), io.transmit);
     }
     const auto first = coretx::multiswitch::encode(42, 0);
     if ((io.cell(reg::tx_cndtr) != 12) || !std::equal(first.begin(), first.end(), io.transmit) ||
-        (Driver::config().next_frame_size() != 6))
+        (Driver::config().next_frame_size() != 6)) {
         return false;
+    }
     finish();
     service(1000);
-    if ((io.transmit[2] != coretx::crsf::CRSF_FRAMETYPE_DEVICE_PING) || (Driver::frames() != 1))
+    if ((io.transmit[2] != coretx::crsf::CRSF_FRAMETYPE_DEVICE_PING) || (Driver::frames() != 1)) {
         return false;
+    }
     Driver::config().close();
     finish();
     service(1300);
     const auto last = coretx::multiswitch::encode(255, 0);
-    if (!std::equal(last.begin(), last.end(), io.transmit) || pages.due(coretx::TimestampUs{1300}))
+    if (!std::equal(last.begin(), last.end(), io.transmit) || pages.due(coretx::TimestampUs{1300})) {
         return false;
+    }
     finish();
     service(4000);
-    if (!std::equal(rc.begin(), rc.end(), io.transmit) || (Driver::frames() != 1))
+    if (!std::equal(rc.begin(), rc.end(), io.transmit) || (Driver::frames() != 1)) {
         return false;
+    }
     finish();
     pages.update(0, std::nullopt, 7);
     const auto transfers = io.transfers;
     io.clock_step = 500;
     service(7300);
     io.clock_step = 0;
-    if ((io.transfers != transfers) || (pages.due(coretx::TimestampUs{7300}) != 0))
+    if ((io.transfers != transfers) || (pages.due(coretx::TimestampUs{7300}) != 0)) {
         return false;
+    }
     service(7800);
-    if ((io.transfers != transfers) || (pages.due(coretx::TimestampUs{7800}) != 0))
+    if ((io.transfers != transfers) || (pages.due(coretx::TimestampUs{7800}) != 0)) {
         return false;
+    }
     service(8000);
     if ((io.transmit[2] != coretx::crsf::CRSF_FRAMETYPE_RC_CHANNELS_PACKED) ||
-        (pages.due(coretx::TimestampUs{8000}) != 0))
+        (pages.due(coretx::TimestampUs{8000}) != 0)) {
         return false;
+    }
     finish();
     service(8700, false);
-    if ((pages.due(coretx::TimestampUs{8700}) != 0) || Driver::busy())
+    if ((pages.due(coretx::TimestampUs{8700}) != 0) || Driver::busy()) {
         return false;
+    }
     service(8800);
     const auto changed = coretx::multiswitch::encode(42, 0x80);
-    if (!std::equal(changed.begin(), changed.end(), io.transmit))
+    if (!std::equal(changed.begin(), changed.end(), io.transmit)) {
         return false;
+    }
     finish();
     service(100'699);
-    if (pages.due(coretx::TimestampUs{100'699}))
+    if (pages.due(coretx::TimestampUs{100'699})) {
         return false;
+    }
     finish();
     service(101'300);
     return std::equal(last.begin(), last.end(), io.transmit) &&
@@ -992,8 +1023,9 @@ bool pipeline_gating() {
 }
 
 constexpr bool crsf_rendering() {
-    if (!coretx::firmware::features::crsf)
+    if (!coretx::firmware::features::crsf) {
         return true;
+    }
     coretx::ui::Framebuffer display{};
     coretx::ui::Framebuffer expected{};
     const coretx::test::CrsfInfo crsf{5'250'000, 5'333'333, 123, 4, coretx::ui::tr::tx_channels};
@@ -1027,8 +1059,9 @@ constexpr bool telemetry_rendering() {
     expected.text(10, 18, coretx::ui::tr::telemetry_tx_battery);
     expected.text(92, 18, "6.20 V");
     expected.small_text(0, 58, coretx::ui::tr::telemetry_next);
-    if (display.bytes() != expected.bytes())
+    if (display.bytes() != expected.bytes()) {
         return false;
+    }
     return true;
 }
 
@@ -1045,8 +1078,9 @@ bool consecutive_maximum_frames() {
         Driver::initialize(coretx::TimestampUs{});
         (void)Driver::service(coretx::TimestampUs{}, channels, false, coretx::TimestampUs{});
         for (unsigned i = 0; i < (offset / 64); ++i) {
-            for (unsigned j = 0; j < 64; ++j)
+            for (unsigned j = 0; j < 64; ++j) {
                 io.feed(0x55);
+            }
             (void)Driver::service(coretx::TimestampUs{i + 1}, channels, false,
                                   coretx::TimestampUs{});
         }
@@ -1061,13 +1095,15 @@ bool consecutive_maximum_frames() {
         const auto reads = io.receive_reads;
         if ((Driver::service(coretx::TimestampUs{100}, channels, false, coretx::TimestampUs{}) !=
              hw::CrsfError::none) ||
-            (Driver::telemetry().frames() != 1) || ((io.receive_reads - reads) != 64))
+            (Driver::telemetry().frames() != 1) || ((io.receive_reads - reads) != 64)) {
             return false;
+        }
         if ((Driver::service(coretx::TimestampUs{101}, channels, false, coretx::TimestampUs{}) !=
              hw::CrsfError::none) ||
             (Driver::telemetry().frames() != 2) || ((io.receive_reads - reads) != 128) ||
-            (Driver::receive_overruns() != 0) || (Driver::telemetry().crc_errors() != 0))
+            (Driver::receive_overruns() != 0) || (Driver::telemetry().crc_errors() != 0)) {
             return false;
+        }
     }
     return true;
 }
@@ -1087,15 +1123,18 @@ bool power_polarity() {
         Driver::set_power_inverted(inverted);
         for (const auto now : {1000U, 2000U}) {
             Driver::initialize(coretx::TimestampUs{now});
-            if (Driver::powered() || enabled() || io.gate_glitch)
+            if (Driver::powered() || enabled() || io.gate_glitch) {
                 return false;
+            }
             if (Driver::service(coretx::TimestampUs{now + 1}, {}, false,
                                 coretx::TimestampUs{now}) != hw::CrsfError::none ||
-                !Driver::powered() || !enabled())
+                !Driver::powered() || !enabled()) {
                 return false;
+            }
             Driver::power_off();
-            if (Driver::powered() || enabled() || io.gate_glitch)
+            if (Driver::powered() || enabled() || io.gate_glitch) {
                 return false;
+            }
         }
     }
     return true;
@@ -1111,17 +1150,20 @@ bool lazy_state_lifecycle() {
     if ((Driver::error() != hw::CrsfError::not_initialized) || Driver::powered() ||
         Driver::busy() || (Driver::frames() != 0) ||
         (Driver::baudrate() != hw::crsf_baudrates[hw::crsf_default_baudrate_index].rate) ||
-        (client.mode() != coretx::crsf::config::Mode::closed) || (io.count != 0))
+        (client.mode() != coretx::crsf::config::Mode::closed) || (io.count != 0)) {
         return false;
+    }
     client.open(coretx::TimestampUs{0});
     Driver::power_off();
     if ((&Driver::config() != &client) || (client.mode() != coretx::crsf::config::Mode::devices) ||
-        Driver::powered())
+        Driver::powered()) {
         return false;
+    }
     Driver::initialize(coretx::TimestampUs{1});
     if ((&Driver::config() != &client) || (client.mode() != coretx::crsf::config::Mode::closed) ||
-        (Driver::error() != hw::CrsfError::none))
+        (Driver::error() != hw::CrsfError::none)) {
         return false;
+    }
     Driver::power_off();
     Driver::initialize(coretx::TimestampUs{2});
     return (&Driver::config() == &client) &&

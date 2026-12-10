@@ -70,12 +70,14 @@ template <typename Io> class Uart {
     }
 
     void edge_interrupt() noexcept {
-        if ((Io::read(stm32f072::Exti::pr) & Io::read(stm32f072::Exti::imr) & Edge::line) == 0)
+        if ((Io::read(stm32f072::Exti::pr) & Io::read(stm32f072::Exti::imr) & Edge::line) == 0) {
             return;
+        }
         const auto start = Io::read(Timer::cnt);
         Io::write(stm32f072::Exti::pr, Edge::line);
-        if ((Io::read(stm32f072::Gpio::idr(GPIOA_BASE)) & Edge::line) != 0)
+        if ((Io::read(stm32f072::Gpio::idr(GPIOA_BASE)) & Edge::line) != 0) {
             return;
+        }
         Io::write(stm32f072::Exti::imr, Io::read(stm32f072::Exti::imr) & ~Edge::line);
         rx_state_ = RxState::start;
         Io::write(Timer::ccr1, static_cast<std::uint16_t>(start + bit_ticks / 2));
@@ -87,10 +89,11 @@ template <typename Io> class Uart {
         const auto pending = Io::read(Timer::sr) & Io::read(Timer::dier);
         if ((pending & TIM_SR_CC1IF) != 0) {
             Io::write(Timer::sr, ~std::uint32_t{TIM_SR_CC1IF});
-            if (late(Timer::ccr1))
+            if (late(Timer::ccr1)) {
                 fail_receive();
-            else
+            } else {
                 receive_bit((Io::read(stm32f072::Gpio::idr(GPIOA_BASE)) & Edge::line) != 0);
+            }
         }
         if ((pending & TIM_SR_CC2IF) != 0) {
             Io::write(Timer::sr, ~std::uint32_t{TIM_SR_CC2IF});
@@ -127,8 +130,9 @@ template <typename Io> class Uart {
         return count;
     }
     [[nodiscard]] bool take_error() noexcept {
-        if (!error_)
+        if (!error_) {
             return false;
+        }
         rx_ = {};
         error_ = false;
         arm_receive();
@@ -142,15 +146,17 @@ template <typename Io> class Uart {
 
         [[nodiscard]] bool push(const std::uint8_t byte) noexcept {
             const auto next = (head + 1U) % bytes.size();
-            if (next == tail)
+            if (next == tail) {
                 return false;
+            }
             bytes[head] = byte;
             head = static_cast<unsigned>(next);
             return true;
         }
         [[nodiscard]] bool pop(std::uint8_t &byte) noexcept {
-            if (head == tail)
+            if (head == tail) {
                 return false;
+            }
             byte = bytes[tail];
             tail = (tail + 1U) % static_cast<unsigned>(bytes.size());
             return true;
@@ -190,14 +196,17 @@ template <typename Io> class Uart {
             rx_bits_ = rx_byte_ = 0;
             break;
         case RxState::data:
-            if (level)
+            if (level) {
                 rx_byte_ |= static_cast<std::uint8_t>(1U << rx_bits_);
-            if (++rx_bits_ == 8)
+            }
+            if (++rx_bits_ == 8) {
                 rx_state_ = RxState::stop;
+            }
             break;
         case RxState::stop:
-            if (!level || !rx_.push(rx_byte_))
+            if (!level || !rx_.push(rx_byte_)) {
                 error_ = true;
+            }
             arm_receive();
             return;
         }
@@ -207,8 +216,9 @@ template <typename Io> class Uart {
     [[nodiscard]] bool transmit_bit() noexcept {
         if (tx_bits_ == 0) {
             std::uint8_t byte{};
-            if (!tx_.pop(byte))
+            if (!tx_.pop(byte)) {
                 return false;
+            }
             tx_word_ = static_cast<std::uint16_t>(0x200U | (unsigned{byte} << 1U));
             tx_bits_ = 10;
         }

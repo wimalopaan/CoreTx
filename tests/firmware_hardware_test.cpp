@@ -207,26 +207,30 @@ constexpr bool power_button_sequence() {
     for (const std::uint32_t base : {0U, 0xFFD80000U}) {
         hw::PowerButton button{};
         if (button.update(coretx::TimestampUs{base}, true) ||
-            button.update(coretx::TimestampUs{base + 2'000'000U}, true))
+            button.update(coretx::TimestampUs{base + 2'000'000U}, true)) {
             return false;
+        }
         (void)button.update(coretx::TimestampUs{base + 2'000'001U}, false);
         (void)button.update(coretx::TimestampUs{base + 2'000'002U}, true);
         (void)button.update(coretx::TimestampUs{base + 2'000'003U}, false);
         (void)button.update(coretx::TimestampUs{base + 2'030'003U}, false);
         auto pressed_at = coretx::TimestampUs{base + 2'030'004U};
         if (button.update(pressed_at, true) ||
-            button.update(pressed_at + coretx::DurationUs{1'499'999}, true))
+            button.update(pressed_at + coretx::DurationUs{1'499'999}, true)) {
             return false;
-        if (button.update(pressed_at + coretx::DurationUs{1'500'000}, false))
+        }
+        if (button.update(pressed_at + coretx::DurationUs{1'500'000}, false)) {
             return false;
+        }
         pressed_at = pressed_at + coretx::DurationUs{1'500'001};
         if (button.update(pressed_at, true) ||
             !button.update(pressed_at + hw::PowerButton::hold_duration, true) ||
             !button.requested() ||
             button.update(pressed_at + hw::PowerButton::hold_duration, true) ||
             button.update(pressed_at + hw::PowerButton::hold_duration, false) ||
-            !button.requested())
+            !button.requested()) {
             return false;
+        }
     }
     return true;
 }
@@ -238,16 +242,20 @@ bool power_pins() {
     hw::hold_power<Test::Io>();
     hw::initialize_power_button<Test::Io>();
     const auto mode = io.cell(chip::Gpio::moder(GPIOB_BASE));
-    if (((mode >> 28) & 15U) != 4U)
+    if (((mode >> 28) & 15U) != 4U) {
         return false;
-    if (((io.cell(chip::Gpio::pupdr(GPIOB_BASE)) >> 28) & 3U) != 1U)
+    }
+    if (((io.cell(chip::Gpio::pupdr(GPIOB_BASE)) >> 28) & 3U) != 1U) {
         return false;
+    }
     io.cell(chip::Gpio::idr(GPIOB_BASE)) = 1U << 14;
-    if (hw::power_button_pressed<Test::Io>())
+    if (hw::power_button_pressed<Test::Io>()) {
         return false;
+    }
     io.cell(chip::Gpio::idr(GPIOB_BASE)) = 0;
-    if (!hw::power_button_pressed<Test::Io>())
+    if (!hw::power_button_pressed<Test::Io>()) {
         return false;
+    }
     hw::release_power<Test::Io>();
     return io.writes[1] ==
                std::pair{chip::Gpio::bsrr(GPIOB_BASE), std::uint32_t{GPIO_BSRR_BS_15}} &&
@@ -372,30 +380,37 @@ struct BootRegisters {
         cell(0x1FFFC804) = 0x1FFFC901;
     }
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
-        for (std::size_t i = 0; i < addresses.size(); ++i)
-            if (addresses[i] == address)
+        for (std::size_t i = 0; i < addresses.size(); ++i) {
+            if (addresses[i] == address) {
                 return values[i];
+            }
+        }
         std::abort();
     }
     std::uint32_t read(const std::uintptr_t address) {
         if ((address == chip::TimerRegisters<TIM2_BASE>::cnt) &&
             ((cell(chip::TimerRegisters<TIM2_BASE>::cr1) & TIM_CR1_CEN) != 0) &&
-            (failure != hw::HardwareError::timer_stopped))
+            (failure != hw::HardwareError::timer_stopped)) {
             ++cell(address);
+        }
         const auto pressed =
             (milliseconds >= press_from) && (milliseconds < release_at) ? keys : 0U;
-        if (address == chip::Gpio::idr(GPIOA_BASE))
+        if (address == chip::Gpio::idr(GPIOA_BASE)) {
             return 0xFFFFU & ~(pressed << 9);
-        if (address == chip::Gpio::idr(GPIOB_BASE))
+        }
+        if (address == chip::Gpio::idr(GPIOB_BASE)) {
             return (milliseconds >= power_press_from) &&
                            ((milliseconds < power_release_at) || (milliseconds >= power_repress_at))
                        ? 0xFFFFU & ~std::uint32_t{GPIO_IDR_14}
                        : 0xFFFFU;
+        }
         if (address == chip::Gpio::idr(GPIOD_BASE)) {
             std::uint32_t rows{};
-            for (unsigned column = 0; column < 3; ++column)
-                if ((cell(chip::Gpio::odr(GPIOC_BASE)) & (1U << (6U + column))) == 0)
+            for (unsigned column = 0; column < 3; ++column) {
+                if ((cell(chip::Gpio::odr(GPIOC_BASE)) & (1U << (6U + column))) == 0) {
                     rows |= (pressed >> (column * 4U)) & 0xFU;
+                }
+            }
             return 0xFFFFU & ~(rows << 12);
         }
         if ((address == chip::Systick::ctrl) && ((cell(address) & SysTick_CTRL_ENABLE_Msk) != 0) &&
@@ -420,16 +435,18 @@ struct BootRegisters {
             ((address == chip::Gpio::bsrr(GPIOC_BASE)) &&
              (((value & 0xFFFFU) | (value >> 16)) & ~GPIO_BSRR_BS_9) == 0);
         if (!lcd_write) {
-            if (write_count == writes.size())
+            if (write_count == writes.size()) {
                 std::abort();
+            }
             writes[write_count++] = {address, value};
         }
-        for (const auto port : {GPIOB_BASE, GPIOC_BASE, GPIOD_BASE, GPIOE_BASE, GPIOF_BASE})
+        for (const auto port : {GPIOB_BASE, GPIOC_BASE, GPIOD_BASE, GPIOE_BASE, GPIOF_BASE}) {
             if (address == chip::Gpio::bsrr(port)) {
                 if ((port == GPIOD_BASE) && ((value & GPIO_BSRR_BS_7) != 0) &&
                     ((cell(chip::Gpio::odr(GPIOB_BASE)) & GPIO_ODR_3) != 0)) {
-                    if (frame_count == frames.size())
+                    if (frame_count == frames.size()) {
                         std::abort();
+                    }
                     auto &frame = frames[frame_count];
                     frame.bytes[frame_byte++] =
                         static_cast<std::uint8_t>(cell(chip::Gpio::odr(GPIOE_BASE)));
@@ -439,24 +456,29 @@ struct BootRegisters {
                         frame_byte = 0;
                     }
                 }
-                if ((port == GPIOB_BASE) && ((value & GPIO_BSRR_BS_15) != 0))
+                if ((port == GPIOB_BASE) && ((value & GPIO_BSRR_BS_15) != 0)) {
                     power_latched_at = milliseconds;
+                }
                 auto &output = cell(chip::Gpio::odr(port));
                 output = (output | (value & 0xFFFFU)) & ~(value >> 16);
                 return;
             }
+        }
         cell(address) = value;
         if (address == chip::Rcc::cr) {
             auto &cr = cell(address);
             cr &= ~std::uint32_t{RCC_CR_HSIRDY | RCC_CR_HSERDY | RCC_CR_PLLRDY};
-            if (((value & RCC_CR_HSION) != 0) && (failure != hw::HardwareError::hsi_ready))
+            if (((value & RCC_CR_HSION) != 0) && (failure != hw::HardwareError::hsi_ready)) {
                 cr |= RCC_CR_HSIRDY;
-            if (failure == hw::HardwareError::oscillators_off)
+            }
+            if (failure == hw::HardwareError::oscillators_off) {
                 cr |= RCC_CR_PLLRDY;
+            }
         } else if (address == chip::Rcc::cfgr) {
             cell(address) &= ~std::uint32_t{RCC_CFGR_SWS};
-            if (failure == hw::HardwareError::hsi_switch)
+            if (failure == hw::HardwareError::hsi_switch) {
                 cell(address) |= RCC_CFGR_SWS_PLL;
+            }
         } else if ((address == chip::Rcc::ahbrstr) && ((value & RCC_AHBRSTR_GPIOARST) != 0)) {
             cell(chip::Gpio::moder(GPIOA_BASE)) = 0x28000000U;
             cell(chip::Gpio::pupdr(GPIOA_BASE)) = 0x24000000U;
@@ -490,8 +512,9 @@ bool power_on_startup() {
         shared.compact();
         shared.clip_page(3);
         I6S::prepare_power();
-        if ((io.cell(chip::Gpio::odr(GPIOB_BASE)) & GPIO_ODR_15) != 0)
+        if ((io.cell(chip::Gpio::odr(GPIOB_BASE)) & GPIO_ODR_15) != 0) {
             return false;
+        }
         const bool started = I6S::power_on_startup();
         if (!started || (io.milliseconds != timing.ready) ||
             (io.power_latched_at != timing.ready) || (io.cell(chip::Systick::ctrl) != 0) ||
@@ -499,14 +522,17 @@ bool power_on_startup() {
             (io.cell(chip::TimerRegisters<TIM2_BASE>::psc) != 7) ||
             ((io.cell(chip::Rcc::cr) & (RCC_CR_HSEON | RCC_CR_PLLON)) != 0) ||
             (io.cell(chip::TimerRegisters<TIM1_BASE>::psc) != 7) ||
-            ((io.cell(chip::TimerRegisters<TIM1_BASE>::cr1) & TIM_CR1_CEN) != 0))
+            ((io.cell(chip::TimerRegisters<TIM1_BASE>::cr1) & TIM_CR1_CEN) != 0)) {
             return false;
+        }
         bool beeped{};
-        for (std::size_t i = 0; i < io.write_count; ++i)
+        for (std::size_t i = 0; i < io.write_count; ++i) {
             beeped |= (io.writes[i].first == chip::TimerRegisters<TIM1_BASE>::cr1) &&
                       ((io.writes[i].second & TIM_CR1_CEN) != 0);
-        if (!beeped)
+        }
+        if (!beeped) {
             return false;
+        }
         coretx::ui::Framebuffer expected{};
         expected.text(46, 8, "CoreTX");
         const std::string_view action{coretx::ui::tr::power_on_action};
@@ -515,17 +541,21 @@ bool power_on_startup() {
         expected.text((128 - static_cast<int>(hold.size()) * 6) / 2, 36, hold);
         expected.rectangle(12, 52, 104, 8);
         expected.rectangle(13, 53, 102, 6, false);
-        if (io.frames[0].bytes != expected.bytes())
+        if (io.frames[0].bytes != expected.bytes()) {
             return false;
+        }
         const auto bar_width = [](const BootRegisters::Frame &frame) {
             unsigned width{};
-            for (std::size_t x = 14; x < 114; ++x)
-                if ((frame.bytes[6 * 128 + x] & (1U << 6)) != 0)
+            for (std::size_t x = 14; x < 114; ++x) {
+                if ((frame.bytes[6 * 128 + x] & (1U << 6)) != 0) {
                     ++width;
+                }
+            }
             return width;
         };
-        if ((bar_width(io.frames[0]) != 0) || (bar_width(io.frames[io.frame_count - 1]) != 100))
+        if ((bar_width(io.frames[0]) != 0) || (bar_width(io.frames[io.frame_count - 1]) != 100)) {
             return false;
+        }
         bool progressing{}, reset{};
         unsigned previous{};
         for (std::size_t i = 0; i < io.frame_count; ++i) {
@@ -534,12 +564,15 @@ bool power_on_startup() {
                 (width >= 30) && (width <= 70) && (io.frames[i].at < io.power_latched_at);
             reset |= (width < previous);
             previous = width;
-            for (std::size_t byte = 0; byte < 6 * 128; ++byte)
-                if (io.frames[i].bytes[byte] != io.frames[0].bytes[byte])
+            for (std::size_t byte = 0; byte < 6 * 128; ++byte) {
+                if (io.frames[i].bytes[byte] != io.frames[0].bytes[byte]) {
                     return false;
+                }
+            }
         }
-        if (!progressing || (reset != (timing.release != UINT32_MAX)))
+        if (!progressing || (reset != (timing.release != UINT32_MAX))) {
             return false;
+        }
     }
     for (const auto flags :
          {std::uint32_t{RCC_CSR_PINRSTF}, std::uint32_t{RCC_CSR_PORRSTF | RCC_CSR_IWDGRSTF},
@@ -550,13 +583,15 @@ bool power_on_startup() {
         io.cell(chip::Rcc::csr) = flags;
         I6S::prepare_power();
         if (!I6S::power_on_startup() || (io.milliseconds != 0) || (io.power_latched_at != 0) ||
-            (io.frame_count != 0) || ((io.cell(chip::Rcc::apb1enr) & RCC_APB1ENR_TIM2EN) != 0))
+            (io.frame_count != 0) || ((io.cell(chip::Rcc::apb1enr) & RCC_APB1ENR_TIM2EN) != 0)) {
             return false;
+        }
     }
     Test::reset_registers();
     I6X::prepare_power();
-    if (!I6X::power_on_startup() || (Test::registers.write_count != 0))
+    if (!I6X::power_on_startup() || (Test::registers.write_count != 0)) {
         return false;
+    }
     for (const auto press_from : {0U, 4'000U}) {
         Test::reset_registers();
         auto &io = Test::registers;
@@ -564,16 +599,18 @@ bool power_on_startup() {
         io.tick_stop_at = press_from == 0 ? 2'999U : 3'500U;
         I6S::prepare_power();
         if (I6S::power_on_startup() || (io.power_latched_at != UINT32_MAX) ||
-            (io.cell(chip::Systick::ctrl) != 0))
+            (io.cell(chip::Systick::ctrl) != 0)) {
             return false;
+        }
     }
     Test::reset_registers();
     auto &io = Test::registers;
     io.failure = hw::HardwareError::timer_stopped;
     I6S::prepare_power();
     if (I6S::power_on_startup() || (io.power_latched_at != UINT32_MAX) || (io.frame_count != 0) ||
-        (io.cell(chip::Systick::ctrl) != 0))
+        (io.cell(chip::Systick::ctrl) != 0)) {
         return false;
+    }
     return true;
 }
 
@@ -586,17 +623,20 @@ bool bootloader_keys() {
         Test::reset_registers();
         auto &io = Test::registers;
         io.keys = keys;
-        if (I6X::bootloader_request() != (keys == 0x42 ? Request::requested : Request::none))
+        if (I6X::bootloader_request() != (keys == 0x42 ? Request::requested : Request::none)) {
             return false;
+        }
         if ((io.milliseconds != 30) || (io.cell(chip::Systick::ctrl) != 0) ||
-            ((io.cell(chip::Gpio::odr(GPIOC_BASE)) & 0x1C0U) != 0x1C0U))
+            ((io.cell(chip::Gpio::odr(GPIOC_BASE)) & 0x1C0U) != 0x1C0U)) {
             return false;
+        }
     }
     for (const auto keys : std::array<std::uint16_t, 4>{0, 1, 2, 3}) {
         Test::reset_registers();
         Test::registers.keys = keys;
-        if (I6S::bootloader_request() != (keys == 3 ? Request::requested : Request::none))
+        if (I6S::bootloader_request() != (keys == 3 ? Request::requested : Request::none)) {
             return false;
+        }
     }
     for (const bool touch : {false, true}) {
         const auto request = [touch] {
@@ -608,13 +648,15 @@ bool bootloader_keys() {
             io.keys = touch ? 3 : 0x42;
             io.press_from = late_press ? 15 : 0;
             io.release_at = late_press ? 100 : 27;
-            if (request() != Request::none)
+            if (request() != Request::none) {
                 return false;
+            }
         }
         Test::reset_registers();
         Test::registers.tick_stopped = true;
-        if ((request() != Request::error) || (Test::registers.cell(chip::Systick::ctrl) != 0))
+        if ((request() != Request::error) || (Test::registers.cell(chip::Systick::ctrl) != 0)) {
             return false;
+        }
         for (const auto flags :
              {std::uint32_t{RCC_CSR_PINRSTF}, std::uint32_t{RCC_CSR_PORRSTF | RCC_CSR_IWDGRSTF},
               std::uint32_t{RCC_CSR_PORRSTF | RCC_CSR_WWDGRSTF},
@@ -623,8 +665,9 @@ bool bootloader_keys() {
             auto &io = Test::registers;
             io.keys = touch ? 3 : 0x42;
             io.cell(chip::Rcc::csr) = flags;
-            if ((request() != Request::none) || (io.write_count != 0))
+            if ((request() != Request::none) || (io.write_count != 0)) {
                 return false;
+            }
         }
     }
     return true;
@@ -648,17 +691,21 @@ bool bootloader_preparation() {
         (io.cell(chip::Nvic::icer) != 0xFFFFFFFFU) || (io.cell(chip::Nvic::icpr) != 0xFFFFFFFFU) ||
         ((io.cell(chip::Gpio::odr(GPIOB_BASE)) & GPIO_ODR_15) == 0) ||
         ((io.cell(chip::Gpio::moder(GPIOB_BASE)) & GPIO_MODER_MODER15) != GPIO_MODER_MODER15_0) ||
-        ((io.cell(chip::Rcc::ahbenr) & RCC_AHBENR_GPIOBEN) == 0))
+        ((io.cell(chip::Rcc::ahbenr) & RCC_AHBENR_GPIOBEN) == 0)) {
         return false;
-    for (const auto &[address, value] : io.writes)
-        if ((address == chip::Rcc::ahbrstr) && ((value & RCC_AHBRSTR_GPIOBRST) != 0))
+    }
+    for (const auto &[address, value] : io.writes) {
+        if ((address == chip::Rcc::ahbrstr) && ((value & RCC_AHBRSTR_GPIOBRST) != 0)) {
             return false;
+        }
+    }
     for (const auto failure : {hw::HardwareError::hsi_ready, hw::HardwareError::hsi_switch,
                                hw::HardwareError::oscillators_off}) {
         Test::reset_registers();
         io.failure = failure;
-        if (Board::Bootloader::prepare() || io.barrier_called)
+        if (Board::Bootloader::prepare() || io.barrier_called) {
             return false;
+        }
     }
     for (const auto &[address, value] :
          {std::pair{0x1FFFC800U, 0x20004008U}, std::pair{0x1FFFC800U, 0x20000000U},
@@ -666,8 +713,9 @@ bool bootloader_preparation() {
           std::pair{0x1FFFC804U, 0x08000101U}}) {
         Test::reset_registers();
         io.cell(address) = value;
-        if (Board::Bootloader::prepare() || (io.write_count != 0))
+        if (Board::Bootloader::prepare() || (io.write_count != 0)) {
             return false;
+        }
     }
     return true;
 }
@@ -709,11 +757,14 @@ template <typename Assignment> struct BluetoothRegisters {
     bool receive_during_sample{};
 
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
-        for (std::size_t i = 0; i < cells_size; ++i)
-            if (cells[i].first == address)
+        for (std::size_t i = 0; i < cells_size; ++i) {
+            if (cells[i].first == address) {
                 return cells[i].second;
-        if (cells_size == cells.size())
+            }
+        }
+        if (cells_size == cells.size()) {
             std::abort();
+        }
         cells[cells_size].first = address;
         return cells[cells_size++].second;
     }
@@ -738,26 +789,29 @@ template <typename Assignment> struct BluetoothRegisters {
         }
     }
     void write_address(const std::uintptr_t address, std::uint8_t *const pointer) {
-        if (address == Rx::cmar)
+        if (address == Rx::cmar) {
             receive = pointer;
-        else if (address == Tx::cmar)
+        } else if (address == Tx::cmar) {
             transmit = pointer;
-        else
+        } else {
             std::abort();
+        }
     }
     std::uint8_t read8(const std::uint8_t *const pointer) { return *pointer; }
     void barrier() {}
     std::uint32_t now_us() const { return time; }
     void acknowledge() { cell(status) = USART_ISR_TEACK | USART_ISR_REACK; }
     void push(const std::uint8_t byte) {
-        if ((cell(Rx::ccr) & DMA_CCR_EN) == 0)
+        if ((cell(Rx::ccr) & DMA_CCR_EN) == 0) {
             std::abort();
+        }
         const auto position = 128U - cell(Rx::cndtr);
         receive[position] = byte;
         auto &remaining = cell(Rx::cndtr);
         --remaining;
-        if (remaining == 64U)
+        if (remaining == 64U) {
             cell(Rx::isr) |= Rx::half;
+        }
         if (remaining == 0U) {
             cell(Rx::isr) |= Rx::complete;
             remaining = 128U;
@@ -816,136 +870,183 @@ template <typename Assignment> bool bluetooth_transport() {
         io.cell(moder) != ((0x55555555U & ~pin_mask) | alternate_mode) ||
         io.cell(afr) != (0xFFFFFFFFU & ~af_mask) || io.cell(Uart::brr) != 417U ||
         io.cell(other_cr1) != 0x1234U || io.cell(other_ccr) != 0x4321U ||
-        (io.cell(Rx::isr) & other_error) == 0)
+        (io.cell(Rx::isr) & other_error) == 0) {
         return false;
+    }
     io.acknowledge();
-    if (!service())
+    if (!service()) {
         return false;
-    for (unsigned i = 0; i < 100; ++i)
+    }
+    for (unsigned i = 0; i < 100; ++i) {
         io.push(static_cast<std::uint8_t>(i));
-    if (!service())
+    }
+    if (!service()) {
         return false;
+    }
     std::uint8_t byte{255};
-    for (unsigned i = 0; i < 80; ++i)
-        if (!driver.read(byte) || byte != i)
+    for (unsigned i = 0; i < 80; ++i) {
+        if (!driver.read(byte) || byte != i) {
             return false;
-    for (unsigned i = 100; i < 160; ++i)
+        }
+    }
+    for (unsigned i = 100; i < 160; ++i) {
         io.push(static_cast<std::uint8_t>(i));
-    for (unsigned i = 80; i < 160; ++i)
-        if (!driver.read(byte) || byte != i)
+    }
+    for (unsigned i = 80; i < 160; ++i) {
+        if (!driver.read(byte) || byte != i) {
             return false;
-    if (driver.read(byte))
+        }
+    }
+    if (driver.read(byte)) {
         return false;
+    }
     // Both DMA boundary flags can be legitimate without a full lap.
-    for (unsigned i = 0; i < 80; ++i)
+    for (unsigned i = 0; i < 80; ++i) {
         io.push(static_cast<std::uint8_t>(i));
-    if (!service())
+    }
+    if (!service()) {
         return false;
-    for (unsigned i = 0; i < 80; ++i)
-        if (!driver.read(byte) || byte != i)
+    }
+    for (unsigned i = 0; i < 80; ++i) {
+        if (!driver.read(byte) || byte != i) {
             return false;
-    for (unsigned i = 0; i < 118; ++i)
+        }
+    }
+    for (unsigned i = 0; i < 118; ++i) {
         io.push(static_cast<std::uint8_t>(i));
-    if (!service())
+    }
+    if (!service()) {
         return false;
-    for (unsigned i = 0; i < 118; ++i)
-        if (!driver.read(byte) || byte != i)
+    }
+    for (unsigned i = 0; i < 118; ++i) {
+        if (!driver.read(byte) || byte != i) {
             return false;
+        }
+    }
 
     std::array<std::uint8_t, 256> response{};
-    for (std::size_t i = 0; i < response.size(); ++i)
+    for (std::size_t i = 0; i < response.size(); ++i) {
         response[i] = static_cast<std::uint8_t>(i);
+    }
     const std::array<std::uint8_t, 1> extra{42};
-    if (!driver.write(response) || driver.write(extra) || driver.error() != Error::none)
+    if (!driver.write(response) || driver.write(extra) || driver.error() != Error::none) {
         return false;
+    }
     response.fill(0);
     if (!service() || io.cell(Tx::cndtr) != 256U || io.transmit[127] != 127U ||
-        io.transmit[255] != 255U || driver.write(extra))
+        io.transmit[255] != 255U || driver.write(extra)) {
         return false;
+    }
     io.complete();
-    if (!service() || !driver.write(std::span{response}.first(128)) || !service())
+    if (!service() || !driver.write(std::span{response}.first(128)) || !service()) {
         return false;
+    }
     io.complete();
     if (!service() || !driver.write(std::span{response}.first(200)) || !service() ||
-        io.cell(Tx::cndtr) != 128U)
+        io.cell(Tx::cndtr) != 128U) {
         return false;
+    }
     io.complete();
-    if (!service() || io.cell(Tx::cndtr) != 72U)
+    if (!service() || io.cell(Tx::cndtr) != 72U) {
         return false;
+    }
     io.complete();
-    if (!service() || driver.error() != Error::none)
+    if (!service() || driver.error() != Error::none) {
         return false;
+    }
     driver.stop();
     if (driver.error() != Error::not_initialized || io.cell(Rx::ccr) != 0 ||
         io.cell(Tx::ccr) != 0 || io.cell(other_cr1) != 0x1234U || io.cell(other_ccr) != 0x4321U ||
         (io.cell(Rx::isr) & other_error) == 0 ||
-        io.cell(moder) != ((0x55555555U & ~pin_mask) | pin_mask))
+        io.cell(moder) != ((0x55555555U & ~pin_mask) | pin_mask)) {
         return false;
+    }
 
-    if (!driver.initialize(115'200, now()))
+    if (!driver.initialize(115'200, now())) {
         return false;
+    }
     io.acknowledge();
-    for (unsigned i = 0; i < 63; ++i)
+    for (unsigned i = 0; i < 63; ++i) {
         io.push(42);
-    if (!service())
+    }
+    if (!service()) {
         return false;
-    for (unsigned i = 0; i < 63; ++i)
-        if (!driver.read(byte) || byte != 42)
+    }
+    for (unsigned i = 0; i < 63; ++i) {
+        if (!driver.read(byte) || byte != 42) {
             return false;
+        }
+    }
     // DMA crossing a boundary while sampling must not duplicate or drop a byte.
     io.receive_during_sample = true;
-    if (!driver.read(byte) || byte != 42 || driver.read(byte) || driver.error() != Error::none)
+    if (!driver.read(byte) || byte != 42 || driver.read(byte) || driver.error() != Error::none) {
         return false;
+    }
 
     // Unread data cannot silently be overwritten, including an exact DMA lap.
     for (const unsigned count : {128U, 133U, 260U}) {
-        if (!driver.initialize(115'200, now()))
+        if (!driver.initialize(115'200, now())) {
             return false;
+        }
         io.acknowledge();
-        for (unsigned i = 0; i < count; ++i)
+        for (unsigned i = 0; i < count; ++i) {
             io.push(42);
+        }
         byte = 255;
         if (driver.read(byte) || byte != 255 || driver.error() != Error::receive_overrun ||
-            service() || driver.write(extra) || io.cell(Rx::ccr) != 0)
+            service() || driver.write(extra) || io.cell(Rx::ccr) != 0) {
             return false;
+        }
     }
-    if (!driver.initialize(115'200, now()))
+    if (!driver.initialize(115'200, now())) {
         return false;
+    }
     io.acknowledge();
-    for (unsigned i = 0; i < 100; ++i)
+    for (unsigned i = 0; i < 100; ++i) {
         io.push(42);
-    if (!service())
+    }
+    if (!service()) {
         return false;
-    for (unsigned i = 0; i < 30; ++i)
+    }
+    for (unsigned i = 0; i < 30; ++i) {
         io.push(42);
-    if (service() || driver.error() != Error::receive_overrun)
+    }
+    if (service() || driver.error() != Error::receive_overrun) {
         return false;
+    }
 
     for (const auto flag : {std::uint32_t{USART_ISR_FE}, std::uint32_t{USART_ISR_ORE},
                             std::uint32_t{Rx::error}, std::uint32_t{Tx::error}}) {
-        if (!driver.initialize(115'200, now()))
+        if (!driver.initialize(115'200, now())) {
             return false;
+        }
         io.acknowledge();
         const bool uart = flag == USART_ISR_FE || flag == USART_ISR_ORE;
         io.cell(uart ? Registers::status : Rx::isr) |= flag;
         if (service() || driver.error() != (uart ? Error::uart : Error::dma) ||
-            io.cell(Rx::ccr) != 0 || io.cell(Tx::ccr) != 0)
+            io.cell(Rx::ccr) != 0 || io.cell(Tx::ccr) != 0) {
             return false;
+        }
     }
     io.time = 0xFFFFF000U;
-    if (!driver.initialize(115'200, now()))
+    if (!driver.initialize(115'200, now())) {
         return false;
+    }
     io.cell(Registers::status) = 0;
-    if (!service())
+    if (!service()) {
         return false;
+    }
     io.time += 10'000U;
-    if (service() || driver.error() != Error::ready)
+    if (service() || driver.error() != Error::ready) {
         return false;
-    if (!driver.initialize(115'200, now()))
+    }
+    if (!driver.initialize(115'200, now())) {
         return false;
+    }
     io.acknowledge();
-    if (!driver.write(extra) || !service())
+    if (!driver.write(extra) || !service()) {
         return false;
+    }
     io.time += 11'000U;
     return !service() && driver.error() == Error::timeout;
 }
@@ -1000,43 +1101,54 @@ struct SerialRegisters {
         cell(chip::Nvic::iser) = 1U << TIM2_IRQn;
     }
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
-        for (std::size_t i = 0; i < addresses.size(); ++i)
-            if (addresses[i] == address)
+        for (std::size_t i = 0; i < addresses.size(); ++i) {
+            if (addresses[i] == address) {
                 return values[i];
+            }
+        }
         std::abort();
     }
     std::uint32_t read(const std::uintptr_t address) { return cell(address); }
     void write(const std::uintptr_t address, const std::uint32_t value) {
-        if (address == pending)
+        if (address == pending) {
             cell(address) &= ~value;
-        else if (address == status)
+        } else if (address == status) {
             cell(address) &= value;
-        else if (address == chip::Nvic::iser)
+        } else if (address == chip::Nvic::iser) {
             cell(address) |= value;
-        else
+        } else {
             cell(address) = value;
-        if (address == chip::Gpio::bsrr(GPIOA_BASE)) {
-            if ((value & (1U << 12)) != 0)
-                tx = true;
-            if ((value & (1U << 28)) != 0)
-                tx = false;
         }
-        if (address == chip::Rcc::apb1rstr && (value & RCC_APB1RSTR_TIM3RST) != 0)
-            for (const auto reg_address : addresses)
-                if (reg_address >= TIM3_BASE && reg_address < TIM3_BASE + sizeof(TIM_TypeDef))
+        if (address == chip::Gpio::bsrr(GPIOA_BASE)) {
+            if ((value & (1U << 12)) != 0) {
+                tx = true;
+            }
+            if ((value & (1U << 28)) != 0) {
+                tx = false;
+            }
+        }
+        if (address == chip::Rcc::apb1rstr && (value & RCC_APB1RSTR_TIM3RST) != 0) {
+            for (const auto reg_address : addresses) {
+                if (reg_address >= TIM3_BASE && reg_address < TIM3_BASE + sizeof(TIM_TypeDef)) {
                     cell(reg_address) = 0;
+                }
+            }
+        }
     }
     unsigned distance(const std::uintptr_t compare) {
         const auto distance = static_cast<std::uint16_t>(cell(compare) - cell(counter));
         return distance == 0 ? 65'536U : distance;
     }
     void advance_counter(const unsigned ticks) {
-        if ((cell(chip::TimerRegisters<TIM3_BASE>::cr1) & TIM_CR1_CEN) == 0)
+        if ((cell(chip::TimerRegisters<TIM3_BASE>::cr1) & TIM_CR1_CEN) == 0) {
             return;
-        if (ticks >= distance(rx_compare))
+        }
+        if (ticks >= distance(rx_compare)) {
             cell(status) |= TIM_SR_CC1IF;
-        if (ticks >= distance(tx_compare))
+        }
+        if (ticks >= distance(tx_compare)) {
             cell(status) |= TIM_SR_CC2IF;
+        }
         cell(counter) = static_cast<std::uint16_t>(cell(counter) + ticks);
     }
 };
@@ -1057,8 +1169,9 @@ template <typename Scenario = SerialSingle> struct SerialPort {
         const bool previous = (io().cell(SerialRegisters::input) & (1U << 11)) != 0;
         io().cell(SerialRegisters::input) = high ? 1U << 11 : 0;
         const auto trigger = previous && !high ? chip::Exti::ftsr : chip::Exti::rtsr;
-        if (previous != high && (io().cell(trigger) & (1U << 11)) != 0)
+        if (previous != high && (io().cell(trigger) & (1U << 11)) != 0) {
             io().cell(SerialRegisters::pending) |= 1U << 11;
+        }
         if ((io().cell(SerialRegisters::pending) & io().cell(SerialRegisters::mask) & (1U << 11)) !=
             0) {
             ++edge_irqs;
@@ -1073,13 +1186,16 @@ template <typename Scenario = SerialSingle> struct SerialPort {
                 uart.timer_interrupt();
                 continue;
             }
-            if (ticks == 0)
+            if (ticks == 0) {
                 return;
+            }
             auto step = ticks;
-            if ((io().cell(SerialRegisters::interrupts) & TIM_DIER_CC1IE) != 0)
+            if ((io().cell(SerialRegisters::interrupts) & TIM_DIER_CC1IE) != 0) {
                 step = std::min(step, io().distance(SerialRegisters::rx_compare));
-            if ((io().cell(SerialRegisters::interrupts) & TIM_DIER_CC2IE) != 0)
+            }
+            if ((io().cell(SerialRegisters::interrupts) & TIM_DIER_CC2IE) != 0) {
                 step = std::min(step, io().distance(SerialRegisters::tx_compare));
+            }
             io().advance_counter(step);
             ticks -= step;
         }
@@ -1116,14 +1232,16 @@ bool serial_receive() {
     for (const unsigned bit_length : {9'700U, 10'000U, 10'300U}) {
         SerialPort port{};
         port.advance(60'000);
-        for (const auto byte : bytes)
+        for (const auto byte : bytes) {
             port.receive(byte, true, bit_length);
+        }
         std::array<std::uint8_t, bytes.size()> received{};
         if (port.uart.take_error() || port.uart.read(received) != bytes.size() ||
             received != bytes || port.timer_irqs != bytes.size() * 10 ||
             port.edge_irqs != bytes.size() ||
-            port.io().cell(SerialRegisters::pending) != (1U << 12))
+            port.io().cell(SerialRegisters::pending) != (1U << 12)) {
             return false;
+        }
     }
     return true;
 }
@@ -1132,13 +1250,15 @@ bool serial_transmit() {
     SerialPort port{};
     constexpr std::array<std::uint8_t, 2> bytes{0xA6, 0};
     port.advance(60'000);
-    if (port.uart.write(bytes) != bytes.size())
+    if (port.uart.write(bytes) != bytes.size()) {
         return false;
+    }
     for (const auto byte : bytes) {
         const auto word = 0x200U | (unsigned{byte} << 1U);
         for (unsigned bit = 0; bit < 10; ++bit) {
-            if (port.io().tx != (((word >> bit) & 1U) != 0))
+            if (port.io().tx != (((word >> bit) & 1U) != 0)) {
                 return false;
+            }
             port.advance(SerialPort<>::Uart::bit_ticks);
         }
     }
@@ -1156,42 +1276,53 @@ bool serial_errors() {
     port.level(true);
     port.advance(bit_ticks);
     std::array<std::uint8_t, 64> received{};
-    if (port.uart.take_error() || port.uart.read(received) != 0)
+    if (port.uart.take_error() || port.uart.read(received) != 0) {
         return false;
+    }
     port.receive(0, false);
-    if (!port.uart.take_error())
+    if (!port.uart.take_error()) {
         return false;
+    }
     const auto interrupts = port.timer_irqs;
     port.advance(200'000);
-    if (port.uart.take_error() || port.timer_irqs != interrupts)
+    if (port.uart.take_error() || port.timer_irqs != interrupts) {
         return false;
+    }
     port.level(true);
     port.receive(0x5A);
-    if (port.uart.take_error() || port.uart.read(received) != 1 || received[0] != 0x5A)
+    if (port.uart.take_error() || port.uart.read(received) != 1 || received[0] != 0x5A) {
         return false;
-    for (unsigned i = 0; i < 64; ++i)
+    }
+    for (unsigned i = 0; i < 64; ++i) {
         port.receive(static_cast<std::uint8_t>(i));
-    if (!port.uart.take_error() || port.uart.read(received) != 0 || port.uart.take_error())
+    }
+    if (!port.uart.take_error() || port.uart.read(received) != 0 || port.uart.take_error()) {
         return false;
+    }
     port.receive(0xC3);
-    if (port.uart.take_error() || port.uart.read(received) != 1 || received[0] != 0xC3)
+    if (port.uart.take_error() || port.uart.read(received) != 1 || received[0] != 0xC3) {
         return false;
+    }
     port.level(false);
     port.io().advance_counter(bit_ticks);
     port.uart.timer_interrupt();
-    if (!port.uart.take_error())
+    if (!port.uart.take_error()) {
         return false;
+    }
     port.level(true);
     const std::array<std::uint8_t, 1> tx{0xFF};
-    if (port.uart.write(tx) != tx.size())
+    if (port.uart.write(tx) != tx.size()) {
         return false;
+    }
     port.io().advance_counter(bit_ticks + bit_ticks / 2);
     port.uart.timer_interrupt();
     if (!port.uart.take_error() || !port.io().tx ||
-        port.io().cell(SerialRegisters::interrupts) != 0)
+        port.io().cell(SerialRegisters::interrupts) != 0) {
         return false;
-    if (port.uart.write(tx) != tx.size())
+    }
+    if (port.uart.write(tx) != tx.size()) {
         return false;
+    }
     port.advance(10 * bit_ticks);
     return !port.uart.take_error() && port.io().tx;
 }
@@ -1202,8 +1333,9 @@ bool serial_full_duplex() {
     SerialPort<Left> left{};
     SerialPort<Right> right{};
     std::array<std::uint8_t, 256> bytes{}, left_rx{}, right_rx{};
-    for (std::size_t i = 0; i < bytes.size(); ++i)
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
         bytes[i] = static_cast<std::uint8_t>(i);
+    }
     std::size_t left_sent{}, right_sent{}, left_count{}, right_count{};
     for (unsigned step = 0; step < 45'000; ++step) {
         if ((step % 100U) == 0) {

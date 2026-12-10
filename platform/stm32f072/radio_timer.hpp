@@ -74,20 +74,24 @@ template <typename Io, typename Guard, typename Assignment> class RadioTimer {
     }
 
     static void interrupt() noexcept {
-        if ((Io::read(Timer::sr) & TIM_SR_CC1IF) == 0)
+        if ((Io::read(Timer::sr) & TIM_SR_CC1IF) == 0) {
             return;
+        }
         Io::write(Timer::sr, ~std::uint32_t{TIM_SR_CC1IF});
-        if (!handler_)
+        if (!handler_) {
             return;
+        }
         dispatch(false);
     }
 
     static void gio2_interrupt() noexcept {
-        if ((Io::read(stm32f072::Exti::pr) & gio2_line) == 0)
+        if ((Io::read(stm32f072::Exti::pr) & gio2_line) == 0) {
             return;
+        }
         Io::write(stm32f072::Exti::pr, gio2_line);
-        if (handler_)
+        if (handler_) {
             dispatch(true);
+        }
     }
 
   private:
@@ -169,8 +173,9 @@ template <typename Bus, typename Timer, typename Guard = InterruptGuard> class T
   private:
     static DurationUs interrupt(void *const object, const bool gio2) noexcept {
         auto &self = *static_cast<TimedAfhds2a *>(object);
-        if (gio2)
+        if (gio2) {
             self.core_.gio2_event();
+        }
         self.core_.service(Timer::now(), self.channels_, self.valid_, self.sampled_at_);
         return self.core_.service_interval();
     }

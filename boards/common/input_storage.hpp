@@ -36,8 +36,9 @@ struct Decoded {
         static_cast<std::uint8_t>((setup.trim_beep ? 0U : 1U) | (setup.external_module ? 0U : 2U) |
                                   ((static_cast<unsigned>(setup.digital_modes) >> 8U) << 2U)));
     writer.word(generation);
-    for (const auto mode : setup.modes)
+    for (const auto mode : setup.modes) {
         writer.field(mode);
+    }
     for (const auto axis : setup.calibration) {
         writer.field(axis.minimum);
         writer.field(axis.center);
@@ -64,8 +65,9 @@ struct Decoded {
         decoded.status = SettingsStatus::empty;
         return decoded;
     }
-    if (checksum(bytes) != coretx::storage::crc32(std::span{bytes}.first(record_size - 4)))
+    if (checksum(bytes) != coretx::storage::crc32(std::span{bytes}.first(record_size - 4))) {
         return decoded;
+    }
     coretx::storage::detail::Reader reader{bytes};
     std::uint32_t identifier{};
     std::uint8_t version{};
@@ -77,14 +79,16 @@ struct Decoded {
     reader.field(digital);
     reader.field(flags);
     reader.word(decoded.generation);
-    if (identifier != magic)
+    if (identifier != magic) {
         return decoded;
+    }
     if ((version < 1) || (version > format_version)) {
         decoded.status = SettingsStatus::version;
         return decoded;
     }
-    for (auto &mode : decoded.setup.modes)
+    for (auto &mode : decoded.setup.modes) {
         reader.field(mode);
+    }
     for (auto &axis : decoded.setup.calibration) {
         reader.field(axis.minimum);
         reader.field(axis.center);
@@ -94,32 +98,39 @@ struct Decoded {
         std::uint8_t bluetooth{};
         reader.field(bluetooth);
         reader.field(decoded.setup.bluetooth_baud);
-        if (bluetooth > 1)
+        if (bluetooth > 1) {
             return decoded;
+        }
         decoded.setup.bluetooth = bluetooth != 0;
     }
-    if (version >= 5)
+    if (version >= 5) {
         reader.field(decoded.setup.bluetooth_virtual);
+    }
     if (version >= 6) {
         std::uint8_t inverted{};
         reader.field(inverted);
-        if (inverted > 1)
+        if (inverted > 1) {
             return decoded;
+        }
         decoded.setup.external_module_inverted = inverted != 0;
     }
-    if (version >= 7)
+    if (version >= 7) {
         reader.word(decoded.setup.hardware_revision);
+    }
     if ((version < 5) &&
         std::any_of(decoded.setup.modes.begin(), decoded.setup.modes.end(),
-                    [](const auto mode) { return mode > InputMode::six_position; }))
+                    [](const auto mode) { return mode > InputMode::six_position; })) {
         return decoded;
+    }
     decoded.setup.trim_beep = (flags & 1U) == 0;
     if (version < 3) {
-        if (digital > 1)
+        if (digital > 1) {
             return decoded;
+        }
         if (digital != 0) {
-            for (std::size_t i = 0; i < board::digital_inputs; ++i)
+            for (std::size_t i = 0; i < board::digital_inputs; ++i) {
                 decoded.setup.set_digital_mode(i, DigitalInputMode::two_position);
+            }
             decoded.setup.external_module = board::external_module_digital_mask == 0;
         }
     } else {
@@ -132,8 +143,9 @@ struct Decoded {
                                  : 15U)) ||
         !valid_input_setup(decoded.setup) ||
         !std::all_of(bytes.begin() + static_cast<std::ptrdiff_t>(reader.position), bytes.end() - 4,
-                     [](const auto value) { return value == 0xFF; }))
+                     [](const auto value) { return value == 0xFF; })) {
         return decoded;
+    }
     decoded.status = SettingsStatus::ready;
     return decoded;
 }
@@ -173,8 +185,9 @@ class InputStorage : public SettingsStorage<Memory, input_storage::Codec> {
         return revision != 0 && Base::recover(setup);
     }
     [[nodiscard]] constexpr bool save(InputSetup setup) noexcept {
-        if (!Base::writable())
+        if (!Base::writable()) {
             return false;
+        }
         setup.hardware_revision = Base::value().hardware_revision;
         if (!same_input_hardware(setup, Base::value())) {
             if (setup.hardware_revision == (unchecked_hardware_revision - 1U)) {

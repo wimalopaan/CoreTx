@@ -29,8 +29,9 @@ class InputMenu {
                                                     const bool busy,
                                                     const char *const storage_message,
                                                     const bool can_recover = false) noexcept {
-        if (key == Key::none)
+        if (key == Key::none) {
             return {};
+        }
         if ((key == Key::cancel) && confirming_) {
             confirming_ = false;
             return {};
@@ -62,20 +63,22 @@ class InputMenu {
                     confirm_reset_ = false;
                 } else {
                     confirming_ = false;
-                    if (confirm_reset_)
+                    if (confirm_reset_) {
                         return InputMenuCommand::recover;
+                    }
                 }
-            } else if (confirming_ && ((key == Key::up) || (key == Key::down)))
+            } else if (confirming_ && ((key == Key::up) || (key == Key::down))) {
                 confirm_reset_ = !confirm_reset_;
+            }
             return {};
         }
         confirming_ = false;
         if (!editing_) {
-            if ((key == Key::up) && (selected_ > 0))
+            if ((key == Key::up) && (selected_ > 0)) {
                 --selected_;
-            else if ((key == Key::down) && ((selected_ + 1) < count(diagnostics)))
+            } else if ((key == Key::down) && ((selected_ + 1) < count(diagnostics))) {
                 ++selected_;
-            else if (key == Key::ok) {
+            } else if (key == Key::ok) {
                 if ((selected_ + 1) == count(diagnostics)) {
                     visible_ = false;
                     return InputMenuCommand::calibrate;
@@ -85,13 +88,14 @@ class InputMenu {
             }
         } else if ((key == Key::up) || (key == Key::down)) {
             const auto selected = entry(diagnostics, selected_);
-            if constexpr (features::bluetooth && !features::extended_inputs)
+            if constexpr (features::bluetooth && !features::extended_inputs) {
                 if ((selected.kind == Kind::analog) && (selected.index >= 6)) {
                     draft_ = draft_ == static_cast<int>(InputMode::bluetooth)
                                  ? static_cast<int>(InputMode::off)
                                  : static_cast<int>(InputMode::bluetooth);
                     return {};
                 }
+            }
             const int maximum = selected.kind == Kind::analog_enable    ? 1
                                 : selected.kind == Kind::virtual_analog ? 1
                                 : selected.kind == Kind::digital
@@ -102,18 +106,20 @@ class InputMenu {
         } else if (key == Key::ok) {
             auto setup = diagnostics.input_setup();
             const auto selected = entry(diagnostics, selected_);
-            if (selected.kind == Kind::analog_enable)
+            if (selected.kind == Kind::analog_enable) {
                 setup.extra_analog = draft_ != 0;
-            else if (selected.kind == Kind::virtual_analog) {
+            } else if (selected.kind == Kind::virtual_analog) {
                 const auto bit = static_cast<std::uint8_t>(1U << selected.index);
                 setup.bluetooth_virtual = static_cast<std::uint8_t>(
                     (setup.bluetooth_virtual & ~bit) | (draft_ != 0 ? bit : 0U));
             } else if (selected.kind == Kind::digital) {
                 setup.set_digital_mode(selected.index, static_cast<DigitalInputMode>(draft_));
-                if (draft_ == static_cast<int>(DigitalInputMode::three_position))
+                if (draft_ == static_cast<int>(DigitalInputMode::three_position)) {
                     setup.set_digital_mode(selected.index + 1, DigitalInputMode::off);
-            } else
+                }
+            } else {
                 setup.modes[selected.index] = static_cast<InputMode>(draft_);
+            }
             if (!diagnostics.set_input_setup(setup)) {
                 notice_ = coretx::ui::tr::bad_request;
                 return {};
@@ -149,8 +155,9 @@ class InputMenu {
         for (auto i = first; (i < count(diagnostics)) && (i < (first + 4)); ++i) {
             const int y = 12 + static_cast<int>(i - first) * 10;
             const bool ink = i != selected_;
-            if (!ink)
+            if (!ink) {
                 display.rectangle(0, y - 1, 128, 10);
+            }
             const auto item = entry(diagnostics, i);
             const bool calibration = item.kind == Kind::calibration;
             const std::string_view label =
@@ -199,8 +206,9 @@ class InputMenu {
     }
     [[nodiscard]] static constexpr bool digital_visible(const Diagnostics &diagnostics,
                                                         const std::size_t index) noexcept {
-        if (board::external_module_input(index) && diagnostics.input_setup().external_module)
+        if (board::external_module_input(index) && diagnostics.input_setup().external_module) {
             return false;
+        }
         return ((index != 1) && (index != 3)) ||
                (diagnostics.input_setup().digital_mode(index - 1) !=
                 DigitalInputMode::three_position);
@@ -208,27 +216,33 @@ class InputMenu {
     [[nodiscard]] static constexpr Entry entry(const Diagnostics &diagnostics,
                                                std::size_t row) noexcept {
         if constexpr (features::extended_inputs) {
-            if (row == 0)
+            if (row == 0) {
                 return {Kind::analog_enable};
+            }
             --row;
         }
         const auto analogs = analog_entries(diagnostics);
-        if (row < analogs)
+        if (row < analogs) {
             return {Kind::analog, row};
+        }
         row -= analogs;
         if constexpr (features::bluetooth) {
-            if (row < virtual_analog_count)
+            if (row < virtual_analog_count) {
                 return {Kind::virtual_analog, row};
+            }
             row -= virtual_analog_count;
         }
-        if constexpr (features::extended_inputs)
+        if constexpr (features::extended_inputs) {
             for (std::size_t i = 0; i < board::digital_inputs; ++i) {
-                if (!digital_visible(diagnostics, i))
+                if (!digital_visible(diagnostics, i)) {
                     continue;
-                if (row == 0)
+                }
+                if (row == 0) {
                     return {Kind::digital, i};
+                }
                 --row;
             }
+        }
         return {Kind::calibration};
     }
     [[nodiscard]] static constexpr std::size_t count(const Diagnostics &diagnostics) noexcept {
@@ -236,8 +250,9 @@ class InputMenu {
             1 + analog_entries(diagnostics) + (features::bluetooth ? virtual_analog_count : 0);
         if constexpr (features::extended_inputs) {
             ++result;
-            for (std::size_t i = 0; i < board::digital_inputs; ++i)
+            for (std::size_t i = 0; i < board::digital_inputs; ++i) {
                 result += digital_visible(diagnostics, i) ? 1U : 0U;
+            }
         }
         return result;
     }

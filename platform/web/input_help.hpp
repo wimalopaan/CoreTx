@@ -12,11 +12,13 @@ namespace coretx::firmware {
 InputMenu::value_input(const Diagnostics &diagnostics) const {
     namespace ui = coretx::ui;
     namespace tr = ui::tr;
-    if (!visible_ || confirming_)
+    if (!visible_ || confirming_) {
         return {};
+    }
     const auto item = entry(diagnostics, selected_);
-    if (item.kind == Kind::calibration)
+    if (item.kind == Kind::calibration) {
         return {};
+    }
     ui::ValueInput field{};
     field.id = 0x40000000U + (static_cast<std::uint32_t>(item.kind) << 12) +
                static_cast<std::uint32_t>(item.index) + (editing_ ? 0x10000U : 0U);
@@ -32,16 +34,19 @@ InputMenu::value_input(const Diagnostics &diagnostics) const {
     } else if (item.kind == Kind::digital) {
         field.label = switch_names[auxiliary_count + item.index];
         const auto maximum = item.index == 0 || item.index == 2 ? 2 : 1;
-        for (int i = 0; i <= maximum; ++i)
+        for (int i = 0; i <= maximum; ++i) {
             field.options.push_back(
                 {i, std::string{digital_mode_names[static_cast<std::size_t>(i)]}});
+        }
     } else {
         field.label = auxiliary_names[item.index];
         const auto maximum = features::bluetooth && item.index >= 6 ? 6 : 5;
         for (int i = 0; i <= maximum; ++i) {
-            if constexpr (features::bluetooth && !features::extended_inputs)
-                if (item.index >= 6 && i != 0 && i != static_cast<int>(InputMode::bluetooth))
+            if constexpr (features::bluetooth && !features::extended_inputs) {
+                if (item.index >= 6 && i != 0 && i != static_cast<int>(InputMode::bluetooth)) {
                     continue;
+                }
+            }
             field.options.push_back(
                 {i, std::string{input_mode_names[static_cast<std::size_t>(i)]}});
         }
@@ -52,12 +57,15 @@ InputMenu::value_input(const Diagnostics &diagnostics) const {
 inline const char *InputMenu::prepare_value(const std::int64_t value, Diagnostics &diagnostics,
                                             const RadioOutput output, const bool writable,
                                             const bool busy, const char *storage_message) {
-    if (!value_input(diagnostics).accepts(value))
+    if (!value_input(diagnostics).accepts(value)) {
         return coretx::ui::tr::bad_request;
-    if (!editing_)
+    }
+    if (!editing_) {
         (void)handle(Key::ok, diagnostics, output, writable, busy, storage_message);
-    if (!editing_)
+    }
+    if (!editing_) {
         return notice_ ? notice_ : coretx::ui::tr::bad_request;
+    }
     draft_ = static_cast<int>(value);
     return nullptr;
 }
@@ -66,13 +74,14 @@ inline const char *InputMenu::prepare_value(const std::int64_t value, Diagnostic
 
 template <typename Store>
 [[nodiscard]] constexpr TextInput Menu::text_input(const Store &store) const noexcept {
-    if (screen_ == MenuScreen::rename)
+    if (screen_ == MenuScreen::rename) {
         return {1U + static_cast<std::uint32_t>(model_slot_),
                 coretx::ui::tr::menu_rename,
                 {name_.data(), name_.size() - 1},
                 menu_detail::name_characters,
                 name_.size() - 1,
                 true};
+    }
     if ((screen_ == MenuScreen::multiswitch_button) && (selected_ == 0)) {
         const auto &label =
             editing_
@@ -96,17 +105,20 @@ constexpr const char *Menu::submit_text(const std::string_view text, Store &stor
                                         Diagnostics &diagnostics,
                                         const RadioOutput output) noexcept {
     const auto field = text_input(store);
-    if (!field.accepts(text))
+    if (!field.accepts(text)) {
         return coretx::ui::tr::models_invalid_name;
-    if (store.busy() || !store.editable())
+    }
+    if (store.busy() || !store.editable()) {
         return store.message() ? store.message() : coretx::ui::tr::bad_request;
+    }
     if (screen_ == MenuScreen::rename) {
         name_.fill(' ');
         name_.back() = 0;
         std::copy(text.begin(), text.end(), name_.begin());
     } else {
-        if (!editing_)
+        if (!editing_) {
             (void)handle(Key::ok, store, diagnostics, output);
+        }
         multiswitch_label_.fill(0);
         std::copy(text.begin(), text.end(), multiswitch_label_.begin());
     }
@@ -122,11 +134,13 @@ template <typename Store>
     namespace tr = ui::tr;
     const auto &model = store.data().model;
     if (screen_ == MenuScreen::editor) {
-        if (!details_ && (!features::tankmix || editor_.page() != ui::Page::tank))
+        if (!details_ && (!features::tankmix || editor_.page() != ui::Page::tank)) {
             return {};
+        }
         auto field = editor_.value_input(model);
-        if (field.id == 0)
+        if (field.id == 0) {
             return {};
+        }
         const auto selected = editor_.selected_field();
         field.label = editor_.page() == ui::Page::inputs  ? menu_detail::input_fields[selected]
                       : editor_.page() == ui::Page::mixes ? menu_detail::mix_fields[selected]
@@ -141,8 +155,9 @@ template <typename Store>
     field.kind = ui::InputKind::number;
     const auto choices = [&field](const auto &labels) {
         field.kind = ui::InputKind::choice;
-        for (std::size_t i = 0; i < labels.size(); ++i)
+        for (std::size_t i = 0; i < labels.size(); ++i) {
             field.options.push_back({static_cast<std::int64_t>(i), std::string{labels[i]}});
+        }
     };
     const auto toggle = [&field](const std::string_view label, const bool value) {
         field.label = label;
@@ -154,8 +169,9 @@ template <typename Store>
         const auto physical = board::trim_buttons ? selected_ / 2 : selected_;
         const bool mode = board::trim_buttons && selected_ % 2 == 0;
         const auto axis = trim_axis(diagnostics.setup(), physical);
-        if (axis == trim_count || (mode && features::secure_ui && output != RadioOutput::off))
+        if (axis == trim_count || (mode && features::secure_ui && output != RadioOutput::off)) {
             return {};
+        }
         field.label =
             std::string{control_names[physical]} + " " + (mode ? tr::trim_mode : tr::trim_value);
         if (mode) {
@@ -171,8 +187,9 @@ template <typename Store>
         field.kind = ui::InputKind::choice;
         field.value = model.dashboard_channels[selected_];
         field.options.push_back({0, "--"});
-        for (int i = 1; i <= static_cast<int>(channel_count); ++i)
+        for (int i = 1; i <= static_cast<int>(channel_count); ++i) {
             field.options.push_back({i, "CH" + std::to_string(i)});
+        }
     } else if (screen_ == MenuScreen::logical_editor) {
         field.id += static_cast<std::uint32_t>(logical_slot_) << 20;
         field.label = menu_detail::logical_fields[selected_];
@@ -194,15 +211,17 @@ template <typename Store>
             } else if (selected_ == 1) {
                 ui::detail::comparison_options(field, index, inverted, diagnostics.analog_mask(),
                                                diagnostics.switch_mask(), &switch_names);
-            } else
+            } else {
                 return {};
+            }
         } else if (selected_ == 3) {
             field.value = ui::detail::to_percent(line.threshold);
             field.minimum = -100;
             field.maximum = 100;
             field.unit = "%";
-        } else
+        } else {
             toggle(tr::menu_invert, line.inverted);
+        }
     } else if (screen_ == MenuScreen::multiswitch && selected_ == multiswitch_page_count) {
         toggle(tr::menu_multiswitch, model.multiswitch_beep);
     } else if (screen_ == MenuScreen::multiswitch_page ||
@@ -221,8 +240,9 @@ template <typename Store>
                 field.label = tr::multiswitch_layout;
                 choices(std::array<std::string_view, 3>{"2 x 4", "2 x 2", "1 x 2"});
                 field.value = static_cast<int>(page.layout);
-            } else
+            } else {
                 return {};
+            }
         } else if (selected_ == 1) {
             field.label = tr::multiswitch_type;
             choices(std::array<std::string_view, 2>{"S", "T"});
@@ -231,8 +251,9 @@ template <typename Store>
             field.label = tr::multiswitch_output;
             field.kind = ui::InputKind::choice;
             field.value = control.output();
-            for (int i = 0; i < 8; ++i)
+            for (int i = 0; i < 8; ++i) {
                 field.options.push_back({i, std::to_string(i + 1)});
+            }
         } else if (selected_ == 3) {
             field.label = tr::multiswitch_address;
             field.value = control.address();
@@ -249,45 +270,53 @@ template <typename Store>
                selected_ == menu_detail::crsf_dashboard_row) {
         toggle(tr::menu_crsf_dashboard, model.crsf_dashboard);
     } else if (screen_ == MenuScreen::radio) {
-        if (features::secure_ui && output != RadioOutput::off)
+        if (features::secure_ui && output != RadioOutput::off) {
             return {};
-        if (selected_ == menu_detail::trim_beep_row)
+        }
+        if (selected_ == menu_detail::trim_beep_row) {
             toggle(tr::menu_trim_beep, diagnostics.input_setup().trim_beep);
-        else if (selected_ == menu_detail::external_module_row) {
-            if (output == RadioOutput::external)
+        } else if (selected_ == menu_detail::external_module_row) {
+            if (output == RadioOutput::external) {
                 return {};
+            }
             toggle(tr::menu_external_module, diagnostics.input_setup().external_module);
         } else if (features::crsf && selected_ == menu_detail::external_module_polarity_row) {
-            if (output != RadioOutput::off)
+            if (output != RadioOutput::off) {
                 return {};
+            }
             field.label = tr::menu_external_module_polarity;
             choices(std::array<std::string_view, 2>{"NEG", "POS"});
             field.value = Hardware::external_module_active_high !=
                           diagnostics.input_setup().external_module_inverted;
-        } else if (features::bluetooth && selected_ == menu_detail::bluetooth_row)
+        } else if (features::bluetooth && selected_ == menu_detail::bluetooth_row) {
             toggle(tr::menu_bluetooth, diagnostics.input_setup().bluetooth);
-        else if (features::bluetooth && selected_ == menu_detail::bluetooth_baud_row) {
+        } else if (features::bluetooth && selected_ == menu_detail::bluetooth_baud_row) {
             field.label = tr::menu_bluetooth_baud;
             field.kind = ui::InputKind::choice;
             field.value = diagnostics.input_setup().bluetooth_baud;
-            for (std::size_t i = 0; i < bluetooth_baudrates.size(); ++i)
+            for (std::size_t i = 0; i < bluetooth_baudrates.size(); ++i) {
                 field.options.push_back(
                     {static_cast<std::int64_t>(i), std::to_string(bluetooth_baudrates[i])});
-        } else
+            }
+        } else {
             return {};
+        }
     } else if (screen_ == MenuScreen::rf) {
         const auto index = rf_field(selected_);
-        if (index == 2 || (index != 0 && features::secure_ui && output != RadioOutput::off))
+        if (index == 2 || (index != 0 && features::secure_ui && output != RadioOutput::off)) {
             return {};
+        }
         field.kind = ui::InputKind::choice;
         if (index == 0) {
             field.label = tr::radio_output;
             field.value = static_cast<int>(store.data().radio.output);
             field.options.push_back({0, std::string{tr::radio_off}});
-            if (features::a7105)
+            if (features::a7105) {
                 field.options.push_back({1, "AFHDS2A"});
-            if (features::crsf && diagnostics.input_setup().external_module)
+            }
+            if (features::crsf && diagnostics.input_setup().external_module) {
                 field.options.push_back({2, "CRSF"});
+            }
         } else if (index == 1) {
             field.label = tr::menu_format;
             choices(std::array<std::string_view, 2>{"14 RC", "16 RC"});
@@ -295,14 +324,17 @@ template <typename Store>
         } else {
             field.label = tr::menu_baud;
             field.value = store.data().baud_index;
-            for (std::size_t i = 0; i < crsf_baudrates.size(); ++i)
+            for (std::size_t i = 0; i < crsf_baudrates.size(); ++i) {
                 field.options.push_back(
                     {static_cast<std::int64_t>(i), std::to_string(crsf_baudrates[i].rate)});
+            }
         }
-    } else
+    } else {
         return {};
-    if (editing_ && screen_ != MenuScreen::logical_editor)
+    }
+    if (editing_ && screen_ != MenuScreen::logical_editor) {
         field.value = draft_value_;
+    }
     return field;
 }
 
@@ -310,25 +342,31 @@ template <typename Store>
 inline const char *Menu::prepare_value(const std::int64_t value, Store &store,
                                        Diagnostics &diagnostics, const RadioOutput output) {
     const auto field = value_input(store, diagnostics, output);
-    if (!field.accepts(value))
+    if (!field.accepts(value)) {
         return coretx::ui::tr::bad_request;
+    }
     if (screen_ == MenuScreen::editor) {
         const auto error = editor_.submit_value(store.data().model, value);
         diagnostics.refresh_model();
-        if (error)
+        if (error) {
             return error;
-        if (editor_.take_changed() && !store.save())
+        }
+        if (editor_.take_changed() && !store.save()) {
             return store.message() ? store.message() : coretx::ui::tr::bad_request;
+        }
         return nullptr;
     }
     if (field.kind == coretx::ui::InputKind::toggle &&
         (screen_ == MenuScreen::radio || screen_ == MenuScreen::setup ||
-         screen_ == MenuScreen::multiswitch))
+         screen_ == MenuScreen::multiswitch)) {
         return nullptr;
-    if (!editing_)
+    }
+    if (!editing_) {
         (void)handle(Key::ok, store, diagnostics, output);
-    if (!editing_)
+    }
+    if (!editing_) {
         return notice_ ? notice_ : coretx::ui::tr::bad_request;
+    }
     if (screen_ == MenuScreen::logical_editor) {
         if (selected_ == 1 || selected_ == 2) {
             if (coretx::detail::boolean_function(logical_draft_.function)) {
@@ -347,13 +385,15 @@ inline const char *Menu::prepare_value(const std::int64_t value, Store &store,
                 logical_draft_.inverted_a = value < 0;
                 logical_draft_.a = static_cast<std::uint8_t>((value < 0 ? -value : value) - 1);
             }
-        } else if (selected_ == 4)
+        } else if (selected_ == 4) {
             logical_draft_.inverted = value != 0;
-        else
+        } else {
             change_logical(static_cast<int>(value - field.value),
                            menu_detail::switch_choices(diagnostics), diagnostics);
-    } else
+        }
+    } else {
         draft_value_ = static_cast<int>(value);
+    }
     return nullptr;
 }
 
@@ -386,14 +426,18 @@ template <typename Board, typename Input>
 inline const char *Application<Board, Input>::apply_input_setup(const InputSetup &setup) noexcept
     requires(features::web_input_help)
 {
-    if (output_ != RadioOutput::off)
+    if (output_ != RadioOutput::off) {
         return coretx::ui::tr::menu_rf_off;
-    if (!input_setup_ready() || !valid_input_setup(setup))
+    }
+    if (!input_setup_ready() || !valid_input_setup(setup)) {
         return coretx::ui::tr::bad_request;
-    if (!storage_.input.save(setup))
+    }
+    if (!storage_.input.save(setup)) {
         return storage_.input.message() ? storage_.input.message() : coretx::ui::tr::bad_request;
-    if (!diagnostics_.set_input_setup(storage_.input.setup()))
+    }
+    if (!diagnostics_.set_input_setup(storage_.input.setup())) {
         return coretx::ui::tr::bad_request;
+    }
     apply_inputs();
     drawn_at_ = Board::now_us() - redraw_interval;
     return state_ == ApplicationState::running ? nullptr
@@ -405,8 +449,9 @@ template <typename Board, typename Input>
 inline bool Application<Board, Input>::import_editor_model(const models::Record &record) noexcept
     requires(features::web_input_help)
 {
-    if (!model_editor_ready() || !storage_.models.import_active(record, true))
+    if (!model_editor_ready() || !storage_.models.import_active(record, true)) {
         return false;
+    }
     menu_ = {};
     drawn_at_ = Board::now_us() - redraw_interval;
     return true;
@@ -423,19 +468,24 @@ template <typename Board, typename Input>
 [[nodiscard]] inline coretx::ui::ValueInput Application<Board, Input>::value_input() const
     requires(features::web_input_help)
 {
-    if (state_ != ApplicationState::running || recovery_ != Recovery::none || shutting_down())
+    if (state_ != ApplicationState::running || recovery_ != Recovery::none || shutting_down()) {
         return {};
-    if constexpr (has_crsf_ui)
-        if (crsf_menu_visible())
+    }
+    if constexpr (has_crsf_ui) {
+        if (crsf_menu_visible()) {
             return crsf_.menu.value_input(ExternalRFModule::config());
+        }
+    }
     if (input_menu_.visible()) {
         if (!storage_.input.writable() || storage_.memory_busy() || storage_.input.can_recover() ||
-            (features::secure_ui && output_ != RadioOutput::off))
+            (features::secure_ui && output_ != RadioOutput::off)) {
             return {};
+        }
         return input_menu_.value_input(diagnostics_);
     }
-    if (storage_.models.busy() || !storage_.models.editable() || storage_.settings_busy())
+    if (storage_.models.busy() || !storage_.models.editable() || storage_.settings_busy()) {
         return {};
+    }
     return menu_.value_input(storage_.models, diagnostics_, output_);
 }
 
@@ -444,8 +494,9 @@ inline const char *Application<Board, Input>::submit_value(const std::int64_t va
     requires(features::web_input_help)
 {
     const auto field = value_input();
-    if (!field.accepts(value))
+    if (!field.accepts(value)) {
         return coretx::ui::tr::bad_request;
+    }
     const char *error{};
     radio_message_ = nullptr;
     if constexpr (has_crsf_ui) {
@@ -467,10 +518,12 @@ inline const char *Application<Board, Input>::submit_value(const std::int64_t va
         if (!error && menu_.value_needs_confirmation()) {
             if (field.kind != coretx::ui::InputKind::toggle || value != field.value ||
                 (menu_.screen() != MenuScreen::radio && menu_.screen() != MenuScreen::setup &&
-                 menu_.screen() != MenuScreen::multiswitch))
+                 menu_.screen() != MenuScreen::multiswitch)) {
                 handle_menu(Key::ok, Board::now_us());
-            if (menu_.screen() == MenuScreen::logical_editor)
+            }
+            if (menu_.screen() == MenuScreen::logical_editor) {
                 handle_menu(Key::ok_long, Board::now_us());
+            }
             error = menu_.value_notice();
         }
     }
@@ -483,13 +536,17 @@ template <typename Board, typename Input>
     requires(features::web_input_help)
 {
     if ((state_ != ApplicationState::running) || (recovery_ != Recovery::none) || shutting_down() ||
-        input_menu_.visible())
+        input_menu_.visible()) {
         return {};
-    if constexpr (has_crsf_ui)
-        if (crsf_menu_visible())
+    }
+    if constexpr (has_crsf_ui) {
+        if (crsf_menu_visible()) {
             return crsf_.menu.text_input(ExternalRFModule::config());
-    if (storage_.models.busy() || !storage_.models.editable())
+        }
+    }
+    if (storage_.models.busy() || !storage_.models.editable()) {
         return {};
+    }
     return menu_.text_input(storage_.models);
 }
 
@@ -497,16 +554,19 @@ template <typename Board, typename Input>
 inline const char *Application<Board, Input>::submit_text(const std::string_view text) noexcept
     requires(features::web_input_help)
 {
-    if (!text_input().accepts(text))
+    if (!text_input().accepts(text)) {
         return coretx::ui::tr::bad_request;
+    }
     const char *error{};
     if constexpr (has_crsf_ui) {
-        if (crsf_menu_visible())
+        if (crsf_menu_visible()) {
             error = crsf_.menu.submit_text(text, ExternalRFModule::config(), Board::now_us());
-        else
+        } else {
             error = menu_.submit_text(text, storage_.models, diagnostics_, output_);
-    } else
+        }
+    } else {
         error = menu_.submit_text(text, storage_.models, diagnostics_, output_);
+    }
     drawn_at_ = Board::now_us() - redraw_interval;
     return error;
 }

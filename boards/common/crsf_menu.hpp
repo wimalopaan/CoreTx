@@ -53,8 +53,9 @@ inline constexpr std::string_view characters =
     std::size_t start{};
     for (std::int64_t i = 0; i < value; ++i) {
         const auto end = options.find(';', start);
-        if (end == std::string_view::npos)
+        if (end == std::string_view::npos) {
             return {};
+        }
         start = end + 1;
     }
     const auto end = options.find(';', start);
@@ -66,22 +67,26 @@ inline constexpr std::string_view characters =
     std::size_t start = buffer.size();
     unsigned digits{};
     do {
-        if ((decimals != 0) && (digits == decimals))
+        if ((decimals != 0) && (digits == decimals)) {
             buffer[--start] = '.';
+        }
         buffer[--start] = static_cast<char>('0' + magnitude % 10);
         magnitude /= 10;
         ++digits;
     } while ((magnitude != 0) || (digits <= decimals));
-    if (value < 0)
+    if (value < 0) {
         buffer[--start] = '-';
+    }
     return {buffer.data() + start, buffer.size() - start};
 }
 
 [[nodiscard]] inline std::int64_t percent_scale(const cfg::Parameter &parameter) noexcept {
     std::int64_t scale{1};
-    if (parameter.numeric() && parameter.unit == "%")
-        for (unsigned i = 0; i < parameter.decimals; ++i)
+    if (parameter.numeric() && parameter.unit == "%") {
+        for (unsigned i = 0; i < parameter.decimals; ++i) {
             scale *= 10;
+        }
+    }
     return scale;
 }
 
@@ -109,14 +114,16 @@ class CrsfMenu {
         finish_edit(client);
         if ((client.mode() != coretx::crsf::config::Mode::closed) && !client.pending_write() &&
             (client.command() == coretx::crsf::config::Command::idle) &&
-            (client.error() == coretx::crsf::config::Error::none))
+            (client.error() == coretx::crsf::config::Error::none)) {
             client.suspend();
+        }
     }
     void resume(CrsfClient &client, const TimestampUs now) noexcept {
         visible_ = true;
         notice_ = nullptr;
-        if (client.mode() == coretx::crsf::config::Mode::closed)
+        if (client.mode() == coretx::crsf::config::Mode::closed) {
             client.resume(now);
+        }
         client.window(first_);
     }
     void open(CrsfClient &client, const TimestampUs now) noexcept {
@@ -138,37 +145,43 @@ class CrsfMenu {
     // Touch Back: at the device root it only leaves edits, so the embedded dashboard stays.
     void back(CrsfClient &client, const TimestampUs now) noexcept {
         namespace cfg = coretx::crsf::config;
-        if (!visible_)
+        if (!visible_) {
             return;
+        }
         if (client.error() == cfg::Error::link) {
             finish_edit(client);
             client.open(now);
             selected_ = first_ = 0;
             notice_ = nullptr;
         } else if ((client.view_mode() == cfg::Mode::parameters) ||
-                   (client.command() != cfg::Command::idle))
+                   (client.command() != cfg::Command::idle)) {
             handle(Key::cancel, client, now);
+        }
     }
     void handle(const Key key, CrsfClient &client, const TimestampUs now) noexcept {
         namespace cfg = coretx::crsf::config;
-        if (!visible_)
+        if (!visible_) {
             return;
+        }
         if (client.error() == cfg::Error::link) {
-            if ((key == Key::cancel) || (key == Key::cancel_long))
+            if ((key == Key::cancel) || (key == Key::cancel_long)) {
                 close(client);
+            }
             return;
         }
         if (client.command() != cfg::Command::idle) {
             if (((key == Key::cancel) || (key == Key::cancel_long)) &&
-                (client.command() != cfg::Command::cancelling))
+                (client.command() != cfg::Command::cancelling)) {
                 (void)client.cancel_command();
-            else if ((key == Key::ok) && (client.command() == cfg::Command::confirmation))
+            } else if ((key == Key::ok) && (client.command() == cfg::Command::confirmation)) {
                 (void)client.confirm_command();
+            }
             return;
         }
         if (client.pending_write()) {
-            if (key == Key::cancel_long)
+            if (key == Key::cancel_long) {
                 close(client);
+            }
             return;
         }
         if (editing_) {
@@ -180,40 +193,45 @@ class CrsfMenu {
                 return;
             }
             selected_ = *row;
-            if (selected_ < first_)
+            if (selected_ < first_) {
                 first_ = selected_;
-            if (selected_ >= (first_ + cfg::visible_rows))
+            }
+            if (selected_ >= (first_ + cfg::visible_rows)) {
                 first_ = static_cast<std::uint8_t>(selected_ - cfg::visible_rows + 1);
+            }
             client.window(first_);
             edit(key, client);
             return;
         }
-        if (key != Key::none)
+        if (key != Key::none) {
             notice_ = nullptr;
+        }
         const bool devices = client.view_mode() != cfg::Mode::parameters;
         const auto count = devices ? client.device_count() : client.count();
-        if (selected_ >= count)
+        if (selected_ >= count) {
             selected_ = count == 0 ? 0 : static_cast<std::uint8_t>(count - 1);
+        }
         if ((key == Key::cancel_long) || ((key == Key::cancel) && devices)) {
             close(client);
             return;
         }
         if (key == Key::cancel) {
-            if (client.folder() == 0)
+            if (client.folder() == 0) {
                 client.open(now);
-            else
+            } else {
                 client.enter(client.parent());
+            }
             selected_ = 0;
             first_ = 0;
         } else if ((client.error() == cfg::Error::link) && (key != Key::none)) {
             notice_ = crsf_menu_detail::tr::crsf_link;
-        } else if ((key == Key::up) && (selected_ != 0))
+        } else if ((key == Key::up) && (selected_ != 0)) {
             --selected_;
-        else if ((key == Key::down) && ((std::size_t{selected_} + 1) < count))
+        } else if ((key == Key::down) && ((std::size_t{selected_} + 1) < count)) {
             ++selected_;
-        else if ((key == Key::ok_long) && !devices)
+        } else if ((key == Key::ok_long) && !devices) {
             client.refresh();
-        else if ((key == Key::ok) && (count != 0)) {
+        } else if ((key == Key::ok) && (count != 0)) {
             if (devices) {
                 client.select(selected_);
                 selected_ = 0;
@@ -242,16 +260,19 @@ class CrsfMenu {
                         text_.fill(0);
                         std::copy(parameter->text.begin(), parameter->text.end(), text_.begin());
                     }
-                } else
+                } else {
                     notice_ = parameter->type == coretx::crsf::CRSF_INFO
                                   ? crsf_menu_detail::tr::crsf_read_only
                                   : crsf_menu_detail::tr::crsf_unsupported;
+                }
             }
         }
-        if (selected_ < first_)
+        if (selected_ < first_) {
             first_ = selected_;
-        if (selected_ >= (first_ + cfg::visible_rows))
+        }
+        if (selected_ >= (first_ + cfg::visible_rows)) {
             first_ = static_cast<std::uint8_t>(selected_ - cfg::visible_rows + 1);
+        }
         client.window(first_);
     }
     void render(const CrsfClient &client, coretx::ui::Framebuffer &display, const TimestampUs now,
@@ -268,8 +289,9 @@ class CrsfMenu {
                            : !devices && (client.folder() == 0) && device
                                ? std::string_view{device->name.data(), device->name_length}
                                : std::string_view{md::tr::crsf_devices};
-        if (active_header)
+        if (active_header) {
             display.rectangle(0, md::header_y, coretx::ui::Framebuffer::width, md::row_height);
+        }
         const bool confirm =
             touch && (editing_ || (client.command() == cfg::Command::confirmation));
         const bool footer_confirm = editing_ || (client.command() == cfg::Command::confirmation);
@@ -280,17 +302,19 @@ class CrsfMenu {
                          !active_header);
         }
         const auto count = devices ? client.device_count() : client.count();
-        if (count == 0)
+        if (count == 0) {
             display.small_text(0, md::list_y,
                                devices                    ? md::tr::crsf_search
                                : folder || !client.busy() ? md::tr::menu_empty
                                                           : md::tr::crsf_loading);
+        }
         for (std::size_t row = first_; (row < count) && (row < (first_ + cfg::visible_rows));
              ++row) {
             const int y = md::list_y + static_cast<int>(row - first_) * md::row_height;
             const bool ink = row != selected_;
-            if (!ink)
+            if (!ink) {
                 display.rectangle(0, y - 1, 128, md::row_height);
+            }
             if (devices) {
                 const auto &device = client.device(row);
                 display.text(1, y, md::head({device.name.data(), device.name_length}, 20), ink);
@@ -344,10 +368,11 @@ class CrsfMenu {
             const auto columns = text.size() + (string_edit && (position_ == length_) ? 1U : 0U);
             const int x = md::value_right - static_cast<int>(columns) * md::value_character_width;
             display.small_text(x, y + 2, text, ink);
-            if (string_edit)
+            if (string_edit) {
                 display.rectangle(x + static_cast<int>(position_ - start) *
                                           md::value_character_width,
                                   y + md::row_height - 2, 3, 1, ink);
+            }
         }
         const auto error = md::error(client.error());
         const bool footer = touch && !error && !notice_ && !client.pending_write() &&
@@ -381,8 +406,9 @@ class CrsfMenu {
             display.small_text_centered(
                 md::footer_split, coretx::ui::Framebuffer::width - md::footer_split, md::help_y,
                 footer_confirm ? md::tr::touch_cancel : md::tr::touch_back);
-        } else
+        } else {
             display.small_text(0, md::help_y, help);
+        }
     }
 
   private:
@@ -414,16 +440,19 @@ class CrsfMenu {
         if (string && (key == Key::ok)) {
             const auto limit = std::min<std::size_t>(parameter->string_limit,
                                                      coretx::crsf::config::maximum_value_bytes - 1);
-            if ((position_ + 1U) < limit)
+            if ((position_ + 1U) < limit) {
                 position_ =
                     static_cast<std::uint8_t>(std::min<std::size_t>(position_ + 1U, length_));
+            }
             return;
         }
-        if ((key != Key::up) && (key != Key::down))
+        if ((key != Key::up) && (key != Key::down)) {
             return;
+        }
         if (string) {
-            if (parameter->string_limit == 0)
+            if (parameter->string_limit == 0) {
                 return;
+            }
             const auto characters = crsf_menu_detail::characters;
             const auto current =
                 position_ < length_ ? characters.find(text_[position_]) : characters.size();
@@ -444,16 +473,19 @@ class CrsfMenu {
         } else if (const auto scale = crsf_menu_detail::percent_scale(*parameter); scale != 1) {
             const auto minimum = parameter->minimum / scale + (parameter->minimum % scale > 0);
             const auto maximum = parameter->maximum / scale - (parameter->maximum % scale < 0);
-            if (minimum > maximum)
+            if (minimum > maximum) {
                 return;
+            }
             const auto current = crsf_menu_detail::whole_percent(value_, scale);
             const auto next = std::clamp(current + (key == Key::up ? 1 : -1), minimum, maximum);
             if ((next != current) && ((key == Key::up && next * scale > value_) ||
-                                      (key == Key::down && next * scale < value_)))
+                                      (key == Key::down && next * scale < value_))) {
                 value_ = next * scale;
-        } else
+            }
+        } else {
             value_ = std::clamp(value_ + (key == Key::up ? parameter->step : -parameter->step),
                                 parameter->minimum, parameter->maximum);
+        }
     }
 
     std::array<char, coretx::crsf::config::maximum_value_bytes> text_{};

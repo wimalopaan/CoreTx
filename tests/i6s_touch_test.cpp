@@ -45,11 +45,13 @@ struct Registers {
 
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
         for (std::size_t i = 0; i < count; ++i) {
-            if (cells[i].address == address)
+            if (cells[i].address == address) {
                 return cells[i].value;
+            }
         }
-        if (count == cells.size())
+        if (count == cells.size()) {
             std::abort();
+        }
         cells[count].address = address;
         return cells[count++].value;
     }
@@ -70,13 +72,15 @@ struct Registers {
                 pending_flags = 0;
             }
         }
-        if (address != reg::rxdr)
+        if (address != reg::rxdr) {
             return cell(address);
+        }
         const auto byte = packet[position++];
-        if (--remaining == 0)
+        if (--remaining == 0) {
             ready_after_byte(I2C_ISR_STOPF);
-        else
+        } else {
             ready_after_byte(I2C_ISR_RXNE | I2C_ISR_BUSY);
+        }
         if (position == nack_at) {
             pending_flags = 0;
             cell(reg::isr) |= I2C_ISR_NACKF;
@@ -105,8 +109,9 @@ struct Registers {
                 ready_after_byte(I2C_ISR_TXIS | I2C_ISR_BUSY);
             }
         } else if (address == reg::txdr) {
-            if (writes == transmitted.size())
+            if (writes == transmitted.size()) {
                 std::abort();
+            }
             transmitted[writes++] = static_cast<std::uint8_t>(value);
             if (--remaining == 0) {
                 ready_after_byte(automatic ? I2C_ISR_STOPF : I2C_ISR_TC | I2C_ISR_BUSY);
@@ -152,16 +157,19 @@ template <typename Driver> bool start(Registers &io, std::uint32_t base = 0) {
     Driver::initialize();
     if (Driver::ready() ||
         (Driver::service(coretx::TimestampUs{base + 20'000U}) != hw::TouchEvent::none) ||
-        ((io.cell(chip::Gpio::odr(GPIOA_BASE)) & (1U << 15)) != 0))
+        ((io.cell(chip::Gpio::odr(GPIOA_BASE)) & (1U << 15)) != 0)) {
         return false;
+    }
     io.clock = base + 20'001U;
     (void)Driver::service(coretx::TimestampUs{io.clock});
-    if ((io.cell(chip::Gpio::odr(GPIOA_BASE)) & (1U << 15)) == 0)
+    if ((io.cell(chip::Gpio::odr(GPIOA_BASE)) & (1U << 15)) == 0) {
         return false;
+    }
     for (std::uint32_t i = 80'002 + boot_shift; i < 80'050 + boot_shift; ++i) {
         (void)Driver::service(coretx::TimestampUs{base + i});
-        if (Driver::ready())
+        if (Driver::ready()) {
             break;
+        }
     }
     // After reset only active mode and the touch threshold are configured.
     constexpr std::array<std::uint8_t, 4> configuration{
@@ -176,24 +184,30 @@ constexpr bool decoding() {
     hw::TouchSample sample{};
     std::array<std::uint8_t, 7> bytes{0, 0x14, 1, 0, 64, 0, 64};
     if (!hw::decode_touch(bytes, sample) || (sample.raw_x != 64) || (sample.raw_y != 64) ||
-        (sample.x != 96) || (sample.y != 32) || (sample.gesture != hw::Gesture::right))
+        (sample.x != 96) || (sample.y != 32) || (sample.gesture != hw::Gesture::right)) {
         return false;
+    }
     bytes = {0, 0, 1, 0x0F, 255, 0x0F, 255};
     if (!hw::decode_touch(bytes, sample) || (sample.x != 0) || (sample.y != 63) ||
-        (sample.raw_x != 4095))
+        (sample.raw_x != 4095)) {
         return false;
+    }
     bytes = {0, 0, 1, 0, 0, 0, 0};
-    if (!hw::decode_touch(bytes, sample) || (sample.x != 127) || (sample.y != 0))
+    if (!hw::decode_touch(bytes, sample) || (sample.x != 127) || (sample.y != 0)) {
         return false;
+    }
     bytes[3] = 0x40;
-    if (!hw::decode_touch(bytes, sample) || (sample.contacts != 0))
+    if (!hw::decode_touch(bytes, sample) || (sample.contacts != 0)) {
         return false;
+    }
     bytes[2] = 2;
-    if (!hw::decode_touch(bytes, sample) || (sample.contacts != 2))
+    if (!hw::decode_touch(bytes, sample) || (sample.contacts != 2)) {
         return false;
+    }
     bytes[2] = 3;
-    if (hw::decode_touch(bytes, sample))
+    if (hw::decode_touch(bytes, sample)) {
         return false;
+    }
     bytes[2] = 1;
     bytes[3] = 0xC0;
     return !hw::decode_touch(bytes, sample);
@@ -222,61 +236,76 @@ constexpr bool navigation() {
         for (unsigned direction = 0; direction < 4; ++direction) {
             hw::TouchNavigation nav{};
             hw::TouchSample sample{0, 0, 64, 32, 1, hw::Gesture::none};
-            if (nav.service(coretx::TimestampUs{base}, &sample, true) != Key::none)
+            if (nav.service(coretx::TimestampUs{base}, &sample, true) != Key::none) {
                 return false;
+            }
             sample.x = direction == 2 ? 80 : direction == 3 ? 48 : 64;
             sample.y = direction == 0 ? 16 : direction == 1 ? 48 : 32;
-            if (nav.service(coretx::TimestampUs{base + 1U}, &sample, true) != expected[direction])
+            if (nav.service(coretx::TimestampUs{base + 1U}, &sample, true) != expected[direction]) {
                 return false;
+            }
             sample.gesture = hw::Gesture::right;
-            if (nav.service(coretx::TimestampUs{base + 2U}, &sample, true) != Key::none)
+            if (nav.service(coretx::TimestampUs{base + 2U}, &sample, true) != Key::none) {
                 return false;
+            }
             sample.contacts = 0;
-            if (nav.service(coretx::TimestampUs{base + 3U}, &sample, true) != Key::none)
+            if (nav.service(coretx::TimestampUs{base + 3U}, &sample, true) != Key::none) {
                 return false;
-            if (nav.service(coretx::TimestampUs{base + 4U}, &sample, true) != Key::none)
+            }
+            if (nav.service(coretx::TimestampUs{base + 4U}, &sample, true) != Key::none) {
                 return false;
+            }
         }
         hw::TouchNavigation nav{};
         hw::TouchSample sample{0, 0, 64, 32, 1, hw::Gesture::none};
         (void)nav.service(coretx::TimestampUs{base}, &sample, true);
         sample.x = 76;
         sample.y = 44;
-        if (nav.service(coretx::TimestampUs{base + 1U}, &sample, true) != Key::none)
+        if (nav.service(coretx::TimestampUs{base + 1U}, &sample, true) != Key::none) {
             return false;
+        }
         const auto expired = base + hw::TouchNavigation::release_timeout_us.count();
-        if (nav.service(coretx::TimestampUs{expired + 1U}, nullptr, true) != Key::none)
+        if (nav.service(coretx::TimestampUs{expired + 1U}, nullptr, true) != Key::none) {
             return false;
+        }
         sample.gesture = hw::Gesture::right;
-        if (nav.service(coretx::TimestampUs{expired + 2U}, &sample, true) != Key::none)
+        if (nav.service(coretx::TimestampUs{expired + 2U}, &sample, true) != Key::none) {
             return false;
+        }
         sample.contacts = 0;
         sample.gesture = hw::Gesture::none;
         (void)nav.service(coretx::TimestampUs{expired + 3U}, &sample, true);
         sample.contacts = 1;
         (void)nav.service(coretx::TimestampUs{expired + 4U}, &sample, true);
         sample.gesture = hw::Gesture::left;
-        if (nav.service(coretx::TimestampUs{expired + 5U}, &sample, true) != Key::cancel)
+        if (nav.service(coretx::TimestampUs{expired + 5U}, &sample, true) != Key::cancel) {
             return false;
-        if (nav.service(coretx::TimestampUs{expired + 6U}, &sample, false) != Key::none)
+        }
+        if (nav.service(coretx::TimestampUs{expired + 6U}, &sample, false) != Key::none) {
             return false;
-        if (nav.service(coretx::TimestampUs{expired + 7U}, &sample, true) != Key::none)
+        }
+        if (nav.service(coretx::TimestampUs{expired + 7U}, &sample, true) != Key::none) {
             return false;
+        }
     }
     hw::TouchNavigation multi{};
     hw::TouchSample sample{0, 0, 64, 32, 2, hw::Gesture::right};
-    if (multi.service(coretx::TimestampUs{0}, &sample, true) != Key::none)
+    if (multi.service(coretx::TimestampUs{0}, &sample, true) != Key::none) {
         return false;
+    }
     sample.contacts = 1;
-    if (multi.service(coretx::TimestampUs{1}, &sample, true) != Key::none)
+    if (multi.service(coretx::TimestampUs{1}, &sample, true) != Key::none) {
         return false;
+    }
     sample.contacts = 0;
-    if (multi.service(coretx::TimestampUs{2}, &sample, true) != Key::none)
+    if (multi.service(coretx::TimestampUs{2}, &sample, true) != Key::none) {
         return false;
+    }
     sample.contacts = 1;
     sample.gesture = hw::Gesture::none;
-    if (multi.service(coretx::TimestampUs{3}, &sample, true) != Key::none)
+    if (multi.service(coretx::TimestampUs{3}, &sample, true) != Key::none) {
         return false;
+    }
     sample.x = 80;
     return multi.service(coretx::TimestampUs{4}, &sample, true) == Key::ok;
 }
@@ -299,20 +328,25 @@ constexpr bool flicks() {
         for (const auto &c : cases) {
             hw::TouchNavigation nav{};
             hw::TouchSample sample{0, 0, 64, 32, 1, hw::Gesture::none, true};
-            if (nav.service(TimestampUs{base}, &sample, true, true) != Key::none)
+            if (nav.service(TimestampUs{base}, &sample, true, true) != Key::none) {
                 return false;
+            }
             // The driver keeps polling a held contact well within the stale-contact deadline.
-            for (std::uint32_t ms = 100; ms + 100 <= c.lift_ms; ms += 100)
-                if (nav.service(TimestampUs{base + ms * 1000U}, &sample, true, true) != Key::none)
+            for (std::uint32_t ms = 100; ms + 100 <= c.lift_ms; ms += 100) {
+                if (nav.service(TimestampUs{base + ms * 1000U}, &sample, true, true) != Key::none) {
                     return false;
+                }
+            }
             sample.x = static_cast<std::uint8_t>(64 + c.dx);
             sample.y = static_cast<std::uint8_t>(32 + c.dy);
             if (nav.service(TimestampUs{base + c.lift_ms * 1000U - 8000U}, &sample, true, true) !=
-                Key::none)
+                Key::none) {
                 return false;
+            }
             sample = {0, 0, 0, 0, 0, hw::Gesture::none, false};
-            if (nav.service(TimestampUs{base + c.lift_ms * 1000U}, &sample, true, true) != c.key)
+            if (nav.service(TimestampUs{base + c.lift_ms * 1000U}, &sample, true, true) != c.key) {
                 return false;
+            }
         }
     }
     // Travel beyond the tap slop in the body never produces a key.
@@ -321,11 +355,13 @@ constexpr bool flicks() {
     (void)nav.service(TimestampUs{0}, &sample, true, true);
     sample.x = 76;
     sample.y = 44;
-    if (nav.service(TimestampUs{1000}, &sample, true, true) != Key::none)
+    if (nav.service(TimestampUs{1000}, &sample, true, true) != Key::none) {
         return false;
+    }
     sample.contacts = 0;
-    if (nav.service(TimestampUs{2000}, &sample, true, true) != Key::none)
+    if (nav.service(TimestampUs{2000}, &sample, true, true) != Key::none) {
         return false;
+    }
     // Edge jitter in the header and footer rows stays a tap that maps to that row's key.
     struct Bar {
         std::uint8_t x, y;
@@ -338,11 +374,13 @@ constexpr bool flicks() {
             (void)nav.service(TimestampUs{0}, &sample, true, true);
             sample.x = static_cast<std::uint8_t>(bar.x + 9);
             sample.y = static_cast<std::uint8_t>(bar.y + dy);
-            if (nav.service(TimestampUs{50'000}, &sample, true, true) != Key::none)
+            if (nav.service(TimestampUs{50'000}, &sample, true, true) != Key::none) {
                 return false;
+            }
             sample = {0, 0, 0, 0, 0, hw::Gesture::none, false};
-            if (nav.service(TimestampUs{100'000}, &sample, true, true) != bar.key)
+            if (nav.service(TimestampUs{100'000}, &sample, true, true) != bar.key) {
                 return false;
+            }
         }
     }
     return true;
@@ -357,13 +395,15 @@ constexpr bool fast_swipes() {
             hw::TouchNavigation hardware{};
             hw::TouchSample sample{0, 0, 64, 32, 1, gestures[direction]};
             if ((hardware.service(coretx::TimestampUs{0}, &sample, true) != keys[direction]) ||
-                (hardware.service(coretx::TimestampUs{1}, &sample, true) != Key::none))
+                (hardware.service(coretx::TimestampUs{1}, &sample, true) != Key::none)) {
                 return false;
+            }
             hw::TouchNavigation coordinates{};
             std::array<std::uint8_t, 7> packet{0, 0, 1, 0, 64, 0, 128};
             if (!hw::decode_touch(packet, sample) ||
-                (coordinates.service(coretx::TimestampUs{0}, &sample, true) != Key::none))
+                (coordinates.service(coretx::TimestampUs{0}, &sample, true) != Key::none)) {
                 return false;
+            }
             packet[3] = 0x40;
             packet[2] = lift_contacts;
             packet[4] = direction == 0 ? 32 : direction == 1 ? 96 : 64;
@@ -371,8 +411,9 @@ constexpr bool fast_swipes() {
             if (!hw::decode_touch(packet, sample) ||
                 (coordinates.service(coretx::TimestampUs{10'000}, &sample, true) !=
                  keys[direction]) ||
-                (coordinates.service(coretx::TimestampUs{10'001}, &sample, true) != Key::none))
+                (coordinates.service(coretx::TimestampUs{10'001}, &sample, true) != Key::none)) {
                 return false;
+            }
         }
     }
     hw::TouchNavigation release{};
@@ -391,23 +432,28 @@ bool hardware() {
         auto &io = Test::registers;
         io.cell(chip::Gpio::moder(GPIOB_BASE)) = 1U << 30;
         io.cell(chip::Gpio::odr(GPIOB_BASE)) = 1U << 15;
-        if (!start<Driver>(io, base))
+        if (!start<Driver>(io, base)) {
             return false;
+        }
         const auto mode = io.cell(chip::Gpio::moder(GPIOB_BASE));
         const auto af = io.cell(chip::Gpio::afr(GPIOB_BASE, 1));
         if ((((mode >> 16) & 15U) != 10U) || ((af & 255U) != 0x11U) || ((mode >> 30) != 1U) ||
-            (io.cell(chip::Gpio::odr(GPIOB_BASE)) != (1U << 15)))
+            (io.cell(chip::Gpio::odr(GPIOB_BASE)) != (1U << 15))) {
             return false;
+        }
         hw::TouchNavigation nav{};
         hw::TouchSample released{};
         (void)nav.service(coretx::TimestampUs{base + 80'050U}, nullptr, false);
         (void)nav.service(coretx::TimestampUs{base + 80'051U}, &released, true);
         const auto initial_writes = io.writes;
-        for (std::uint32_t i = 80'050; i < 80'052; ++i)
-            if (Driver::service(coretx::TimestampUs{base + i}) != hw::TouchEvent::none)
+        for (std::uint32_t i = 80'050; i < 80'052; ++i) {
+            if (Driver::service(coretx::TimestampUs{base + i}) != hw::TouchEvent::none) {
                 return false;
-        if ((io.writes != initial_writes) || Driver::received())
+            }
+        }
+        if ((io.writes != initial_writes) || Driver::received()) {
             return false;
+        }
         io.cell(reg::interrupt_idr) = 0;
         std::uint32_t actions{};
         for (std::uint32_t i = 80'052; i < 80'100; ++i) {
@@ -415,16 +461,20 @@ bool hardware() {
             const auto key = nav.service(
                 coretx::TimestampUs{base + i},
                 event == hw::TouchEvent::sample ? &Driver::sample() : nullptr, Driver::ready());
-            if (key != Key::none)
+            if (key != Key::none) {
                 ++actions;
+            }
         }
-        if ((Driver::frames() != 1) || (Driver::sample().x != 96) || (actions != 0))
+        if ((Driver::frames() != 1) || (Driver::sample().x != 96) || (actions != 0)) {
             return false;
+        }
         io.cell(reg::interrupt_idr) = 1U << 12;
-        for (std::uint32_t i = 80'100; i < 88'052; i += 1000)
+        for (std::uint32_t i = 80'100; i < 88'052; i += 1000) {
             if ((Driver::service(coretx::TimestampUs{base + i}) != hw::TouchEvent::none) ||
-                (Driver::sample().contacts != 1))
+                (Driver::sample().contacts != 1)) {
                 return false;
+            }
+        }
         io.cell(reg::interrupt_idr) = 0;
         io.packet[6] = 32;
         for (std::uint32_t i = 88'052; i < 88'100; ++i) {
@@ -433,17 +483,20 @@ bool hardware() {
                 coretx::TimestampUs{base + i},
                 event == hw::TouchEvent::sample ? &Driver::sample() : nullptr, Driver::ready());
             if (key != Key::none) {
-                if (key != Key::ok)
+                if (key != Key::ok) {
                     return false;
+                }
                 ++actions;
             }
         }
-        if ((Driver::frames() != 2) || (actions != 1))
+        if ((Driver::frames() != 2) || (actions != 1)) {
             return false;
+        }
         io.cell(reg::interrupt_idr) = 1U << 12;
         if ((Driver::service(coretx::TimestampUs{base + 88'101U}) != hw::TouchEvent::none) ||
-            (Driver::sample().contacts != 1))
+            (Driver::sample().contacts != 1)) {
             return false;
+        }
         io.packet[2] = 0;
         io.cell(reg::interrupt_idr) = 0;
         for (std::uint32_t i = 96'052; i < 96'100; ++i) {
@@ -451,8 +504,9 @@ bool hardware() {
             (void)nav.service(coretx::TimestampUs{base + i},
                               event == hw::TouchEvent::sample ? &Driver::sample() : nullptr, true);
         }
-        if ((Driver::frames() != 3) || (Driver::sample().contacts != 0))
+        if ((Driver::frames() != 3) || (Driver::sample().contacts != 0)) {
             return false;
+        }
         io.packet[2] = 1;
         bool long_press{};
         coretx::TimestampUs last_sample{};
@@ -461,42 +515,50 @@ bool hardware() {
             for (std::uint32_t step = 0; step < 48; ++step) {
                 const auto now = coretx::TimestampUs{base + 104'052U + batch * 20'000U + step};
                 const auto event = Driver::service(now);
-                if (event == hw::TouchEvent::sample)
+                if (event == hw::TouchEvent::sample) {
                     last_sample = now;
+                }
                 const auto key = nav.service(
                     now, event == hw::TouchEvent::sample ? &Driver::sample() : nullptr, true);
                 if (key == Key::ok_long) {
-                    if (long_press)
+                    if (long_press) {
                         return false;
+                    }
                     long_press = true;
-                } else if (key != Key::none)
+                } else if (key != Key::none) {
                     return false;
+                }
             }
             io.cell(reg::interrupt_idr) = 1U << 12;
             const auto now = coretx::TimestampUs{base + 104'052U + batch * 20'000U + 10'000U};
             const auto event = Driver::service(now);
             if ((event != hw::TouchEvent::sample) || (Driver::sample().contacts != 1) ||
-                (nav.service(now, &Driver::sample(), true) != Key::none))
+                (nav.service(now, &Driver::sample(), true) != Key::none)) {
                 return false;
+            }
             last_sample = now;
         }
-        if (!long_press || (Driver::sample().contacts != 1))
+        if (!long_press || (Driver::sample().contacts != 1)) {
             return false;
+        }
         const auto released_at = last_sample + hw::TouchNavigation::release_timeout_us;
         const auto event = Driver::service(released_at);
-        if ((event != hw::TouchEvent::sample) || (Driver::sample().contacts != 0))
+        if ((event != hw::TouchEvent::sample) || (Driver::sample().contacts != 0)) {
             return false;
+        }
         (void)nav.service(released_at, &Driver::sample(), true);
-        if (Driver::service(released_at + coretx::DurationUs{1000}) != hw::TouchEvent::none)
+        if (Driver::service(released_at + coretx::DurationUs{1000}) != hw::TouchEvent::none) {
             return false;
+        }
         io.cell(reg::interrupt_idr) = 0;
         io.packet[6] = 64;
         for (unsigned step = 0; step < 48; ++step) {
             const auto now = released_at + coretx::DurationUs{1000U + step};
             const auto next = Driver::service(now);
             if (nav.service(now, next == hw::TouchEvent::sample ? &Driver::sample() : nullptr,
-                            true) != Key::none)
+                            true) != Key::none) {
                 return false;
+            }
         }
         io.packet[6] = 32;
         bool swiped{};
@@ -505,13 +567,15 @@ bool hardware() {
             const auto next = Driver::service(now);
             const auto key = nav.service(
                 now, next == hw::TouchEvent::sample ? &Driver::sample() : nullptr, true);
-            if (key == Key::ok)
+            if (key == Key::ok) {
                 swiped = true;
-            else if (key != Key::none)
+            } else if (key != Key::none) {
                 return false;
+            }
         }
-        if (!swiped)
+        if (!swiped) {
             return false;
+        }
     }
     return true;
 }
@@ -522,8 +586,9 @@ bool delayed_reports() {
     for (const std::uint32_t base : {0U, 0xFFFFF000U}) {
         Test::reset_registers();
         auto &io = Test::registers;
-        if (!start<Driver>(io, base))
+        if (!start<Driver>(io, base)) {
             return false;
+        }
         hw::TouchNavigation nav{};
         unsigned long_presses{};
         coretx::TimestampUs last_sample{};
@@ -535,37 +600,43 @@ bool delayed_reports() {
                     coretx::TimestampUs{base + 100'000U + batch * 33'000U + step * 750U};
                 const auto event = Driver::service(now);
                 if (event == hw::TouchEvent::sample) {
-                    if (Driver::sample().contacts != 1)
+                    if (Driver::sample().contacts != 1) {
                         return false;
+                    }
                     received = true;
                     last_sample = now;
                 }
                 const auto key = nav.service(
                     now, event == hw::TouchEvent::sample ? &Driver::sample() : nullptr, true);
-                if (key == Key::ok_long)
+                if (key == Key::ok_long) {
                     ++long_presses;
-                else if (key != Key::none)
+                } else if (key != Key::none) {
                     return false;
+                }
             }
-            if (!received || (Driver::error() != hw::TouchError::none))
+            if (!received || (Driver::error() != hw::TouchError::none)) {
                 return false;
+            }
             io.cell(reg::interrupt_idr) = 1U << 12;
             const auto now = coretx::TimestampUs{base + 132'000U + batch * 33'000U};
             if ((Driver::service(now) != hw::TouchEvent::sample) ||
-                (Driver::sample().contacts != 1))
+                (Driver::sample().contacts != 1)) {
                 return false;
+            }
             last_sample = now;
             const auto key = nav.service(now, &Driver::sample(), true);
-            if (key == Key::ok_long)
+            if (key == Key::ok_long) {
                 ++long_presses;
-            else if (key != Key::none)
+            } else if (key != Key::none) {
                 return false;
+            }
         }
         const auto released_at = last_sample + hw::TouchNavigation::release_timeout_us;
         if ((long_presses != 1) || (Driver::service(released_at) != hw::TouchEvent::sample) ||
             (Driver::sample().contacts != 0) ||
-            (Driver::service(released_at + coretx::DurationUs{1000}) != hw::TouchEvent::none))
+            (Driver::service(released_at + coretx::DurationUs{1000}) != hw::TouchEvent::none)) {
             return false;
+        }
     }
     return true;
 }
@@ -588,8 +659,9 @@ bool latched_interrupt() {
         if (!start<Driver>(io, base) || (io.cell(mask) != 4U) ||
             (io.cell(falling) != (touch_line | 4U)) || (io.cell(rising) != 4U) ||
             (io.cell(exti_pending) != 4U) ||
-            (io.cell(Edge::route_register) != (~Edge::route_mask | Edge::route)))
+            (io.cell(Edge::route_register) != (~Edge::route_mask | Edge::route))) {
             return false;
+        }
         hw::TouchNavigation nav{};
         unsigned long_presses{};
         coretx::TimestampUs last_sample{};
@@ -601,49 +673,59 @@ bool latched_interrupt() {
                 const auto now = coretx::TimestampUs{base + 100'000U + batch * 20'000U + step};
                 const auto event = Driver::service(now);
                 if (event == hw::TouchEvent::sample) {
-                    if (Driver::sample().contacts != 1)
+                    if (Driver::sample().contacts != 1) {
                         return false;
+                    }
                     received = true;
                     last_sample = now;
                 }
                 const auto key = nav.service(
                     now, event == hw::TouchEvent::sample ? &Driver::sample() : nullptr, true);
-                if (key == Key::ok_long)
+                if (key == Key::ok_long) {
                     ++long_presses;
-                else if (key != Key::none)
+                } else if (key != Key::none) {
                     return false;
+                }
             }
             if (!received || (io.cell(exti_pending) != 4U) ||
-                (Driver::error() != hw::TouchError::none))
+                (Driver::error() != hw::TouchError::none)) {
                 return false;
+            }
             if (batch < 42) {
                 io.cell(exti_pending) |= touch_line;
                 const auto now = coretx::TimestampUs{base + 107'000U + batch * 20'000U};
                 if ((Driver::service(now) != hw::TouchEvent::sample) ||
-                    (io.cell(exti_pending) != 4U))
+                    (io.cell(exti_pending) != 4U)) {
                     return false;
+                }
                 last_sample = now;
                 const auto key = nav.service(now, &Driver::sample(), true);
-                if (key == Key::ok_long)
+                if (key == Key::ok_long) {
                     ++long_presses;
-                else if (key != Key::none)
+                } else if (key != Key::none) {
                     return false;
+                }
             }
         }
-        if ((long_presses != 1) || (Driver::frames() != 85))
+        if ((long_presses != 1) || (Driver::frames() != 85)) {
             return false;
+        }
         io.packet[2] = 0;
         const auto released_at = last_sample + coretx::DurationUs{8000};
         if ((Driver::service(released_at) != hw::TouchEvent::sample) ||
-            (Driver::sample().contacts != 0))
+            (Driver::sample().contacts != 0)) {
             return false;
+        }
         const auto written = io.writes;
         for (std::uint32_t elapsed = 1000;
-             elapsed < hw::TouchNavigation::release_timeout_us.count(); elapsed += 1000)
-            if (Driver::service(released_at + coretx::DurationUs{elapsed}) != hw::TouchEvent::none)
+             elapsed < hw::TouchNavigation::release_timeout_us.count(); elapsed += 1000) {
+            if (Driver::service(released_at + coretx::DurationUs{elapsed}) != hw::TouchEvent::none) {
                 return false;
-        if ((io.writes != written) || (Driver::sample().contacts != 0))
+            }
+        }
+        if ((io.writes != written) || (Driver::sample().contacts != 0)) {
             return false;
+        }
     }
     return true;
 }
@@ -653,21 +735,25 @@ bool trace_gaps() {
     using Driver = hw::Touch<Test::Io>;
     Test::reset_registers();
     auto &io = Test::registers;
-    if (!start<Driver>(io))
+    if (!start<Driver>(io)) {
         return false;
+    }
     coretx::firmware::TouchInput<Driver> input{};
     constexpr auto timeout = hw::TouchNavigation::release_timeout_us.count();
     for (const std::uint32_t started : {100'000U, 150'000U + timeout}) {
         io.cell(reg::interrupt_idr) = 0;
-        for (std::uint32_t step = 0; step < 48; ++step)
+        for (std::uint32_t step = 0; step < 48; ++step) {
             (void)input.service(coretx::TimestampUs{started + step}, true);
-        if (Driver::sample().contacts != 1)
+        }
+        if (Driver::sample().contacts != 1) {
             return false;
+        }
         if (started == 100'000U) {
             io.cell(reg::interrupt_idr) = touch_line;
             (void)input.service(coretx::TimestampUs{100'011U + timeout}, true);
-            if (Driver::sample().contacts != 0)
+            if (Driver::sample().contacts != 0) {
                 return false;
+            }
         }
     }
     coretx::ui::Framebuffer display{}, expected{};
@@ -675,10 +761,13 @@ bool trace_gaps() {
     expected.compact();
     expected.unsigned_number(79, 48, 50 + timeout / 1000);
     expected.unsigned_number(63, 56, timeout / 1000 - 1);
-    for (int y = 48; y < 62; ++y)
-        for (int x = y < 56 ? 56 : 8; x < (y < 56 ? 80 : 64); ++x)
-            if (display.pixel_at(x, y) != expected.pixel_at(x, y))
+    for (int y = 48; y < 62; ++y) {
+        for (int x = y < 56 ? 56 : 8; x < (y < 56 ? 80 : 64); ++x) {
+            if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
+            }
+        }
+    }
     return true;
 }
 
@@ -688,8 +777,9 @@ bool sparse_reports() {
     for (const std::uint32_t base : {0U, 0xFFFFF000U}) {
         Test::reset_registers();
         auto &io = Test::registers;
-        if (!start<Driver>(io, base))
+        if (!start<Driver>(io, base)) {
             return false;
+        }
         coretx::firmware::TouchInput<Driver> input{};
         unsigned long_presses{};
         std::uint32_t frames{};
@@ -702,23 +792,27 @@ bool sparse_reports() {
                 frames = Driver::frames();
                 last_sample = now;
             }
-            if (Driver::received() && (Driver::sample().contacts != 1))
+            if (Driver::received() && (Driver::sample().contacts != 1)) {
                 return false;
-            if (key == Key::ok_long)
+            }
+            if (key == Key::ok_long) {
                 ++long_presses;
-            else if (key != Key::none)
+            } else if (key != Key::none) {
                 return false;
+            }
         }
         if ((long_presses != 1) || (Driver::frames() <= 5) ||
-            (Driver::error() != hw::TouchError::none))
+            (Driver::error() != hw::TouchError::none)) {
             return false;
+        }
         const auto released_at = last_sample + hw::TouchNavigation::release_timeout_us;
         if ((input.service(released_at, true, {false, 0, true}) != Key::none) ||
             (Driver::sample().contacts != 0) ||
             (input.service(released_at + coretx::DurationUs{1000}, true, {false, 0, true}) !=
              Key::none) ||
-            (Driver::frames() != frames))
+            (Driver::frames() != frames)) {
             return false;
+        }
     }
     return true;
 }
@@ -731,8 +825,9 @@ bool inferred_taps() {
         for (unsigned mode = 0; mode < (fw::features::multiswitch ? 3U : 1U); ++mode) {
             Test::reset_registers();
             auto &io = Test::registers;
-            if (!start<Driver>(io, base))
+            if (!start<Driver>(io, base)) {
                 return false;
+            }
             fw::TouchInput<Driver> input{};
             const fw::SenderInputContext context{
                 mode != 0, static_cast<std::uint8_t>(mode == 2 ? 1 : 0), mode == 0};
@@ -747,28 +842,34 @@ bool inferred_taps() {
                 io.cell(reg::interrupt_idr) = 0;
                 bool received{};
                 for (unsigned step = 0; step < 48; ++step, ++now) {
-                    if (service(now) != Key::none)
+                    if (service(now) != Key::none) {
                         return false;
+                    }
                     if (Driver::frames() == tap + 1) {
                         received = true;
                         break;
                     }
                 }
                 if (!received || (Driver::sample().contacts != 1) ||
-                    ((mode == 2) && (input.held_switch() != 0)))
+                    ((mode == 2) && (input.held_switch() != 0))) {
                     return false;
+                }
                 io.cell(reg::interrupt_idr) = touch_line;
                 constexpr auto timeout = hw::TouchNavigation::release_timeout_us.count();
-                if ((service(now + 1000U) != Key::none) || input.tapped_switch())
+                if ((service(now + 1000U) != Key::none) || input.tapped_switch()) {
                     return false;
-                if (service(now + timeout) != Key::none)
+                }
+                if (service(now + timeout) != Key::none) {
                     return false;
+                }
                 if ((input.tapped_switch() !=
                      (mode == 1 ? std::optional<std::size_t>{0} : std::nullopt)) ||
-                    input.held_switch() || !Driver::sample().synthetic)
+                    input.held_switch() || !Driver::sample().synthetic) {
                     return false;
-                if ((service(now + timeout + 1) != Key::none) || input.tapped_switch())
+                }
+                if ((service(now + timeout + 1) != Key::none) || input.tapped_switch()) {
                     return false;
+                }
                 now += timeout + 10'000U;
             }
         }
@@ -789,15 +890,17 @@ constexpr bool inferred_tap_guards() {
         sample.y = reason == 0 ? 28 : 16;
         const auto key = reason == 1 ? Key::ok : Key::none;
         if ((navigation.service(coretx::TimestampUs{1000}, &sample, reason != 2, true) != key) ||
-            (switches.service(coretx::TimestampUs{1000}, &sample, reason != 2, 0) != key))
+            (switches.service(coretx::TimestampUs{1000}, &sample, reason != 2, 0) != key)) {
             return false;
+        }
         sample.contacts = 0;
         sample.synthetic = true;
         const auto deadline = coretx::TimestampUs{1000} + hw::TouchNavigation::release_timeout_us;
         if ((navigation.service(deadline, &sample, true, true) != Key::none) ||
             (switches.service(deadline, &sample, true, 0) != Key::none) || switches.tapped() ||
-            switches.held())
+            switches.held()) {
             return false;
+        }
     }
     return true;
 }
@@ -814,12 +917,14 @@ constexpr bool dashboard_taps() {
         for (const auto &tap : taps) {
             hw::TouchNavigation nav{};
             hw::TouchSample sample{0, 0, tap.x, tap.y, 1, hw::Gesture::none};
-            if (nav.service(coretx::TimestampUs{0}, &sample, true, enabled) != Key::none)
+            if (nav.service(coretx::TimestampUs{0}, &sample, true, enabled) != Key::none) {
                 return false;
+            }
             sample.contacts = 0;
             const auto key = nav.service(coretx::TimestampUs{10'000}, &sample, true, enabled);
-            if (key != (enabled ? tap.key : Key::none))
+            if (key != (enabled ? tap.key : Key::none)) {
                 return false;
+            }
         }
     }
     for (const bool synthetic : {false, true}) {
@@ -831,13 +936,15 @@ constexpr bool dashboard_taps() {
         sample.position_valid = !synthetic;
         sample.x = 52;
         sample.y = 36;
-        if (nav.service(coretx::TimestampUs{10'000}, &sample, true, true) != Key::none)
+        if (nav.service(coretx::TimestampUs{10'000}, &sample, true, true) != Key::none) {
             return false;
+        }
     }
     hw::TouchNavigation swipe{};
     hw::TouchSample sample{0, 0, 40, 24, 1, hw::Gesture::right};
-    if (swipe.service(coretx::TimestampUs{0}, &sample, true, true) != Key::ok)
+    if (swipe.service(coretx::TimestampUs{0}, &sample, true, true) != Key::ok) {
         return false;
+    }
     sample.contacts = 0;
     return swipe.service(coretx::TimestampUs{10'000}, &sample, true, true) == Key::none;
 }
@@ -849,8 +956,9 @@ bool cooperative_reports() {
         for (const std::uint32_t delay : {25U, 5000U}) {
             Test::reset_registers();
             auto &io = Test::registers;
-            if (!start<Driver>(io, base))
+            if (!start<Driver>(io, base)) {
                 return false;
+            }
             io.poll_cost = 1;
             io.byte_delay = delay;
             io.cell(reg::interrupt_idr) = 0;
@@ -860,18 +968,21 @@ bool cooperative_reports() {
                 const auto before = io.clock;
                 const auto event = Driver::service(coretx::TimestampUs{before});
                 if ((event == hw::TouchEvent::failed) || (io.clock - before > 300U) ||
-                    ((delay == 25) && (event != hw::TouchEvent::sample)))
+                    ((delay == 25) && (event != hw::TouchEvent::sample))) {
                     return false;
+                }
                 completed_at = before;
             }
-            if (!Driver::received() || (Driver::frames() != 1) || (Driver::sample().contacts != 1))
+            if (!Driver::received() || (Driver::frames() != 1) || (Driver::sample().contacts != 1)) {
                 return false;
+            }
             io.cell(reg::interrupt_idr) = touch_line;
             const auto released_at =
                 coretx::TimestampUs{completed_at} + hw::TouchNavigation::release_timeout_us;
             if ((Driver::service(released_at) != hw::TouchEvent::sample) ||
-                (Driver::sample().contacts != 0))
+                (Driver::sample().contacts != 0)) {
                 return false;
+            }
             io.clock = released_at.count() + 1000U;
             io.poll_cost = 0;
             io.cell(reg::interrupt_idr) = 0;
@@ -880,8 +991,9 @@ bool cooperative_reports() {
             if ((Driver::service(coretx::TimestampUs{io.clock + 9999U}) != hw::TouchEvent::none) ||
                 (Driver::service(coretx::TimestampUs{io.clock + 10'000U}) !=
                  hw::TouchEvent::failed) ||
-                (Driver::error() != hw::TouchError::timeout))
+                (Driver::error() != hw::TouchError::timeout)) {
                 return false;
+            }
         }
     }
     return true;
@@ -895,8 +1007,9 @@ bool report_taps() {
         for (unsigned mode = 0; mode < (fw::features::multiswitch ? 3U : 1U); ++mode) {
             Test::reset_registers();
             auto &io = Test::registers;
-            if (!start<Driver>(io, base))
+            if (!start<Driver>(io, base)) {
                 return false;
+            }
             fw::TouchInput<Driver> input{};
             const fw::SenderInputContext context{
                 mode != 0, static_cast<std::uint8_t>(mode == 2 ? 1 : 0), mode == 0};
@@ -925,11 +1038,13 @@ bool report_taps() {
                     if ((io.clock - before > 300U) || (key != Key::none) ||
                         (Driver::frames() != tap * 3 + phase + 1) ||
                         (input.tapped_switch().has_value() != (released && mode == 1)) ||
-                        (input.held_switch().has_value() != (!released && mode == 2)))
+                        (input.held_switch().has_value() != (!released && mode == 2))) {
                         return false;
+                    }
                     if ((input.tapped_switch() && (*input.tapped_switch() != 0)) ||
-                        (input.held_switch() && (*input.held_switch() != 0)))
+                        (input.held_switch() && (*input.held_switch() != 0))) {
                         return false;
+                    }
                 }
             }
         }
@@ -945,8 +1060,9 @@ bool polled_release_taps() {
         for (unsigned mode = 0; mode < (fw::features::multiswitch ? 3U : 1U); ++mode) {
             Test::reset_registers();
             auto &io = Test::registers;
-            if (!start<Driver>(io, base))
+            if (!start<Driver>(io, base)) {
                 return false;
+            }
             fw::TouchInput<Driver> input{};
             const fw::SenderInputContext context{
                 mode != 0, static_cast<std::uint8_t>(mode == 2 ? 1 : 0), mode == 0};
@@ -963,31 +1079,38 @@ bool polled_release_taps() {
                     io.clock = base + 100'000U + tap * 50'000U + elapsed;
                     io.packet = {0, 0, static_cast<std::uint8_t>(elapsed < 20'000), 0, 32, 0, 248};
                     // Only the first contact pulses INT; lift clears TD_STATUS without a pulse.
-                    if (elapsed >= 30'000)
+                    if (elapsed >= 30'000) {
                         io.packet = {0, 255, 255, 255, 255, 255, 255};
+                    }
                     const auto before = io.clock;
                     const auto key = input.service(coretx::TimestampUs{before}, true, context);
                     if ((io.clock - before > 300U) || (Driver::error() != hw::TouchError::none) ||
                         (key != Key::none) ||
-                        ((mode == 2) && (elapsed < 20'000) && (input.held_switch() != 0)))
+                        ((mode == 2) && (elapsed < 20'000) && (input.held_switch() != 0))) {
                         return false;
+                    }
                     if (input.tapped_switch()) {
-                        if ((elapsed < 20'000) || (elapsed > 28'000))
+                        if ((elapsed < 20'000) || (elapsed > 28'000)) {
                             return false;
+                        }
                         ++actions;
                     }
-                    if (!released_at && (Driver::sample().contacts == 0))
+                    if (!released_at && (Driver::sample().contacts == 0)) {
                         released_at = elapsed;
-                    if (released_at && input.held_switch())
+                    }
+                    if (released_at && input.held_switch()) {
                         return false;
-                    if (elapsed == 30'000)
+                    }
+                    if (elapsed == 30'000) {
                         idle_writes = io.writes;
-                    else if ((elapsed > 30'000) && (io.writes != idle_writes))
+                    } else if ((elapsed > 30'000) && (io.writes != idle_writes)) {
                         return false;
+                    }
                 }
                 if (!released_at || (*released_at < 20'000) || (*released_at > 28'000) ||
-                    (actions != (mode == 1 ? 1U : 0U)))
+                    (actions != (mode == 1 ? 1U : 0U))) {
                     return false;
+                }
             }
         }
     }
@@ -1000,8 +1123,9 @@ bool recovering_reports() {
     for (const std::uint32_t base : {0U, 0xFFFE0000U}) {
         Test::reset_registers();
         auto &io = Test::registers;
-        if (!start<Driver>(io, base))
+        if (!start<Driver>(io, base)) {
             return false;
+        }
         coretx::firmware::TouchInput<Driver> input{};
         const auto service = [&](const std::uint32_t now) {
             io.clock = base + now;
@@ -1009,59 +1133,75 @@ bool recovering_reports() {
         };
         (void)service(90'000);
         io.cell(reg::interrupt_idr) = 0;
-        for (std::uint32_t now = 100'000; now < 100'050; ++now)
-            if (service(now) != Key::none)
+        for (std::uint32_t now = 100'000; now < 100'050; ++now) {
+            if (service(now) != Key::none) {
                 return false;
-        if ((Driver::frames() != 1) || (Driver::sample().contacts != 1))
+            }
+        }
+        if ((Driver::frames() != 1) || (Driver::sample().contacts != 1)) {
             return false;
+        }
         io.cell(reg::isr) = I2C_ISR_BUSY;
         (void)service(110'000);
         (void)service(120'000);
         if ((Driver::error() != hw::TouchError::timeout) || !input.message() ||
-            (Driver::sample().contacts != 0))
+            (Driver::sample().contacts != 0)) {
             return false;
+        }
         io.cell(reg::isr) = 0;
         const auto writes = io.writes;
-        for (std::uint32_t now = 121'000; now < 370'000; now += 1000)
+        for (std::uint32_t now = 121'000; now < 370'000; now += 1000) {
             if ((service(now) != Key::none) || !input.message() ||
-                (io.writes != writes))
+                (io.writes != writes)) {
                 return false;
+            }
+        }
         io.packet[1] = 0x14;
         for (std::uint32_t now = 370'000; now < 470'000 + boot_shift; now += 100) {
-            if (service(now) != Key::none)
+            if (service(now) != Key::none) {
                 return false;
-            if ((Driver::frames() == 1) && !input.message())
+            }
+            if ((Driver::frames() == 1) && !input.message()) {
                 return false;
+            }
         }
         if (!Driver::ready() || (Driver::error() != hw::TouchError::none) ||
-            (Driver::frames() < 2) || input.message())
+            (Driver::frames() < 2) || input.message()) {
             return false;
+        }
         io.packet[2] = 0;
-        for (std::uint32_t now = 470'000 + boot_shift; now < 480'000 + boot_shift; now += 100)
-            if (service(now) != Key::none)
+        for (std::uint32_t now = 470'000 + boot_shift; now < 480'000 + boot_shift; now += 100) {
+            if (service(now) != Key::none) {
                 return false;
+            }
+        }
         io.packet[2] = 1;
         unsigned actions{};
         for (std::uint32_t now = 480'000 + boot_shift; now < 500'000 + boot_shift; now += 100) {
             const auto key = service(now);
-            if (key == Key::ok)
+            if (key == Key::ok) {
                 ++actions;
-            else if (key != Key::none)
+            } else if (key != Key::none) {
                 return false;
+            }
         }
-        if (actions != 1)
+        if (actions != 1) {
             return false;
+        }
         io.cell(reg::interrupt_idr) = touch_line;
-        for (std::uint32_t now = 500'000 + boot_shift; now < 503'000 + boot_shift; now += 100)
-            if (service(now) != Key::none)
+        for (std::uint32_t now = 500'000 + boot_shift; now < 503'000 + boot_shift; now += 100) {
+            if (service(now) != Key::none) {
                 return false;
+            }
+        }
         io.cell(reg::interrupt_idr) = 0;
         io.cell(reg::isr) = I2C_ISR_BUSY;
         (void)service(510'000 + boot_shift);
         for (std::uint32_t now = 520'000 + boot_shift; now < 1'520'000 + boot_shift; now += 1000) {
             io.cell(reg::isr) = I2C_ISR_BUSY;
-            if ((service(now) != Key::none) || !input.message())
+            if ((service(now) != Key::none) || !input.message()) {
                 return false;
+            }
         }
     }
     return true;
@@ -1084,19 +1224,22 @@ bool failures() {
         {
             PartialTest::reset_registers();
             auto &registers = PartialTest::registers;
-            if (!start<Partial>(registers))
+            if (!start<Partial>(registers)) {
                 return false;
+            }
             registers.cell(reg::interrupt_idr) = 0;
             registers.nack_at = 3;
             if ((Partial::service(coretx::TimestampUs{80'052}) != hw::TouchEvent::failed) ||
                 (Partial::error() != hw::TouchError::nack) || Partial::received() ||
-                (Partial::frames() != 0) || (Partial::packet_bytes() != 3))
+                (Partial::frames() != 0) || (Partial::packet_bytes() != 3)) {
                 return false;
+            }
         }
         TransferTest::reset_registers();
         auto &io = TransferTest::registers;
-        if (!start<Transfer>(io))
+        if (!start<Transfer>(io)) {
             return false;
+        }
         const auto configured = io.writes;
         io.cell(reg::interrupt_idr) = 0;
         io.cell(reg::isr) = I2C_ISR_BUSY;
@@ -1104,23 +1247,28 @@ bool failures() {
         io.cell(reg::isr) = masks[i];
         const auto result = Transfer::service(coretx::TimestampUs{i == 4 ? 90'052U : 80'053U});
         if ((result != hw::TouchEvent::failed) || (Transfer::error() != errors[i]) ||
-            Transfer::ready() || Transfer::received() || (io.cell(reg::cr1) != 0))
+            Transfer::ready() || Transfer::received() || (io.cell(reg::cr1) != 0)) {
             return false;
+        }
         if ((Transfer::service(coretx::TimestampUs{100'000}) != hw::TouchEvent::failed) ||
-            (io.writes != configured))
+            (io.writes != configured)) {
             return false;
+        }
     }
     PacketTest::reset_registers();
     auto &io = PacketTest::registers;
-    if (!start<Packet>(io))
+    if (!start<Packet>(io)) {
         return false;
+    }
     io.packet[2] = 3;
     io.cell(reg::interrupt_idr) = 0;
-    for (std::uint32_t i = 80'052; i < 80'100; ++i)
+    for (std::uint32_t i = 80'052; i < 80'100; ++i) {
         (void)Packet::service(coretx::TimestampUs{i});
+    }
     if ((Packet::error() != hw::TouchError::packet) || Packet::received() ||
-        (Packet::packet_bytes() != 7) || (Packet::packet() != io.packet))
+        (Packet::packet_bytes() != 7) || (Packet::packet() != io.packet)) {
         return false;
+    }
     return start<Packet>(io) && !Packet::received();
 }
 
@@ -1129,14 +1277,16 @@ bool register_reads() {
     using Driver = hw::Touch<Test::Io>;
     Test::reset_registers();
     auto &io = Test::registers;
-    if (!start<Driver>(io))
+    if (!start<Driver>(io)) {
         return false;
+    }
     const auto written = io.writes;
     io.packet[0] = 0x64;
     const auto value = Driver::read_register(0xA3);
     if (!value || (*value != 0x64) || (io.writes != written + 1) ||
-        (io.transmitted[written] != 0xA3) || !Driver::ready())
+        (io.transmitted[written] != 0xA3) || !Driver::ready()) {
         return false;
+    }
     // A stalled controller must not block the diagnostic loop beyond the per-flag deadline.
     io.poll_cost = 1;
     io.byte_delay = 5000;
@@ -1156,14 +1306,16 @@ constexpr bool rendering() {
     expected.text(103, 27, "----");
     for (int y = 18; y < 25; ++y) {
         for (int x = 0; x < 128; ++x) {
-            if (display.pixel_at(x, y) != expected.pixel_at(x, y))
+            if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
+            }
         }
     }
     for (int y = 27; y < 34; ++y) {
         for (int x = 49; x < 73; ++x) {
-            if (display.pixel_at(x, y) != expected.pixel_at(x, y))
+            if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                 return false;
+            }
         }
     }
     return true;
@@ -1183,8 +1335,9 @@ constexpr bool setup_navigation() {
         if ((push(0, 0) != Key::none) || (push(1000, 1024) != Key::down) ||
             (push(399'000, 1024) != Key::none) || (push(1000, 1024) != Key::down) ||
             (push(99'000, 1024) != Key::none) || (push(1000, 1024) != Key::down) ||
-            (push(0, 0) != Key::none) || (push(1000, -1024) != Key::up))
+            (push(0, 0) != Key::none) || (push(1000, -1024) != Key::up)) {
             return false;
+        }
     }
     for (const std::uint32_t base : {0U, 0xFFFFF000U}) {
         hw::SetupNavigation nav{};
@@ -1196,41 +1349,51 @@ constexpr bool setup_navigation() {
             return nav.service(TimestampUs{now}, buttons, true, vra, vrb, jog);
         };
         if ((step(0, 2, 1024) != Key::none) || (step(20'000, 2) != Key::none) ||
-            (nav.buttons() != 2))
+            (nav.buttons() != 2)) {
             return false;
+        }
         nav.set_mode(TimestampUs{now}, true);
         if ((step(900'000, 2) != Key::none) || (step(1, 0) != Key::none) ||
-            (step(20'000, 0) != Key::none))
+            (step(20'000, 0) != Key::none)) {
             return false;
+        }
         if ((step(1, 2) != Key::none) || (step(19'999, 2) != Key::none) ||
             (step(1, 2) != Key::none) || (step(1000, 0) != Key::none) ||
-            (step(20'000, 0) != Key::cancel) || (step(1, 0) != Key::none))
+            (step(20'000, 0) != Key::cancel) || (step(1, 0) != Key::none)) {
             return false;
+        }
         if ((step(1, 1) != Key::none) || (step(20'000, 1) != Key::none) ||
             (step(799'999, 1) != Key::none) || (step(1, 1) != Key::ok_long) ||
-            (step(1, 0) != Key::none) || (step(20'000, 0) != Key::none))
+            (step(1, 0) != Key::none) || (step(20'000, 0) != Key::none)) {
             return false;
+        }
         if ((step(1, 0, 301) != Key::down) || (step(1'000'000, 0, 1024) != Key::down) ||
             (step(1, 0, -1024) != Key::none) || (step(1, 0) != Key::none) ||
-            (step(1, 0, 0, -301) != Key::up))
+            (step(1, 0, 0, -301) != Key::up)) {
             return false;
+        }
         if ((step(1, 0, 0, 0, false) != Key::none) || (step(1, 0, 1024) != Key::none) ||
-            (step(1, 0) != Key::none) || (step(1, 0, 1024, -1024) != Key::down))
+            (step(1, 0) != Key::none) || (step(1, 0, 1024, -1024) != Key::down)) {
             return false;
+        }
         nav.set_mode(TimestampUs{now}, false);
-        if (!nav.led_on() || (step(1, 0, -1024) != Key::none))
+        if (!nav.led_on() || (step(1, 0, -1024) != Key::none)) {
             return false;
+        }
         hw::SetupNavigation blink{};
         blink.set_mode(TimestampUs{base}, true);
         (void)blink.service(TimestampUs{base + 249'999U}, 0, true, 0, 0, true);
-        if (!blink.led_on())
+        if (!blink.led_on()) {
             return false;
+        }
         (void)blink.service(TimestampUs{base + 250'000U}, 0, true, 0, 0, true);
-        if (blink.led_on())
+        if (blink.led_on()) {
             return false;
+        }
         blink.set_mode(TimestampUs{base + 250'001U}, false);
-        if (!blink.led_on())
+        if (!blink.led_on()) {
             return false;
+        }
     }
     return true;
 }
@@ -1251,25 +1414,30 @@ bool setup_gpio() {
     hw::SetupControls<Test::Io> controls{};
     controls.initialize();
     if ((io.cell(a_mode) != 3) || (io.cell(d_mode) != ((1U << 8) | (5U << 20))) ||
-        (io.cell(d_output) != ((1U << 4) | led_mask)))
+        (io.cell(d_output) != ((1U << 4) | led_mask))) {
         return false;
+    }
     const auto pull = io.cell(chip::Gpio::pupdr(GPIOA_BASE));
-    if (((pull >> 18) & 15U) != 5U)
+    if (((pull >> 18) & 15U) != 5U) {
         return false;
+    }
     controls.set_mode(coretx::TimestampUs{0}, true);
     (void)controls.service(coretx::TimestampUs{0}, true, 0, 0, true);
     io.cell(a_input) &= ~(1U << 10);
     (void)controls.service(coretx::TimestampUs{1}, true, 0, 0, true);
     (void)controls.service(coretx::TimestampUs{20'001}, true, 0, 0, true);
-    if (controls.buttons() != 2)
+    if (controls.buttons() != 2) {
         return false;
+    }
     io.cell(a_input) |= 1U << 10;
     (void)controls.service(coretx::TimestampUs{21'001}, true, 0, 0, true);
-    if (controls.service(coretx::TimestampUs{41'001}, true, 0, 0, true) != Key::cancel)
+    if (controls.service(coretx::TimestampUs{41'001}, true, 0, 0, true) != Key::cancel) {
         return false;
+    }
     (void)controls.service(coretx::TimestampUs{250'000}, true, 0, 0, true);
-    if (io.cell(d_output) != (1U << 4))
+    if (io.cell(d_output) != (1U << 4)) {
         return false;
+    }
     controls.set_mode(coretx::TimestampUs{250'001}, false);
     return io.cell(d_output) == ((1U << 4) | led_mask);
 }

@@ -22,28 +22,32 @@ constinit fw::i6s::PowerButton power{};
 [[noreturn]] void halt() noexcept {
     Board::power_off();
     asm volatile("cpsid i");
-    for (;;)
+    for (;;) {
         asm volatile("wfi");
+    }
 }
 
 template <typename Keys> void initialize_buttons(Keys &keys) noexcept {
     if constexpr (Board::Hardware::power_latch) {
         keys.initialize();
         keys.set_mode(Board::now_us(), true);
-    } else
+    } else {
         keys.initialize(Board::now_us());
+    }
 }
 template <typename Keys> fw::Key key(Keys &keys, const coretx::TimestampUs now) noexcept {
-    if constexpr (Board::Hardware::power_latch)
+    if constexpr (Board::Hardware::power_latch) {
         return keys.service(now, true, 0, 0, false);
-    else
+    } else {
         return keys.service(now);
+    }
 }
 template <typename Keys> bool released(const Keys &keys) noexcept {
-    if constexpr (Board::Hardware::power_latch)
+    if constexpr (Board::Hardware::power_latch) {
         return keys.buttons() == 0;
-    else
+    } else {
         return !keys.ok_held();
+    }
 }
 template <typename Sender> void service_power(const coretx::TimestampUs now) noexcept {
     if constexpr (Sender::Hardware::power_latch) {
@@ -84,11 +88,13 @@ void render(const char *error, const bool ready) noexcept {
         for (unsigned version = coretx::storage::oldest_format_version;
              version <= fw::converter_target; ++version) {
             if ((version >= sizeof(converter.versions()) * 8) ||
-                ((converter.versions() & (1U << version)) == 0))
+                ((converter.versions() & (1U << version)) == 0)) {
                 continue;
+            }
             int width = 4;
-            for (auto number = version; number >= 10; number /= 10)
+            for (auto number = version; number >= 10; number /= 10) {
                 width += 4;
+            }
             if ((x + width) > 128) {
                 x = 0;
                 y += 8;
@@ -129,12 +135,14 @@ extern "C" [[noreturn]] int main() noexcept {
     if (!Board::bootloader_startup() ||
         (Board::Watchdog::initialize() != fw::WatchdogError::none) ||
         (Board::initialize() != fw::stm32f072::HardwareError::none) ||
-        (Board::Display::initialize() != fw::LcdError::none))
+        (Board::Display::initialize() != fw::LcdError::none)) {
         halt();
+    }
     initialize_buttons(buttons);
     Board::Probe::initialize();
-    if (Board::Watchdog::start_runtime(Board::now_us()) != fw::WatchdogError::none)
+    if (Board::Watchdog::start_runtime(Board::now_us()) != fw::WatchdogError::none) {
         halt();
+    }
     bool selected{}, ready{}, cancelled{}, preview_visible{}, confirmation_armed{};
     const char *error{};
     render(nullptr, false);
@@ -148,8 +156,9 @@ extern "C" [[noreturn]] int main() noexcept {
             const auto selection = fw::select_memory<Board::Memory>(Board::Probe::result());
             selected = selection == fw::ProbeSelection::selected;
             if ((selection == fw::ProbeSelection::multiple) ||
-                (selection == fw::ProbeSelection::missing))
+                (selection == fw::ProbeSelection::missing)) {
                 error = "Need exactly 1 EEPROM";
+            }
         }
         if (selected && !ready && !error) {
             converter.initialize(Board::transmitter_id());
@@ -158,28 +167,33 @@ extern "C" [[noreturn]] int main() noexcept {
         if (ready && !cancelled) {
             converter.service(now);
             if ((converter.state() == Converter::State::preview) && confirmation_armed) {
-                if (pressed == fw::Key::ok)
+                if (pressed == fw::Key::ok) {
                     (void)converter.confirm();
+                }
                 if (pressed == fw::Key::cancel) {
                     cancelled = true;
                     error = "Cancelled. No writes.";
                 }
             }
         }
-        if (preview_visible && released(buttons))
+        if (preview_visible && released(buttons)) {
             confirmation_armed = true;
-        if (Board::Display::service() != fw::LcdError::none)
+        }
+        if (Board::Display::service() != fw::LcdError::none) {
             halt();
-        if (!Board::Display::busy() && (shown == Converter::State::preview))
+        }
+        if (!Board::Display::busy() && (shown == Converter::State::preview)) {
             preview_visible = true;
+        }
         if (!Board::Display::busy() && (error || (shown != converter.state()) || ready)) {
             shown = converter.state();
             render(error, ready);
             Board::Display::begin_frame();
         }
         service_power<Board>(now);
-        if (!Board::stack_intact() || (Board::Watchdog::service(now) != fw::WatchdogError::none))
+        if (!Board::stack_intact() || (Board::Watchdog::service(now) != fw::WatchdogError::none)) {
             halt();
+        }
         Board::Watchdog::mark(0);
     }
 }

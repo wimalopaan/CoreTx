@@ -37,16 +37,18 @@ class MultiSwitchTouch {
         if (healthy && active_ && !emitted_ && !momentary_ && !stroke_.moved &&
             ((now - stroke_.pressed_at) >= toggle_hold) && (!sample || (sample->contacts == 1))) {
             if (const auto start = tile(stroke_.start_x, stroke_.start_y); start != none) {
-                if (sample)
+                if (sample) {
                     stroke_.track(*sample);
+                }
                 if (!stroke_.moved) {
                     tapped_ = start;
                     emitted_ = true;
                 }
             }
         }
-        if (!healthy || !sample)
+        if (!healthy || !sample) {
             return Key::none;
+        }
         const auto previous = last_packet_;
         last_packet_ = now;
         if (sample->contacts > 1) {
@@ -55,8 +57,9 @@ class MultiSwitchTouch {
             blocked_ = true;
         }
         if (blocked_) {
-            if (sample->contacts == 0)
+            if (sample->contacts == 0) {
                 blocked_ = false;
+            }
             return Key::none;
         }
         if (sample->contacts == 0) {
@@ -66,8 +69,9 @@ class MultiSwitchTouch {
                 const bool endpoint = sample->position_valid && !sample->synthetic;
                 key = stroke_.release(*sample, endpoint ? now : previous);
                 if (!momentary_ && (!sample->synthetic || inferred_release) && (key == Key::none) &&
-                    !stroke_.moved)
+                    !stroke_.moved) {
                     tapped_ = tile(stroke_.start_x, stroke_.start_y);
+                }
             }
             active_ = false;
             held_ = none;
@@ -82,20 +86,24 @@ class MultiSwitchTouch {
             held_ = momentary_ ? start : none;
             const auto key = stroke_.drag(*sample);
             emitted_ = key != Key::none;
-            if (emitted_)
+            if (emitted_) {
                 held_ = none;
+            }
             return key;
         }
-        if (emitted_)
+        if (emitted_) {
             return Key::none;
+        }
         stroke_.track(*sample);
-        if (momentary_ && (held_ != tile(sample->x, sample->y)))
+        if (momentary_ && (held_ != tile(sample->x, sample->y))) {
             held_ = none;
+        }
         auto key = stroke_.drag(*sample);
         if ((key == Key::none) && !stroke_.moved &&
             (tile(stroke_.start_x, stroke_.start_y) == none) &&
-            ((now - stroke_.pressed_at) >= DurationUs{800'000}))
+            ((now - stroke_.pressed_at) >= DurationUs{800'000})) {
             key = Key::ok_long;
+        }
         if (key != Key::none) {
             emitted_ = true;
             held_ = none;

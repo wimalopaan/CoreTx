@@ -58,19 +58,23 @@ inline constexpr int footer_split = 64;
                                           const int minimum_y) noexcept {
     const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
     // The dominant axis must exceed the other by half to reject diagonal strokes.
-    if ((ax >= minimum_x) && (2 * ax >= 3 * ay))
+    if ((ax >= minimum_x) && (2 * ax >= 3 * ay)) {
         return dx > 0 ? Key::ok : Key::cancel;
-    if ((ay >= minimum_y) && (2 * ay >= 3 * ax))
+    }
+    if ((ay >= minimum_y) && (2 * ay >= 3 * ax)) {
         return dy > 0 ? Key::down : Key::up;
+    }
     return Key::none;
 }
 
 [[nodiscard]] constexpr Key swipe_key(const TouchSample &sample, const std::uint8_t x,
                                       const std::uint8_t y) noexcept {
-    if (const auto key = gesture_key(sample.gesture); key != Key::none)
+    if (const auto key = gesture_key(sample.gesture); key != Key::none) {
         return key;
-    if ((sample.contacts == 0) && !sample.position_valid)
+    }
+    if ((sample.contacts == 0) && !sample.position_valid) {
         return Key::none;
+    }
     return direction_key(int{sample.x} - x, int{sample.y} - y, drag_x, drag_y);
 }
 
@@ -82,8 +86,9 @@ struct TouchStroke {
         moved = false;
     }
     constexpr void track(const TouchSample &sample) noexcept {
-        if ((sample.contacts == 0) && !sample.position_valid)
+        if ((sample.contacts == 0) && !sample.position_valid) {
             return;
+        }
         last_x = sample.x;
         last_y = sample.y;
         const int dx = int{last_x} - start_x, dy = int{last_y} - start_y;
@@ -99,8 +104,9 @@ struct TouchStroke {
     // Lift packets often carry no position; the last tracked point completes the stroke.
     [[nodiscard]] constexpr Key release(const TouchSample &sample,
                                         const TimestampUs ended_at) const noexcept {
-        if (const auto key = gesture_key(sample.gesture); key != Key::none)
+        if (const auto key = gesture_key(sample.gesture); key != Key::none) {
             return key;
+        }
         const bool quick = (ended_at - pressed_at) <= flick_time;
         return direction_key(int{last_x} - start_x, int{last_y} - start_y, quick ? flick_x : drag_x,
                              quick ? flick_y : drag_y);
@@ -202,13 +208,15 @@ class TouchNavigation {
             emitted_ = false;
             stroke_.begin(*sample, now);
         }
-        if (!active_)
+        if (!active_) {
             return Key::none;
+        }
         stroke_.track(*sample);
         if (sample->contacts == 0) {
             active_ = false;
-            if (emitted_)
+            if (emitted_) {
                 return Key::none;
+            }
             const bool endpoint = sample->position_valid && !sample->synthetic;
             const bool bar = taps && stroke_.on_touch_bar() && !stroke_.moved;
             auto key = bar ? Key::none : stroke_.release(*sample, endpoint ? now : previous);

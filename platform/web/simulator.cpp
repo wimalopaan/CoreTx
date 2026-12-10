@@ -52,9 +52,10 @@ void queue(const fw::Key key) {
     if (next != io.event_read) {
         io.events[io.event_write] = key;
         io.event_write = next;
-    } else
+    } else {
         bridge_error = translate("Sendertasten-Ereignispuffer uebergelaufen.",
                                  "Sender key event queue overflow.");
+    }
 }
 
 struct Keys {
@@ -90,8 +91,9 @@ struct Touch {
         if (io.touch_read != io.touch_write) {
             io.contact = io.touch_events[io.touch_read];
             io.touch_read = (io.touch_read + 1) % io.touch_events.size();
-        } else if (io.now - io.touch_polled < 10'000)
+        } else if (io.now - io.touch_polled < 10'000) {
             return fw::i6s::TouchEvent::none;
+        }
         io.touch_polled = io.now;
         return fw::i6s::TouchEvent::sample;
     }
@@ -120,8 +122,9 @@ struct Adc {
     static fw::ScanEvent service(TimestampUs) { return fw::ScanEvent::complete; }
     static auto samples() {
         auto values = io.adc;
-        if (!io.extended)
+        if (!io.extended) {
             std::fill(values.begin() + 11, values.end(), std::uint16_t{2048});
+        }
         return values;
     }
     static fw::AdcError set_extended(bool enabled) {
@@ -135,11 +138,14 @@ struct Display {
     static coretx::ui::Framebuffer &framebuffer() { return frame; }
     static fw::LcdError initialize() { return {}; }
     static fw::LcdError service() {
-        if (!io.display_busy)
+        if (!io.display_busy) {
             return {};
-        for (int y = 0; y < 64; ++y)
-            for (int x = 0; x < 128; ++x)
+        }
+        for (int y = 0; y < 64; ++y) {
+            for (int x = 0; x < 128; ++x) {
                 io.lcd[static_cast<std::size_t>(y * 128 + x)] = frame.pixel_at(x, y) ? 1 : 0;
+            }
+        }
         io.display_busy = false;
         return {};
     }
@@ -211,12 +217,14 @@ class Internal {
     void set_channel_mode(coretx::afhds2a::ChannelMode mode) { session_.set_channel_mode(mode); }
     void service(TimestampUs, const coretx::afhds2a::Channels &, bool, TimestampUs) {}
     bool bind(TimestampUs now) {
-        if (!active_)
+        if (!active_) {
             return false;
-        if (session_.binding())
+        }
+        if (session_.binding()) {
             session_.cancel_bind();
-        else
+        } else {
             session_.start_bind(now);
+        }
         return true;
     }
     bool ready() const { return true; }
@@ -245,8 +253,9 @@ struct External {
         last_multiswitch_ = false;
     }
     static bool set_baud(std::size_t index, TimestampUs) {
-        if (index >= fw::crsf_baudrates.size())
+        if (index >= fw::crsf_baudrates.size()) {
             return false;
+        }
         baud_ = index;
         return true;
     }
@@ -266,8 +275,9 @@ struct External {
     }
     static int transmit(bool channels_due) {
         const auto now = TimestampUs{io.now};
-        if (!active_ || !valid_ || !io.serial_baud || ((now - sampled_at_).count() >= 10'000))
+        if (!active_ || !valid_ || !io.serial_baud || ((now - sampled_at_).count() >= 10'000)) {
             return 0;
+        }
         if (channels_due) {
             const auto frame = coretx::crsf::encode(channels_);
             std::copy(frame.begin(), frame.end(), io.serial.begin());
@@ -275,11 +285,14 @@ struct External {
             return static_cast<int>(frame.size());
         }
         std::optional<std::size_t> slot{};
-        if constexpr (fw::features::multiswitch)
-            if (pages_)
+        if constexpr (fw::features::multiswitch) {
+            if (pages_) {
                 slot = pages_->due(now);
-        if (last_multiswitch_ && io.crsf.next_frame_size() != 0)
+            }
+        }
+        if (last_multiswitch_ && io.crsf.next_frame_size() != 0) {
             slot.reset();
+        }
         last_multiswitch_ = slot.has_value();
         if (slot) {
             const auto frame = pages_->frame(*slot);
@@ -364,8 +377,9 @@ struct HardwareBridge {
         }
     }
     void advance() {
-        if (++token == 0)
+        if (++token == 0) {
             ++token;
+        }
     }
     int fail(const char *message) {
         error = message;
@@ -385,8 +399,9 @@ void refresh_text() {
     }
     if (text.id == field.id && text.label == field.label && text.value == value &&
         text.characters == field.characters && text.limit == field.limit && text.scalar == scalar &&
-        text.input_revision == app.input_revision())
+        text.input_revision == app.input_revision()) {
         return;
+    }
     text.id = field.id;
     text.label = field.label;
     text.value = std::move(value);
@@ -394,8 +409,9 @@ void refresh_text() {
     text.limit = field.limit;
     text.scalar = std::move(scalar);
     text.input_revision = app.input_revision();
-    if (++text.token == 0)
+    if (++text.token == 0) {
         ++text.token;
+    }
 }
 
 bool defaults() {
@@ -414,8 +430,9 @@ bool defaults() {
     data.baud_index = static_cast<std::uint8_t>(fw::crsf_default_baudrate_index);
     fw::models::default_name(data.name, 0);
     fw::models::Record model{};
-    if (!fw::models::encode(data, 0, true, 0, model))
+    if (!fw::models::encode(data, 0, true, 0, model)) {
         return false;
+    }
     std::copy(model.begin(), model.end(), io.eeprom.begin() + fw::models::base);
     const auto inputs = fw::input_storage::encode(coretx::InputSetup{Board::sb_three_position}, 0);
     std::copy(inputs.begin(), inputs.end(), io.eeprom.begin() + fw::input_storage::base_address);
@@ -438,8 +455,9 @@ const char *sim_hardware_state() {
            ",\"swd\":" + std::to_string(fw::board::swd_digital_mask) +
            ",\"module\":" + std::to_string(fw::board::external_module_digital_mask) + ",\"aux\":[";
     for (std::size_t i = 0; i < coretx::auxiliary_count; ++i) {
-        if (i != 0)
+        if (i != 0) {
             json += ',';
+        }
         json += "{\"name\":";
         coretx::web::editor_detail::quote(json, coretx::auxiliary_names[i]);
         json += ",\"mode\":" + std::to_string(static_cast<unsigned>(setup.modes[i])) +
@@ -448,18 +466,21 @@ const char *sim_hardware_state() {
                 ",\"choices\":[";
         for (unsigned mode = 0; mode <= static_cast<unsigned>(coretx::InputMode::six_position);
              ++mode) {
-            if (mode != 0)
+            if (mode != 0) {
                 json += ',';
+            }
             json += std::to_string(mode);
         }
-        if ((fw::features::bluetooth && i >= 6) || setup.modes[i] == coretx::InputMode::bluetooth)
+        if ((fw::features::bluetooth && i >= 6) || setup.modes[i] == coretx::InputMode::bluetooth) {
             json += ",6";
+        }
         json += "]}";
     }
     json += "],\"digital\":[";
     for (std::size_t i = 0; i < coretx::digital_input_count; ++i) {
-        if (i != 0)
+        if (i != 0) {
             json += ',';
+        }
         json += "{\"name\":";
         coretx::web::editor_detail::quote(json, fw::switch_names[coretx::auxiliary_count + i]);
         json +=
@@ -476,21 +497,25 @@ const char *sim_hardware_error() { return hardware.error ? hardware.error : ""; 
 int sim_hardware_apply(const std::uint32_t token, const int length) {
     hardware.error = nullptr;
     hardware.refresh();
-    if (token != hardware.token)
+    if (token != hardware.token) {
         return hardware.fail(translate("Eingangskonfiguration geaendert. Bitte neu laden.",
                                        "Input configuration changed. Please reload."));
-    if (!app.input_setup_ready() || model_editor.active())
+    }
+    if (!app.input_setup_ready() || model_editor.active()) {
         return hardware.fail(translate(
             "HF ausschalten, Menues und Modell-Entwurf schliessen und Speichern abwarten.",
             "Turn RF off, close menus and model drafts, and wait for storage."));
-    if (length != static_cast<int>(hardware.buffer.size()))
+    }
+    if (length != static_cast<int>(hardware.buffer.size())) {
         return hardware.fail(coretx::ui::tr::bad_request);
+    }
     const auto &values = hardware.buffer;
     auto setup = app.diagnostics().input_setup();
     const auto original = setup;
     if (values[0] < 0 || values[0] > 1 || values[1] < 0 || values[1] > 1 ||
-        (!fw::features::extended_inputs && values[0] != static_cast<int>(setup.extra_analog)))
+        (!fw::features::extended_inputs && values[0] != static_cast<int>(setup.extra_analog))) {
         return hardware.fail(coretx::ui::tr::bad_request);
+    }
     setup.extra_analog = values[0] != 0;
     setup.external_module = values[1] != 0;
     for (std::size_t i = 0; i < coretx::auxiliary_count; ++i) {
@@ -498,8 +523,9 @@ int sim_hardware_apply(const std::uint32_t token, const int length) {
         if (mode < 0 || mode > static_cast<int>(coretx::InputMode::bluetooth) ||
             (i >= 6 + fw::extra_adc_count && mode != static_cast<int>(setup.modes[i])) ||
             (mode == static_cast<int>(coretx::InputMode::bluetooth) &&
-             (!fw::features::bluetooth || i < 6) && mode != static_cast<int>(setup.modes[i])))
+             (!fw::features::bluetooth || i < 6) && mode != static_cast<int>(setup.modes[i]))) {
             return hardware.fail(coretx::ui::tr::bad_request);
+        }
         setup.modes[i] = static_cast<coretx::InputMode>(mode);
     }
     for (std::size_t i = 0; i < coretx::digital_input_count; ++i) {
@@ -507,18 +533,21 @@ int sim_hardware_apply(const std::uint32_t token, const int length) {
         if (mode < 0 || mode > static_cast<int>(coretx::DigitalInputMode::three_position) ||
             ((!fw::features::extended_inputs || i >= fw::board::digital_inputs ||
               (setup.external_module && fw::board::external_module_input(i))) &&
-             mode != static_cast<int>(original.digital_mode(i))))
+             mode != static_cast<int>(original.digital_mode(i)))) {
             return hardware.fail(coretx::ui::tr::bad_request);
+        }
         setup.set_digital_mode(i, static_cast<coretx::DigitalInputMode>(mode));
     }
-    if (const auto error = app.apply_input_setup(setup))
+    if (const auto error = app.apply_input_setup(setup)) {
         return hardware.fail(error);
+    }
     hardware.refresh();
     return 0;
 }
 int sim_set_auxiliary(const int index, const int raw) {
-    if (index < 0 || index >= static_cast<int>(6 + fw::extra_adc_count) || raw < 0 || raw > 4095)
+    if (index < 0 || index >= static_cast<int>(6 + fw::extra_adc_count) || raw < 0 || raw > 4095) {
         return hardware.fail(coretx::ui::tr::bad_request);
+    }
     const auto i = static_cast<std::size_t>(index);
     io.adc[i < 4   ? fw::switch_indices[i]
            : i < 6 ? fw::analog_indices[i]
@@ -547,8 +576,9 @@ std::int32_t *sim_template_buffer() { return template_buffer.data(); }
 int sim_template_capacity() { return static_cast<int>(template_buffer.size()); }
 int sim_template_export() { return model_editor.export_template(app, template_buffer); }
 int sim_template_load(const std::uint32_t token, const std::uint32_t stamp, const int length) {
-    if (length < 0 || static_cast<std::size_t>(length) > template_buffer.size())
+    if (length < 0 || static_cast<std::size_t>(length) > template_buffer.size()) {
         return model_editor.load_template(app, token, stamp, {});
+    }
     return model_editor.load_template(
         app, token, stamp, std::span{template_buffer}.first(static_cast<std::size_t>(length)));
 }
@@ -560,8 +590,9 @@ void sim_init() {
     io.serial_baud = 0;
     External::power_off();
     io.adc.fill(2048);
-    for (const auto index : fw::switch_indices)
+    for (const auto index : fw::switch_indices) {
         io.adc[index] = 0;
+    }
     io.adc[fw::battery_index] = 3200;
     io.now = 0;
     io.touch_polled = 0;
@@ -583,9 +614,10 @@ void sim_init() {
     channels.fill(0);
     bridge_error = nullptr;
     if (std::all_of(io.eeprom.begin(), io.eeprom.end(), [](auto byte) { return byte == 0xFF; }) &&
-        !defaults())
+        !defaults()) {
         bridge_error = translate("Simulator-Werkseinstellungen konnten nicht kodiert werden.",
                                  "Simulator defaults could not be encoded.");
+    }
     std::destroy_at(&app);
     std::construct_at(&app);
     (void)app.initialize();
@@ -596,8 +628,9 @@ void sim_init() {
     text.limit = 0;
     text.scalar = {};
     text.error = nullptr;
-    if (++text.token == 0)
+    if (++text.token == 0) {
         ++text.token;
+    }
 }
 int sim_step(int elapsed_ms) {
     if (io.started && !bridge_error) {
@@ -607,10 +640,11 @@ int sim_step(int elapsed_ms) {
             model_editor.service(app);
             refresh_text();
         }
-        if ((sim_status() & 4) != 0)
+        if ((sim_status() & 4) != 0) {
             channels = app.diagnostics().evaluation().frame.channels;
-        else
+        } else {
             channels.fill(0);
+        }
         refresh_text();
     }
     return sim_status();
@@ -695,24 +729,29 @@ int sim_crsf_connect(int baudrate) {
     if (baudrate != 0 &&
         std::none_of(fw::crsf_baudrates.begin(), fw::crsf_baudrates.end(), [baudrate](auto baud) {
             return baud.rate == static_cast<unsigned>(baudrate);
-        }))
+        })) {
         return -1;
+    }
     io.serial_baud = static_cast<std::uint32_t>(baudrate);
     io.crsf.close();
     io.telemetry.invalidate();
     return 0;
 }
 int sim_crsf_receive(int size) {
-    if (size < 0 || static_cast<std::size_t>(size) > io.serial.size())
+    if (size < 0 || static_cast<std::size_t>(size) > io.serial.size()) {
         return -1;
-    if (io.serial_baud && sim_output() == 2)
-        for (int i = 0; i < size; ++i)
+    }
+    if (io.serial_baud && sim_output() == 2) {
+        for (int i = 0; i < size; ++i) {
             io.telemetry.push(io.serial[static_cast<std::size_t>(i)], TimestampUs{io.now}, io.crsf);
+        }
+    }
     return 0;
 }
 int sim_crsf_transmit(int channels_due) {
-    if (sim_output() != 2 || (sim_status() & 4) == 0)
+    if (sim_output() != 2 || (sim_status() & 4) == 0) {
         return 0;
+    }
     return External::transmit(channels_due != 0);
 }
 std::uint32_t sim_crsf_received_frames() { return io.telemetry.frames(); }
@@ -722,22 +761,24 @@ std::uint32_t sim_crsf_receive_errors() {
 // Analog indices: sticks 0..3, VRA/VRB 4..5, then the additional inputs VRC.. of the board.
 int sim_analog_count() { return static_cast<int>(6 + fw::extra_adc_count); }
 void sim_set_analog(int index, int raw) {
-    if ((index < 0) || (index >= sim_analog_count()) || (raw < 0) || (raw > 4095))
+    if ((index < 0) || (index >= sim_analog_count()) || (raw < 0) || (raw > 4095)) {
         return;
+    }
     const auto analog = static_cast<std::size_t>(index);
     io.adc[analog < 4   ? analog
            : analog < 6 ? analog + 2
                         : fw::battery_index + 1 + (analog - 6)] = static_cast<std::uint16_t>(raw);
 }
 void sim_set_switch(int index, int position) {
-    if ((index < 0) || (index >= 16) || (position < 0) || (position > 2))
+    if ((index < 0) || (index >= 16) || (position < 0) || (position > 2)) {
         return;
-    if (index < 4)
+    }
+    if (index < 4) {
         io.adc[fw::switch_indices[static_cast<std::size_t>(index)]] =
             static_cast<std::uint16_t>(position == 0   ? 0
                                        : position == 1 ? 2048
                                                        : 4095);
-    else if (index < 9) {
+    } else if (index < 9) {
         const auto bit = static_cast<std::uint8_t>(1U << (index - 4));
         io.digital = static_cast<std::uint8_t>((io.digital & ~bit) | (position == 2 ? bit : 0));
     } else if (index >= 14) {
@@ -748,19 +789,24 @@ void sim_set_switch(int index, int position) {
 int sim_digital_inputs() {
     const auto &diagnostics = app.diagnostics();
     int result{};
-    for (std::size_t i = 0; i < coretx::digital_input_count; ++i)
-        if (diagnostics.digital_enabled(i))
+    for (std::size_t i = 0; i < coretx::digital_input_count; ++i) {
+        if (diagnostics.digital_enabled(i)) {
             result |= static_cast<int>(diagnostics.input_setup().digital_mode(i)) << (2 * i);
+        }
+    }
     return result;
 }
 void sim_key(int key, int down) {
-    if constexpr (fw::features::i6s)
+    if constexpr (fw::features::i6s) {
         return;
-    if ((key != 1) && (key != 2) && (key != 5) && (key != 6))
+    }
+    if ((key != 1) && (key != 2) && (key != 5) && (key != 6)) {
         return;
+    }
     const auto index = static_cast<std::size_t>(key);
-    if ((down != 0) == io.keys[index])
+    if ((down != 0) == io.keys[index]) {
         return;
+    }
     if (key <= 2) {
         if (down) {
             queue(key == 1 ? fw::Key::up : fw::Key::down);
@@ -772,14 +818,16 @@ void sim_key(int key, int down) {
         if (down) {
             io.long_started[long_index] = io.now;
             io.long_sent[long_index] = false;
-        } else if (!io.long_sent[long_index])
+        } else if (!io.long_sent[long_index]) {
             queue(key == 5 ? fw::Key::ok : fw::Key::cancel);
+        }
     }
     io.keys[index] = down != 0;
 }
 void sim_trim(int button, int down) {
-    if ((button < 0) || (button >= 8))
+    if ((button < 0) || (button >= 8)) {
         return;
+    }
     const auto bit = static_cast<std::uint8_t>(1U << button);
     io.trims = static_cast<std::uint8_t>((io.trims & ~bit) | (down ? bit : 0));
 }
@@ -797,8 +845,9 @@ void sim_touch(int x, int y, int down) {
     sample.contacts = down < 0 ? 2 : down ? 1 : 0;
     sample.position_valid = true;
     io.touch_write = next;
-    if (down < 0)
+    if (down < 0) {
         sim_touch(x, y, 0);
+    }
 }
 std::uint8_t *sim_eeprom() { return io.eeprom.data(); }
 std::uint32_t sim_revision() { return io.revision; }
@@ -812,8 +861,9 @@ int sim_model_import() {
     return io.started && app.import_active_model(app.models().active(), io.model_transfer) ? 0 : -1;
 }
 int sim_status() {
-    if (!io.started)
+    if (!io.started) {
         return 0;
+    }
     const bool fatal = bridge_error || app.state() == fw::ApplicationState::fatal;
     const bool valid = !fatal && app.models().editable() && app.diagnostics().output_valid() &&
                        app.state() == fw::ApplicationState::running;
@@ -824,20 +874,26 @@ int sim_status() {
 const std::uint8_t *sim_lcd() { return io.lcd.data(); }
 const std::int16_t *sim_channels() { return channels.data(); }
 const char *sim_error() {
-    if (bridge_error)
+    if (bridge_error) {
         return bridge_error;
-    if (app.state() == fw::ApplicationState::fatal)
+    }
+    if (app.state() == fw::ApplicationState::fatal) {
         return translate("Virtuelle Senderanwendung fehlgeschlagen.",
                          "Virtual sender application failed.");
-    if (app.models().recovery_required())
+    }
+    if (app.models().recovery_required()) {
         return app.models().message();
-    if (!app.models().loaded())
+    }
+    if (!app.models().loaded()) {
         return translate("EEPROM wird geladen", "Loading EEPROM");
-    if (!app.diagnostics().calibrated())
+    }
+    if (!app.diagnostics().calibrated()) {
         return translate("Kalibrierung in den Sendereinstellungen erforderlich",
                          "Calibration required in sender settings");
-    if (!app.diagnostics().output_valid())
+    }
+    if (!app.diagnostics().output_valid()) {
         return translate("Ungueltige Geber- oder Modelldaten", "Invalid control or model data");
+    }
     return "";
 }
 int sim_output() { return static_cast<int>(app.output()); }

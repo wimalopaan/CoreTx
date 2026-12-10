@@ -20,8 +20,9 @@ int failures{};
 constexpr bool micro_font_matches_definition() {
     for (unsigned i = 0; i < 256; ++i) {
         const auto ch = static_cast<char>(i);
-        if (coretx::ui::detail::micro_glyph(ch) != coretx::ui::detail::micro_glyph_definition(ch))
+        if (coretx::ui::detail::micro_glyph(ch) != coretx::ui::detail::micro_glyph_definition(ch)) {
             return false;
+        }
     }
     return true;
 }
@@ -117,8 +118,9 @@ template <typename Editor> constexpr bool model_only_editor() {
     ui.handle(Key::enter, model);
     ui.handle(Key::left, model);
     ui.handle(Key::back, model);
-    if (model.inputs[0].weight_percent.value() != weight)
+    if (model.inputs[0].weight_percent.value() != weight) {
         return false;
+    }
     ui.handle(Key::enter, model);
     ui.handle(Key::left, model);
     ui.handle(Key::enter, model);
@@ -202,8 +204,9 @@ bool text_matches_pixel_rendering() {
     for (const bool ink : {false, true}) {
         Framebuffer background{};
         background.pixel(10, 8);
-        if (!ink)
+        if (!ink) {
             background.rectangle(1, 1, 126, 62);
+        }
         for (int code = 0; code < 256; ++code) {
             const std::array<char, 2> text{static_cast<char>(code), 'A'};
             for (const auto &position : positions) {
@@ -212,17 +215,22 @@ bool text_matches_pixel_rendering() {
                 actual.text(position[0], position[1], {text.data(), text.size()}, ink);
                 auto x = position[0];
                 for (const char ch : text) {
-                    if (x >= Framebuffer::width)
+                    if (x >= Framebuffer::width) {
                         break;
+                    }
                     const auto rows = coretx::ui::detail::glyph(ch);
-                    for (int row = 0; row < 9; ++row)
-                        for (int column = 0; column < 5; ++column)
-                            if ((rows[static_cast<std::size_t>(row)] & (1U << (4 - column))) != 0)
+                    for (int row = 0; row < 9; ++row) {
+                        for (int column = 0; column < 5; ++column) {
+                            if ((rows[static_cast<std::size_t>(row)] & (1U << (4 - column))) != 0) {
                                 expected.pixel(x + column, position[1] + row, ink);
+                            }
+                        }
+                    }
                     x += 6;
                 }
-                if (actual.bytes() != expected.bytes())
+                if (actual.bytes() != expected.bytes()) {
                     return false;
+                }
             }
         }
     }
@@ -242,17 +250,22 @@ bool compact_text_matches_pixel_rendering() {
                     actual.small_text(x, y, {text.data(), text.size()}, ink);
                     auto column = x;
                     for (const char ch : text) {
-                        if (column >= Framebuffer::width)
+                        if (column >= Framebuffer::width) {
                             break;
+                        }
                         const auto glyph = coretx::ui::detail::micro_glyph(ch);
-                        for (int col = 0; col < 3; ++col)
-                            for (int row = 0; row < 6; ++row)
-                                if ((glyph[static_cast<std::size_t>(col)] & (1U << row)) != 0)
+                        for (int col = 0; col < 3; ++col) {
+                            for (int row = 0; row < 6; ++row) {
+                                if ((glyph[static_cast<std::size_t>(col)] & (1U << row)) != 0) {
                                     expected.pixel(column + col, y + row, ink);
+                                }
+                            }
+                        }
                         column += 4;
                     }
-                    if (actual.bytes() != expected.bytes())
+                    if (actual.bytes() != expected.bytes()) {
                         return false;
+                    }
                 }
             }
         }
@@ -262,24 +275,33 @@ bool compact_text_matches_pixel_rendering() {
 
 bool rectangles_match_pixel_rendering() {
     Framebuffer background{};
-    for (int y = 0; y < Framebuffer::height; ++y)
-        for (int x = 0; x < Framebuffer::width; ++x)
+    for (int y = 0; y < Framebuffer::height; ++y) {
+        for (int x = 0; x < Framebuffer::width; ++x) {
             background.pixel(x, y, ((x + y) % 3) == 0);
-    for (const bool ink : {false, true})
-        for (const int x : {-2, 0, 1, 127, 128})
-            for (const int w : {-1, 0, 1, 2, 128, 130})
-                for (const int y : {-10, -1, 0, 1, 7, 8, 9, 15, 55, 56, 57, 63, 64})
+        }
+    }
+    for (const bool ink : {false, true}) {
+        for (const int x : {-2, 0, 1, 127, 128}) {
+            for (const int w : {-1, 0, 1, 2, 128, 130}) {
+                for (const int y : {-10, -1, 0, 1, 7, 8, 9, 15, 55, 56, 57, 63, 64}) {
                     for (const int h : {-1, 0, 1, 2, 7, 8, 9, 16, 64, 80}) {
                         auto actual = background;
                         auto expected = background;
                         actual.rectangle(x, y, w, h, ink);
-                        for (int row = std::max(y, 0); row < std::min(y + h, 64); ++row)
+                        for (int row = std::max(y, 0); row < std::min(y + h, 64); ++row) {
                             for (int column = std::max(x, 0); column < std::min(x + w, 128);
-                                 ++column)
+                                 ++column) {
                                 expected.pixel(column, row, ink);
-                        if (actual.bytes() != expected.bytes())
+                            }
+                        }
+                        if (actual.bytes() != expected.bytes()) {
                             return false;
+                        }
                     }
+                }
+            }
+        }
+    }
     return true;
 }
 
@@ -307,17 +329,21 @@ bool clipped_frames_match_full_rendering() {
         draw(staged);
         for (std::size_t i = 0; i < staged.bytes().size(); ++i) {
             const auto expected = (i / 128) == page ? full.bytes()[i] : previous.bytes()[i];
-            if (staged.bytes()[i] != expected)
+            if (staged.bytes()[i] != expected) {
                 return false;
+            }
         }
         staged.reset_clip();
     }
-    if (staged.bytes() != full.bytes())
+    if (staged.bytes() != full.bytes()) {
         return false;
+    }
     staged.clear();
-    for (const auto byte : staged.bytes())
-        if (byte != 0)
+    for (const auto byte : staged.bytes()) {
+        if (byte != 0) {
             return false;
+        }
+    }
     return true;
 }
 
@@ -900,8 +926,9 @@ void line_activity_markers() {
         Interface ui{};
         ui.open(page);
         for (const auto selected : {0, 1}) {
-            if (selected == 1)
+            if (selected == 1) {
                 press(ui, model, controls, Key::down);
+            }
             for (const auto position : {coretx::SwitchPosition::up, coretx::SwitchPosition::down}) {
                 controls.switches[0] = position;
                 const auto evaluation = coretx::evaluate(model, controls);
@@ -1227,9 +1254,10 @@ int main() {
     rendering();
     line_activity_markers();
     curves();
-    if constexpr (coretx::firmware::features::tankmix)
+    if constexpr (coretx::firmware::features::tankmix) {
         tank_mixer();
-    else
+    } else {
         tank_module_disabled();
+    }
     return failures == 0 ? 0 : 1;
 }

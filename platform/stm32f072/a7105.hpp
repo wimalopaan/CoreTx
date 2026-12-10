@@ -128,12 +128,14 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
         drive<Io>(Pins.select, true);
         drive<Io>(Pins.antenna_a, true);
         drive<Io>(Pins.antenna_b, false);
-        for (const auto pin : {Pins.select, Pins.antenna_a, Pins.antenna_b})
+        for (const auto pin : {Pins.select, Pins.antenna_a, Pins.antenna_b}) {
             configure<Io>(pin, false);
+        }
         if constexpr ((Spi::alternate(Pins.clock, 0) == Spi::alternate(Pins.input, 1)) &&
                       (Spi::alternate(Pins.clock, 0) == Spi::alternate(Pins.output, 2))) {
-            for (const auto pin : {Pins.clock, Pins.input, Pins.output})
+            for (const auto pin : {Pins.clock, Pins.input, Pins.output}) {
                 configure_alternate<Io>(pin, Spi::alternate(Pins.clock, 0), false);
+            }
         } else {
             configure_alternate<Io>(Pins.clock, Spi::alternate(Pins.clock, 0), false);
             configure_alternate<Io>(Pins.input, Spi::alternate(Pins.input, 1), false);
@@ -158,8 +160,9 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
         transfer_ = Transfer::idle;
     }
     constexpr void service(const TimestampUs now) noexcept {
-        if ((info_.state == A7105State::off) || (info_.state == A7105State::failed))
+        if ((info_.state == A7105State::off) || (info_.state == A7105State::failed)) {
             return;
+        }
         if (info_.state == A7105State::ready) {
             if ((transfer_ != Transfer::idle) && pump(now)) {
                 complete_transfer();
@@ -167,16 +170,19 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
             return;
         }
         if ((operation_ == Operation::power_settle) || (operation_ == Operation::reset_wait)) {
-            if ((now - started_at_) < a7105::settling_time)
+            if ((now - started_at_) < a7105::settling_time) {
                 return;
-            if (operation_ == Operation::power_settle)
+            }
+            if (operation_ == Operation::power_settle) {
                 begin(Operation::reset, a7105::mode, a7105::reset, now);
-            else
+            } else {
                 begin(Operation::gpio1, a7105::gpio1, a7105::gpio1_sdo, now);
+            }
             return;
         }
-        if (!pump(now))
+        if (!pump(now)) {
             return;
+        }
         switch (operation_) {
         case Operation::reset:
             operation_ = Operation::reset_wait;
@@ -258,25 +264,29 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
         std::copy(bytes.begin(), bytes.end(), request_.begin() + 1);
         length_ = static_cast<std::uint8_t>(1 + (read_count != 0 ? read_count : bytes.size()));
         completed_ = false;
-        if (pump(now))
+        if (pump(now)) {
             complete_transfer();
+        }
         return info_.state == A7105State::ready;
     }
     constexpr void front_end(const A7105FrontEnd mode) noexcept {
         if (info_.state == A7105State::ready) {
             drive<Io>(Pins.rx_enable, true);
             drive<Io>(Pins.tx_enable, true);
-        } else
+        } else {
             internal_front_end_off<Io, Pins>();
+        }
         info_.front_end = A7105FrontEnd::off;
         if ((info_.state != A7105State::ready) && (mode != A7105FrontEnd::off)) {
             fail(A7105Error::sequence);
             return;
         }
-        if (mode == A7105FrontEnd::receive)
+        if (mode == A7105FrontEnd::receive) {
             drive<Io>(Pins.rx_enable, false);
-        if (mode == A7105FrontEnd::transmit)
+        }
+        if (mode == A7105FrontEnd::transmit) {
             drive<Io>(Pins.tx_enable, false);
+        }
         info_.front_end = mode;
     }
 
@@ -301,8 +311,9 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
 
     constexpr void complete_transfer() noexcept {
         completed_ = true;
-        if ((request_[0] == (a7105::read | a7105::mode)) && (length_ == 2))
+        if ((request_[0] == (a7105::read | a7105::mode)) && (length_ == 2)) {
             info_.mode = received_;
+        }
     }
     constexpr void begin(const Operation operation, const std::uint8_t command,
                          const std::uint8_t value, const TimestampUs now) noexcept {
@@ -322,11 +333,13 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
             const auto previous = transfer_;
             const auto position = position_;
             const auto written = written_;
-            if (transfer(now))
+            if (transfer(now)) {
                 return true;
+            }
             if ((info_.state == A7105State::failed) ||
-                ((previous == transfer_) && (position == position_) && (written == written_)))
+                ((previous == transfer_) && (position == position_) && (written == written_))) {
                 break;
+            }
         }
         return false;
     }
@@ -341,11 +354,13 @@ template <typename Io, A7105Pins Pins> class A7105StateMachine {
             if ((position_ != written_) && ((flags & SPI_SR_RXNE) != 0)) {
                 received_ = Io::read8(Spi::dr);
                 started_at_ = now;
-                if (position_ != 0)
+                if (position_ != 0) {
                     incoming_[position_ - 1] = received_;
+                }
                 ++position_;
-                if (position_ == length_)
+                if (position_ == length_) {
                     transfer_ = Transfer::finish;
+                }
                 return false;
             }
             // Bound outstanding bytes by RX capacity, including the byte in the shifter.

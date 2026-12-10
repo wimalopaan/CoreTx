@@ -40,10 +40,11 @@ class PowerButton {
             }
             break;
         case State::release:
-            if (pressed)
+            if (pressed) {
                 state_ = State::boot;
-            else if ((now - since_) >= 30'000_us)
+            } else if ((now - since_) >= 30'000_us) {
                 state_ = State::ready;
+            }
             break;
         case State::ready:
             if (pressed) {
@@ -52,9 +53,9 @@ class PowerButton {
             }
             break;
         case State::held:
-            if (!pressed)
+            if (!pressed) {
                 state_ = State::ready;
-            else if ((now - since_) >= hold_duration) {
+            } else if ((now - since_) >= hold_duration) {
                 state_ = State::requested;
                 since_ = now;
                 tones_ = 0;
@@ -77,8 +78,9 @@ class PowerButton {
     // Returns each farewell tone once when it is due.
     [[nodiscard]] constexpr Tone next_tone(const TimestampUs now) noexcept {
         if (!requested() || (tones_ >= farewell.size()) ||
-            (elapsed(now) < DurationUs{tones_ * tone_step.count()}))
+            (elapsed(now) < DurationUs{tones_ * tone_step.count()})) {
             return {};
+        }
         return {farewell[tones_++], DurationUs{100'000}};
     }
     // Shutdown animation: a full-screen block collapses to a centre line, then to a dot.
@@ -90,8 +92,9 @@ class PowerButton {
         if (t < vertical) {
             height = std::max(2, static_cast<int>(64U - (62U * t) / vertical));
             width = 128;
-        } else if (t < (vertical + horizontal))
+        } else if (t < (vertical + horizontal)) {
             width = std::max(2, static_cast<int>(128U - (126U * (t - vertical)) / horizontal));
+        }
         display.rectangle((128 - width) / 2, (64 - height) / 2, width, height);
     }
 
@@ -118,8 +121,9 @@ template <typename Io, typename Assignment = Hardware>
 
 template <typename Io, typename Assignment = Hardware>
 constexpr void set_power_leds(const bool on) noexcept {
-    for (const auto pin : Assignment::power_leds)
+    for (const auto pin : Assignment::power_leds) {
         drive<Io>(pin, on);
+    }
 }
 
 template <typename Io, typename Assignment = Hardware>
@@ -128,8 +132,9 @@ constexpr void initialize_power_leds() noexcept {
               Io::read(stm32f072::Rcc::ahbenr) | gpio_clocks(Assignment::power_leds));
     (void)Io::read(stm32f072::Rcc::ahbenr);
     set_power_leds<Io, Assignment>(true);
-    for (const auto pin : Assignment::power_leds)
+    for (const auto pin : Assignment::power_leds) {
         configure<Io>(pin, false);
+    }
 }
 
 template <typename Io, typename Assignment = Hardware> constexpr void release_power() noexcept {

@@ -18,8 +18,9 @@ using Watchdog = Board::Watchdog;
     Watchdog::record_failure(0x80);
     Board::power_off();
     asm volatile("cpsid i");
-    for (;;)
+    for (;;) {
         asm volatile("wfi");
+    }
 }
 
 constexpr const char *key_name(const fw::Key key) noexcept {
@@ -57,15 +58,17 @@ struct Registers {
 
     // Re-read periodically: the controller may answer zeros until its firmware has booted.
     void service(const coretx::TimestampUs now) noexcept {
-        if ((reads != 0) && ((now - read_at).count() < 1'000'000U))
+        if ((reads != 0) && ((now - read_at).count() < 1'000'000U)) {
             return;
+        }
         read_at = now;
         ++reads;
         valid = false;
         for (std::size_t i = 0; i < values.size(); ++i) {
             const auto value = Touch::read_register(register_indices[i]);
-            if (!value)
+            if (!value) {
                 return;
+            }
             values[i] = *value;
         }
         valid = true;
@@ -86,8 +89,9 @@ struct Stroke {
 
     void observe(const coretx::TimestampUs now, const fw::i6s::TouchSample &sample,
                  const std::uint8_t gesture_byte) noexcept {
-        if (gesture_byte != 0)
+        if (gesture_byte != 0) {
             gesture = gesture_byte;
+        }
         if (sample.contacts != 0) {
             if (!active) {
                 *this = {};
@@ -96,16 +100,18 @@ struct Stroke {
                 start_x = sample.x;
                 start_y = sample.y;
                 gesture = gesture_byte;
-            } else
+            } else {
                 max_gap_ms = std::max(max_gap_ms, (now - last).count() / 1000U);
+            }
             last = now;
             ++reports;
             travel(sample);
             duration_ms = (now - first).count() / 1000U;
             return;
         }
-        if (!active)
+        if (!active) {
             return;
+        }
         active = false;
         release_ms = (now - last).count() / 1000U;
         lift = sample.synthetic        ? Lift::inferred
@@ -155,16 +161,18 @@ void render(const coretx::TimestampUs now, const fw::Key key, const std::uint32_
         framebuffer.unsigned_number(75, 16, Touch::sample().raw_x);
         framebuffer.unsigned_number(127, 16, Touch::sample().raw_y);
     }
-    for (std::size_t i = 0; i < Touch::packet().size(); ++i)
+    for (std::size_t i = 0; i < Touch::packet().size(); ++i) {
         hex_byte(static_cast<int>(i) * 12, 24, Touch::packet()[i]);
+    }
     framebuffer.unsigned_number(127, 24, static_cast<std::uint32_t>(Touch::packet_bytes()));
     for (std::size_t i = 0; i < register_labels.size(); ++i) {
         const int x = static_cast<int>(i % 4) * 32, y = 32 + static_cast<int>(i / 4) * 8;
         framebuffer.text(x, y, register_labels[i]);
-        if (registers.valid)
+        if (registers.valid) {
             hex_byte(x + 10, y, registers.values[i]);
-        else
+        } else {
             framebuffer.text(x + 10, y, "--");
+        }
     }
     framebuffer.text(0, 48, "N");
     framebuffer.unsigned_number(23, 48, stroke.reports);
@@ -192,8 +200,9 @@ extern "C" [[noreturn]] int main() noexcept {
     const auto boot_ready = Board::bootloader_startup();
     if ((Watchdog::initialize() != fw::WatchdogError::none) || !boot_ready ||
         (Board::initialize() != fw::stm32f072::HardwareError::none) ||
-        (Display::initialize() != fw::LcdError::none))
+        (Display::initialize() != fw::LcdError::none)) {
         halt();
+    }
     Touch::initialize();
     fw::i6s::TouchNavigation navigation{};
     fw::i6s::PowerButton power{};
@@ -206,18 +215,22 @@ extern "C" [[noreturn]] int main() noexcept {
     auto drawn_at = Board::now_us();
     render(drawn_at, last_key, actions, registers, stroke);
     Display::begin_frame();
-    if (Watchdog::start_runtime(Board::now_us()) != fw::WatchdogError::none)
+    if (Watchdog::start_runtime(Board::now_us()) != fw::WatchdogError::none) {
         halt();
+    }
     for (;;) {
-        if (power.update(Board::now_us(), Board::power_button_pressed()))
+        if (power.update(Board::now_us(), Board::power_button_pressed())) {
             Board::release_power();
+        }
         if (power.requested()) {
-            if (Watchdog::service(Board::now_us()) != fw::WatchdogError::none)
+            if (Watchdog::service(Board::now_us()) != fw::WatchdogError::none) {
                 halt();
+            }
             continue;
         }
-        if (!Board::stack_intact() || (Display::service() != fw::LcdError::none))
+        if (!Board::stack_intact() || (Display::service() != fw::LcdError::none)) {
             halt();
+        }
         const auto now = Board::now_us();
         const auto event = Touch::service(now);
         display_ready = display_ready || !Display::busy();
@@ -227,12 +240,14 @@ extern "C" [[noreturn]] int main() noexcept {
                                  ? &Touch::sample()
                                  : nullptr;
         ready = healthy;
-        if (event == fw::i6s::TouchEvent::sample)
+        if (event == fw::i6s::TouchEvent::sample) {
             stroke.observe(now, Touch::sample(), Touch::packet()[1]);
-        if (!healthy)
+        }
+        if (!healthy) {
             registers.valid = false;
-        else if (!stroke.active)
+        } else if (!stroke.active) {
             registers.service(now);
+        }
         const auto key = navigation.service(now, sample, healthy);
         if (key != fw::Key::none) {
             last_key = key;
@@ -243,8 +258,9 @@ extern "C" [[noreturn]] int main() noexcept {
             Display::begin_frame();
             drawn_at = now;
         }
-        if (Watchdog::service(Board::now_us()) != fw::WatchdogError::none)
+        if (Watchdog::service(Board::now_us()) != fw::WatchdogError::none) {
             halt();
+        }
         Watchdog::mark(0);
     }
 }

@@ -57,15 +57,17 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
                                        ? &Touch::sample()
                                        : nullptr;
         if constexpr (features::i6s_touch_trace) {
-            if (ready && state_.ready)
+            if (ready && state_.ready) {
                 trace_.loop_gap = std::max(trace_.loop_gap, (now - trace_.loop_at).count());
+            }
             trace_.loop_at = now;
             if (event == i6s::TouchEvent::sample) {
                 i6s::TouchSample report{};
                 if (i6s::decode_touch(Touch::packet(), report) &&
                     (report.contacts == Touch::sample().contacts)) {
-                    if (trace_.contact && (report.contacts != 0))
+                    if (trace_.contact && (report.contacts != 0)) {
                         trace_.gap = std::max(trace_.gap, (now - trace_.packet).count());
+                    }
                     trace_.packet = now;
                     trace_.contact = report.contacts != 0;
                 }
@@ -99,18 +101,21 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
     }
     [[nodiscard]] constexpr bool ok_held() const noexcept { return false; }
     [[nodiscard]] constexpr std::optional<std::size_t> held_switch() const noexcept {
-        if constexpr (features::multiswitch)
+        if constexpr (features::multiswitch) {
             return state_.multiswitch_active ? state_.multiswitch.held() : std::nullopt;
+        }
         return std::nullopt;
     }
     [[nodiscard]] constexpr std::optional<std::size_t> pressed_switch() const noexcept {
-        if constexpr (features::multiswitch)
+        if constexpr (features::multiswitch) {
             return state_.multiswitch_active ? state_.multiswitch.pressed() : std::nullopt;
+        }
         return std::nullopt;
     }
     [[nodiscard]] constexpr std::optional<std::size_t> tapped_switch() const noexcept {
-        if constexpr (features::multiswitch)
+        if constexpr (features::multiswitch) {
             return state_.multiswitch_active ? state_.multiswitch.tapped() : std::nullopt;
+        }
         return std::nullopt;
     }
     [[nodiscard]] constexpr const char *message() const noexcept {
@@ -149,8 +154,9 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
         display.text(104, 56, "M");
         display.unsigned_number(127, 56, menu);
         display.compact(false);
-        if (Memory::error() == I2cError::none)
+        if (Memory::error() == I2cError::none) {
             return;
+        }
         const auto storage = Memory::trace();
         display.rectangle(0, 48, 128, 16, false);
         display.compact();

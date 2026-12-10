@@ -31,37 +31,45 @@ template <typename Memory, typename Probe> struct StorageSet {
     constexpr void service_inputs(const TimestampUs now, Diagnostics &diagnostics) noexcept {
         Probe::service(now);
         const bool model_memory = models.owns_memory();
-        if (!model_memory && !input.owns_memory())
+        if (!model_memory && !input.owns_memory()) {
             calibration.service(now, Probe::result(), diagnostics);
-        if (!calibration.busy() && !model_memory)
+        }
+        if (!calibration.busy() && !model_memory) {
             input.service(now, Probe::result());
+        }
     }
     constexpr void service_models(const TimestampUs now, const Model &active,
                                   const RadioSettings &settings) noexcept {
-        if (!calibration.busy() && !input.owns_memory())
+        if (!calibration.busy() && !input.owns_memory()) {
             models.service(now, Probe::result(), active, settings);
+        }
     }
 
     [[nodiscard]] constexpr bool shutdown_ready() const noexcept {
         return !calibration.busy() && !input.busy() && !Memory::busy() && !models.busy();
     }
     [[nodiscard]] constexpr const char *shutdown_error() const noexcept {
-        if (Memory::error() != I2cError::none)
+        if (Memory::error() != I2cError::none) {
             return error_message(Memory::error());
+        }
         if ((Probe::state() == StorageProbeState::not_found) ||
-            (Probe::state() == StorageProbeState::failed))
+            (Probe::state() == StorageProbeState::failed)) {
             return coretx::ui::tr::models_unique_eeprom;
+        }
         const auto failed = [](const SettingsStatus status) constexpr {
             return (status == SettingsStatus::missing) || (status == SettingsStatus::multiple) ||
                    (status == SettingsStatus::io_error) || (status == SettingsStatus::invalid) ||
                    (status == SettingsStatus::version) || (status == SettingsStatus::verify);
         };
-        if (failed(calibration.status()))
+        if (failed(calibration.status())) {
             return coretx::ui::tr::power_off_error;
-        if (failed(input.status()))
+        }
+        if (failed(input.status())) {
             return input.message();
-        if (models.loaded() && !models.editable())
+        }
+        if (models.loaded() && !models.editable()) {
             return models.message() ? models.message() : coretx::ui::tr::power_off_error;
+        }
         return nullptr;
     }
 

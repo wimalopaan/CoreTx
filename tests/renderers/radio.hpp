@@ -55,8 +55,9 @@ constexpr void render_receiver(const afhds2a::RxId receiver, coretx::ui::Framebu
     display.text(0, y, "RX ID");
     constexpr std::string_view hex = "0123456789ABCDEF";
     std::array<char, 8> id{};
-    for (std::size_t i = 0; i < id.size(); ++i)
+    for (std::size_t i = 0; i < id.size(); ++i) {
         id[i] = hex[(receiver.value >> ((id.size() - i - 1) * 4)) & 15U];
+    }
     display.text(79, y, {id.data(), id.size()});
 }
 constexpr void render_radio(const RadioInfo &info, coretx::ui::Framebuffer &display,
@@ -72,8 +73,9 @@ constexpr void render_radio(const RadioInfo &info, coretx::ui::Framebuffer &disp
                                                         : tr::radio_off);
     display.text(0, 30, storage_message(info.storage));
     render_receiver(info.receiver, display, 40);
-    if (info.message)
+    if (info.message) {
         display.small_text(0, 52, info.message);
+    }
     display.small_text(0, 58, tr::radio_change);
 }
 constexpr void render_afhds2a(const RadioInfo &info, coretx::ui::Framebuffer &display,

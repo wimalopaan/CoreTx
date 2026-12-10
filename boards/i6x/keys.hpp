@@ -17,10 +17,12 @@ template <typename Io, typename Assignment = Hardware> class KeysState {
     inline static constexpr std::uint16_t navigation_mask = 0xF00U;
     static_assert(
         [] {
-            for (std::size_t i = 0; i < Assignment::key_columns.size(); ++i)
+            for (std::size_t i = 0; i < Assignment::key_columns.size(); ++i) {
                 if ((Assignment::key_columns[i].port != first_column.port) ||
-                    (Assignment::key_columns[i].index != (first_column.index + i)))
+                    (Assignment::key_columns[i].index != (first_column.index + i))) {
                     return false;
+                }
+            }
             return Assignment::key_columns.size() == 3;
         }(),
         "Key columns must be three consecutive pins on one port");
@@ -68,14 +70,17 @@ template <typename Io, typename Assignment = Hardware> class KeysState {
         }
         bool ghosted{};
         const auto matrix = static_cast<unsigned>(pending_);
-        for (unsigned a = 0; a < Assignment::key_columns.size(); ++a)
-            for (unsigned b = a + 1; b < Assignment::key_columns.size(); ++b)
+        for (unsigned a = 0; a < Assignment::key_columns.size(); ++a) {
+            for (unsigned b = a + 1; b < Assignment::key_columns.size(); ++b) {
                 ghosted = ghosted ||
                           (std::popcount(((matrix >> (a * 4)) & (matrix >> (b * 4))) & 0xFU) >= 2);
+            }
+        }
         const auto navigation = static_cast<std::uint16_t>(pending_ & navigation_mask);
         const bool ambiguous = ghosted || (std::popcount(navigation) > 1);
-        if (ambiguous)
+        if (ambiguous) {
             suppress_release_ = true;
+        }
         const auto sample = ghosted ? std::uint16_t{} : pending_;
         pending_ = 0;
         if (sample != candidate_) {
@@ -85,8 +90,9 @@ template <typename Io, typename Assignment = Hardware> class KeysState {
         if ((now - changed_) < 20'000_us) {
             return Key::none;
         }
-        if (!ambiguous && (sample == 0) && (held_ == 0))
+        if (!ambiguous && (sample == 0) && (held_ == 0)) {
             suppress_release_ = false;
+        }
         const auto previous = static_cast<std::uint16_t>(held_ & navigation_mask);
         const auto current =
             ambiguous ? std::uint16_t{} : static_cast<std::uint16_t>(sample & navigation_mask);
@@ -110,13 +116,16 @@ template <typename Io, typename Assignment = Hardware> class KeysState {
         held_ = static_cast<std::uint16_t>((sample & trim_mask) | current);
         pressed_at_ = repeated_at_ = now;
         long_sent_ = false;
-        if ((current == 0) && !ambiguous)
+        if ((current == 0) && !ambiguous) {
             suppress_release_ = false;
+        }
         if ((current == 0) && short_press) {
-            if (released == (1U << 10))
+            if (released == (1U << 10)) {
                 return Key::ok;
-            if (released == (1U << 11))
+            }
+            if (released == (1U << 11)) {
                 return Key::cancel;
+            }
         }
         switch (pressed) {
         case std::uint16_t{1} << 8:

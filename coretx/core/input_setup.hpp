@@ -56,8 +56,9 @@ struct InputSetup {
         return values;
     }();
     constexpr explicit InputSetup(const bool sb_three_position = false) noexcept {
-        if (sb_three_position)
+        if (sb_three_position) {
             modes[1] = InputMode::three_position;
+        }
     }
     [[nodiscard]] constexpr DigitalInputMode digital_mode(const std::size_t index) const noexcept {
         return static_cast<DigitalInputMode>((digital_modes >> (2U * index)) & 3U);
@@ -82,23 +83,27 @@ struct InputSetup {
 [[nodiscard]] constexpr bool valid_input_setup(const InputSetup &setup) noexcept {
     if ((setup.hardware_revision >= unchecked_hardware_revision) ||
         (setup.bluetooth_baud >= bluetooth_baudrates.size()) ||
-        (setup.bluetooth_virtual >= (1U << virtual_analog_count)))
+        (setup.bluetooth_virtual >= (1U << virtual_analog_count))) {
         return false;
-    if ((setup.digital_modes >> (2U * digital_input_count)) != 0)
+    }
+    if ((setup.digital_modes >> (2U * digital_input_count)) != 0) {
         return false;
+    }
     for (std::size_t i = 0; i < digital_input_count; ++i) {
         const auto mode = setup.digital_mode(i);
         if ((mode > DigitalInputMode::three_position) ||
             ((mode == DigitalInputMode::three_position) &&
-             (((i != 0) && (i != 2)) || (setup.digital_mode(i + 1) != DigitalInputMode::off))))
+             (((i != 0) && (i != 2)) || (setup.digital_mode(i + 1) != DigitalInputMode::off)))) {
             return false;
+        }
     }
     for (std::size_t i = 0; i < auxiliary_count; ++i) {
         const auto &axis = setup.calibration[i];
         if ((setup.modes[i] > InputMode::bluetooth) ||
             ((setup.modes[i] == InputMode::bluetooth) && (i < 6)) ||
-            (axis.minimum >= axis.center) || (axis.center >= axis.maximum) || (axis.maximum > 4095))
+            (axis.minimum >= axis.center) || (axis.center >= axis.maximum) || (axis.maximum > 4095)) {
             return false;
+        }
     }
     return true;
 }
@@ -117,26 +122,32 @@ decode_pot(const std::uint16_t raw, const AnalogCalibration axis, const bool det
                                                            const SwitchPosition previous) noexcept {
     constexpr int enter = (33 * resolution + 50) / 100;
     constexpr int release = (28 * resolution + 50) / 100;
-    if (value < -enter)
+    if (value < -enter) {
         return SwitchPosition::up;
-    if (value > enter)
+    }
+    if (value > enter) {
         return SwitchPosition::down;
-    if (previous == SwitchPosition::up && value < -release)
+    }
+    if (previous == SwitchPosition::up && value < -release) {
         return previous;
-    if (previous == SwitchPosition::down && value > release)
+    }
+    if (previous == SwitchPosition::down && value > release) {
         return previous;
+    }
     return SwitchPosition::middle;
 }
 
 [[nodiscard]] constexpr SwitchPosition decode_input_switch(const std::uint16_t raw,
                                                            const InputMode mode,
                                                            const AnalogCalibration axis) noexcept {
-    if (mode == InputMode::two_position)
+    if (mode == InputMode::two_position) {
         return raw < axis.center ? SwitchPosition::up : SwitchPosition::down;
+    }
     const auto sample = std::clamp<std::int32_t>(raw, axis.minimum, axis.maximum) - axis.minimum;
     const auto span = static_cast<std::int32_t>(axis.maximum) - axis.minimum + 1;
-    if (mode == InputMode::six_position)
+    if (mode == InputMode::six_position) {
         return static_cast<SwitchPosition>(2 + std::min<std::int32_t>(5, sample * 6 / span));
+    }
     return (sample * 3) < span         ? SwitchPosition::up
            : (sample * 3) < (span * 2) ? SwitchPosition::middle
                                        : SwitchPosition::down;

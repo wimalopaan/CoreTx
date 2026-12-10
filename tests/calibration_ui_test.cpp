@@ -247,17 +247,20 @@ constexpr bool reopen_resets_calibration() {
     Interface ui{};
     press(ui, model, raw, setup, Key::menu);
     press(ui, model, raw, setup, Key::enter);
-    if (!ui.calibrating() || !ui.editing())
+    if (!ui.calibrating() || !ui.editing()) {
         return false;
+    }
     ui.open(coretx::ui::Page::inputs);
     if (ui.calibrating() || ui.editing() || (ui.page() != coretx::ui::Page::inputs) ||
-        !same_setup(setup, original))
+        !same_setup(setup, original)) {
         return false;
+    }
     ui.open(coretx::ui::Page::controls);
     press(ui, model, raw, setup, Key::menu);
     press(ui, model, raw, setup, Key::enter);
-    if (!ui.calibrating() || !ui.editing())
+    if (!ui.calibrating() || !ui.editing()) {
         return false;
+    }
     ui.open_curve(1);
     return !ui.calibrating() && !ui.editing() && (ui.page() == coretx::ui::Page::curves) &&
            (ui.selected_curve() == 1) && same_setup(setup, original);

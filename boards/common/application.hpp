@@ -83,15 +83,17 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     [[nodiscard]] constexpr ApplicationState initialize() noexcept {
         state_ = ApplicationState::fatal;
         failure_ = ApplicationFailure::none;
-        if constexpr (has_power)
+        if constexpr (has_power) {
             power_ = {};
+        }
         sampled_at_ = {};
         diagnostics_.invalidate();
         telemetry_ = {};
         overview_phase_ = 0;
         Board::power_off();
-        if constexpr (has_bluetooth)
+        if constexpr (has_bluetooth) {
             bluetooth_.stop();
+        }
         if (Board::initialize() != stm32f072::HardwareError::none) {
             return fail(ApplicationFailure::hardware);
         }
@@ -101,20 +103,23 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         state_ = Adc::initialize() == AdcError::none ? ApplicationState::starting
                                                      : ApplicationState::input_error;
         input_.initialize();
-        if constexpr (!Input::touch)
+        if constexpr (!Input::touch) {
             trim_keys_.reset();
+        }
         Inputs::initialize();
         storage_.initialize(Board::transmitter_id());
         model_applied_ = false;
         startup_calibration_checked_ = false;
         recovery_ = Recovery::none;
-        if constexpr (features::model_transfer)
+        if constexpr (features::model_transfer) {
             transfer_ = {};
+        }
         recovery_selected_ = 0;
         recovery_drawn_ = false;
         menu_ = {};
-        if constexpr (has_external_rf)
+        if constexpr (has_external_rf) {
             crsf_.reset();
+        }
         framebuffer_.reset_clip();
         framebuffer_.compact(false);
         framebuffer_.clear();
@@ -130,8 +135,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if (!Board::stack_intact()) {
             return fail(ApplicationFailure::stack);
         }
-        if constexpr (has_power)
+        if constexpr (has_power) {
             service_power_button(now);
+        }
         if (Display::service() != LcdError::none) {
             return fail(ApplicationFailure::lcd);
         }
@@ -148,8 +154,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             recovery_selected_ = false;
             drawn_at_ = now - redraw_interval;
         } else if (((recovery_ == Recovery::resetting) || (recovery_ == Recovery::converting)) &&
-                   storage_.models.editable())
+                   storage_.models.editable()) {
             recovery_ = Recovery::none;
+        }
         diagnostics_.allow_logical_commit(!menu_.pending_model_edit());
 
         // Loading input settings can restart the ADC with a newer initialization timestamp.
@@ -158,20 +165,23 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         service_keys(now);
         if constexpr (has_external_rf) {
             sync_crsf_dashboard(now);
-            if constexpr (has_multiswitch)
+            if constexpr (has_multiswitch) {
                 service_multiswitch(now);
+            }
         }
         service_rf();
         telemetry_.service(Board::now_us());
         service_display(now);
         if ((recovery_ == Recovery::power_off) && recovery_drawn_ && !Display::busy()) {
             Inputs::stop();
-            if constexpr (has_power)
+            if constexpr (has_power) {
                 Board::release_power();
+            }
             state_ = ApplicationState::powered_off;
         }
-        if constexpr (has_power)
+        if constexpr (has_power) {
             finish_shutdown(now);
+        }
         return state_;
     }
 
@@ -191,11 +201,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                (diagnostics_.phase() == CalibrationPhase::idle) && !model_transfer_active();
     }
     constexpr const char *confirm_model_review() noexcept {
-        if (!model_review_ready())
+        if (!model_review_ready()) {
             return coretx::ui::tr::bad_request;
-        if (!storage_.models.confirm_review(storage_.input.setup().hardware_revision))
+        }
+        if (!storage_.models.confirm_review(storage_.input.setup().hardware_revision)) {
             return storage_.models.message() ? storage_.models.message()
                                              : coretx::ui::tr::bad_request;
+        }
         drawn_at_ = Board::now_us() - redraw_interval;
         return nullptr;
     }
@@ -254,8 +266,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     constexpr bool usb_begin(const std::size_t slot) noexcept
         requires(features::model_transfer)
     {
-        if ((transfer_.state != UsbTransferState::idle) || !transfer_ready(slot))
+        if ((transfer_.state != UsbTransferState::idle) || !transfer_ready(slot)) {
             return false;
+        }
         transfer_.state = UsbTransferState::receiving;
         overview_phase_ = 0;
         drawn_at_ = Board::now_us() - redraw_interval;
@@ -264,8 +277,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     constexpr bool usb_confirm() noexcept
         requires(features::model_transfer)
     {
-        if (transfer_.state != UsbTransferState::receiving)
+        if (transfer_.state != UsbTransferState::receiving) {
             return false;
+        }
         transfer_.state = UsbTransferState::confirm;
         transfer_.confirm_drawn = false;
         overview_phase_ = 0;
@@ -282,8 +296,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         requires(features::model_transfer)
     {
         if ((transfer_.state != UsbTransferState::approved) ||
-            !transfer_ready(storage_.models.active()) || !storage_.models.import_active(record))
+            !transfer_ready(storage_.models.active()) || !storage_.models.import_active(record)) {
             return false;
+        }
         transfer_.state = UsbTransferState::saving;
         drawn_at_ = Board::now_us() - redraw_interval;
         return true;
@@ -303,13 +318,15 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     [[no_unique_address]]
     std::conditional_t<features::web_input_help, WebInputState, DisabledFeature> web_input_{};
     [[nodiscard]] constexpr bool crsf_menu_visible() const noexcept {
-        if constexpr (has_crsf_ui)
+        if constexpr (has_crsf_ui) {
             return crsf_.menu.visible();
+        }
         return false;
     }
     [[nodiscard]] constexpr bool model_transfer_active() const noexcept {
-        if constexpr (features::model_transfer)
+        if constexpr (features::model_transfer) {
             return transfer_.state != UsbTransferState::idle;
+        }
         return false;
     }
     // A held power button closes all menus, switches RF off and starts the shutdown screen.
@@ -318,8 +335,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             if constexpr (features::model_transfer) {
                 if ((transfer_.state == UsbTransferState::receiving) ||
                     (transfer_.state == UsbTransferState::confirm) ||
-                    (transfer_.state == UsbTransferState::approved))
+                    (transfer_.state == UsbTransferState::approved)) {
                     transfer_.state = UsbTransferState::cancelled;
+                }
             }
             if (storage_.models.recovery_required()) {
                 recovery_ = Recovery::power_off;
@@ -348,8 +366,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     (storage_.input.status() == SettingsStatus::ready) ||
                         (storage_.input.status() == SettingsStatus::saved))) {
                 radio_message_ = coretx::ui::tr::inputs_invalid;
-            } else
+            } else {
                 apply_inputs();
+            }
             input_applied_ = true;
         }
         if (!settings_applied_ && input_applied_) {
@@ -362,18 +381,22 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             select_output(RadioOutput::off, now);
         }
         // Live field previews must not be journaled by an asynchronous receiver update.
-        if (settings_applied_ && !menu_.pending_model_edit())
+        if (settings_applied_ && !menu_.pending_model_edit()) {
             storage_.service_models(now, storage_.models.data().model, settings_);
+        }
         if (storage_.models.take_changed()) {
-            if constexpr (has_bluetooth)
+            if constexpr (has_bluetooth) {
                 bluetooth_.model_changed(now);
-            if constexpr (!Input::touch)
+            }
+            if constexpr (!Input::touch) {
                 trim_keys_.reset();
+            }
             overview_phase_ = 0;
             menu_.model_changed(storage_.models.active());
             diagnostics_.use_model(storage_.models.data().model);
-            if constexpr (has_external_rf)
+            if constexpr (has_external_rf) {
                 crsf_.reset_multiswitch();
+            }
             settings_ = storage_.models.data().radio;
             if constexpr (has_internal_rf) {
                 internal_.deactivate();
@@ -422,8 +445,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         display_ready_ = display_ready_ || !Display::busy();
         if constexpr (has_external_rf) {
             if constexpr (has_multiswitch) {
-                if (!multiswitch_slot())
+                if (!multiswitch_slot()) {
                     crsf_.multiswitch.select = false;
+                }
             }
             diagnostics_.constrain_page();
             sync_crsf_dashboard(now);
@@ -432,12 +456,14 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             input_.service(now, !Input::needs_display || display_ready_, input_context());
         if constexpr (Input::touch) {
             // Audible confirmation that a touch stroke was recognized.
-            if ((key != Key::none) && diagnostics_.input_setup().trim_beep && !shutting_down())
+            if ((key != Key::none) && diagnostics_.input_setup().trim_beep && !shutting_down()) {
                 Inputs::service(now, true);
+            }
         }
         if constexpr (has_touch_trace) {
-            if (key != Key::none)
+            if (key != Key::none) {
                 trace_key_ = key;
+            }
         }
         // Keep RC evaluation out of nested UI handlers on the 2 KiB stack.
         diagnostics_.defer_refresh();
@@ -445,20 +471,24 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             const bool transfer_active = model_transfer_active();
             if constexpr (features::model_transfer) {
                 if (transfer_active) {
-                    if ((key == Key::cancel) || (key == Key::cancel_long))
+                    if ((key == Key::cancel) || (key == Key::cancel_long)) {
                         if ((transfer_.state == UsbTransferState::receiving) ||
-                            (transfer_.state == UsbTransferState::confirm))
+                            (transfer_.state == UsbTransferState::confirm)) {
                             transfer_.state = UsbTransferState::cancelled;
+                        }
+                    }
                     if ((key == Key::ok) && (transfer_.state == UsbTransferState::confirm) &&
-                        transfer_.confirm_drawn && !Display::busy())
+                        transfer_.confirm_drawn && !Display::busy()) {
                         transfer_.state = UsbTransferState::approved;
+                    }
                 }
             }
             if (!transfer_active) {
-                if (recovery_ != Recovery::none)
+                if (recovery_ != Recovery::none) {
                     handle_recovery(key, now);
-                else if (storage_.models.loaded())
+                } else if (storage_.models.loaded()) {
                     handle(key, now);
+                }
             }
         }
         if constexpr (requires { input_.rear_buttons(); }) {
@@ -471,15 +501,16 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if constexpr (!Input::touch) {
             const auto buttons = input_.trim_buttons();
             if (shutting_down() || (diagnostics_.phase() != CalibrationPhase::idle) ||
-                model_transfer_active())
+                model_transfer_active()) {
                 trim_keys_.reset();
-            else if (storage_.models.editable() &&
+            } else if (storage_.models.editable() &&
                      trim_keys_.update(storage_.models.data().model, diagnostics_.setup(), buttons,
                                        now)) {
                 diagnostics_.refresh_model();
                 Inputs::service(now, diagnostics_.input_setup().trim_beep);
-                if (!storage_.models.save_trims(now))
+                if (!storage_.models.save_trims(now)) {
                     radio_message_ = storage_.models.message();
+                }
             }
             diagnostics_.observe_trims(buttons);
         }
@@ -487,8 +518,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     // Publishes the multiswitch pages through the CRSF module and plays the toggle click.
     constexpr void service_multiswitch(const TimestampUs now) noexcept {
         const auto invalidated = crsf_.multiswitch.pages.configure(diagnostics_.model());
-        if constexpr (has_bluetooth)
+        if constexpr (has_bluetooth) {
             bluetooth_.release(invalidated);
+        }
         auto &pages = crsf_.multiswitch.pages;
         std::uint32_t remote_held{};
         if constexpr (has_bluetooth) {
@@ -497,8 +529,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 bluetooth_.service(now, pages, multiswitch_operable(),
                                    diagnostics_.bluetooth_analog_mask());
                 remote_held = bluetooth_.held();
-            } else
+            } else {
                 bluetooth_.stop();
+            }
             diagnostics_.observe_bluetooth(bluetooth_.analogs());
         }
         const auto slot = multiswitch_operable() ? multiswitch_slot() : std::nullopt;
@@ -510,16 +543,19 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             multiswitch_signal_operable() ? &diagnostics_.prepared().controls : nullptr;
         if (pages.update(slot, held, tapped, controls, diagnostics_.evaluation().frame.logical,
                          remote_held) &&
-            diagnostics_.model().multiswitch_beep && !shutting_down())
+            diagnostics_.model().multiswitch_beep && !shutting_down()) {
             Inputs::service(now, true, ClickTone::multiswitch);
+        }
         crsf_.multiswitch.tapped.reset();
         diagnostics_.observe_multiswitch(pages.states(), pages.available());
-        if constexpr (has_bluetooth)
+        if constexpr (has_bluetooth) {
             bluetooth_.publish(now, pages, diagnostics_.bluetooth_analog_mask());
+        }
     }
     constexpr void service_rf() noexcept {
-        if (model_review_required() && output_ != RadioOutput::off)
+        if (model_review_required() && output_ != RadioOutput::off) {
             select_output(RadioOutput::off, Board::now_us());
+        }
         if constexpr (has_internal_rf) {
             if (settings_applied_ && !shutting_down()) {
                 internal_.service(Board::now_us(), diagnostics_.evaluation().frame.channels,
@@ -531,8 +567,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     settings_.receiver = internal_.session().receiver();
                     save_radio();
                 }
-                if (output_ == RadioOutput::internal)
+                if (output_ == RadioOutput::internal) {
                     publish_telemetry(internal_.telemetry(), telemetry_);
+                }
             }
         }
         if constexpr (has_external_rf) {
@@ -541,10 +578,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     Board::now_us(), diagnostics_.evaluation().frame.channels,
                     (state_ == ApplicationState::running) && diagnostics_.output_valid(),
                     sampled_at_, [&]() constexpr -> coretx::multiswitch::Pages * {
-                        if constexpr (has_multiswitch)
+                        if constexpr (has_multiswitch) {
                             return &crsf_.multiswitch.pages;
-                        else
+                        } else {
                             return nullptr;
+                        }
                     }());
                 publish_telemetry(ExternalRFModule::telemetry(), telemetry_, Board::now_us());
             }
@@ -555,19 +593,22 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             ((overview_phase_ != 0) || ((now - drawn_at_) >= redraw_interval))) {
             render();
             if constexpr (has_touch_trace) {
-                if ((overview_phase_ == 0) && (recovery_ == Recovery::none))
+                if ((overview_phase_ == 0) && (recovery_ == Recovery::none)) {
                     input_.template render_trace<Memory>(
                         framebuffer_, trace_key_, static_cast<unsigned>(diagnostics_.phase()),
                         menu_.visible());
+                }
             }
-            if (overview_phase_ == 0)
+            if (overview_phase_ == 0) {
                 drawn_at_ = Board::now_us();
+            }
         }
     }
     // Releases the supply latch once the farewell has played and all records are saved.
     constexpr void finish_shutdown(const TimestampUs now) noexcept {
-        if (const auto tone = power_.next_tone(now); tone.hz != 0)
+        if (const auto tone = power_.next_tone(now); tone.hz != 0) {
             Inputs::play(now, tone.hz, tone.duration);
+        }
         if (shutting_down() && !shutdown_error() && shutdown_ready() &&
             power_.animation_done(now)) {
             state_ = ApplicationState::powered_off;
@@ -576,8 +617,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
     }
     [[nodiscard]] constexpr bool shutting_down() const noexcept {
-        if constexpr (has_power)
+        if constexpr (has_power) {
             return power_.requested() && (recovery_ == Recovery::none);
+        }
         return false;
     }
     [[nodiscard]] constexpr bool shutdown_ready() const noexcept {
@@ -610,58 +652,68 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             context.jog_enabled = diagnostics_.valid() && !input_menu_.visible() &&
                                   (diagnostics_.phase() == CalibrationPhase::idle);
             const auto &setup = diagnostics_.input_setup();
-            if (is_pot(setup.modes[4]))
+            if (is_pot(setup.modes[4])) {
                 context.vra = decode_pot(diagnostics_.samples()[6], setup.calibration[4], true);
-            if (is_pot(setup.modes[5]))
+            }
+            if (is_pot(setup.modes[5])) {
                 context.vrb = decode_pot(diagnostics_.samples()[7], setup.calibration[5], true);
+            }
             context.jog_enabled =
                 context.jog_enabled && (is_pot(setup.modes[4]) || is_pot(setup.modes[5]));
         }
         return context;
     }
     [[nodiscard]] constexpr bool dashboard_touch() const noexcept {
-        if (menu_.visible())
+        if (menu_.visible()) {
             return false;
+        }
 
-        if constexpr (has_crsf_ui)
-            if (crsf_.menu.visible() && !crsf_dashboard_page())
+        if constexpr (has_crsf_ui) {
+            if (crsf_.menu.visible() && !crsf_dashboard_page()) {
                 return false;
+            }
+        }
         return !input_menu_.visible() && (diagnostics_.phase() == CalibrationPhase::idle);
     }
     [[nodiscard]] constexpr bool crsf_dashboard_page() const noexcept {
-        if constexpr (has_crsf_ui)
+        if constexpr (has_crsf_ui) {
             return diagnostics_.model().crsf_dashboard && !menu_.visible() &&
                    !input_menu_.visible() && (diagnostics_.phase() == CalibrationPhase::idle) &&
                    (diagnostics_.page() ==
                     (Diagnostics::page_count +
                      (features::multiswitch ? coretx::multiswitch::count(diagnostics_.model())
                                             : 0)));
+        }
         return false;
     }
     constexpr void sync_crsf_dashboard(const TimestampUs now) noexcept {
-        if constexpr (has_crsf_ui)
+        if constexpr (has_crsf_ui) {
             crsf_.sync_dashboard(crsf_dashboard_page() && (output_ == RadioOutput::external), now);
+        }
     }
     [[nodiscard]] constexpr std::optional<std::size_t> multiswitch_slot() const noexcept {
         if constexpr (has_multiswitch) {
             if (!menu_.visible() && !crsf_.menu.visible() && !input_menu_.visible() &&
                 (diagnostics_.phase() == CalibrationPhase::idle) &&
-                (diagnostics_.page() >= Diagnostics::page_count))
+                (diagnostics_.page() >= Diagnostics::page_count)) {
                 return coretx::multiswitch::slot(diagnostics_.model(),
                                                  diagnostics_.page() - Diagnostics::page_count);
+            }
         }
         return std::nullopt;
     }
     [[nodiscard]] constexpr bool multiswitch_operable() const noexcept {
-        if constexpr (has_multiswitch)
+        if constexpr (has_multiswitch) {
             return multiswitch_signal_operable() && storage_.models.editable();
+        }
         return false;
     }
     // States also drive M11..M48 in the core, so they work with every radio output.
     [[nodiscard]] constexpr bool multiswitch_signal_operable() const noexcept {
-        if constexpr (has_multiswitch)
+        if constexpr (has_multiswitch) {
             return (state_ == ApplicationState::running) && diagnostics_.output_valid() &&
                    storage_.models.loaded() && !input_.message();
+        }
         return false;
     }
     constexpr void apply_inputs() noexcept {
@@ -671,16 +723,18 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             if (Adc::set_extended(extended) != AdcError::none) {
                 radio_message_ = error_message(Adc::error());
                 state_ = ApplicationState::input_error;
-            } else
+            } else {
                 adc_extended_ = extended;
+            }
         }
         Inputs::configure(diagnostics_.digital_pin_mask());
         diagnostics_.invalidate();
     }
     constexpr void save_radio() noexcept {
         storage_.models.data().radio = settings_;
-        if (!storage_.models.save())
+        if (!storage_.models.save()) {
             radio_message_ = storage_.models.message();
+        }
     }
     constexpr void select_output(const RadioOutput output, const TimestampUs now) noexcept {
         telemetry_.clear(telemetry::Source::afhds2a);
@@ -723,11 +777,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         output_ = output;
         if constexpr (has_external_rf) {
-            if (output == RadioOutput::external)
+            if (output == RadioOutput::external) {
                 ExternalRFModule::initialize(now);
+            }
             if ((output == RadioOutput::external) && storage_.models.loaded() &&
-                !ExternalRFModule::set_baud(storage_.models.data().baud_index, now))
+                !ExternalRFModule::set_baud(storage_.models.data().baud_index, now)) {
                 radio_message_ = coretx::ui::tr::bad_request;
+            }
         }
         if constexpr (has_internal_rf) {
             if (output == RadioOutput::internal) {
@@ -742,20 +798,24 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     constexpr void handle(const Key key, const TimestampUs now) noexcept {
         if constexpr (features::web_input_help) {
-            if (key != Key::none)
+            if (key != Key::none) {
                 ++web_input_.revision;
+            }
         }
-        if (key != Key::none)
+        if (key != Key::none) {
             overview_phase_ = 0;
+        }
         if constexpr (Input::touch) {
-            if (handle_touch_dashboard(key, now))
+            if (handle_touch_dashboard(key, now)) {
                 return;
+            }
         }
         if constexpr (has_external_rf) {
             if (crsf_dashboard_page() && !Input::touch) {
                 if (crsf_.handle_dashboard(key, now, output_ == RadioOutput::external,
-                                           radio_message_))
+                                           radio_message_)) {
                     return;
+                }
             } else if (crsf_.menu.visible() && !crsf_dashboard_page()) {
                 crsf_.menu.handle(key, ExternalRFModule::config(), now);
                 return;
@@ -773,11 +833,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
         }
         if constexpr (has_multiswitch) {
-            if (const auto slot = multiswitch_slot(); slot && !Input::touch)
+            if (const auto slot = multiswitch_slot(); slot && !Input::touch) {
                 if (crsf_.multiswitch.handle(
                         key, multiswitch_operable(), radio_message_,
-                        multiswitch_buttons(diagnostics_.model().multiswitch[*slot].layout)))
+                        multiswitch_buttons(diagnostics_.model().multiswitch[*slot].layout))) {
                     return;
+                }
+            }
         }
         if ((key == Key::ok_long) && !menu_.visible() &&
             (diagnostics_.phase() == CalibrationPhase::idle)) {
@@ -798,18 +860,21 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     // dashboard receives everything else.
     [[nodiscard]] constexpr bool handle_touch_dashboard(const Key key,
                                                         const TimestampUs now) noexcept {
-        if (!dashboard_touch())
+        if (!dashboard_touch()) {
             return false;
+        }
         if constexpr (has_crsf_ui) {
             if (crsf_dashboard_page() && ((key != Key::ok_long) || crsf_.menu.editing()) &&
                 !((key == Key::cancel) && crsf_.menu.at_device_root(ExternalRFModule::config()))) {
                 if (const auto error = crsf_.unavailable(output_ == RadioOutput::external)) {
-                    if (key != Key::none)
+                    if (key != Key::none) {
                         radio_message_ = error;
-                } else if (key == Key::cancel)
+                    }
+                } else if (key == Key::cancel) {
                     crsf_.menu.back(ExternalRFModule::config(), now);
-                else
+                } else {
                     crsf_.menu.handle(key, ExternalRFModule::config(), now);
+                }
                 return true;
             }
         }
@@ -834,9 +899,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             if (storage_.input.recover(storage_.models.next_hardware_revision())) {
                 input_applied_ = false;
                 radio_message_ = nullptr;
-            } else
+            } else {
                 radio_message_ = storage_.input.message() ? storage_.input.message()
                                                           : coretx::ui::tr::bad_request;
+            }
         } else if (command == InputMenuCommand::calibrate) {
             diagnostics_.begin_calibration();
             menu_.handle(Key::cancel_long, storage_.models, diagnostics_, output_);
@@ -848,8 +914,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             return;
         }
         const auto command = menu_.handle(key, storage_.models, diagnostics_, output_);
-        if (command != MenuCommand::none)
+        if (command != MenuCommand::none) {
             radio_message_ = nullptr;
+        }
         switch (command) {
         case MenuCommand::output:
             select_output(menu_.requested_output(), now);
@@ -880,14 +947,16 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             storage_.models.data().baud_index = menu_.requested_baud();
             if constexpr (has_external_rf) {
                 if ((output_ == RadioOutput::external) &&
-                    !ExternalRFModule::set_baud(storage_.models.data().baud_index, now))
+                    !ExternalRFModule::set_baud(storage_.models.data().baud_index, now)) {
                     radio_message_ = coretx::ui::tr::bad_request;
+                }
             }
             (void)storage_.models.save();
             break;
         case MenuCommand::calibrate:
-            if (!storage_.calibration.busy() && !storage_.models.busy())
+            if (!storage_.calibration.busy() && !storage_.models.busy()) {
                 diagnostics_.begin_calibration();
+            }
             menu_.handle(Key::cancel_long, storage_.models, diagnostics_, output_);
             break;
         case MenuCommand::input_setup:
@@ -899,35 +968,38 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         case MenuCommand::trim_beep: {
             auto setup = diagnostics_.input_setup();
             setup.trim_beep = !setup.trim_beep;
-            if (storage_.input.save(setup))
+            if (storage_.input.save(setup)) {
                 diagnostics_.set_trim_beep(setup.trim_beep);
-            else
+            } else {
                 radio_message_ = storage_.input.message() ? storage_.input.message()
                                                           : coretx::ui::tr::bad_request;
+            }
             break;
         }
         case MenuCommand::external_module:
         case MenuCommand::external_module_polarity: {
             auto setup = diagnostics_.input_setup();
             const bool polarity = command == MenuCommand::external_module_polarity;
-            if (polarity)
+            if (polarity) {
                 setup.external_module_inverted =
                     Hardware::external_module_active_high != menu_.requested_module_positive();
-            else
+            } else {
                 setup.external_module = !setup.external_module;
-            if (polarity && output_ != RadioOutput::off)
+            }
+            if (polarity && output_ != RadioOutput::off) {
                 radio_message_ = coretx::ui::tr::menu_rf_off;
-            else if (diagnostics_.phase() != CalibrationPhase::idle)
+            } else if (diagnostics_.phase() != CalibrationPhase::idle) {
                 radio_message_ = coretx::ui::tr::bad_request;
-            else if (!storage_.input.save(setup))
+            } else if (!storage_.input.save(setup)) {
                 radio_message_ = storage_.input.message() ? storage_.input.message()
                                                           : coretx::ui::tr::bad_request;
-            else if (!diagnostics_.set_input_setup(setup))
+            } else if (!diagnostics_.set_input_setup(setup)) {
                 radio_message_ = coretx::ui::tr::bad_request;
-            else {
+            } else {
                 apply_inputs();
-                if (polarity)
+                if (polarity) {
                     select_output(RadioOutput::off, now);
+                }
             }
             break;
         }
@@ -935,37 +1007,42 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         case MenuCommand::bluetooth_baud: {
             if constexpr (has_bluetooth) {
                 auto setup = diagnostics_.input_setup();
-                if (command == MenuCommand::bluetooth)
+                if (command == MenuCommand::bluetooth) {
                     setup.bluetooth = !setup.bluetooth;
-                else
+                } else {
                     setup.bluetooth_baud = menu_.requested_baud();
-                if (diagnostics_.phase() != CalibrationPhase::idle)
+                }
+                if (diagnostics_.phase() != CalibrationPhase::idle) {
                     radio_message_ = coretx::ui::tr::bad_request;
-                else if (!storage_.input.save(setup))
+                } else if (!storage_.input.save(setup)) {
                     radio_message_ = storage_.input.message() ? storage_.input.message()
                                                               : coretx::ui::tr::bad_request;
-                else if (!diagnostics_.set_bluetooth(setup.bluetooth, setup.bluetooth_baud))
+                } else if (!diagnostics_.set_bluetooth(setup.bluetooth, setup.bluetooth_baud)) {
                     radio_message_ = coretx::ui::tr::bad_request;
-                else
+                } else {
                     diagnostics_.set_hardware_revision(storage_.input.setup().hardware_revision);
-            } else
+                }
+            } else {
                 radio_message_ = coretx::ui::tr::radio_not_built;
+            }
             break;
         }
         case MenuCommand::crsf_config:
             if constexpr (has_external_rf) {
                 radio_message_ = crsf_.unavailable(output_ == RadioOutput::external);
-                if (!radio_message_)
+                if (!radio_message_) {
                     crsf_.menu.open(ExternalRFModule::config(), now);
+                }
             } else {
                 radio_message_ = coretx::ui::tr::radio_not_built;
             }
             break;
         case MenuCommand::initialize_models:
-            if (features::secure_ui && (output_ != RadioOutput::off))
+            if (features::secure_ui && (output_ != RadioOutput::off)) {
                 radio_message_ = coretx::ui::tr::menu_rf_off;
-            else if (!storage_.models.initialize_models())
+            } else if (!storage_.models.initialize_models()) {
                 radio_message_ = storage_.models.message();
+            }
             break;
         case MenuCommand::none:
             break;
@@ -989,17 +1066,20 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 return;
             }
         }
-        if ((key == Key::ok) && storage_.input.owns_memory())
+        if ((key == Key::ok) && storage_.input.owns_memory()) {
             return;
+        }
         const auto phase = diagnostics_.phase();
-        if ((phase == CalibrationPhase::range) && (key == Key::ok))
+        if ((phase == CalibrationPhase::range) && (key == Key::ok)) {
             Watchdog::mark(1);
+        }
         storage_.calibration.handle(key, diagnostics_);
         if ((phase == CalibrationPhase::range) && (key == Key::ok)) {
             Watchdog::mark(2);
             if ((diagnostics_.phase() == CalibrationPhase::idle) && diagnostics_.calibrated() &&
-                !storage_.input.save(diagnostics_.input_setup()))
+                !storage_.input.save(diagnostics_.input_setup())) {
                 radio_message_ = storage_.input.message();
+            }
             Watchdog::mark(3);
         }
         (void)now;
@@ -1025,8 +1105,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     // Touch or ADC failures take precedence over all other notices.
     [[nodiscard]] constexpr const char *input_notice() const noexcept {
-        if (const auto error = input_.message())
+        if (const auto error = input_.message()) {
             return error;
+        }
         return error_message(Adc::error());
     }
     // The pending radio message, replaced by an internal RF module failure.
@@ -1042,9 +1123,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         return pending_notice();
     }
     [[nodiscard]] constexpr const char *pending_notice() const noexcept {
-        if constexpr (has_bluetooth)
-            if (const auto message = bluetooth_.message())
+        if constexpr (has_bluetooth) {
+            if (const auto message = bluetooth_.message()) {
                 return message;
+            }
+        }
         return radio_message_ ? radio_message_
                : model_review_required() && diagnostics_.phase() == CalibrationPhase::idle
                    ? coretx::ui::tr::model_review_blocked
@@ -1080,8 +1163,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     framebuffer_.text(0, 50, "OK");
                     framebuffer_.text(72, 50, coretx::ui::tr::touch_cancel);
                     transfer_.confirm_drawn = true;
-                } else if (transfer_.state == UsbTransferState::receiving)
+                } else if (transfer_.state == UsbTransferState::receiving) {
                     framebuffer_.text(72, 50, coretx::ui::tr::touch_cancel);
+                }
                 framebuffer_.compact(false);
                 overview_phase_ = 0;
                 Display::begin_frame();
@@ -1100,21 +1184,24 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             begin_menu_band();
             input_menu_.render(diagnostics_, framebuffer_, storage_.input.message(),
                                storage_.input.can_recover());
-            if (const auto notice = pending_notice())
+            if (const auto notice = pending_notice()) {
                 draw_notice(notice);
+            }
             finish_menu_band();
             return;
         }
         if (menu_.visible()) {
             begin_menu_band();
             bool binding{};
-            if constexpr (has_internal_rf)
+            if constexpr (has_internal_rf) {
                 binding = internal_.session().binding();
+            }
             menu_.render(storage_.models, diagnostics_, output_, framebuffer_, binding,
                          Input::touch);
             const auto input_error = input_notice();
-            if (const auto notice = input_error ? input_error : radio_notice())
+            if (const auto notice = input_error ? input_error : radio_notice()) {
                 draw_notice(notice);
+            }
             finish_menu_band();
             return;
         }
@@ -1140,35 +1227,40 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     enum class Recovery : std::uint8_t { none, choice, confirm, resetting, converting, power_off };
     constexpr void handle_recovery(Key key, const TimestampUs now) noexcept {
         if ((recovery_ == Recovery::resetting) || (recovery_ == Recovery::converting) ||
-            (recovery_ == Recovery::power_off))
+            (recovery_ == Recovery::power_off)) {
             return;
+        }
         if ((key == Key::up) || (key == Key::down)) {
             const std::uint8_t last =
                 (recovery_ == Recovery::choice) && storage_.models.can_convert() ? 2 : 1;
-            if ((key == Key::down) && (recovery_selected_ < last))
+            if ((key == Key::down) && (recovery_selected_ < last)) {
                 ++recovery_selected_;
-            else if ((key == Key::up) && (recovery_selected_ > 0))
+            } else if ((key == Key::up) && (recovery_selected_ > 0)) {
                 --recovery_selected_;
+            }
         } else if ((key == Key::cancel) || (key == Key::cancel_long)) {
             recovery_ = Recovery::choice;
             recovery_selected_ = false;
         } else if (key == Key::ok) {
             if (recovery_ == Recovery::choice) {
                 if (recovery_selected_ == 2) {
-                    if (storage_.models.convert_models())
+                    if (storage_.models.convert_models()) {
                         recovery_ = Recovery::converting;
-                } else
+                    }
+                } else {
                     recovery_ = recovery_selected_ ? Recovery::confirm : Recovery::power_off;
+                }
                 recovery_selected_ = false;
-            } else if (!recovery_selected_)
+            } else if (!recovery_selected_) {
                 recovery_ = Recovery::choice;
-            else if (storage_.models.initialize_models()) {
+            } else if (storage_.models.initialize_models()) {
                 recovery_ = Recovery::resetting;
                 recovery_selected_ = false;
             }
         }
-        if (key != Key::none)
+        if (key != Key::none) {
             drawn_at_ = now - redraw_interval;
+        }
     }
     constexpr void render_recovery() noexcept {
         namespace tr = coretx::ui::tr;
@@ -1179,9 +1271,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             framebuffer_.text(0, 20, tr::models_recovery_switch_off);
             framebuffer_.text(0, 40, tr::models_recovery_converter);
             recovery_drawn_ = true;
-        } else if ((recovery_ == Recovery::resetting) || (recovery_ == Recovery::converting))
+        } else if ((recovery_ == Recovery::resetting) || (recovery_ == Recovery::converting)) {
             framebuffer_.text(0, 24, storage_.models.message());
-        else {
+        } else {
             const bool confirm = recovery_ == Recovery::confirm;
             framebuffer_.text(0, 10,
                               confirm ? tr::models_recovery_confirm : storage_.models.message());
@@ -1198,8 +1290,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                               confirm ? tr::models_recovery_cancel : tr::models_recovery_off);
             framebuffer_.text(8, 44,
                               confirm ? tr::models_recovery_delete : tr::models_recovery_reset);
-            if (convert)
+            if (convert) {
                 framebuffer_.text(8, 56, tr::models_recovery_convert);
+            }
         }
         framebuffer_.compact(false);
     }
@@ -1215,8 +1308,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         framebuffer_.compact();
         framebuffer_.text(0, 0, coretx::ui::tr::power_off);
         framebuffer_.text(0, 20, error ? error : coretx::ui::tr::saving);
-        if (error && (error != coretx::ui::tr::power_off_error))
+        if (error && (error != coretx::ui::tr::power_off_error)) {
             framebuffer_.text(0, 48, coretx::ui::tr::power_off_error);
+        }
         framebuffer_.compact(false);
     }
     constexpr void render_crsf() noexcept {
@@ -1233,8 +1327,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                                 ? coretx::ui::tr::crsf_select_external
                             : input_error ? input_error
                                           : pending_notice();
-        if (notice)
+        if (notice) {
             draw_notice(notice);
+        }
     }
     constexpr void render_multiswitch_page(const std::size_t slot,
                                            const ModelView &model) noexcept {
@@ -1244,8 +1339,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         framebuffer_.clear();
         render_multiswitch(page, slot, state.pages.switches(slot), state.selection(), framebuffer_,
                            Input::touch && operable);
-        if (const auto pressed = input_.pressed_switch(); pressed && operable)
+        if (const auto pressed = input_.pressed_switch(); pressed && operable) {
             highlight_multiswitch(page.layout, *pressed, framebuffer_);
+        }
         framebuffer_.small_text(0, 52, model.name);
         const auto input_error = input_notice();
         const auto message = radio_notice();
@@ -1269,8 +1365,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     // The overview is drawn in sections so that sampling and RF output continue in between.
     constexpr void render_overview_page(const std::string_view model_name) noexcept {
-        if ((overview_phase_ != 0) && (overview_model_ != storage_.models.active()))
+        if ((overview_phase_ != 0) && (overview_model_ != storage_.models.active())) {
             overview_phase_ = 0;
+        }
         overview_model_ = static_cast<std::uint8_t>(storage_.models.active());
         if (overview_phase_ == 0) {
             framebuffer_.clear();
@@ -1288,13 +1385,15 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         render_overview(diagnostics_, framebuffer_, telemetry_, output_, Board::now_us(),
                         model_name, nullptr, OverviewSection::footer);
         overview_phase_ = 0;
-        if (storage_.input.message())
+        if (storage_.input.message()) {
             draw_notice(storage_.input.message());
-        else if (model_review_required())
+        } else if (model_review_required()) {
             draw_notice(coretx::ui::tr::model_review_blocked);
-        else if constexpr (has_bluetooth)
-            if (const auto message = bluetooth_.message())
+        } else if constexpr (has_bluetooth) {
+            if (const auto message = bluetooth_.message()) {
                 draw_notice(message);
+            }
+        }
         Display::begin_frame();
     }
     constexpr void render_dashboard_page(const ModelView &model) noexcept {
@@ -1305,22 +1404,26 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                           : storage_.calibration.label(diagnostics_.calibrated()),
              Watchdog::resets(), storage_.input.message(), Board::name, Watchdog::last_fault()},
             telemetry_, output_, input_.message(), Board::now_us(), model.name, model.error);
-        if ((diagnostics_.page() != Diagnostics::system_page) && storage_.input.message())
+        if ((diagnostics_.page() != Diagnostics::system_page) && storage_.input.message()) {
             draw_notice(storage_.input.message());
-        else if (model_review_required() && !input_notice() &&
-                 diagnostics_.phase() == CalibrationPhase::idle)
+        } else if (model_review_required() && !input_notice() &&
+                 diagnostics_.phase() == CalibrationPhase::idle) {
             draw_notice(coretx::ui::tr::model_review_blocked);
-        if constexpr (has_bluetooth)
-            if (bluetooth_.message() && !input_notice() && !storage_.input.message())
+        }
+        if constexpr (has_bluetooth) {
+            if (bluetooth_.message() && !input_notice() && !storage_.input.message()) {
                 draw_notice(bluetooth_.message());
+            }
+        }
     }
     constexpr void draw_notice(const char *const notice) noexcept {
         framebuffer_.rectangle(0, 58, 128, 6, false);
         framebuffer_.small_text(0, 58, notice);
     }
     constexpr ApplicationState fail(const ApplicationFailure failure) noexcept {
-        if constexpr (has_bluetooth)
+        if constexpr (has_bluetooth) {
             bluetooth_.stop();
+        }
         Board::power_off();
         Inputs::stop();
         failure_ = failure;

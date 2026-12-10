@@ -113,8 +113,9 @@ inline constexpr auto registers = []() consteval {
                                          vco_test_i,
                                          vco_test_ii,
                                          if_test,
-                                         rs_scale})
+                                         rs_scale}) {
         values[setting.reg] = setting.value;
+    }
     return values;
 }();
 inline constexpr std::uint8_t calibrated_vco_current = 0x13;
@@ -175,30 +176,36 @@ template <typename Bus> class Afhds2a {
         session_.set_channel_mode(mode);
     }
     constexpr void gio2_event() noexcept {
-        if (stage_ == Stage::tx_poll)
+        if (stage_ == Stage::tx_poll) {
             tx_done_event_ = true;
-        if ((stage_ == Stage::rx_poll) || (stage_ == Stage::rx_result))
+        }
+        if ((stage_ == Stage::rx_poll) || (stage_ == Stage::rx_result)) {
             rx_done_event_ = true;
+        }
     }
     [[nodiscard]] constexpr bool bind(const TimestampUs now) noexcept {
-        if (!active_ || !configured_ || (error_ != Afhds2aError::none))
+        if (!active_ || !configured_ || (error_ != Afhds2aError::none)) {
             return false;
-        if (session_.binding())
+        }
+        if (session_.binding()) {
             session_.cancel_bind();
-        else
+        } else {
             session_.start_bind(now);
+        }
         reschedule_ = true;
         return true;
     }
     constexpr void service(const TimestampUs now, const afhds2a::Channels &channels,
                            const bool valid, const TimestampUs sampled_at) noexcept {
-        if (error_ != Afhds2aError::none)
+        if (error_ != Afhds2aError::none) {
             return;
+        }
         const bool allowed =
             active_ && (session_.binding() || (session_.bound() && valid &&
                                                ((now - sampled_at) < afhds2a::input_freshness)));
-        if (configured_ && (!allowed || reschedule_))
+        if (configured_ && (!allowed || reschedule_)) {
             front(A7105FrontEnd::off);
+        }
         Bus::service(now);
         if (Bus::info().state == A7105State::failed) {
             fail(Afhds2aError::bus);
@@ -210,8 +217,9 @@ template <typename Bus> class Afhds2a {
             return;
         }
         if (pending_) {
-            if (Bus::busy())
+            if (Bus::busy()) {
                 return;
+            }
             if (!Bus::completed()) {
                 fail(Afhds2aError::bus);
                 return;
@@ -222,8 +230,9 @@ template <typename Bus> class Afhds2a {
                 reschedule_ = false;
                 scheduled_ = false;
                 stage_ = Stage::idle;
-                if (was_running)
+                if (was_running) {
                     strobe(a7105::standby, Stage::idle, now);
+                }
                 return;
             }
             if (stage_ == Stage::calibration_result) {
@@ -262,10 +271,11 @@ template <typename Bus> class Afhds2a {
                 if ((mode & a7105::mode_trer) == 0) {
                     front(A7105FrontEnd::off);
                     // A corrected FEC error is acceptable when the payload CRC passes (MPM).
-                    if ((mode & a7105::mode_crc_fail) == 0)
+                    if ((mode & a7105::mode_crc_fail) == 0) {
                         strobe(a7105::reset_read_pointer, Stage::read_fifo, now);
-                    else
+                    } else {
                         strobe(a7105::standby, Stage::idle, now);
+                    }
                     return;
                 }
             } else if (stage_ == Stage::received) {
@@ -323,10 +333,11 @@ template <typename Bus> class Afhds2a {
                 strobe(a7105::standby, Stage::idle, now);
             } else {
                 const auto step = detail::calibration_steps[index_];
-                if ((step.command & a7105::read) != 0)
+                if ((step.command & a7105::read) != 0) {
                     request(step.command, {}, 1, Stage::calibration_result, now);
-                else
+                } else {
                     write(step.command, step.value, Stage::calibration_result, now);
+                }
             }
             break;
         case Stage::idle:
@@ -365,8 +376,9 @@ template <typename Bus> class Afhds2a {
         case Stage::tx_poll:
             // Idle during settling is not proof that the packet has finished.
             if (!tx_done_event_ &&
-                ((now - transmitted_at_) < detail::afhds2a_config::transmission_write_window))
+                ((now - transmitted_at_) < detail::afhds2a_config::transmission_write_window)) {
                 break;
+            }
             tx_done_event_ = false;
             // A stale BUSY sample cannot prove that TX exceeded its deadline.
             tx_poll_after_deadline_ =

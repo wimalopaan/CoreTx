@@ -61,8 +61,9 @@ class Reader {
     }
     [[nodiscard]] constexpr std::uint32_t integer(const unsigned width) noexcept {
         std::uint32_t value{};
-        for (unsigned i = 0; i < width; ++i)
+        for (unsigned i = 0; i < width; ++i) {
             value = (value << 8) | byte();
+        }
         return value;
     }
     [[nodiscard]] constexpr std::string_view text() noexcept {
@@ -89,10 +90,12 @@ class Reader {
 
 [[nodiscard]] constexpr std::int64_t signed_integer(const std::uint32_t value,
                                                     const unsigned width) noexcept {
-    if (width == 1)
+    if (width == 1) {
         return std::bit_cast<std::int8_t>(static_cast<std::uint8_t>(value));
-    if (width == 2)
+    }
+    if (width == 2) {
         return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value));
+    }
     return std::bit_cast<std::int32_t>(value);
 }
 } // namespace detail
@@ -118,8 +121,9 @@ class Reader {
         result.minimum = number();
         result.maximum = number();
         (void)number();
-        if (reader.remaining())
+        if (reader.remaining()) {
             result.unit = reader.text();
+        }
     } else {
         switch (result.type) {
         case CRSF_FLOAT:
@@ -129,10 +133,12 @@ class Reader {
             (void)reader.integer(4);
             result.decimals = reader.byte();
             result.step = detail::signed_integer(reader.integer(4), 4);
-            if (reader.remaining())
+            if (reader.remaining()) {
                 result.unit = reader.text();
-            if ((result.decimals > 9) || (result.step <= 0))
+            }
+            if ((result.decimals > 9) || (result.step <= 0)) {
                 return {};
+            }
             break;
         case CRSF_TEXT_SELECTION: {
             result.text = reader.text();
@@ -141,19 +147,23 @@ class Reader {
             result.maximum = reader.byte();
             (void)reader.byte();
             std::size_t options = 1;
-            for (const auto character : result.text)
+            for (const auto character : result.text) {
                 options += character == ';' ? 1U : 0U;
-            if (result.maximum >= static_cast<std::int64_t>(options))
+            }
+            if (result.maximum >= static_cast<std::int64_t>(options)) {
                 return {};
-            if (reader.remaining())
+            }
+            if (reader.remaining()) {
                 result.unit = reader.text();
+            }
             break;
         }
         case CRSF_STRING:
             result.text = reader.text();
             result.string_limit = reader.byte();
-            if (result.text.size() > result.string_limit)
+            if (result.text.size() > result.string_limit) {
                 return {};
+            }
             break;
         case CRSF_INFO:
             result.text = reader.text();
@@ -161,19 +171,23 @@ class Reader {
         case CRSF_COMMAND:
             result.value = reader.byte();
             result.timeout = reader.byte();
-            if (reader.remaining())
+            if (reader.remaining()) {
                 result.text = reader.text();
-            if (result.value > 6)
+            }
+            if (result.value > 6) {
                 return {};
+            }
             break;
         case CRSF_FOLDER: {
-            if (legacy_folder && !reader.remaining())
+            if (legacy_folder && !reader.remaining()) {
                 break;
+            }
             const auto start = reader.position();
             while (reader.remaining() && (reader.byte() != 0xFF)) {
             }
-            if ((reader.position() == start) || (bytes[reader.position() - 1] != 0xFF))
+            if ((reader.position() == start) || (bytes[reader.position() - 1] != 0xFF)) {
                 return {};
+            }
             result.children = bytes.subspan(start, reader.position() - start - 1);
             break;
         }
@@ -183,8 +197,9 @@ class Reader {
     }
     if (!reader.valid() || ((result.numeric() || (result.type == CRSF_TEXT_SELECTION)) &&
                             ((result.minimum > result.maximum) || (result.value < result.minimum) ||
-                             (result.value > result.maximum))))
+                             (result.value > result.maximum)))) {
         return {};
+    }
     return result;
 }
 
@@ -254,15 +269,17 @@ template <Limits L> class BasicClient {
         if (mode_ == Mode::devices) {
             ping_at_ = now;
             ping_sent_ = false;
-        } else
+        } else {
             refresh_folder();
+        }
     }
     [[nodiscard]] Mode view_mode() const noexcept {
         return mode_ == Mode::closed ? suspended_mode_ : mode_;
     }
     void transport_lost() noexcept {
-        if (mode_ != Mode::closed)
+        if (mode_ != Mode::closed) {
             set_error(Error::link);
+        }
         waiting_ = false;
         write_pending_ = false;
         writing_ = false;
@@ -287,20 +304,25 @@ template <Limits L> class BasicClient {
         return devices_[index];
     }
     [[nodiscard]] const Device *selected_device() const noexcept {
-        if (mode_ != Mode::parameters)
+        if (mode_ != Mode::parameters) {
             return nullptr;
-        for (std::size_t i = 0; i < device_count_; ++i)
-            if (devices_[i].address == destination_)
+        }
+        for (std::size_t i = 0; i < device_count_; ++i) {
+            if (devices_[i].address == destination_) {
                 return &devices_[i];
+            }
+        }
         return nullptr;
     }
     [[nodiscard]] std::uint8_t folder() const noexcept { return focus_; }
     [[nodiscard]] std::uint8_t parent() const noexcept { return parent_[focus_]; }
     void pin(const std::uint8_t id) noexcept { pinned_ = id; }
     [[nodiscard]] std::optional<Parameter> parameter(const std::uint8_t id) const noexcept {
-        for (const auto &slot : slots_)
-            if ((slot.length != 0) && (slot.id == id))
+        for (const auto &slot : slots_) {
+            if ((slot.length != 0) && (slot.id == id)) {
                 return parse(std::span{pool_}.subspan(slot.offset, slot.length));
+            }
+        }
         return {};
     }
     [[nodiscard]] bool failed(const std::uint8_t id) const noexcept {
@@ -309,17 +331,20 @@ template <Limits L> class BasicClient {
     [[nodiscard]] std::size_t count() const noexcept {
         std::size_t count{};
         for (unsigned id = first_[focus_], visited = 0; (id != 0) && (visited < 255);
-             id = next_[id], ++visited)
+             id = next_[id], ++visited) {
             count += (flags_[id] & hidden_flag) == 0 ? 1U : 0U;
+        }
         return count;
     }
     [[nodiscard]] std::uint8_t item(std::size_t index) const noexcept {
         for (unsigned id = first_[focus_], visited = 0; (id != 0) && (visited < 255);
              id = next_[id], ++visited) {
-            if ((flags_[id] & hidden_flag) != 0)
+            if ((flags_[id] & hidden_flag) != 0) {
                 continue;
-            if (index-- == 0)
+            }
+            if (index-- == 0) {
                 return static_cast<std::uint8_t>(id);
+            }
         }
         return 0;
     }
@@ -328,8 +353,9 @@ template <Limits L> class BasicClient {
         for (unsigned id = first_[focus_], visited = 0; (id != 0) && (visited < 255);
              id = next_[id], ++visited) {
             if ((flags_[id] & hidden_flag) == 0) {
-                if (id == wanted)
+                if (id == wanted) {
                     return index;
+                }
                 ++index;
             }
         }
@@ -337,8 +363,9 @@ template <Limits L> class BasicClient {
     }
     void window(const std::size_t first) noexcept {
         window_first_ = static_cast<std::uint8_t>(first);
-        for (std::size_t i = 0; i < window_.size(); ++i)
+        for (std::size_t i = 0; i < window_.size(); ++i) {
             window_[i] = item(first + i);
+        }
     }
     [[nodiscard]] bool busy() const noexcept {
         return (mode_ != Mode::closed) && (error_ != Error::link) &&
@@ -346,8 +373,9 @@ template <Limits L> class BasicClient {
                 (command_ != Command::idle) || (needed() != 0xFFFF));
     }
     void select(const std::size_t index) noexcept {
-        if (error_ == Error::link)
+        if (error_ == Error::link) {
             return;
+        }
         if (index >= device_count_) {
             set_error(Error::malformed);
             return;
@@ -361,8 +389,9 @@ template <Limits L> class BasicClient {
     }
     void enter(const std::uint8_t id) noexcept {
         if ((mode_ != Mode::parameters) || (writing_ || write_pending_) ||
-            (command_ != Command::idle) || (error_ == Error::link) || (id >= parameter_ids))
+            (command_ != Command::idle) || (error_ == Error::link) || (id >= parameter_ids)) {
             return;
+        }
         focus_ = id;
         window(0);
         if (waiting_ && (loading_ != id) && (parent_[loading_] != id)) {
@@ -372,8 +401,9 @@ template <Limits L> class BasicClient {
         }
     }
     void refresh() noexcept {
-        if (writing_ || write_pending_ || (command_ != Command::idle) || (error_ == Error::link))
+        if (writing_ || write_pending_ || (command_ != Command::idle) || (error_ == Error::link)) {
             return;
+        }
         const auto parent = parent_[focus_];
         // Definitions can change hidden fields, option lists and folder membership.
         // Rebuild the tree, with the displayed folder serviced before the root/BFS.
@@ -382,58 +412,70 @@ template <Limits L> class BasicClient {
     }
     void refresh_folder() noexcept {
         if ((mode_ != Mode::parameters) || writing_ || write_pending_ ||
-            (command_ != Command::idle) || (error_ == Error::link))
+            (command_ != Command::idle) || (error_ == Error::link)) {
             return;
+        }
         waiting_ = false;
         chunk_ = 0;
         retry_ = 0;
         assembly_size_ = 0;
         set_error(Error::none);
         folder_only_ = true;
-        for (unsigned id = 1; id < parent_.size(); ++id)
-            if (member(static_cast<std::uint8_t>(id)) && (parent_[id] == focus_))
+        for (unsigned id = 1; id < parent_.size(); ++id) {
+            if (member(static_cast<std::uint8_t>(id)) && (parent_[id] == focus_)) {
                 invalidate_parameter(static_cast<std::uint8_t>(id));
-        if (!(legacy_ && (focus_ == 0)))
+            }
+        }
+        if (!(legacy_ && (focus_ == 0))) {
             invalidate_parameter(focus_);
+        }
     }
 
     [[nodiscard]] bool write(const std::uint8_t id, const std::int64_t value) noexcept {
-        if (error_ == Error::link)
+        if (error_ == Error::link) {
             return false;
+        }
         const auto entry = parameter(id);
         if (!entry || (!entry->numeric() && (entry->type != CRSF_TEXT_SELECTION)) ||
-            (value < entry->minimum) || (value > entry->maximum))
+            (value < entry->minimum) || (value > entry->maximum)) {
             return reject(Error::malformed, id);
+        }
         const unsigned width = entry->type == CRSF_TEXT_SELECTION ? 1U
                                : entry->type == CRSF_FLOAT        ? 4U
                                                                   : 1U << (entry->type / 2U);
         std::array<std::uint8_t, 4> data{};
         const auto raw = static_cast<std::uint32_t>(value);
-        for (unsigned i = 0; i < width; ++i)
+        for (unsigned i = 0; i < width; ++i) {
             data[i] = static_cast<std::uint8_t>(raw >> ((width - i - 1U) * 8U));
+        }
         return queue_write(id, std::span{data}.first(width), false);
     }
     [[nodiscard]] bool write(const std::uint8_t id, const std::string_view value) noexcept {
-        if (error_ == Error::link)
+        if (error_ == Error::link) {
             return false;
+        }
         const auto entry = parameter(id);
         if (!entry || (entry->type != CRSF_STRING) || (value.size() > entry->string_limit) ||
-            (value.size() >= maximum_value_bytes))
+            (value.size() >= maximum_value_bytes)) {
             return reject(Error::capacity, id);
+        }
         std::array<std::uint8_t, maximum_value_bytes> data{};
         for (std::size_t i = 0; i < value.size(); ++i) {
-            if (value[i] == '\0')
+            if (value[i] == '\0') {
                 return reject(Error::malformed, id);
+            }
             data[i] = static_cast<std::uint8_t>(value[i]);
         }
         return queue_write(id, std::span{data}.first(value.size() + 1), false);
     }
     [[nodiscard]] bool start_command(const std::uint8_t id, const TimestampUs now = {}) noexcept {
         const auto entry = parameter(id);
-        if (error_ == Error::link)
+        if (error_ == Error::link) {
             return false;
-        if (!entry || (entry->type != CRSF_COMMAND) || (command_ != Command::idle))
+        }
+        if (!entry || (entry->type != CRSF_COMMAND) || (command_ != Command::idle)) {
             return reject(Error::malformed, id);
+        }
         if ((entry->value == 2) || (entry->value == 3)) {
             waiting_ = false;
             chunk_ = 0;
@@ -450,45 +492,55 @@ template <Limits L> class BasicClient {
             command_ = entry->value == 3 ? Command::confirmation : Command::running;
             return true;
         }
-        if (entry->value != 0)
+        if (entry->value != 0) {
             return reject(Error::verification, id);
-        if (!command_write(id, 1))
+        }
+        if (!command_write(id, 1)) {
             return false;
+        }
         command_ = Command::starting;
         return true;
     }
     [[nodiscard]] bool confirm_command() noexcept {
-        if (error_ == Error::link)
+        if (error_ == Error::link) {
             return false;
-        if (command_ != Command::confirmation)
+        }
+        if (command_ != Command::confirmation) {
             return reject(Error::malformed);
-        if (!command_write(command_id_, 4))
+        }
+        if (!command_write(command_id_, 4)) {
             return false;
+        }
         command_ = Command::starting;
         return true;
     }
     [[nodiscard]] bool cancel_command() noexcept {
-        if (error_ == Error::link)
+        if (error_ == Error::link) {
             return false;
-        if (command_ == Command::idle)
+        }
+        if (command_ == Command::idle) {
             return reject(Error::malformed);
-        if (!command_write(command_id_, 5))
+        }
+        if (!command_write(command_id_, 5)) {
             return false;
+        }
         command_ = Command::cancelling;
         return true;
     }
     [[nodiscard]] std::uint8_t command_id() const noexcept { return command_id_; }
 
     void service(const TimestampUs now) noexcept {
-        if ((mode_ == Mode::closed) || (error_ == Error::link))
+        if ((mode_ == Mode::closed) || (error_ == Error::link)) {
             return;
+        }
         if ((mode_ == Mode::devices) && ping_sent_ && ((now - ping_at_) >= 1'000'000_us)) {
             ping_sent_ = false;
             for (std::size_t i = 0; i < device_count_;) {
-                if ((now - devices_[i].seen) >= 3'000'000_us)
+                if ((now - devices_[i].seen) >= 3'000'000_us) {
                     devices_[i] = devices_[--device_count_];
-                else
+                } else {
                     ++i;
+                }
             }
         }
         if (waiting_ && ((now - requested_at_) >= timeout())) {
@@ -510,17 +562,20 @@ template <Limits L> class BasicClient {
             } else {
                 const bool written = writing_;
                 const auto id = loading_;
-                if (!writing_)
+                if (!writing_) {
                     flags_[loading_] = failed_flag;
-                if (legacy_ && !writing_ && (loading_ == legacy_next_))
+                }
+                if (legacy_ && !writing_ && (loading_ == legacy_next_)) {
                     ++legacy_next_;
+                }
                 writing_ = false;
                 command_ = Command::idle;
                 chunk_ = 0;
                 retry_ = 0;
                 assembly_size_ = 0;
-                if (written)
+                if (written) {
                     refresh();
+                }
                 set_error(Error::timeout, id);
             }
         }
@@ -530,19 +585,22 @@ template <Limits L> class BasicClient {
             if ((now - command_updated_at_) >= 8'000'000_us) {
                 set_error(Error::timeout, command_id_);
                 command_ = Command::idle;
-            } else
+            } else {
                 (void)command_write(command_id_, 6);
+            }
         }
     }
 
     // Called only when the UART DMA is idle; the supplied buffer is then owned by DMA.
     [[nodiscard]] std::size_t next_frame(const TimestampUs now, Frame &frame) noexcept {
         service(now);
-        if ((mode_ == Mode::closed) || (error_ == Error::link) || waiting_)
+        if ((mode_ == Mode::closed) || (error_ == Error::link) || waiting_) {
             return 0;
+        }
         if (mode_ == Mode::devices) {
-            if (ping_sent_)
+            if (ping_sent_) {
                 return 0;
+            }
             ping_sent_ = true;
             ping_at_ = now;
             return encode(frame, CRSF_FRAMETYPE_DEVICE_PING, CRSF_ADDRESS_BROADCAST, {});
@@ -560,11 +618,13 @@ template <Limits L> class BasicClient {
         }
         if (!writing_ && (command_ == Command::idle)) {
             const auto id = (retry_ != 0) || (chunk_ != 0) ? std::uint16_t{loading_} : needed();
-            if (id == 0xFFFF)
+            if (id == 0xFFFF) {
                 return 0;
+            }
             loading_ = static_cast<std::uint8_t>(id);
-        } else if ((chunk_ == 0) && ((retry_ == 0) || (command_ != Command::idle)))
+        } else if ((chunk_ == 0) && ((retry_ == 0) || (command_ != Command::idle))) {
             return 0;
+        }
         frame[5] = loading_;
         frame[6] = chunk_;
         waiting_ = true;
@@ -573,12 +633,15 @@ template <Limits L> class BasicClient {
                       std::span{frame}.subspan(5, 2));
     }
     [[nodiscard]] std::size_t next_frame_size() const noexcept {
-        if ((mode_ == Mode::closed) || (error_ == Error::link) || waiting_)
+        if ((mode_ == Mode::closed) || (error_ == Error::link) || waiting_) {
             return 0;
-        if (mode_ == Mode::devices)
+        }
+        if (mode_ == Mode::devices) {
             return ping_sent_ ? 0 : 6;
-        if (write_pending_)
+        }
+        if (write_pending_) {
             return write_size_ + 7U;
+        }
         return ((!writing_ && (command_ == Command::idle) && (needed() != 0xFFFF)) ||
                 (chunk_ != 0) || (retry_ != 0))
                    ? 8
@@ -586,9 +649,9 @@ template <Limits L> class BasicClient {
     }
     void defer_frame() noexcept {
         waiting_ = false;
-        if (mode_ == Mode::devices)
+        if (mode_ == Mode::devices) {
             ping_sent_ = false;
-        else if (writing_) {
+        } else if (writing_) {
             writing_ = false;
             write_pending_ = true;
         }
@@ -596,8 +659,9 @@ template <Limits L> class BasicClient {
 
     void on_frame(const std::span<const std::uint8_t> frame, const TimestampUs now) noexcept {
         if ((mode_ == Mode::closed) || (error_ == Error::link) || (frame.size() < 6) ||
-            ((frame[3] != CRSF_ADDRESS_RADIO_TRANSMITTER) && (frame[3] != CRSF_ADDRESS_BROADCAST)))
+            ((frame[3] != CRSF_ADDRESS_RADIO_TRANSMITTER) && (frame[3] != CRSF_ADDRESS_BROADCAST))) {
             return;
+        }
         const auto data = frame.subspan(5, frame.size() - 6);
         if ((frame[2] == CRSF_FRAMETYPE_DEVICE_INFO) && (mode_ == Mode::devices)) {
             observe_device(frame[4], data, now);
@@ -607,21 +671,25 @@ template <Limits L> class BasicClient {
                                     (command_ != Command::idle) &&
                                     (command_ != Command::starting) && !write_pending_;
         if ((mode_ != Mode::parameters) || (frame[4] != destination_) || data.empty() ||
-            (data[0] != loading_) || (!waiting_ && !command_update))
+            (data[0] != loading_) || (!waiting_ && !command_update)) {
             return;
+        }
         if ((frame[2] == CRSF_FRAMETYPE_PARAMETER_WRITE) && writing_ &&
             (command_ == Command::idle)) {
             if ((data.size() != (write_size_ + 1U)) ||
                 !std::equal(data.begin() + 1, data.end(), write_data_.begin())) {
                 written(Error::verification);
-            } else
+            } else {
                 written();
+            }
             return;
         }
-        if ((frame[2] != CRSF_FRAMETYPE_PARAMETER_SETTINGS_ENTRY) || (data.size() < 2))
+        if ((frame[2] != CRSF_FRAMETYPE_PARAMETER_SETTINGS_ENTRY) || (data.size() < 2)) {
             return;
-        if ((chunk_ != 0) && (data[1] != remaining_))
+        }
+        if ((chunk_ != 0) && (data[1] != remaining_)) {
             return;
+        }
         const auto payload = data.subspan(2);
         if ((payload.size() > (assembly_.size() - assembly_size_)) ||
             ((chunk_ == 255) && (data[1] != 0))) {
@@ -707,14 +775,16 @@ template <Limits L> class BasicClient {
             }
             parent_[loading_] = parent;
             append_child(parent, loading_);
-            if (loading_ == legacy_next_)
+            if (loading_ == legacy_next_) {
                 ++legacy_next_;
+            }
         } else if ((loading_ != 0) && member(loading_) && (entry->parent != parent_[loading_])) {
             finish_error(Error::malformed);
             return;
         }
-        if ((loading_ != 0) && !member(loading_))
+        if ((loading_ != 0) && !member(loading_)) {
             parent_[loading_] = entry->parent;
+        }
         if (entry->type == CRSF_FOLDER) {
             if (!set_children(loading_, entry->children)) {
                 finish_error(Error::malformed);
@@ -730,8 +800,9 @@ template <Limits L> class BasicClient {
             return;
         }
         if (!entry->editable() && (entry->type != CRSF_INFO) && (entry->type != CRSF_FOLDER) &&
-            (entry->type != CRSF_COMMAND))
+            (entry->type != CRSF_COMMAND)) {
             set_error(Error::unsupported, loading_);
+        }
         chunk_ = 0;
         assembly_size_ = 0;
         window(window_first_);
@@ -806,15 +877,17 @@ template <Limits L> class BasicClient {
         members_[id / 8U] |= static_cast<std::uint8_t>(1U << (id % 8U));
     }
     void append_child(const std::uint8_t folder, const std::uint8_t id) noexcept {
-        if (member(id))
+        if (member(id)) {
             return;
+        }
         mark_member(id);
-        if (first_[folder] == 0)
+        if (first_[folder] == 0) {
             first_[folder] = id;
-        else {
+        } else {
             auto last = first_[folder];
-            for (unsigned visited = 0; (next_[last] != 0) && (visited < 255); ++visited)
+            for (unsigned visited = 0; (next_[last] != 0) && (visited < 255); ++visited) {
                 last = next_[last];
+            }
             next_[last] = id;
         }
     }
@@ -824,13 +897,15 @@ template <Limits L> class BasicClient {
         for (const auto child : children) {
             if ((child == 0) || (child >= parameter_ids) || (child == folder) ||
                 ((seen[child / 8U] & (1U << (child % 8U))) != 0) ||
-                (member(child) && (parent_[child] != folder)))
+                (member(child) && (parent_[child] != folder))) {
                 return false;
+            }
             seen[child / 8U] |= static_cast<std::uint8_t>(1U << (child % 8U));
             auto ancestor = folder;
             for (unsigned depth = 0; ancestor != 0; ++depth) {
-                if ((ancestor == child) || (depth == 255))
+                if ((ancestor == child) || (depth == 255)) {
                     return false;
+                }
                 ancestor = parent_[ancestor];
             }
         }
@@ -838,14 +913,16 @@ template <Limits L> class BasicClient {
             first_[folder] = 0;
             std::uint8_t previous{};
             for (const auto child : children) {
-                if (folder_only_ && (folder == focus_))
+                if (folder_only_ && (folder == focus_)) {
                     invalidate_parameter(child);
+                }
                 mark_member(child);
                 parent_[child] = folder;
-                if (previous == 0)
+                if (previous == 0) {
                     first_[folder] = child;
-                else
+                } else {
                     next_[previous] = child;
+                }
                 next_[child] = 0;
                 previous = child;
             }
@@ -853,9 +930,11 @@ template <Limits L> class BasicClient {
         return true;
     }
     void enqueue(const std::uint8_t id) noexcept {
-        for (unsigned i = 0; i < queue_size_; ++i)
-            if (queue_[(queue_head_ + i) % queue_.size()] == id)
+        for (unsigned i = 0; i < queue_size_; ++i) {
+            if (queue_[(queue_head_ + i) % queue_.size()] == id) {
                 return;
+            }
+        }
         if (queue_size_ == queue_.size()) {
             set_error(Error::capacity, id);
             return;
@@ -864,37 +943,50 @@ template <Limits L> class BasicClient {
         ++queue_size_;
     }
     [[nodiscard]] std::uint16_t missing(const std::uint8_t folder) const noexcept {
-        if ((flags_[folder] & loaded_flag) == 0)
+        if ((flags_[folder] & loaded_flag) == 0) {
             return folder;
-        if ((flags_[folder] & 31U) != CRSF_FOLDER)
+        }
+        if ((flags_[folder] & 31U) != CRSF_FOLDER) {
             return 0xFFFF;
+        }
         for (unsigned id = first_[folder], visited = 0; (id != 0) && (visited < 255);
-             id = next_[id], ++visited)
-            if ((flags_[id] & loaded_flag) == 0)
+             id = next_[id], ++visited) {
+            if ((flags_[id] & loaded_flag) == 0) {
                 return static_cast<std::uint16_t>(id);
+            }
+        }
         return 0xFFFF;
     }
     [[nodiscard]] std::uint16_t needed() const noexcept {
         if ((mode_ != Mode::parameters) || writing_ || write_pending_ ||
-            (command_ != Command::idle))
+            (command_ != Command::idle)) {
             return 0xFFFF;
-        if ((flags_[focus_] & loaded_flag) == 0)
+        }
+        if ((flags_[focus_] & loaded_flag) == 0) {
             return focus_;
-        if (!failed(focus_) && !(legacy_ && (focus_ == 0)) && !parameter(focus_))
+        }
+        if (!failed(focus_) && !(legacy_ && (focus_ == 0)) && !parameter(focus_)) {
             return focus_;
-        for (const auto id : window_)
-            if ((id != 0) && !failed(id) && !parameter(id))
+        }
+        for (const auto id : window_) {
+            if ((id != 0) && !failed(id) && !parameter(id)) {
                 return id;
-        if (const auto id = missing(focus_); id != 0xFFFF)
+            }
+        }
+        if (const auto id = missing(focus_); id != 0xFFFF) {
             return id;
-        if (folder_only_)
+        }
+        if (folder_only_) {
             return 0xFFFF;
-        if (legacy_ && (legacy_next_ <= total_))
+        }
+        if (legacy_ && (legacy_next_ <= total_)) {
             return legacy_next_;
+        }
         for (unsigned i = 0; i < queue_size_; ++i) {
             const auto folder = queue_[(queue_head_ + i) % queue_.size()];
-            if (const auto id = missing(folder); id != 0xFFFF)
+            if (const auto id = missing(folder); id != 0xFFFF) {
                 return id;
+            }
         }
         return 0xFFFF;
     }
@@ -905,41 +997,51 @@ template <Limits L> class BasicClient {
     }
     void evict(const std::size_t index) noexcept {
         const auto removed = slots_[index];
-        if (removed.length == 0)
+        if (removed.length == 0) {
             return;
+        }
         std::move(pool_.begin() + removed.offset + removed.length, pool_.begin() + pool_size_,
                   pool_.begin() + removed.offset);
         pool_size_ = static_cast<std::uint16_t>(pool_size_ - removed.length);
-        for (auto &slot : slots_)
-            if (slot.offset > removed.offset)
+        for (auto &slot : slots_) {
+            if (slot.offset > removed.offset) {
                 slot.offset = static_cast<std::uint16_t>(slot.offset - removed.length);
+            }
+        }
         slots_[index] = {};
     }
     void invalidate_parameter(const std::uint8_t id) noexcept {
         flags_[id] = static_cast<std::uint8_t>(flags_[id] & ~loaded_flag);
-        for (std::size_t i = 0; i < slots_.size(); ++i)
-            if ((slots_[i].length != 0) && (slots_[i].id == id))
+        for (std::size_t i = 0; i < slots_.size(); ++i) {
+            if ((slots_[i].length != 0) && (slots_[i].id == id)) {
                 evict(i);
+            }
+        }
     }
     [[nodiscard]] bool cache(const std::uint8_t id, const std::span<const std::uint8_t> bytes,
                              const Parameter &entry) noexcept {
         const auto size = entry.type == CRSF_FOLDER
                               ? std::min(entry.name.size(), std::size_t{32}) + 4
                               : bytes.size();
-        if ((entry.type != CRSF_FOLDER) && (size > maximum_parameter_bytes))
+        if ((entry.type != CRSF_FOLDER) && (size > maximum_parameter_bytes)) {
             return false;
-        for (std::size_t i = 0; i < slots_.size(); ++i)
-            if ((slots_[i].length != 0) && (slots_[i].id == id))
+        }
+        for (std::size_t i = 0; i < slots_.size(); ++i) {
+            if ((slots_[i].length != 0) && (slots_[i].id == id)) {
                 evict(i);
+            }
+        }
         std::size_t free = slots_.size();
         while (true) {
-            for (std::size_t i = 0; i < slots_.size(); ++i)
+            for (std::size_t i = 0; i < slots_.size(); ++i) {
                 if (slots_[i].length == 0) {
                     free = i;
                     break;
                 }
-            if ((free != slots_.size()) && (size <= (pool_.size() - pool_size_)))
+            }
+            if ((free != slots_.size()) && (size <= (pool_.size() - pool_size_))) {
                 break;
+            }
             bool removed{};
             for (std::size_t i = 0; i < slots_.size(); ++i) {
                 const auto candidate = (victim_ + i) % slots_.size();
@@ -950,31 +1052,36 @@ template <Limits L> class BasicClient {
                     break;
                 }
             }
-            if (!removed)
+            if (!removed) {
                 return false;
+            }
         }
         auto output = pool_.begin() + pool_size_;
         if (entry.type == CRSF_FOLDER) {
             *output++ = entry.parent;
             *output++ =
                 static_cast<std::uint8_t>(entry.type | (entry.hidden ? CRSF_FIELD_HIDDEN : 0));
-            for (std::size_t i = 0; i < (size - 4); ++i)
+            for (std::size_t i = 0; i < (size - 4); ++i) {
                 *output++ = static_cast<std::uint8_t>(entry.name[i]);
+            }
             *output++ = 0;
             *output = 0xFF;
-        } else
+        } else {
             std::copy(bytes.begin(), bytes.end(), output);
+        }
         slots_[free] = {pool_size_, static_cast<std::uint16_t>(size), id};
         pool_size_ = static_cast<std::uint16_t>(pool_size_ + size);
         return true;
     }
     [[nodiscard]] bool queue_write(const std::uint8_t id, const std::span<const std::uint8_t> bytes,
                                    const bool command) noexcept {
-        if (error_ == Error::link)
+        if (error_ == Error::link) {
             return false;
+        }
         if ((mode_ != Mode::parameters) || writing_ || write_pending_ ||
-            (!command && (command_ != Command::idle)))
+            (!command && (command_ != Command::idle))) {
             return reject(Error::verification, id);
+        }
         waiting_ = false;
         loading_ = id;
         assembly_size_ = 0;
@@ -993,25 +1100,31 @@ template <Limits L> class BasicClient {
             write_pending_ = false;
         }
         const std::array data{value};
-        if (!queue_write(id, data, true))
+        if (!queue_write(id, data, true)) {
             return false;
+        }
         command_id_ = id;
         return true;
     }
     [[nodiscard]] bool matches_write(const Parameter &entry) const noexcept {
         if (entry.type == CRSF_STRING) {
-            if ((entry.text.size() + 1) != write_size_)
+            if ((entry.text.size() + 1) != write_size_) {
                 return false;
-            for (std::size_t i = 0; i < entry.text.size(); ++i)
-                if (static_cast<std::uint8_t>(entry.text[i]) != write_data_[i])
+            }
+            for (std::size_t i = 0; i < entry.text.size(); ++i) {
+                if (static_cast<std::uint8_t>(entry.text[i]) != write_data_[i]) {
                     return false;
+                }
+            }
             return true;
         }
-        if (!entry.numeric() && (entry.type != CRSF_TEXT_SELECTION))
+        if (!entry.numeric() && (entry.type != CRSF_TEXT_SELECTION)) {
             return false;
+        }
         std::uint32_t value{};
-        for (unsigned i = 0; i < write_size_; ++i)
+        for (unsigned i = 0; i < write_size_; ++i) {
             value = (value << 8) | write_data_[i];
+        }
         const auto decoded =
             (entry.type == CRSF_FLOAT) || ((entry.type <= CRSF_INT32) && ((entry.type & 1U) != 0))
                 ? detail::signed_integer(value, write_size_)
@@ -1037,11 +1150,11 @@ template <Limits L> class BasicClient {
         command_updated_at_ = now;
         command_poll_interval_ =
             entry.timeout == 0 ? 250'000_us : DurationUs{std::uint32_t{entry.timeout} * 100'000U};
-        if (entry.value == 3)
+        if (entry.value == 3) {
             command_ = Command::confirmation;
-        else if (entry.value == 2)
+        } else if (entry.value == 2) {
             command_ = command_ == Command::cancelling ? Command::cancelling : Command::running;
-        else if (entry.value == 0) {
+        } else if (entry.value == 0) {
             command_ = Command::idle;
             refresh();
         } else {
@@ -1057,8 +1170,9 @@ template <Limits L> class BasicClient {
         chunk_ = 0;
         retry_ = 0;
         assembly_size_ = 0;
-        if (legacy_ && (loading_ == legacy_next_))
+        if (legacy_ && (loading_ == legacy_next_)) {
             ++legacy_next_;
+        }
     }
     void observe_device(const std::uint8_t address, const std::span<const std::uint8_t> bytes,
                         const TimestampUs now) noexcept {
@@ -1096,8 +1210,9 @@ template <Limits L> class BasicClient {
         frame[2] = type;
         frame[3] = destination;
         frame[4] = CRSF_ADDRESS_RADIO_TRANSMITTER;
-        if (payload.data() != (frame.data() + 5))
+        if (payload.data() != (frame.data() + 5)) {
             std::copy(payload.begin(), payload.end(), frame.begin() + 5);
+        }
         frame[size - 1] = crc8(std::span{frame}.subspan(2, size - 3));
         return size;
     }

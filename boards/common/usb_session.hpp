@@ -16,8 +16,9 @@ template <typename Link> class Session {
             output_size_ = output_sent_ = 0;
             pending_error_ = 0;
             sending_ = false;
-            if ((app.usb_transfer_state() != UsbTransferState::saving) || !app.models().busy())
+            if ((app.usb_transfer_state() != UsbTransferState::saving) || !app.models().busy()) {
                 app.usb_end();
+            }
             return;
         }
         if constexpr (requires { Link::take_error(); }) {
@@ -27,12 +28,14 @@ template <typename Link> class Session {
                 cancel(app, Error::transfer);
             }
         }
-        if (app.usb_transfer_state() == UsbTransferState::cancelled)
+        if (app.usb_transfer_state() == UsbTransferState::cancelled) {
             cancel(app, Error::cancelled);
+        }
         if ((app.usb_transfer_state() == UsbTransferState::receiving ||
              app.usb_transfer_state() == UsbTransferState::confirm) &&
-            (now - last_activity_) >= 60'000'000_us)
+            (now - last_activity_) >= 60'000'000_us) {
             cancel(app, Error::timeout);
+        }
         if ((app.usb_transfer_state() == UsbTransferState::approved) && (output_size_ == 0)) {
             if (!upload_.record() || !app.usb_import(*upload_.record())) {
                 upload_.abort();
@@ -42,17 +45,19 @@ template <typename Link> class Session {
         }
         if ((app.usb_transfer_state() == UsbTransferState::saving) && !app.models().busy() &&
             (output_size_ == 0)) {
-            if (app.models().editable())
+            if (app.models().editable()) {
                 reply(Reply::saved);
-            else
+            } else {
                 error(Error::storage);
+            }
             upload_.abort();
             app.usb_end();
         }
         if (output_size_ != 0) {
             output_sent_ += Link::write(output_.data() + output_sent_, output_size_ - output_sent_);
-            if (output_sent_ == output_size_)
+            if (output_sent_ == output_size_) {
                 output_size_ = output_sent_ = 0;
+            }
             return;
         }
         if (pending_error_ != 0) {
@@ -66,8 +71,9 @@ template <typename Link> class Session {
         }
         for (unsigned budget = 0; budget < 32; ++budget) {
             std::uint8_t byte{};
-            if (Link::read(&byte, 1) != 1)
+            if (Link::read(&byte, 1) != 1) {
                 return;
+            }
             const auto request = parser_.receive(byte);
             if (request.command != Command::none) {
                 last_activity_ = now;
@@ -95,10 +101,11 @@ template <typename Link> class Session {
         }
         switch (request.command) {
         case Command::hello:
-            if (state == UsbTransferState::idle)
+            if (state == UsbTransferState::idle) {
                 reply(Reply::ok);
-            else
+            } else {
                 error(Error::busy);
+            }
             break;
         case Command::get: {
             if ((state != UsbTransferState::idle) || !app.usb_begin(request.slot)) {
@@ -121,30 +128,33 @@ template <typename Link> class Session {
             break;
         }
         case Command::put:
-            if ((state != UsbTransferState::idle) || !app.usb_begin(request.slot))
+            if ((state != UsbTransferState::idle) || !app.usb_begin(request.slot)) {
                 error(Error::unavailable);
-            else if (auto *const buffer = app.usb_buffer();
+            } else if (auto *const buffer = app.usb_buffer();
                      !buffer || !upload_.begin(request, *buffer)) {
                 app.usb_end();
                 error(Error::put);
-            } else
+            } else {
                 reply(Reply::ok);
+            }
             break;
         case Command::data:
             if ((state != UsbTransferState::receiving) || !upload_.append(request)) {
                 upload_.abort();
                 app.usb_end();
                 error(Error::data);
-            } else
+            } else {
                 reply(Reply::ok);
+            }
             break;
         case Command::commit:
             if ((state != UsbTransferState::receiving) || !upload_.finish() || !app.usb_confirm()) {
                 upload_.abort();
                 app.usb_end();
                 error(Error::commit);
-            } else
+            } else {
                 reply(Reply::wait);
+            }
             break;
         case Command::abort:
             upload_.abort();

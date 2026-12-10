@@ -58,17 +58,19 @@ extern "C" [[noreturn]] int main() noexcept {
         halt();
     }
     if constexpr (hw::features::model_transfer) {
-        if (!ModelLink::initialize())
+        if (!ModelLink::initialize()) {
             halt();
+        }
     }
     for (;;) {
         service_model_transfer<ModelLink>(application);
         if (application.service(Board::now_us()) == hw::ApplicationState::fatal) {
             halt(static_cast<std::uint8_t>(0x80U | static_cast<unsigned>(application.failure())));
         }
-        if (!Board::stack_intact())
+        if (!Board::stack_intact()) {
             halt(static_cast<std::uint8_t>(0x80U |
                                            static_cast<unsigned>(hw::ApplicationFailure::stack)));
+        }
         if (Board::Watchdog::service(Board::now_us()) != hw::WatchdogError::none) {
             halt();
         }

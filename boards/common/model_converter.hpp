@@ -55,12 +55,15 @@ template <typename Memory> class ModelConversion {
         transfer_.read(model_migration::address, marker_);
     }
     [[nodiscard]] State state() const noexcept {
-        if (stage_ == Stage::preview)
+        if (stage_ == Stage::preview) {
             return State::preview;
-        if (stage_ == Stage::done)
+        }
+        if (stage_ == Stage::done) {
             return State::complete;
-        if (stage_ == Stage::failed)
+        }
+        if (stage_ == Stage::failed) {
             return State::failed;
+        }
         return writing_ ? State::converting : State::reading;
     }
     [[nodiscard]] const char *error() const noexcept { return error_; }
@@ -69,13 +72,14 @@ template <typename Memory> class ModelConversion {
     [[nodiscard]] bool resuming() const noexcept { return resume_; }
     [[nodiscard]] bool repairing_marker() const noexcept { return repair_marker_; }
     bool confirm() noexcept {
-        if (stage_ != Stage::preview)
+        if (stage_ != Stage::preview) {
             return false;
+        }
         writing_ = true;
         slot_ = 0;
-        if (resume_)
+        if (resume_) {
             next_slot();
-        else {
+        } else {
             model_migration::encode(model_migration::Kind::conversion, converter_target, marker_);
             stage_ = Stage::mark;
             transfer_.write(model_migration::address, marker_, Memory::page_size, false);
@@ -83,11 +87,13 @@ template <typename Memory> class ModelConversion {
         return true;
     }
     void service(const TimestampUs now) noexcept {
-        if (!transfer_.active())
+        if (!transfer_.active()) {
             return;
+        }
         const auto result = transfer_.service(now);
-        if (result == Transfer::Result::busy)
+        if (result == Transfer::Result::busy) {
             return;
+        }
         if (result != Transfer::Result::done) {
             fail("EEPROM I/O / verify");
             return;
@@ -121,8 +127,9 @@ template <typename Memory> class ModelConversion {
                     fail("Calibration mapping invalid");
                     return;
                 }
-                for (std::size_t i = 0; i < trim_count; ++i)
+                for (std::size_t i = 0; i < trim_count; ++i) {
                     mapping_[i] = decoded.setup.mapping[i].physical_index;
+                }
             }
             stage_ = Stage::calibration_second;
             transfer_.read(calibration_storage::base_address + calibration_storage::record_size,
@@ -159,19 +166,21 @@ template <typename Memory> class ModelConversion {
                     fail("Calibration mapping invalid");
                     return;
                 }
-                for (std::size_t i = 0; i < trim_count; ++i)
+                for (std::size_t i = 0; i < trim_count; ++i) {
                     mapping_[i] = decoded.setup.mapping[i].physical_index;
+                }
             }
             stage_ = Stage::directory;
             transfer_.read(models::directory_base, page());
             break;
         }
         case Stage::directory:
-            if (!directory())
+            if (!directory()) {
                 return;
-            if (++bank_ < 2)
+            }
+            if (++bank_ < 2) {
                 transfer_.read(static_cast<std::uint16_t>(models::directory_base + 64), page());
-            else {
+            } else {
                 if (!directory_valid_ && !directory_empty_) {
                     fail("No native directory");
                     return;
@@ -182,14 +191,16 @@ template <typename Memory> class ModelConversion {
             }
             break;
         case Stage::scan:
-            if (!scan_bank())
+            if (!scan_bank()) {
                 return;
+            }
             if (++bank_ < 2) {
                 read_bank();
                 break;
             }
-            if (!select_slot())
+            if (!select_slot()) {
                 return;
+            }
             bank_ = 0;
             if (++slot_ < models::count) {
                 read_bank();
@@ -203,8 +214,9 @@ template <typename Memory> class ModelConversion {
                 marker_.fill(0xFF);
                 stage_ = Stage::clear;
                 transfer_.write(model_migration::address, marker_, Memory::page_size, false);
-            } else
+            } else {
                 stage_ = Stage::preview;
+            }
             break;
         case Stage::mark:
             next_slot();
@@ -217,8 +229,9 @@ template <typename Memory> class ModelConversion {
                 fail("Model changed / invalid");
                 return;
             }
-            if (source.version < 14)
+            if (source.version < 14) {
                 model_migration::map_sticks(data_.model, mapping_);
+            }
             if (!models::encode(data_, slot_, info.present, info.generation + 1U, record_)) {
                 fail("Model changed / invalid");
                 return;
@@ -270,15 +283,18 @@ template <typename Memory> class ModelConversion {
         model_migration::encode(model_migration::Kind::conversion, converter_target, expected);
         // Creation writes the marker into erased bytes; clearing erases those
         // same bytes. Anything besides expected bytes or FF is not our repair.
-        for (std::size_t i = 0; i < marker_.size(); ++i)
-            if ((marker_[i] != 0xFF) && (marker_[i] != expected[i]))
+        for (std::size_t i = 0; i < marker_.size(); ++i) {
+            if ((marker_[i] != 0xFF) && (marker_[i] != expected[i])) {
                 return false;
+            }
+        }
         return true;
     }
     bool directory() noexcept {
         const auto bytes = page();
-        if (empty(bytes))
+        if (empty(bytes)) {
             return true;
+        }
         directory_empty_ = false;
         storage::detail::Reader in{bytes};
         storage::detail::Reader crc{bytes.last(4)};
@@ -321,8 +337,9 @@ template <typename Memory> class ModelConversion {
         }
         // A page or the one-byte commit may tear arbitrarily. The conversion
         // marker proves preflight completed; a valid peer is still mandatory.
-        if (resume_ && (bank.status == 2))
+        if (resume_ && (bank.status == 2)) {
             bank.status = 5;
+        }
         if (final_scan_ && (bank.status != 0) && (bank.status != 1)) {
             fail("Final model verify failed");
             return false;
@@ -339,8 +356,9 @@ template <typename Memory> class ModelConversion {
         if (bank.status == 1) {
             versions_ |= static_cast<std::uint16_t>(1U << bank.version);
             // Preflight representability before even creating the migration marker.
-            if (bank.version < 14)
+            if (bank.version < 14) {
                 model_migration::map_sticks(data_.model, mapping_);
+            }
             if (!models::encode(data_, slot_, bank.info.present, bank.info.generation, record_)) {
                 fail("Unrepresentable model");
                 return false;
@@ -363,8 +381,9 @@ template <typename Memory> class ModelConversion {
                 fail("Model journal ambiguous");
                 return false;
             }
-            if ((delta != 0) && (delta < 0x80000000U))
+            if ((delta != 0) && (delta < 0x80000000U)) {
                 chosen = 1;
+            }
         }
         const auto &good = banks_[slot_ * 2 + chosen];
         const auto &other = banks_[slot_ * 2 + 1U - chosen];
@@ -381,8 +400,9 @@ template <typename Memory> class ModelConversion {
                     return false;
                 }
             }
-            if (!final_scan_ && good.info.present)
+            if (!final_scan_ && good.info.present) {
                 ++model_count_;
+            }
         }
         return true;
     }

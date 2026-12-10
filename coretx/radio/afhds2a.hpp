@@ -137,24 +137,28 @@ struct RxId {
         bool separated = true;
         for (std::size_t i = 0; i < index; ++i) {
             const auto distance = candidate > hops[i] ? candidate - hops[i] : hops[i] - candidate;
-            if (distance < hopping::minimum_separation)
+            if (distance < hopping::minimum_separation) {
                 separated = false;
+            }
         }
-        if (separated)
+        if (separated) {
             hops[index++] = candidate;
+        }
     }
     return index == hops.size();
 }
 
 constexpr void put_id(Packet &packet, const std::size_t offset, const std::uint32_t id) noexcept {
-    for (std::size_t i = 0; i < sizeof(id); ++i)
+    for (std::size_t i = 0; i < sizeof(id); ++i) {
         packet[offset + i] = static_cast<std::uint8_t>(id >> (8 * i));
+    }
 }
 [[nodiscard]] constexpr std::uint32_t read_id(const Received &packet,
                                               const std::size_t offset) noexcept {
     std::uint32_t id{};
-    for (std::size_t i = 0; i < sizeof(id); ++i)
+    for (std::size_t i = 0; i < sizeof(id); ++i) {
         id |= std::uint32_t{packet[offset + i]} << (8 * i);
+    }
     return id;
 }
 [[nodiscard]] constexpr Packet header(const std::uint8_t type, const TxId tx,
@@ -195,11 +199,12 @@ sticks(const TxId tx, const RxId rx, const Channels &channels, const std::uint8_
                                : center_us;
         put_channel(packet, i, static_cast<std::uint16_t>(value));
     }
-    if (mode == ChannelMode::extended16)
+    if (mode == ChannelMode::extended16) {
         put_channel(packet, lqi_channel,
                     static_cast<std::uint16_t>(
                         lqi_maximum_us -
                         lqi_us_per_percent * std::min(rx_error_percent, maximum_rx_error_percent)));
+    }
     packet[offset::next_hop] |= static_cast<std::uint8_t>(next_hop << channel_extension_bits);
     packet[offset::hop_marker] |= next_hop == 0 ? hop_wrap_marker : hop_marker;
     return packet;
@@ -207,8 +212,9 @@ sticks(const TxId tx, const RxId rx, const Channels &channels, const std::uint8_
 [[nodiscard]] constexpr Packet failsafe(const TxId tx, const RxId rx,
                                         const ChannelMode mode = ChannelMode::standard14) noexcept {
     auto packet = header(failsafe_type, tx, rx);
-    for (std::size_t i = 0; i < control_channels(mode); ++i)
+    for (std::size_t i = 0; i < control_channels(mode); ++i) {
         put_channel(packet, i, center_us);
+    }
     return packet;
 }
 [[nodiscard]] constexpr Packet settings(const TxId tx, const RxId rx) noexcept {
@@ -234,11 +240,12 @@ enum class BindPhase : std::uint8_t { first, second, third, confirm };
                                      ? bind_offer_stage
                                  : phase == BindPhase::confirm ? bind_confirm_stage
                                                                : bind_search_stage;
-    if (phase == BindPhase::confirm)
+    if (phase == BindPhase::confirm) {
         std::fill(packet.begin() + offset::bind_hops, packet.begin() + offset::bind_reserved,
                   unused_byte);
-    else
+    } else {
         std::copy(hops.begin(), hops.end(), packet.begin() + offset::bind_hops);
+    }
     std::fill(packet.begin() + offset::bind_reserved, packet.begin() + offset::trailer,
               unused_byte);
     if (phase != BindPhase::first) {
@@ -271,8 +278,9 @@ class Session {
         *this = {};
         tx_ = tx;
         receiver_ = rx;
-        if (bound())
+        if (bound()) {
             next_ = PacketKind::startup;
+        }
         return valid_id(tx.value) && ((rx.value == unbound_id) || valid_id(rx.value)) &&
                make_hops(tx, hops_);
     }
@@ -289,8 +297,9 @@ class Session {
         rx_error_percent_ = maximum_rx_error_percent;
     }
     constexpr void cancel_bind() noexcept {
-        if (binding_)
+        if (binding_) {
             receiver_ = previous_receiver_;
+        }
         binding_ = false;
     }
     constexpr void invalidate_telemetry() noexcept {
@@ -303,9 +312,10 @@ class Session {
     }
     [[nodiscard]] constexpr Plan prepare(const Channels &channels) noexcept {
         ++attempts_;
-        if (binding_)
+        if (binding_) {
             return {bind_packet(tx_, receiver_, phase_, hops_),
                     bind_channels[(attempts_ - 1U) % bind_channels.size()]};
+        }
         const auto channel = hops_[hop_];
         hop_ = static_cast<std::uint8_t>((hop_ + 1) % hops_.size());
         Packet packet{};
@@ -316,16 +326,18 @@ class Session {
             next_ = PacketKind::failsafe;
         } else if ((kind == PacketKind::failsafe) ||
                    ((kind == PacketKind::channels) &&
-                    ((attempts_ % failsafe_interval_frames) == 0)))
+                    ((attempts_ % failsafe_interval_frames) == 0))) {
             packet = failsafe(tx_, receiver_, channel_mode_);
-        else
+        } else {
             packet = sticks(tx_, receiver_, channels, hop_, channel_mode_, rx_error_percent_);
+        }
         return {packet, channel};
     }
     constexpr void transmitted() noexcept {
         ++sent_;
-        if (!binding_)
+        if (!binding_) {
             return;
+        }
         if (phase_ == BindPhase::confirm) {
             if (++confirmations_ == bind_confirmations) {
                 binding_ = false;
@@ -340,38 +352,45 @@ class Session {
         }
     }
     [[nodiscard]] constexpr bool receive(const Received &packet, const TimestampUs now) noexcept {
-        if (read_id(packet, offset::tx_id) != tx_.value)
+        if (read_id(packet, offset::tx_id) != tx_.value) {
             return false;
+        }
         const RxId rx{read_id(packet, offset::rx_id)};
-        if (!valid_id(rx.value))
+        if (!valid_id(rx.value)) {
             return false;
+        }
         if (binding_) {
             if ((packet[offset::type] != bind_next_type) ||
-                (packet[offset::bind_stage] != bind_offer_stage) || (phase_ == BindPhase::confirm))
+                (packet[offset::bind_stage] != bind_offer_stage) || (phase_ == BindPhase::confirm)) {
                 return false;
+            }
             receiver_ = rx;
             phase_ = BindPhase::confirm;
             confirmations_ = 0;
             return true;
         }
         if ((rx != receiver_) ||
-            ((packet[offset::type] != settings_type) && (packet[offset::type] != telemetry_type)))
+            ((packet[offset::type] != settings_type) && (packet[offset::type] != telemetry_type))) {
             return false;
+        }
         received_at_ = now;
         received_ = true;
         if ((packet[offset::type] == settings_type) &&
-            (packet[offset::request] == settings_request))
+            (packet[offset::request] == settings_request)) {
             next_ = PacketKind::settings;
+        }
         if ((packet[offset::type] == settings_type) &&
-            (packet[offset::request] == failsafe_request))
+            (packet[offset::request] == failsafe_request)) {
             next_ = PacketKind::failsafe;
+        }
         if ((packet[offset::type] == settings_type) &&
             (packet[offset::request] != settings_request) &&
             (packet[offset::request] != failsafe_request)) {
             for (std::size_t i = offset::payload; (i + telemetry_sensor_bytes) <= packet.size();
                  i += telemetry_sensor_bytes) {
-                if (packet[i] == unused_byte)
+                if (packet[i] == unused_byte) {
                     break;
+                }
                 if (packet[i] == rx_voltage_sensor) {
                     const auto centivolts = static_cast<std::uint16_t>(
                         std::uint32_t{packet[i + telemetry_value_offset]} |

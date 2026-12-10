@@ -39,19 +39,23 @@ template <typename Io> struct Bootloader {
         const auto stack = Io::read(address);
         const auto entry = Io::read(address + 4U);
         if ((stack <= SRAM_BASE) || (stack > (SRAM_BASE + 16'384U)) || ((stack & 7U) != 0) ||
-            ((entry & 1U) == 0) || (entry < address) || (entry >= 0x1FFFF800U))
+            ((entry & 1U) == 0) || (entry < address) || (entry >= 0x1FFFF800U)) {
             return false;
+        }
         stop_sampling();
         Io::write(Rcc::cr, Io::read(Rcc::cr) | RCC_CR_HSION);
-        if (!wait_for<Io>(Rcc::cr, RCC_CR_HSIRDY, RCC_CR_HSIRDY, ready_timeout))
+        if (!wait_for<Io>(Rcc::cr, RCC_CR_HSIRDY, RCC_CR_HSIRDY, ready_timeout)) {
             return false;
+        }
         Io::write(Rcc::cfgr, 0);
-        if (!wait_for<Io>(Rcc::cfgr, RCC_CFGR_SWS, RCC_CFGR_SWS_HSI, ready_timeout))
+        if (!wait_for<Io>(Rcc::cfgr, RCC_CFGR_SWS, RCC_CFGR_SWS_HSI, ready_timeout)) {
             return false;
+        }
         Io::write(Rcc::cr, Io::read(Rcc::cr) & ~std::uint32_t{RCC_CR_HSEON | RCC_CR_PLLON |
                                                               RCC_CR_CSSON | RCC_CR_HSEBYP});
-        if (!wait_for<Io>(Rcc::cr, RCC_CR_HSERDY | RCC_CR_PLLRDY, 0, ready_timeout))
+        if (!wait_for<Io>(Rcc::cr, RCC_CR_HSERDY | RCC_CR_PLLRDY, 0, ready_timeout)) {
             return false;
+        }
         Io::write(Flash::acr, 0);
         Io::write(Rcc::cfgr2, 0);
         Io::write(Rcc::cir, 0);

@@ -40,22 +40,27 @@ constexpr bool packed_condition_updates() {
             condition.set_position(selected);
             condition.set_enabled(true);
             condition.set_inverted(false);
-            if (!detail::matches(condition, controls, {}))
+            if (!detail::matches(condition, controls, {})) {
                 return false;
+            }
             condition.set_inverted(true);
-            if (detail::matches(condition, controls, {}))
+            if (detail::matches(condition, controls, {})) {
                 return false;
+            }
             condition.set_enabled(false);
-            if (!detail::matches(condition, controls, {}))
+            if (!detail::matches(condition, controls, {})) {
                 return false;
+            }
             condition.set_position(selected == SwitchPosition::up ? SwitchPosition::down
                                                                   : SwitchPosition::up);
             condition.set_enabled(true);
-            if (!detail::matches(condition, controls, {}))
+            if (!detail::matches(condition, controls, {})) {
                 return false;
+            }
             condition.set_inverted(false);
-            if (detail::matches(condition, controls, {}))
+            if (detail::matches(condition, controls, {})) {
                 return false;
+            }
         }
     }
     return true;
@@ -68,24 +73,29 @@ constexpr bool packed_condition_validation() {
         const auto selected = static_cast<SwitchPosition>(position);
         const bool valid = (position >= -1) && (position <= 7);
         const Condition constructed{true, 0, selected, true};
-        if (detail::valid_condition(constructed) != valid)
+        if (detail::valid_condition(constructed) != valid) {
             return false;
+        }
         Condition updated{};
         updated.set_position(selected);
         updated.set_enabled(true);
         updated.set_inverted(true);
-        if (detail::valid_condition(updated) != valid)
+        if (detail::valid_condition(updated) != valid) {
             return false;
+        }
         updated.set_position(SwitchPosition::up);
         updated.set_index(255);
-        if (detail::valid_condition(updated))
+        if (detail::valid_condition(updated)) {
             return false;
+        }
         updated.set_index(static_cast<std::uint8_t>(condition_count - 1));
-        if (!detail::valid_condition(updated))
+        if (!detail::valid_condition(updated)) {
             return false;
+        }
         updated.set_position(SwitchPosition::middle);
-        if (detail::valid_condition(updated))
+        if (detail::valid_condition(updated)) {
             return false;
+        }
     }
     return true;
 }
@@ -148,20 +158,23 @@ constexpr bool line_activity() {
         !result.frame.active_input_lines[2] || !result.frame.active_input_lines[3] ||
         !result.frame.active_mix_lines[0] || !result.frame.active_mix_lines[1] ||
         !result.frame.active_mix_lines[2] || result.frame.active_mix_lines[3] ||
-        result.frame.channels[0] != 0 || result.frame.inputs[1] != 0)
+        result.frame.channels[0] != 0 || result.frame.inputs[1] != 0) {
         return false;
+    }
     controls.analogs[0] = -512;
     result = evaluate(model, controls);
     if (!result || result.frame.active_input_lines[0] || !result.frame.active_input_lines[1] ||
-        result.frame.active_input_lines[2])
+        result.frame.active_input_lines[2]) {
         return false;
+    }
     controls.switches[0] = SwitchPosition::down;
     result = evaluate(model, controls);
     if (!result || !result.frame.active_input_lines[0] || result.frame.active_input_lines[1] ||
         result.frame.active_input_lines[2] || result.frame.active_mix_lines[0] ||
         !result.frame.active_mix_lines[1] || !result.frame.active_mix_lines[2] ||
-        !result.frame.active_mix_lines[3])
+        !result.frame.active_mix_lines[3]) {
         return false;
+    }
     model.inputs.resize<max_input_lines>();
     model.mixes.resize<max_mix_lines>();
     for (auto &line : model.inputs) {
@@ -175,24 +188,34 @@ constexpr bool line_activity() {
     model.inputs[max_input_lines - 1].condition = {};
     model.mixes[max_mix_lines - 1].condition = {};
     result = evaluate(model, controls);
-    if (!result)
+    if (!result) {
         return false;
-    for (std::size_t i = 0; i < max_input_lines; ++i)
-        if (result.frame.active_input_lines[i] != (i == max_input_lines - 1))
+    }
+    for (std::size_t i = 0; i < max_input_lines; ++i) {
+        if (result.frame.active_input_lines[i] != (i == max_input_lines - 1)) {
             return false;
-    for (std::size_t i = 0; i < max_mix_lines; ++i)
-        if (result.frame.active_mix_lines[i] != (i == max_mix_lines - 1))
+        }
+    }
+    for (std::size_t i = 0; i < max_mix_lines; ++i) {
+        if (result.frame.active_mix_lines[i] != (i == max_mix_lines - 1)) {
             return false;
+        }
+    }
     model.mixes[max_mix_lines - 1].source.index = 255;
     result = evaluate(model, controls);
-    if (result)
+    if (result) {
         return false;
-    for (std::size_t i = 0; i < max_input_lines; ++i)
-        if (result.frame.active_input_lines[i])
+    }
+    for (std::size_t i = 0; i < max_input_lines; ++i) {
+        if (result.frame.active_input_lines[i]) {
             return false;
-    for (std::size_t i = 0; i < max_mix_lines; ++i)
-        if (result.frame.active_mix_lines[i])
+        }
+    }
+    for (std::size_t i = 0; i < max_mix_lines; ++i) {
+        if (result.frame.active_mix_lines[i]) {
             return false;
+        }
+    }
     return true;
 }
 static_assert(line_activity());
@@ -200,15 +223,19 @@ static_assert(line_activity());
 constexpr bool curve_interpolation() {
     using namespace coretx;
     constexpr Curve identity{};
-    for (int input = -1100; input <= 1100; ++input)
-        if (evaluate_curve(identity, input) != std::clamp(input, -1024, 1024))
+    for (int input = -1100; input <= 1100; ++input) {
+        if (evaluate_curve(identity, input) != std::clamp(input, -1024, 1024)) {
             return false;
+        }
+    }
     constexpr Curve curve{{-75, -25, 60}, {80, -60, 30, -90, 50}};
     constexpr std::array knots{-1024, -768, -256, 614, 1024};
     constexpr std::array values{819, -614, 307, -922, 512};
-    for (std::size_t i = 0; i < knots.size(); ++i)
-        if (evaluate_curve(curve, knots[i]) != values[i])
+    for (std::size_t i = 0; i < knots.size(); ++i) {
+        if (evaluate_curve(curve, knots[i]) != values[i]) {
             return false;
+        }
+    }
     return (evaluate_curve(curve, -896) == 103) && (evaluate_curve(curve, -512) == -154) &&
            (evaluate_curve(curve, 179) == -308) && (evaluate_curve(curve, 819) == -205) &&
            (evaluate_curve(curve, std::numeric_limits<std::int32_t>::min()) == 819) &&
@@ -226,8 +253,9 @@ constexpr bool curve_pipeline() {
         model.inputs[0].curve = model.mixes[0].curve = selected;
         const auto identity = evaluate(model, controls);
         if (!identity || (identity.frame.inputs[0] != 512) ||
-            (identity.frame.mixes[0].raw() != 512 * MixValue::scale))
+            (identity.frame.mixes[0].raw() != 512 * MixValue::scale)) {
             return false;
+        }
     }
     model.curves[3].y = {-100, 100, 0, -100, 100};
     model.inputs[0].curve = model.mixes[0].curve = 4;
@@ -239,20 +267,24 @@ constexpr bool curve_pipeline() {
     controls.trims[0] = TrimSteps::constant<20>();
     const auto transformed = evaluate(model, controls);
     if (!transformed || (transformed.frame.inputs[0] != 128) ||
-        (transformed.frame.mixes[0].raw() != 88 * MixValue::scale))
+        (transformed.frame.mixes[0].raw() != 88 * MixValue::scale)) {
         return false;
+    }
     model.mixes[0].carry_trim = false;
-    if (evaluate(model, controls).frame.mixes[0].raw() != 128 * MixValue::scale)
+    if (evaluate(model, controls).frame.mixes[0].raw() != 128 * MixValue::scale) {
         return false;
+    }
     model = direct_model();
     controls.analogs[0] = resolution;
     controls.trims[0] = TrimSteps::constant<127>();
     model.inputs[0].offset_percent = InputOffset::constant<100>();
-    if (evaluate(model, controls).frame.mixes[0].raw() != 2302 * MixValue::scale)
+    if (evaluate(model, controls).frame.mixes[0].raw() != 2302 * MixValue::scale) {
         return false; // Disabling a curve must not introduce a clamp.
+    }
     model.mixes[0].curve = 1;
-    if (evaluate(model, controls).frame.mixes[0].raw() != 1024 * MixValue::scale)
+    if (evaluate(model, controls).frame.mixes[0].raw() != 1024 * MixValue::scale) {
         return false;
+    }
     model.mixes[0].source = {SourceKind::analog, 0, true};
     model.curves[0].y.front() = 25;
     return evaluate(model, controls).frame.mixes[0].raw() == 256 * MixValue::scale;
@@ -272,14 +304,16 @@ constexpr bool curve_validation() {
         model.curves[2] = curve;
         const auto status = validate(model);
         if (status || (status.code != ErrorCode::curve_settings) ||
-            (status.stage != Stage::model) || (status.index != 2) || evaluate(model, Controls{}))
+            (status.stage != Stage::model) || (status.index != 2) || evaluate(model, Controls{})) {
             return false;
+        }
     }
     auto model = direct_model();
     model.inputs[0].curve = 5;
     auto status = validate(model);
-    if (status || (status.code != ErrorCode::input_settings) || (status.stage != Stage::inputs))
+    if (status || (status.code != ErrorCode::input_settings) || (status.stage != Stage::inputs)) {
         return false;
+    }
     model.inputs[0].curve = 0;
     model.mixes[0].curve = 255;
     status = validate(model);
@@ -294,24 +328,29 @@ constexpr bool assignable_input_trims() {
     controls.analogs[0] = 512;
     controls.trims[3] = TrimSteps::constant<10>();
     model.inputs[0].trim = TrimSource::stick4;
-    if (evaluate(model, controls).frame.channels[0] != 532)
+    if (evaluate(model, controls).frame.channels[0] != 532) {
         return false;
+    }
     model.mixes[0].source.inverted = true;
-    if (evaluate(model, controls).frame.channels[0] != -532)
+    if (evaluate(model, controls).frame.channels[0] != -532) {
         return false;
+    }
     model.mixes[0].source.inverted = false;
     model.mixes[0].carry_trim = false;
     model.inputs[0].condition = {true, physical_switch_count, SwitchPosition::down};
     controls.switches[physical_switch_count] = SwitchPosition::down;
-    if (evaluate(model, controls).frame.channels[0] != 512)
+    if (evaluate(model, controls).frame.channels[0] != 512) {
         return false;
+    }
     controls.switches[physical_switch_count] = SwitchPosition::middle;
-    if (evaluate(model, controls).frame.channels[0] != 0)
+    if (evaluate(model, controls).frame.channels[0] != 0) {
         return false;
+    }
     model.inputs[0].condition.set_position(SwitchPosition::up);
     controls.switches[physical_switch_count] = SwitchPosition::up;
-    if (evaluate(model, controls).frame.channels[0] != 512)
+    if (evaluate(model, controls).frame.channels[0] != 512) {
         return false;
+    }
     controls.active_switches &= ~(1U << physical_switch_count);
     model.inputs[0].condition.set_inverted(true);
     return evaluate(model, controls).frame.channels[0] == 0;
@@ -333,8 +372,9 @@ constexpr bool logical_predicates() {
     for (std::size_t i = 0; i < functions.size(); ++i) {
         comparison.function = functions[i];
         const auto frame = evaluate(model, controls);
-        if (!frame || (((frame.frame.logical.active & 0x80U) != 0) != expected[i]))
+        if (!frame || (((frame.frame.logical.active & 0x80U) != 0) != expected[i])) {
             return false;
+        }
     }
     comparison.function = LogicalFunction::less;
     comparison.inverted_a = true;
@@ -348,8 +388,9 @@ constexpr bool logical_predicates() {
     controls.switches[0] = SwitchPosition::up;
     model.inputs[0].condition = {true, switch_count, SwitchPosition::down, false};
     model.mixes[0].condition = {true, switch_count + 7, SwitchPosition::down, false};
-    if (evaluate(model, controls).frame.channels[0] != 512)
+    if (evaluate(model, controls).frame.channels[0] != 512) {
         return false;
+    }
     for (const auto function :
          {LogicalFunction::and_, LogicalFunction::or_, LogicalFunction::xor_}) {
         gate.function = function;
@@ -361,8 +402,9 @@ constexpr bool logical_predicates() {
                                    : function == LogicalFunction::or_ ? true
                                                                       : !b;
                 const auto result = evaluate(model, controls);
-                if (!result || (((result.frame.logical.active & 1U) != 0) != (value != inverted)))
+                if (!result || (((result.frame.logical.active & 1U) != 0) != (value != inverted))) {
                     return false;
+                }
             }
         }
     }
@@ -372,23 +414,27 @@ constexpr bool logical_predicates() {
     controls.switches[0] = SwitchPosition::down;
     gate.function = LogicalFunction::xor_;
     model.inputs[0].condition.set_inverted(true);
-    if ((evaluate(model, controls).frame.logical.active & 1U) == 0)
+    if ((evaluate(model, controls).frame.logical.active & 1U) == 0) {
         return false;
+    }
     gate.function = LogicalFunction::and_;
-    if (evaluate(model, controls).frame.channels[0] != 512)
+    if (evaluate(model, controls).frame.channels[0] != 512) {
         return false;
+    }
     controls.active_analogs = 0;
     auto result = evaluate(model, controls);
-    if (!result || (result.frame.logical.available != 0) || (result.frame.channels[0] != 0))
+    if (!result || (result.frame.logical.available != 0) || (result.frame.channels[0] != 0)) {
         return false;
+    }
     controls.active_analogs = 1;
     comparison.a = analog_count;
     comparison.inverted_a = false;
     comparison.function = LogicalFunction::equal;
     comparison.threshold = -resolution;
     controls.switches[0] = SwitchPosition::up;
-    if ((evaluate(model, controls).frame.logical.active & 0x80U) == 0)
+    if ((evaluate(model, controls).frame.logical.active & 0x80U) == 0) {
         return false;
+    }
     controls.active_switches = 0;
     return evaluate(model, controls).frame.logical.available == 0;
 }
@@ -406,32 +452,39 @@ constexpr bool logical_validation_and_latches() {
     controls.analogs[0] = resolution;
     LogicalState state{};
     const auto run = [&]() constexpr { return evaluate(model, controls, state); };
-    if (!run() || (state.latches != 0))
+    if (!run() || (state.latches != 0)) {
         return false;
+    }
     controls.switches[0] = SwitchPosition::down;
-    if ((run().frame.channels[0] != resolution) || (state.latches != 1))
+    if ((run().frame.channels[0] != resolution) || (state.latches != 1)) {
         return false;
+    }
     controls.switches[0] = SwitchPosition::up;
-    if ((run().frame.channels[0] != resolution) || (state.latches != 1))
+    if ((run().frame.channels[0] != resolution) || (state.latches != 1)) {
         return false;
+    }
     line.function = LogicalFunction::disabled;
     model.mixes[0].condition.set_enabled(false);
-    if (!run() || (state.latches != 1))
+    if (!run() || (state.latches != 1)) {
         return false;
+    }
     line.function = LogicalFunction::srff;
     model.mixes[0].condition.set_enabled(true);
-    if ((run().frame.channels[0] != resolution) || (state.latches != 1))
+    if ((run().frame.channels[0] != resolution) || (state.latches != 1)) {
         return false;
+    }
     controls.active_switches = 1;
     controls.active_analogs &= ~(1U << auxiliary_analog_indices[1]);
     line.inverted = true;
-    if ((run().frame.logical.available != 0) || (state.latches != 1))
+    if ((run().frame.logical.available != 0) || (state.latches != 1)) {
         return false;
+    }
     controls.active_switches = 3;
     line.inverted = false;
     controls.switches[0] = controls.switches[1] = SwitchPosition::down;
-    if ((run().frame.channels[0] != 0) || (state.latches != 0))
+    if ((run().frame.channels[0] != 0) || (state.latches != 0)) {
         return false; // Reset dominates Set.
+    }
     controls.switches[1] = SwitchPosition::up;
     model.mixes.resize<24>();
     for (auto &mix : model.mixes) {
@@ -442,37 +495,45 @@ constexpr bool logical_validation_and_latches() {
     }
     const auto failed = run();
     if (failed || (failed.status.code != ErrorCode::arithmetic_overflow) || (state.latches != 0) ||
-        (failed.frame.logical.active != 0))
+        (failed.frame.logical.active != 0)) {
         return false;
+    }
     model = direct_model();
     model.logical_switches[0].function = LogicalFunction::and_;
     model.logical_switches[0].a = switch_count;
     model.logical_switches[0].position_a = SwitchPosition::down;
-    if (validate(model).code != ErrorCode::logical_cycle)
+    if (validate(model).code != ErrorCode::logical_cycle) {
         return false;
+    }
     model.logical_switches[0].a = switch_count + 1;
-    if (validate(model).code != ErrorCode::logical_settings)
+    if (validate(model).code != ErrorCode::logical_settings) {
         return false; // Disabled references are rejected.
+    }
     model.logical_switches[1] = model.logical_switches[0];
     model.logical_switches[1].a = switch_count;
-    if (validate(model).code != ErrorCode::logical_cycle)
+    if (validate(model).code != ErrorCode::logical_cycle) {
         return false;
+    }
     model.logical_switches[0].a = condition_count;
-    if (validate(model).code != ErrorCode::logical_settings)
+    if (validate(model).code != ErrorCode::logical_settings) {
         return false;
+    }
     model.logical_switches = {};
     model.logical_switches[0].function = LogicalFunction::greater;
     model.logical_switches[0].a = analog_count + switch_count;
-    if (validate(model).code != ErrorCode::logical_settings)
+    if (validate(model).code != ErrorCode::logical_settings) {
         return false;
+    }
     model.logical_switches[0].a = 0;
     model.logical_switches[0].threshold = 1025;
-    if (validate(model).code != ErrorCode::logical_settings)
+    if (validate(model).code != ErrorCode::logical_settings) {
         return false;
+    }
     model.logical_switches = {};
     model.inputs[0].condition = {true, switch_count, SwitchPosition::down, false};
-    if (validate(model).code != ErrorCode::condition)
+    if (validate(model).code != ErrorCode::condition) {
         return false;
+    }
     model.inputs[0].condition = {};
     model.dashboard_channels[0] = 17;
     return validate(model).code == ErrorCode::dashboard_settings;
@@ -500,15 +561,17 @@ constexpr bool physical_source_reconfiguration() {
         controls.switches[i] = SwitchPosition::down;
         auto result = evaluate(model, controls);
         if (!result || result.frame.channels[0] != 513 || result.frame.channels[1] != 513 ||
-            result.frame.logical.available != 1 || result.frame.logical.active != 0)
+            result.frame.logical.available != 1 || result.frame.logical.active != 0) {
             return false;
+        }
         model.inputs[0].source.inverted = true;
         model.logical_switches[0].inverted_a = true;
         model.logical_switches[0].function = LogicalFunction::less;
         model.logical_switches[0].threshold = 0;
         result = evaluate(model, controls);
-        if (!result || result.frame.channels[0] != -513 || result.frame.logical.active != 1)
+        if (!result || result.frame.channels[0] != -513 || result.frame.logical.active != 1) {
             return false;
+        }
         model.inputs[0].source = {SourceKind::analog, static_cast<std::uint8_t>(axis)};
         model.mixes[1].source = model.inputs[0].source;
         model.logical_switches[0].a = static_cast<std::uint8_t>(axis);
@@ -519,13 +582,15 @@ constexpr bool physical_source_reconfiguration() {
         controls.active_switches = 1U << i;
         result = evaluate(model, controls);
         if (!result || result.frame.channels[0] != resolution ||
-            result.frame.channels[1] != resolution || result.frame.logical.active != 1)
+            result.frame.channels[1] != resolution || result.frame.logical.active != 1) {
             return false;
+        }
         controls.active_switches = 0;
         result = evaluate(model, controls);
         if (!result || result.frame.channels[0] != 0 || result.frame.channels[1] != 0 ||
-            result.frame.logical.available != 0)
+            result.frame.logical.available != 0) {
             return false;
+        }
     }
     return true;
 }
@@ -539,19 +604,22 @@ constexpr bool pot_condition_availability() {
     controls.active_analogs = 1U << auxiliary_analog_indices[0];
     controls.switches[0] = SwitchPosition::up;
     model.inputs[0].condition = {true, 0, SwitchPosition::up};
-    if (evaluate(model, controls).frame.channels[0] != resolution)
+    if (evaluate(model, controls).frame.channels[0] != resolution) {
         return false;
+    }
     model.inputs[0].condition.set_inverted(true);
-    if (evaluate(model, controls).frame.channels[0] != 0)
+    if (evaluate(model, controls).frame.channels[0] != 0) {
         return false;
+    }
     for (const bool inverted : {false, true}) {
         model.inputs[0].condition = {true, 0, SwitchPosition::pos6, inverted};
         model.logical_switches[0].function = LogicalFunction::or_;
         model.logical_switches[0].position_a = SwitchPosition::pos6;
         model.logical_switches[0].inverted_a = inverted;
         const auto result = evaluate(model, controls);
-        if (!result || result.frame.channels[0] != 0 || result.frame.logical.available != 0)
+        if (!result || result.frame.channels[0] != 0 || result.frame.logical.available != 0) {
             return false;
+        }
     }
     return true;
 }
@@ -565,27 +633,34 @@ constexpr bool multiswitch_switches() {
     auto model = direct_model();
     model.mixes[0].source = {SourceKind::switch_position, m22, false};
     Controls controls{};
-    if (!validate(model) || (evaluate(model, controls).frame.channels[0] != 0))
+    if (!validate(model) || (evaluate(model, controls).frame.channels[0] != 0)) {
         return false; // Unavailable M switches are neutral.
+    }
     controls.multiswitch_available = 0xFF00;
-    if (evaluate(model, controls).frame.channels[0] != -resolution)
+    if (evaluate(model, controls).frame.channels[0] != -resolution) {
         return false;
+    }
     controls.multiswitch = 1U << 9;
-    if (evaluate(model, controls).frame.channels[0] != resolution)
+    if (evaluate(model, controls).frame.channels[0] != resolution) {
         return false;
+    }
     model.mixes[0].source = {SourceKind::maximum, 0, false};
     model.mixes[0].condition = {true, m22, SwitchPosition::down, false};
-    if (evaluate(model, controls).frame.channels[0] != resolution)
+    if (evaluate(model, controls).frame.channels[0] != resolution) {
         return false;
+    }
     model.mixes[0].condition.set_position(SwitchPosition::middle);
-    if (validate(model).code != ErrorCode::condition)
+    if (validate(model).code != ErrorCode::condition) {
         return false;
+    }
     model.mixes[0].condition = {true, m22, SwitchPosition::up, false};
-    if (evaluate(model, controls).frame.channels[0] != 0)
+    if (evaluate(model, controls).frame.channels[0] != 0) {
         return false;
+    }
     controls.multiswitch_available = 0;
-    if (evaluate(model, controls).frame.channels[0] != 0)
+    if (evaluate(model, controls).frame.channels[0] != 0) {
         return false; // An unavailable M switch never matches.
+    }
     model.mixes[0].condition = {true, switch_count, SwitchPosition::down, false};
     auto &line = model.logical_switches[0];
     line.function = LogicalFunction::and_;
@@ -596,21 +671,25 @@ constexpr bool multiswitch_switches() {
     controls.multiswitch_available = 0xFF00;
     controls.switches[0] = SwitchPosition::up;
     controls.active_switches = 1;
-    if (!validate(model) || (evaluate(model, controls).frame.channels[0] != resolution))
+    if (!validate(model) || (evaluate(model, controls).frame.channels[0] != resolution)) {
         return false;
+    }
     controls.multiswitch = 0;
-    if (evaluate(model, controls).frame.channels[0] != 0)
+    if (evaluate(model, controls).frame.channels[0] != 0) {
         return false;
+    }
     // MultiSwitch buttons must not depend on M states, even through logical switches.
     model.multiswitch[1].address = 1;
     if (!model.multiswitch[1].controls[2].set_condition(
             {true, switch_count, SwitchPosition::down, false}) ||
-        (validate(model).code != ErrorCode::logical_cycle))
+        (validate(model).code != ErrorCode::logical_cycle)) {
         return false;
+    }
     line.a = 1;
     if (!validate(model) ||
-        model.multiswitch[1].controls[2].set_condition({true, m22, SwitchPosition::down, false}))
+        model.multiswitch[1].controls[2].set_condition({true, m22, SwitchPosition::down, false})) {
         return false;
+    }
     model.mixes[0].source = {SourceKind::switch_position, switch_count, false};
     return validate(model).code != ErrorCode::none;
 }
@@ -988,10 +1067,12 @@ void validation_and_overflow() {
         CHECK(result.status.code == code);
         CHECK(result.status.stage == stage);
         CHECK(result.status.index == index);
-        for (std::size_t i = 0; i < coretx::max_input_lines; ++i)
+        for (std::size_t i = 0; i < coretx::max_input_lines; ++i) {
             CHECK(!result.frame.active_input_lines[i]);
-        for (std::size_t i = 0; i < coretx::max_mix_lines; ++i)
+        }
+        for (std::size_t i = 0; i < coretx::max_mix_lines; ++i) {
             CHECK(!result.frame.active_mix_lines[i]);
+        }
     };
     CHECK(!model.inputs.try_resize(coretx::max_input_lines + 1));
     CHECK(coretx::validate(model));
@@ -1046,8 +1127,9 @@ constexpr bool tank_pipeline() {
     }
     const TankMixer tank{true, 0, 1, 3, 2, 50, 3};
     if (!configure_tank(model, tank) || (model.mixes.size() != 7) || !validate(model) ||
-        !model.outputs[5].reversed || (model.inputs[2].source.index != 2))
+        !model.outputs[5].reversed || (model.inputs[2].source.index != 2)) {
         return false;
+    }
     Controls controls{};
     controls.analogs[0] = 400;
     controls.analogs[1] = 200;
@@ -1056,77 +1138,95 @@ constexpr bool tank_pipeline() {
     auto result = evaluate(model, controls, state);
     if (!result || tank_reversed(result.frame) || (result.frame.channels[3] != 500) ||
         (result.frame.channels[2] != 300) || (result.frame.channels[5] != -123) ||
-        (result.frame.logical.available != 0xFF) || (result.frame.logical.active != 0xFF))
+        (result.frame.logical.available != 0xFF) || (result.frame.logical.active != 0xFF)) {
         return false;
-    for (std::size_t i = 0; i < model.mixes.size(); ++i)
-        if (result.frame.active_mix_lines[i] != tank_mix_active(model.mixes[i].role, result.frame))
+    }
+    for (std::size_t i = 0; i < model.mixes.size(); ++i) {
+        if (result.frame.active_mix_lines[i] != tank_mix_active(model.mixes[i].role, result.frame)) {
             return false;
+        }
+    }
     controls.analogs[0] = -400;
     result = evaluate(model, controls, state);
     if (!result || !tank_reversed(result.frame) || (result.frame.channels[3] != -500) ||
-        (result.frame.channels[2] != -300) || (state.latches != 0))
+        (result.frame.channels[2] != -300) || (state.latches != 0)) {
         return false;
-    for (std::size_t i = 0; i < model.mixes.size(); ++i)
-        if (result.frame.active_mix_lines[i] != tank_mix_active(model.mixes[i].role, result.frame))
+    }
+    for (std::size_t i = 0; i < model.mixes.size(); ++i) {
+        if (result.frame.active_mix_lines[i] != tank_mix_active(model.mixes[i].role, result.frame)) {
             return false;
+        }
+    }
     // Direction follows processed drive input, not separately carried trim or steering.
     controls.trims[0] = TrimSteps::constant<127>();
     for (const auto drive : {-31, -30, 0, 30, 31}) {
         controls.analogs[0] = static_cast<std::int16_t>(drive);
-        if (!tank_reversed(evaluate(model, controls, state).frame))
+        if (!tank_reversed(evaluate(model, controls, state).frame)) {
             return false;
+        }
     }
     controls.analogs[0] = 32;
     result = evaluate(model, controls, state);
     if (!result || tank_reversed(result.frame) ||
         !tank_mix_active(MixRole::tank_forward, result.frame) ||
-        tank_mix_active(MixRole::tank_reverse, result.frame))
+        tank_mix_active(MixRole::tank_reverse, result.frame)) {
         return false;
+    }
     for (const auto drive : {31, 0, -31}) {
         controls.analogs[0] = static_cast<std::int16_t>(drive);
-        if (tank_reversed(evaluate(model, controls, state).frame))
+        if (tank_reversed(evaluate(model, controls, state).frame)) {
             return false;
+        }
     }
     controls.analogs[0] = -32;
-    if (!tank_reversed(evaluate(model, controls, state).frame))
+    if (!tank_reversed(evaluate(model, controls, state).frame)) {
         return false;
+    }
     controls.analogs[0] = 0;
     LogicalState startup{};
-    if (tank_reversed(evaluate(model, controls, startup).frame))
+    if (tank_reversed(evaluate(model, controls, startup).frame)) {
         return false;
+    }
     // A failed evaluation must not commit direction or logical latch updates.
     controls.analogs[0] = 1025;
-    if (evaluate(model, controls, state) || !tank_reversed(state))
+    if (evaluate(model, controls, state) || !tank_reversed(state)) {
         return false;
+    }
     const auto normal = model;
     auto overflow = model.mixes[6];
     overflow.source = {SourceKind::maximum, 0, false};
     overflow.weight_percent = MixWeight::constant<500>();
     overflow.multiplex = Multiplex::multiply;
     model.mixes[6] = overflow;
-    for (unsigned i = 0; i < 7; ++i)
-        if (!model.mixes.try_push_back(overflow))
+    for (unsigned i = 0; i < 7; ++i) {
+        if (!model.mixes.try_push_back(overflow)) {
             return false;
+        }
+    }
     controls.analogs[0] = 400;
-    if (evaluate(model, controls, state) || !tank_reversed(state))
+    if (evaluate(model, controls, state) || !tank_reversed(state)) {
         return false;
+    }
     model = normal;
     controls.analogs[0] = 0;
     auto disabled = tank;
     disabled.enabled = false;
     if (!configure_tank(model, disabled) || (model.tank != disabled) || (model.mixes.size() != 1) ||
         (model.mixes[0].destination != 5) || !evaluate(model, controls, state) ||
-        tank_reversed(state))
+        tank_reversed(state)) {
         return false;
+    }
     model.mixes[0].destination = 2;
-    if (!validate(model))
+    if (!validate(model)) {
         return false;
+    }
     model = normal;
     model.inputs[0].weight_percent = InputWeight::constant<-100>();
     controls.analogs[0] = 400;
     state = {};
-    if (!tank_reversed(evaluate(model, controls, state).frame))
+    if (!tank_reversed(evaluate(model, controls, state).frame)) {
         return false;
+    }
     model.inputs[0].offset_percent = InputOffset::constant<100>();
     return !tank_reversed(evaluate(model, controls, state).frame);
 }
@@ -1145,27 +1245,33 @@ constexpr bool tank_reversal_option() {
     controls.analogs[0] = -400;
     controls.analogs[1] = 200;
     LogicalState state{};
-    if (!tank.reverse_steering || !configure_tank(model, tank))
+    if (!tank.reverse_steering || !configure_tank(model, tank)) {
         return false;
+    }
     auto result = evaluate(model, controls, state);
     if (!result || !tank_reversed(result.frame) || (result.frame.channels[0] != -500) ||
-        (result.frame.channels[1] != -300))
+        (result.frame.channels[1] != -300)) {
         return false;
+    }
     tank.reverse_steering = false;
-    if (!configure_tank(model, tank))
+    if (!configure_tank(model, tank)) {
         return false;
+    }
     result = evaluate(model, controls, state);
     if (!result || tank_reversed(result.frame) || tank_reversed(state) ||
-        (result.frame.channels[0] != -300) || (result.frame.channels[1] != -500))
+        (result.frame.channels[0] != -300) || (result.frame.channels[1] != -500)) {
         return false;
+    }
     controls.analogs[0] = 0;
     tank.reverse_steering = true;
-    if (!configure_tank(model, tank))
+    if (!configure_tank(model, tank)) {
         return false;
+    }
     result = evaluate(model, controls, state);
     if (!result || tank_reversed(result.frame) || (result.frame.channels[0] != 100) ||
-        (result.frame.channels[1] != -100))
+        (result.frame.channels[1] != -100)) {
         return false;
+    }
     controls.analogs[0] = -400;
     return tank_reversed(evaluate(model, controls, state).frame);
 }
@@ -1186,8 +1292,9 @@ constexpr bool tank_third_motor() {
     tank.third_channel = 15;
     if (!configure_tank(model, tank) || (model.mixes.size() != 7) ||
         (model.tank.third_curve != 3) ||
-        (model.curves[2] != Curve{{-50, 0, 25}, {0, 0, 0, 0, 100}}))
+        (model.curves[2] != Curve{{-50, 0, 25}, {0, 0, 0, 0, 100}})) {
         return false;
+    }
     Controls controls{};
     LogicalState state{};
     controls.analogs[1] = 300;
@@ -1197,20 +1304,23 @@ constexpr bool tank_third_motor() {
         controls.analogs[0] = static_cast<std::int16_t>(drives[i]);
         const auto result = evaluate(model, controls, state);
         if (!result || (result.frame.channels[15] != expected[i]) ||
-            !tank_mix_active(MixRole::tank_third, result.frame))
+            !tank_mix_active(MixRole::tank_third, result.frame)) {
             return false;
+        }
     }
     // The third output follows the processed drive input and normal output settings.
     model.inputs[0].weight_percent = InputWeight::constant<-100>();
     model.outputs[15].reversed = true;
     controls.analogs[0] = -640;
-    if (evaluate(model, controls).frame.channels[15] != -512)
+    if (evaluate(model, controls).frame.channels[15] != -512) {
         return false;
+    }
     model.curves[2].y.back() = 50;
     tank.steering_percent = 50;
     if (!configure_tank(model, tank) || (model.tank.third_curve != 3) ||
-        (evaluate(model, controls).frame.channels[15] != -256))
+        (evaluate(model, controls).frame.channels[15] != -256)) {
         return false;
+    }
     for (const unsigned mutation : {0U, 1U, 2U, 3U, 4U, 5U}) {
         auto bad = model;
         switch (mutation) {
@@ -1233,25 +1343,30 @@ constexpr bool tank_third_motor() {
             bad.tank.third_channel = bad.tank.left_channel;
             break;
         }
-        if (validate(bad))
+        if (validate(bad)) {
             return false;
+        }
     }
     tank.third_motor = false;
-    if (!configure_tank(model, tank) || (model.mixes.size() != 6))
+    if (!configure_tank(model, tank) || (model.mixes.size() != 6)) {
         return false;
+    }
     tank.third_motor = true;
-    if (!configure_tank(model, tank) || (model.curves[2].y.back() != 50))
+    if (!configure_tank(model, tank) || (model.curves[2].y.back() != 50)) {
         return false;
+    }
     tank.enabled = false;
-    if (!configure_tank(model, tank) || !model.mixes.empty() || (model.tank.third_curve != 3))
+    if (!configure_tank(model, tank) || !model.mixes.empty() || (model.tank.third_curve != 3)) {
         return false;
+    }
     Model unavailable{};
     unavailable.curves.fill(Curve{{-50, 0, 50}, {0, 0, 0, 0, 0}});
     tank.enabled = true;
     if ((configure_tank(unavailable, tank).code != ErrorCode::curve_capacity) ||
         !unavailable.mixes.empty() || unavailable.tank.third_motor ||
-        (unavailable.curves[0].y.back() != 0))
+        (unavailable.curves[0].y.back() != 0)) {
         return false;
+    }
     Model conflict{};
     conflict.mixes.resize<1>();
     conflict.mixes[0].destination = 15;
@@ -1264,8 +1379,9 @@ constexpr bool tank_configuration_validation() {
     using namespace coretx;
     Model model{};
     const TankMixer tank{true, 0, 1, 0, 1, 100, 3};
-    if (!configure_tank(model, tank))
+    if (!configure_tank(model, tank)) {
         return false;
+    }
     const auto canonical = model;
     for (const unsigned mutation : {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U}) {
         model = canonical;
@@ -1302,8 +1418,9 @@ constexpr bool tank_configuration_validation() {
             (void)model.mixes.try_erase(0);
             break;
         }
-        if (validate(model))
+        if (validate(model)) {
             return false;
+        }
     }
     for (const unsigned mutation : {0U, 1U, 2U, 3U, 4U, 5U, 6U}) {
         auto bad = tank;
@@ -1332,8 +1449,9 @@ constexpr bool tank_configuration_validation() {
         }
         model = canonical;
         if ((configure_tank(model, bad).code != ErrorCode::tank_settings) ||
-            (model.tank != canonical.tank) || !validate(model))
+            (model.tank != canonical.tank) || !validate(model)) {
             return false;
+        }
     }
     model = canonical;
     auto moved = tank;
@@ -1351,8 +1469,9 @@ constexpr bool tank_unavailable() {
     coretx::Model model{};
     coretx::Controls controls{};
     model.tank.enabled = true;
-    if (coretx::evaluate(model, controls).status.code != coretx::ErrorCode::tank_unavailable)
+    if (coretx::evaluate(model, controls).status.code != coretx::ErrorCode::tank_unavailable) {
         return false;
+    }
     model.tank.enabled = false;
     model.mixes.resize<1>();
     model.mixes[0].role = coretx::MixRole::tank_drive;

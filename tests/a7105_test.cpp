@@ -74,20 +74,24 @@ struct Registers {
     }
 
     constexpr std::uint32_t &cell(const std::uintptr_t address) {
-        for (std::size_t i = 0; i < count; ++i)
-            if (cells[i].address == address)
+        for (std::size_t i = 0; i < count; ++i) {
+            if (cells[i].address == address) {
                 return cells[i].value;
-        if (count == cells.size())
+            }
+        }
+        if (count == cells.size()) {
             std::abort();
+        }
         cells[count].address = address;
         return cells[count++].value;
     }
 
     constexpr std::uint32_t read(const std::uintptr_t address) {
         clock += access_cost;
-        if ((address >= SPI1_BASE) && (address < (SPI1_BASE + sizeof(SPI_TypeDef))))
+        if ((address >= SPI1_BASE) && (address < (SPI1_BASE + sizeof(SPI_TypeDef)))) {
             ++spi_accesses;
-        if (address == spi::sr)
+        }
+        if (address == spi::sr) {
             return SPI_SR_TXE |
                    (pending && !block_receive &&
                             (!delayed_spi ||
@@ -95,15 +99,18 @@ struct Registers {
                         ? SPI_SR_RXNE
                         : 0U) |
                    (stuck_busy ? SPI_SR_BSY : 0U) | (spi_error ? SPI_SR_OVR : 0U);
+        }
         return cell(address);
     }
 
     constexpr void write(const std::uintptr_t address, const std::uint32_t value) {
         clock += access_cost;
-        if (address == spi::dr)
+        if (address == spi::dr) {
             std::abort(); // DR must be accessed as a byte, never a packed halfword/word.
-        if ((address >= SPI1_BASE) && (address < (SPI1_BASE + sizeof(SPI_TypeDef))))
+        }
+        if ((address >= SPI1_BASE) && (address < (SPI1_BASE + sizeof(SPI_TypeDef)))) {
             ++spi_accesses;
+        }
         cell(address) = value;
         for (const auto port : {GPIOE_BASE, GPIOC_BASE, GPIOF_BASE}) {
             if (address == (chip::Gpio::bsrr(port))) {
@@ -118,8 +125,9 @@ struct Registers {
             }
             if ((value & (1U << 12)) != 0) {
                 if (selected) {
-                    if (pending && ((cell(spi::cr1) & SPI_CR1_SPE) != 0))
+                    if (pending && ((cell(spi::cr1) & SPI_CR1_SPE) != 0)) {
                         std::abort();
+                    }
                     ++transactions;
                 }
                 selected = false;
@@ -129,8 +137,9 @@ struct Registers {
             ++gpio_configurations;
             for (const unsigned pin : {8U, 9U}) {
                 if ((((value >> (pin * 2)) & 3U) == 1) &&
-                    ((cell(chip::Gpio::odr(GPIOE_BASE)) & (1U << pin)) == 0))
+                    ((cell(chip::Gpio::odr(GPIOE_BASE)) & (1U << pin)) == 0)) {
                     glitch = true;
+                }
             }
         }
     }
@@ -138,8 +147,9 @@ struct Registers {
     constexpr void write8(const std::uintptr_t address, const std::uint8_t value) {
         clock += access_cost;
         if ((address != spi::dr) || !selected || (pending == replies.size()) ||
-            ((cell(spi::cr1) & SPI_CR1_SPE) == 0))
+            ((cell(spi::cr1) & SPI_CR1_SPE) == 0)) {
             std::abort();
+        }
         ++spi_accesses;
         std::uint8_t response{};
         if (byte++ == 0) {
@@ -147,8 +157,9 @@ struct Registers {
             rf_command |= (command == 0xC0) || (command == 0xD0);
             standby |= command == 0xA0;
             if ((command == 0xA0) || (command == 0xC0) || (command == 0xD0)) {
-                if (transmitting && ((clock - transmitted_at) < tx_duration))
+                if (transmitting && ((clock - transmitted_at) < tx_duration)) {
                     ++aborted_transmissions;
+                }
                 transmitting = false;
                 receiving = command == 0xC0;
             }
@@ -189,23 +200,27 @@ struct Registers {
             fifo[byte - 2] = value;
         } else if (command == 0x45) {
             response = auto_bind ? received[byte - 2] : fifo[byte - 2];
-            if (auto_bind && (byte == 38))
+            if (auto_bind && (byte == 38)) {
                 rx_available = false;
+            }
         } else if ((command & 0x40U) != 0) {
             response = absent ? 0xFF : command == 0x42 ? 0 : chip[command & 0x3FU];
             if (!absent && (command == 0x40) && transmitting &&
                 (!settling_reports_idle || ((clock - transmitted_at) >= 130)) &&
-                ((clock - transmitted_at) < tx_duration))
+                ((clock - transmitted_at) < tx_duration)) {
                 response |= fw::a7105::mode_trer;
+            }
             if (!absent && (command == 0x40) && receiving &&
-                (!rx_available || ((clock - transmitted_at) < receive_delay)))
+                (!rx_available || ((clock - transmitted_at) < receive_delay))) {
                 response |= fw::a7105::mode_trer;
+            }
         } else {
             if (command == 0x0F) {
                 ++channel_writes;
             }
-            if ((command != 0x0F) || !(reject_probe || (reject_restore && (channel_writes == 2))))
+            if ((command != 0x0F) || !(reject_probe || (reject_restore && (channel_writes == 2)))) {
                 chip[command] = value;
+            }
         }
         const auto tail = (head + pending) % replies.size();
         replies[tail] = {response, clock, static_cast<std::uint32_t>(2 * (pending + 1))};
@@ -215,8 +230,9 @@ struct Registers {
     constexpr std::uint8_t read8(const std::uintptr_t address) {
         clock += access_cost;
         if ((address != spi::dr) || !pending || block_receive ||
-            (delayed_spi && ((clock - replies[head].queued_at) < replies[head].delay)))
+            (delayed_spi && ((clock - replies[head].queued_at) < replies[head].delay))) {
             std::abort();
+        }
         ++spi_accesses;
         const auto response = replies[head].value;
         head = (head + 1) % replies.size();
@@ -229,8 +245,9 @@ template <typename Driver> void run(Registers &, const std::uint32_t base) {
     for (std::uint32_t elapsed = 0; elapsed < 10'000; elapsed += 10) {
         Driver::service(coretx::TimestampUs{base + elapsed});
         if ((Driver::info().state == fw::A7105State::ready) ||
-            (Driver::info().state == fw::A7105State::failed))
+            (Driver::info().state == fw::A7105State::failed)) {
             return;
+        }
     }
 }
 
@@ -248,22 +265,26 @@ bool initialization() {
         if (io.glitch || (Driver::info().state != fw::A7105State::starting) ||
             (io.cell(spi::cr2) != 0x1700) ||
             (io.cell(spi::cr1) !=
-             (SPI_CR1_MSTR | SPI_CR1_BR_1 | SPI_CR1_SSM | SPI_CR1_SSI | SPI_CR1_SPE)))
+             (SPI_CR1_MSTR | SPI_CR1_BR_1 | SPI_CR1_SSM | SPI_CR1_SSI | SPI_CR1_SPE))) {
             return false;
+        }
         Driver::service(coretx::TimestampUs{base + 999});
-        if (io.selected || (io.transactions != 0))
+        if (io.selected || (io.transactions != 0)) {
             return false;
+        }
         run<Driver>(io, base + 1'000U);
         const auto info = Driver::info();
         if ((info.state != fw::A7105State::ready) || (info.error != fw::A7105Error::none) ||
             (info.signature != 0x9E) || (io.chip[0x0F] != 0x50) || (io.channel_writes != 2) ||
             !io.standby || io.rf_command || io.glitch || io.selected ||
             ((io.cell(chip::Gpio::odr(GPIOE_BASE)) & 0x300U) != 0x300U) ||
-            ((io.cell(chip::Gpio::moder(GPIOE_BASE)) & 3U) != 1))
+            ((io.cell(chip::Gpio::moder(GPIOE_BASE)) & 3U) != 1)) {
             return false;
+        }
         Driver::power_off();
-        if ((Driver::info().state != fw::A7105State::off) || (io.cell(spi::cr1) != 0))
+        if ((Driver::info().state != fw::A7105State::off) || (io.cell(spi::cr1) != 0)) {
             return false;
+        }
     }
     return true;
 }
@@ -290,12 +311,14 @@ bool failures() {
         run<Driver>(io, 0);
         if ((Driver::info().state != fw::A7105State::failed) ||
             (Driver::info().error != errors[kind]) || io.rf_command || io.glitch ||
-            (io.cell(spi::cr1) != 0) || io.selected)
+            (io.cell(spi::cr1) != 0) || io.selected) {
             return false;
+        }
         const auto accesses = io.spi_accesses;
         Driver::service(coretx::TimestampUs{20'000});
-        if (io.spi_accesses != accesses)
+        if (io.spi_accesses != accesses) {
             return false;
+        }
     }
     return true;
 }
@@ -318,14 +341,17 @@ bool disabled_safety() {
 constexpr bool page_selection() {
     fw::Diagnostics diagnostics{};
     const auto expected_count = 2U;
-    if (fw::Diagnostics::page_count != expected_count)
+    if (fw::Diagnostics::page_count != expected_count) {
         return false;
+    }
     for (std::size_t page = 0; page < expected_count; ++page) {
-        if (diagnostics.page() != page)
+        if (diagnostics.page() != page) {
             return false;
+        }
         diagnostics.handle(fw::Key::ok);
-        if (diagnostics.phase() != fw::CalibrationPhase::idle)
+        if (diagnostics.phase() != fw::CalibrationPhase::idle) {
             return false;
+        }
         diagnostics.handle(fw::Key::down);
     }
     return diagnostics.page() == fw::Diagnostics::overview_page;
@@ -368,8 +394,9 @@ constexpr bool afhds_format_rendering() {
                                     : output == fw::RadioOutput::internal
                                         ? coretx::ui::tr::radio_bind
                                         : coretx::ui::tr::radio_select_internal);
-                if (display.bytes() != expected.bytes())
+                if (display.bytes() != expected.bytes()) {
                     return false;
+                }
             }
         }
     }
@@ -388,26 +415,31 @@ bool fifo_transfers(const bool delayed = false) {
     run<Driver>(io, 0);
     io.delayed_spi = delayed;
     std::array<std::uint8_t, 38> bytes{};
-    for (std::size_t i = 0; i < bytes.size(); ++i)
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
         bytes[i] = static_cast<std::uint8_t>(i + 11);
-    if (!Driver::command(0x05, bytes, 0, coretx::TimestampUs{10'000}))
+    }
+    if (!Driver::command(0x05, bytes, 0, coretx::TimestampUs{10'000})) {
         return false;
+    }
     for (std::uint32_t t = 10'000; Driver::busy() && (t < 11'000); t += 10) {
         io.clock = t;
         Driver::service(coretx::TimestampUs{t});
     }
-    if (!Driver::completed() || Driver::busy() || (io.fifo != bytes) || io.selected)
+    if (!Driver::completed() || Driver::busy() || (io.fifo != bytes) || io.selected) {
         return false;
-    if (!Driver::command(0x45, {}, 37, coretx::TimestampUs{11'000}))
+    }
+    if (!Driver::command(0x45, {}, 37, coretx::TimestampUs{11'000})) {
         return false;
+    }
     for (std::uint32_t t = 11'000; Driver::busy() && (t < 12'000); t += 10) {
         io.clock = t;
         Driver::service(coretx::TimestampUs{t});
     }
     if (!Driver::completed() || Driver::busy() || (Driver::payload().size() != 37) ||
         !std::equal(Driver::payload().begin(), Driver::payload().end(), bytes.begin()) ||
-        io.selected)
+        io.selected) {
         return false;
+    }
     for (const auto mode :
          {fw::A7105FrontEnd::transmit, fw::A7105FrontEnd::receive, fw::A7105FrontEnd::off}) {
         Driver::front_end(mode);
@@ -415,8 +447,9 @@ bool fifo_transfers(const bool delayed = false) {
         const auto expected = mode == fw::A7105FrontEnd::transmit  ? 0x100U
                               : mode == fw::A7105FrontEnd::receive ? 0x200U
                                                                    : 0x300U;
-        if ((enables != expected) || (Driver::info().front_end != mode))
+        if ((enables != expected) || (Driver::info().front_end != mode)) {
             return false;
+        }
     }
     return true;
 }
@@ -438,14 +471,16 @@ bool frontend_switching() {
         Driver::front_end(fw::A7105FrontEnd::receive);
         Driver::front_end(sampled_phase);
         if ((io.gpio_configurations != configurations) ||
-            (Driver::info().front_end != sampled_phase))
+            (Driver::info().front_end != sampled_phase)) {
             return false;
+        }
     }
     Driver::front_end(fw::A7105FrontEnd::transmit);
     Driver::front_end(fw::A7105FrontEnd::receive);
     Driver::power_off();
-    if (Driver::info().front_end != fw::A7105FrontEnd::off)
+    if (Driver::info().front_end != fw::A7105FrontEnd::off) {
         return false;
+    }
     Driver::front_end(fw::A7105FrontEnd::transmit);
     return (Driver::info().state == fw::A7105State::failed) &&
            (Driver::info().front_end == fw::A7105FrontEnd::off);
@@ -461,13 +496,15 @@ constexpr bool preparation_timeout_status() {
     expected.small_text(0, 52, coretx::ui::tr::radio_loading);
     expected.small_text(0, 58, coretx::ui::tr::radio_format);
     for (unsigned y = 20; y < 64; ++y) {
-        if ((y >= 29) && (y < 52))
+        if ((y >= 29) && (y < 52)) {
             continue;
+        }
         const auto mask = 1U << (y % 8);
         for (unsigned x = 0; x < coretx::ui::Framebuffer::width; ++x) {
             const auto offset = (y / 8) * coretx::ui::Framebuffer::width + x;
-            if ((display.bytes()[offset] & mask) != (expected.bytes()[offset] & mask))
+            if ((display.bytes()[offset] & mask) != (expected.bytes()[offset] & mask)) {
                 return false;
+            }
         }
     }
     return true;
@@ -488,8 +525,9 @@ constexpr bool paired_link_status() {
             const auto mask = 1U << (y % 8);
             for (unsigned x = 0; x < coretx::ui::Framebuffer::width; ++x) {
                 const auto offset = (y / 8) * coretx::ui::Framebuffer::width + x;
-                if ((display.bytes()[offset] & mask) != (expected.bytes()[offset] & mask))
+                if ((display.bytes()[offset] & mask) != (expected.bytes()[offset] & mask)) {
                     return false;
+                }
             }
         }
     }
@@ -517,20 +555,23 @@ bool binding_with_delayed_spi(const std::uint32_t interval = 50,
     for (std::uint32_t now = 0; now < 50'000; now += interval) {
         io.clock = now;
         radio.service(coretx::TimestampUs{now}, channels, false, coretx::TimestampUs{});
-        if (radio.error() != fw::Afhds2aError::none)
+        if (radio.error() != fw::Afhds2aError::none) {
             return (radio.error() == expected) && (radio.session().frames() == 0) &&
                    (Driver::info().front_end == fw::A7105FrontEnd::off) &&
                    ((expected == fw::Afhds2aError::preparation_timeout) ||
                     ((Driver::info().mode & fw::a7105::mode_trer) != 0));
+        }
         if (radio.ready() && !binding) {
-            if (!radio.bind(coretx::TimestampUs{now}))
+            if (!radio.bind(coretx::TimestampUs{now})) {
                 return false;
+            }
             binding = true;
         }
-        if (radio.session().frames() != 0)
+        if (radio.session().frames() != 0) {
             return (expected == fw::Afhds2aError::none) && io.rf_command &&
                    (io.aborted_transmissions == 0) &&
                    ((Driver::info().mode & fw::a7105::mode_trer) == 0);
+        }
     }
     return false;
 }
@@ -555,8 +596,9 @@ bool steady_radio(const std::uint32_t interval,
                           coretx::TimestampUs{base + t});
         }
         if (expected != fw::Afhds2aError::none) {
-            if ((radio.error() != expected) || (Driver::info().front_end != fw::A7105FrontEnd::off))
+            if ((radio.error() != expected) || (Driver::info().front_end != fw::A7105FrontEnd::off)) {
                 return false;
+            }
             continue;
         }
         if ((radio.error() != fw::Afhds2aError::none) || (radio.session().frames() < 10) ||
@@ -581,21 +623,25 @@ template <typename Test> struct InterruptBackend {
     inline static bool enabled{};
     [[nodiscard]] static bool is_enabled() noexcept { return enabled; }
     static std::uint32_t read(const std::uintptr_t address) {
-        if (address == chip::TimerRegisters<TIM2_BASE>::cnt)
+        if (address == chip::TimerRegisters<TIM2_BASE>::cnt) {
             return Test::registers.clock;
+        }
         return Test::registers.read(address);
     }
     static void write(const std::uintptr_t address, const std::uint32_t value) {
-        if (address == (chip::Nvic::iser))
+        if (address == (chip::Nvic::iser)) {
             enabled = true;
-        if (address == (chip::Nvic::icer))
+        }
+        if (address == (chip::Nvic::icer)) {
             enabled = false;
-        if (address == (chip::Exti::pr))
+        }
+        if (address == (chip::Exti::pr)) {
             Test::registers.cell(address) &= ~value;
-        else if (address == chip::TimerRegisters<TIM2_BASE>::sr)
+        } else if (address == chip::TimerRegisters<TIM2_BASE>::sr) {
             Test::registers.cell(address) &= value;
-        else
+        } else {
             Test::registers.write(address, value);
+        }
     }
 };
 
@@ -603,8 +649,9 @@ template <typename Test> struct TimedBus : fw::A7105<typename Test::Io, pins> {
     using Base = fw::A7105<typename Test::Io, pins>;
     static bool command(std::uint8_t command, std::span<const std::uint8_t> bytes,
                         std::uint8_t count, coretx::TimestampUs now) {
-        if (command == fw::a7105::fifo_data)
+        if (command == fw::a7105::fifo_data) {
             Test::registers.clock += Test::registers.packet_work;
+        }
         return Base::command(command, bytes, count, now);
     }
 };
@@ -627,24 +674,28 @@ bool timer_wrap_delay_and_stop() {
         },
         &calls);
     constexpr auto compare = chip::TimerRegisters<TIM2_BASE>::ccr1;
-    if (!InterruptIo::is_enabled() || (io.cell(compare) != 34))
+    if (!InterruptIo::is_enabled() || (io.cell(compare) != 34)) {
         return false;
+    }
     TestTimer::interrupt();
-    if ((calls[0] != 0) || (calls[1] != 0))
+    if ((calls[0] != 0) || (calls[1] != 0)) {
         return false;
+    }
     for (const auto now : {34U, 1'271U}) {
         io.clock = now;
         io.cell(chip::TimerRegisters<TIM2_BASE>::sr) |= TIM_SR_CC1IF;
         TestTimer::interrupt();
         if ((io.cell(compare) != (now + TestTimer::interval.count())) ||
-            ((io.cell(chip::TimerRegisters<TIM2_BASE>::sr) & TIM_SR_CC1IF) != 0))
+            ((io.cell(chip::TimerRegisters<TIM2_BASE>::sr) & TIM_SR_CC1IF) != 0)) {
             return false;
+        }
     }
     constexpr auto gpio_pending = chip::Exti::pr;
     io.cell(gpio_pending) = EXTI_PR_PR2 | EXTI_PR_PR3;
     TestTimer::gio2_interrupt();
-    if ((calls[0] != 2) || (calls[1] != 1) || (io.cell(gpio_pending) != EXTI_PR_PR3))
+    if ((calls[0] != 2) || (calls[1] != 1) || (io.cell(gpio_pending) != EXTI_PR_PR3)) {
         return false;
+    }
     TestTimer::stop();
     io.cell(chip::TimerRegisters<TIM2_BASE>::sr) |= TIM_SR_CC1IF;
     TestTimer::interrupt();
@@ -674,18 +725,21 @@ bool remapped_radio_interrupt() {
     registers.cell(route) = 0xFFFF;
     Timer::start(
         [](void *const object, const bool gio2) noexcept {
-            if (gio2)
+            if (gio2) {
                 ++*static_cast<unsigned *>(object);
+            }
             return Timer::interval;
         },
         &calls);
-    if ((registers.cell(route) != 0x2FFF) || ((registers.cell(chip::Exti::imr) & EXTI_PR_PR3) == 0))
+    if ((registers.cell(route) != 0x2FFF) || ((registers.cell(chip::Exti::imr) & EXTI_PR_PR3) == 0)) {
         return false;
+    }
     constexpr auto pending = chip::Exti::pr;
     registers.cell(pending) = EXTI_PR_PR2;
     Timer::gio2_interrupt();
-    if ((calls != 0) || (registers.cell(pending) != EXTI_PR_PR2))
+    if ((calls != 0) || (registers.cell(pending) != EXTI_PR_PR2)) {
         return false;
+    }
     registers.cell(pending) |= EXTI_PR_PR3;
     Timer::gio2_interrupt();
     Timer::stop();
@@ -725,36 +779,42 @@ bool interrupt_driven_radio() {
             if (t == 30'000) {
                 if ((radio.error() != fw::Afhds2aError::none) || (radio.session().frames() < 4) ||
                     (io.minimum_tx_gap < 3'750) || (io.maximum_tx_gap > 3'950) ||
-                    (io.aborted_transmissions != 0))
+                    (io.aborted_transmissions != 0)) {
                     return false;
+                }
                 cadence_checked = true;
             }
-            if (t == 40'000)
+            if (t == 40'000) {
                 stale_count = io.tx_count;
+            }
             if ((t == 50'000) && ((io.tx_count != stale_count) ||
-                                  (Driver::info().front_end != fw::A7105FrontEnd::off)))
+                                  (Driver::info().front_end != fw::A7105FrontEnd::off))) {
                 return false;
+            }
             if (t == 75'000) {
                 radio.deactivate();
                 stopped_count = io.tx_count;
             }
-            if (io.clock == io.cell(chip::TimerRegisters<TIM2_BASE>::ccr1))
+            if (io.clock == io.cell(chip::TimerRegisters<TIM2_BASE>::ccr1)) {
                 io.cell(chip::TimerRegisters<TIM2_BASE>::sr) |= TIM_SR_CC1IF;
+            }
             // Model a short masked handover, while the main loop itself can stall for 1500 us.
             if (InterruptIo::is_enabled() && !(((t % 1'000) >= 48) && ((t % 1'000) < 60)) &&
                 ((io.cell(chip::TimerRegisters<TIM2_BASE>::sr) & TIM_SR_CC1IF) != 0)) {
                 TestTimer::interrupt();
                 if ((io.fifo[0] == 0x58) && ((io.fifo[9] | ((io.fifo[10] & 0x0F) << 8)) != 1564) &&
-                    (io.byte >= 39))
+                    (io.byte >= 39)) {
                     return false;
+                }
             }
         }
         TestTimer::stop();
         if (!cadence_checked || (radio.error() != fw::Afhds2aError::none) ||
             (io.tx_count != stopped_count) || (io.tx_count <= stale_count) ||
             (Driver::info().front_end != fw::A7105FrontEnd::off) ||
-            (TestInterruptGuard::depth != 0))
+            (TestInterruptGuard::depth != 0)) {
             return false;
+        }
     }
     return true;
 }
@@ -792,8 +852,9 @@ bool interrupt_driven_binding(const std::uint32_t access_cost = 0,
             next_main = t + 1'500;
             radio.service(coretx::TimestampUs{t}, channels, false, coretx::TimestampUs{});
             if (radio.ready() && !requested) {
-                if (!radio.bind(coretx::TimestampUs{t}))
+                if (!radio.bind(coretx::TimestampUs{t})) {
                     return false;
+                }
                 requested = true;
             }
             receiver_changed |= radio.take_receiver_changed();
@@ -823,9 +884,10 @@ bool interrupt_driven_binding(const std::uint32_t access_cost = 0,
         (io.tx_count == 5) && (radio.error() == fw::Afhds2aError::none) &&
         (io.aborted_transmissions == 0) && (Driver::info().front_end == fw::A7105FrontEnd::off) &&
         !InterruptIo::is_enabled();
-    if (!success)
+    if (!success) {
         std::fprintf(stderr, "Timed bind: error=%u TX=%u\n", static_cast<unsigned>(radio.error()),
                      io.tx_count);
+    }
     return success;
 }
 
@@ -843,19 +905,22 @@ bool immediate_command_progress() {
     io.clock = 10'000;
     std::array<std::uint8_t, 38> packet{};
     if (!Driver::command(fw::a7105::fifo_data, packet, 0, coretx::TimestampUs{10'000}) ||
-        (io.byte != 4) || (io.pending != 4) || !Driver::busy() || Driver::completed())
+        (io.byte != 4) || (io.pending != 4) || !Driver::busy() || Driver::completed()) {
         return false;
+    }
     for (std::uint32_t now = 10'000; (now < 12'000) && Driver::busy(); now += 25) {
         io.clock = now;
         Driver::service(coretx::TimestampUs{now});
     }
-    if (Driver::busy() || !Driver::completed())
+    if (Driver::busy() || !Driver::completed()) {
         return false;
+    }
     io.delayed_spi = false;
     io.chip[0] = fw::a7105::mode_crc_fail;
     if (!Driver::command(fw::a7105::read | fw::a7105::mode, {}, 1, coretx::TimestampUs{12'000}) ||
-        Driver::busy() || !Driver::completed() || (Driver::info().mode != fw::a7105::mode_crc_fail))
+        Driver::busy() || !Driver::completed() || (Driver::info().mode != fw::a7105::mode_crc_fail)) {
         return false;
+    }
     io.spi_error = true;
     return !Driver::command(fw::a7105::standby, {}, 0, coretx::TimestampUs{12'001}) &&
            (Driver::info().state == fw::A7105State::failed) &&
@@ -875,8 +940,9 @@ bool stalled_fifo_times_out() {
     io.delayed_spi = true;
     Driver::front_end(fw::A7105FrontEnd::transmit);
     std::array<std::uint8_t, 38> packet{};
-    if (!Driver::command(fw::a7105::fifo_data, packet, 0, coretx::TimestampUs{10'000}))
+    if (!Driver::command(fw::a7105::fifo_data, packet, 0, coretx::TimestampUs{10'000})) {
         return false;
+    }
     std::uint32_t stalled_at{};
     for (std::uint32_t now = 10'000; now < 13'000; now += 50) {
         io.clock = now;
@@ -885,11 +951,12 @@ bool stalled_fifo_times_out() {
             io.block_receive = true;
             stalled_at = now;
         }
-        if (Driver::info().state == fw::A7105State::failed)
+        if (Driver::info().state == fw::A7105State::failed) {
             return ((now - stalled_at) == 1'000) &&
                    (Driver::info().error == fw::A7105Error::timeout) &&
                    (Driver::info().front_end == fw::A7105FrontEnd::off) && !io.selected &&
                    ((io.cell(chip::Gpio::odr(GPIOE_BASE)) & 0x300U) == 0x300U);
+        }
     }
     return false;
 }

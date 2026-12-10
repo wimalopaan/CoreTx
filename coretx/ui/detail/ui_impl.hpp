@@ -114,16 +114,18 @@ template <typename Draft>
 constexpr const TankMixer &tank_settings(const Draft &draft, const TankMixer &model,
                                          const bool editing) noexcept {
     if constexpr (firmware::features::tankmix) {
-        if (editing)
+        if (editing) {
             return draft;
+        }
     }
     return model;
 }
 
 template <typename Draft>
 constexpr void begin_tank_edit(Draft &draft, const TankMixer &model) noexcept {
-    if constexpr (firmware::features::tankmix)
+    if constexpr (firmware::features::tankmix) {
         draft = model;
+    }
 }
 
 template <typename Draft>
@@ -169,11 +171,14 @@ constexpr ActionResult retarget(FixedVector<Line, Capacity> &lines, const std::s
                                 const int destination) noexcept {
     const auto count = lines.size();
     if constexpr (firmware::features::tankmix && std::is_same_v<Line, MixLine>) {
-        if (lines[selected].role != MixRole::manual)
+        if (lines[selected].role != MixRole::manual) {
             return {selected, "TANK READ ONLY"};
-        for (const auto &line : lines)
-            if ((line.role != MixRole::manual) && (line.destination == destination))
+        }
+        for (const auto &line : lines) {
+            if ((line.role != MixRole::manual) && (line.destination == destination)) {
                 return {selected, "TANK CHANNEL"};
+            }
+        }
     }
     if (lines[selected].destination == destination) {
         return {selected, nullptr};
@@ -200,8 +205,9 @@ constexpr ActionResult edit_lines(FixedVector<Line, Capacity> &lines, const std:
     const auto count = lines.size();
     if constexpr (firmware::features::tankmix && std::is_same_v<Line, MixLine>) {
         if ((count != 0) && (lines[selected].role != MixRole::manual) &&
-            (action != LineAction::add))
+            (action != LineAction::add)) {
             return {selected, "TANK READ ONLY"};
+        }
     }
     if ((action == LineAction::add) || (action == LineAction::duplicate)) {
         if (count == Capacity) {
@@ -226,14 +232,17 @@ constexpr ActionResult edit_lines(FixedVector<Line, Capacity> &lines, const std:
                     std::size_t destination{};
                     for (; destination < channel_count; ++destination) {
                         bool reserved{};
-                        for (const auto &existing : lines)
+                        for (const auto &existing : lines) {
                             reserved = reserved || ((existing.role != MixRole::manual) &&
                                                     (existing.destination == destination));
-                        if (!reserved)
+                        }
+                        if (!reserved) {
                             break;
+                        }
                     }
-                    if (destination == channel_count)
+                    if (destination == channel_count) {
                         return {selected, "NO FREE CHANNEL"};
+                    }
                     line.destination = static_cast<std::uint8_t>(destination);
                 }
             }
@@ -322,8 +331,9 @@ constexpr Source select_source(int choice, const bool inverted) noexcept {
     }
     choice -= static_cast<int>(analog_count);
     if (choice < source_switch_choices) {
-        if (choice >= static_cast<int>(switch_count))
+        if (choice >= static_cast<int>(switch_count)) {
             choice += static_cast<int>(logical_switch_count);
+        }
         return {SourceKind::switch_position, static_cast<std::uint8_t>(choice), inverted};
     }
     if (choice == source_switch_choices) {
@@ -345,8 +355,9 @@ constexpr void indexed_label(Framebuffer &display, const int x, const int y,
 constexpr void activity_marker(Framebuffer &display, const int y, const bool active,
                                const bool ink) noexcept {
     display.rectangle(0, y + 2, 4, 5, ink);
-    if (!active)
+    if (!active) {
         display.rectangle(1, y + 3, 2, 3, !ink);
+    }
 }
 
 // Switch sources need the board's names; without them they are shown as "?".
@@ -360,16 +371,17 @@ constexpr void draw_source(Framebuffer &display, const int x, const int y, const
         indexed_label(display, x, y, "I", source.index, ink);
         break;
     case SourceKind::switch_position: {
-        if (logical_index(source.index))
+        if (logical_index(source.index)) {
             indexed_label(display, x, y, "L", source.index - switch_count, ink);
-        else if (multiswitch_index(source.index)) {
+        } else if (multiswitch_index(source.index)) {
             const auto index = source.index - multiswitch_switch_base;
             const char label[]{'M', static_cast<char>('1' + index / multiswitch_function_count),
                                static_cast<char>('1' + index % multiswitch_function_count)};
             display.text(x, y, {label, sizeof(label)}, ink);
-        } else
+        } else {
             display.text(
                 x, y, names && (source.index < switch_count) ? (*names)[source.index] : "?", ink);
+        }
         break;
     }
     case SourceKind::maximum:
@@ -428,18 +440,20 @@ constexpr void Framebuffer::clip_page(const std::uint8_t page) noexcept {
 }
 
 constexpr void Framebuffer::clear() noexcept {
-    if (clipped_page_ == (height / 8))
+    if (clipped_page_ == (height / 8)) {
         pixels_.fill(0);
-    else
+    } else {
         std::fill_n(pixels_.begin() + static_cast<std::ptrdiff_t>(clipped_page_) * width, width, 0);
+    }
 }
 
 constexpr void Framebuffer::pixel(const int x, const int y, const bool ink) noexcept {
     if ((x < 0) || (y < 0) || (x >= width) || (y >= height)) {
         return;
     }
-    if ((clipped_page_ != (height / 8)) && ((y / 8) != clipped_page_))
+    if ((clipped_page_ != (height / 8)) && ((y / 8) != clipped_page_)) {
         return;
+    }
     auto &byte = pixels_[static_cast<std::size_t>(x + (y / 8) * width)];
     const auto mask = static_cast<std::uint8_t>(1U << (y % 8));
     byte = ink ? static_cast<std::uint8_t>(byte | mask)
@@ -464,16 +478,18 @@ constexpr void Framebuffer::invert(const int x, const int y, const int w, const 
 
 constexpr void Framebuffer::fill(const int x, const int y, const int w, const int h,
                                  const Fill mode) noexcept {
-    if ((w <= 0) || (h <= 0) || (x >= width) || (y >= height))
+    if ((w <= 0) || (h <= 0) || (x >= width) || (y >= height)) {
         return;
+    }
     const int left = std::max(x, 0);
     const int clip_top = clipped_page_ == (height / 8) ? 0 : clipped_page_ * 8;
     const int clip_bottom = clipped_page_ == (height / 8) ? height : clip_top + 8;
     const int top = std::max(y, clip_top);
     const int right = x >= (width - w) ? width : x + w;
     const int bottom = std::min(y >= (height - h) ? height : y + h, clip_bottom);
-    if ((right <= left) || (bottom <= top))
+    if ((right <= left) || (bottom <= top)) {
         return;
+    }
     for (int page = top / 8; page <= ((bottom - 1) / 8); ++page) {
         const auto first = static_cast<unsigned>(std::max(top - page * 8, 0));
         const auto last = static_cast<unsigned>(std::min(bottom - page * 8, 8));
@@ -489,42 +505,50 @@ constexpr void Framebuffer::fill(const int x, const int y, const int w, const in
 
 constexpr void Framebuffer::text(int x, const int y, const std::string_view &value,
                                  const bool ink) noexcept {
-    if ((y <= -(compact_ ? 6 : 9)) || (y >= height))
+    if ((y <= -(compact_ ? 6 : 9)) || (y >= height)) {
         return;
+    }
     if ((clipped_page_ != (height / 8)) &&
-        ((y >= ((clipped_page_ + 1) * 8)) || (y <= (clipped_page_ * 8 - (compact_ ? 6 : 9)))))
+        ((y >= ((clipped_page_ + 1) * 8)) || (y <= (clipped_page_ * 8 - (compact_ ? 6 : 9))))) {
         return;
+    }
     const auto page = static_cast<std::size_t>(std::max(y, 0) / 8);
     const auto shift = static_cast<unsigned>(std::max(y, 0) % 8);
     const auto clipped = static_cast<unsigned>(std::max(-y, 0));
     const auto paint = [&](const auto &columns) constexpr noexcept {
         for (int column = 0; column < static_cast<int>(columns.size()); ++column) {
-            if (((x + column) < 0) || ((x + column) >= width))
+            if (((x + column) < 0) || ((x + column) >= width)) {
                 continue;
+            }
             const auto bits = static_cast<std::uint16_t>(
                 (columns[static_cast<std::size_t>(column)] >> clipped) << shift);
-            if (bits == 0)
+            if (bits == 0) {
                 continue;
+            }
             const auto offset = page * width + static_cast<std::size_t>(x + column);
             const auto low = static_cast<std::uint8_t>(bits);
-            if ((clipped_page_ == (height / 8)) || (page == clipped_page_))
+            if ((clipped_page_ == (height / 8)) || (page == clipped_page_)) {
                 pixels_[offset] = ink ? static_cast<std::uint8_t>(pixels_[offset] | low)
                                       : static_cast<std::uint8_t>(pixels_[offset] & ~low);
+            }
             const auto high = static_cast<std::uint8_t>(bits >> 8);
             if ((high != 0) && ((page + 1) < (height / 8)) &&
-                ((clipped_page_ == (height / 8)) || ((page + 1) == clipped_page_)))
+                ((clipped_page_ == (height / 8)) || ((page + 1) == clipped_page_))) {
                 pixels_[offset + width] =
                     ink ? static_cast<std::uint8_t>(pixels_[offset + width] | high)
                         : static_cast<std::uint8_t>(pixels_[offset + width] & ~high);
+            }
         }
     };
     for (const char ch : value) {
-        if (x >= width)
+        if (x >= width) {
             break;
-        if (compact_)
+        }
+        if (compact_) {
             paint(detail::micro_glyph(ch));
-        else
+        } else {
             paint(detail::glyph_columns(ch));
+        }
         x += character_width();
     }
 }
@@ -600,9 +624,10 @@ constexpr void ModelEditor::reveal_row(const Model &model) noexcept {
 
 constexpr int ModelEditor::value(const Model &model, const std::uint8_t field) const noexcept {
     const auto selected = row(model);
-    if (firmware::features::tankmix && (page_ == Page::tank))
+    if (firmware::features::tankmix && (page_ == Page::tank)) {
         return detail::tank_value(detail::tank_settings(tank_draft_, model.tank, editing_),
                                   selected);
+    }
     const int extra = detail::extra_field(page_, field);
     if (extra >= 0) {
         const auto condition = page_ == Page::inputs ? model.inputs[selected].condition
@@ -772,10 +797,11 @@ constexpr void ModelEditor::set_value(Model &model, const int value) noexcept {
         }
     } else if (page_ == Page::curves) {
         auto &curve = model.curves[curve_slot_];
-        if (field == 1)
+        if (field == 1) {
             curve.y[selected] = static_cast<std::int8_t>(value);
-        else if ((selected > 0) && (selected < 4))
+        } else if ((selected > 0) && (selected < 4)) {
             curve.x[selected - 1] = static_cast<std::int8_t>(value);
+        }
     }
 }
 
@@ -835,8 +861,9 @@ constexpr ModelEditor::FieldRange ModelEditor::field_range(const Model &model,
         step = coarse ? 10 : 1;
         if (field == 0) {
             const auto point = row(model);
-            if ((point == 0) || (point == 4))
+            if ((point == 0) || (point == 4)) {
                 return {value(model), value(model), 1};
+            }
             const auto &curve = model.curves[curve_slot_];
             minimum = point == 1 ? -99 : curve.x[point - 2] + 1;
             maximum = point == 3 ? 99 : curve.x[point] - 1;
@@ -875,36 +902,42 @@ constexpr void ModelEditor::change(Model &model, const int direction, const bool
         const auto current = value(model);
         const auto next =
             detail::step_condition(current, direction, switch_choices(model), condition_count);
-        if (next != current)
+        if (next != current) {
             set_value(model, next);
+        }
         return;
     }
     const auto [minimum, maximum, step] = field_range(model, coarse);
     if ((page_ == Page::outputs) && (field < 3)) {
-        if (minimum > maximum)
+        if (minimum > maximum) {
             return;
+        }
         const auto current = value(model);
         const auto percent = detail::to_percent(current, 1000);
         const auto next = std::clamp(percent + direction * step, minimum, maximum);
         const auto raw = detail::from_percent(next, 1000);
-        if ((next != percent) && ((raw - current) * direction > 0))
+        if ((next != percent) && ((raw - current) * direction > 0)) {
             set_value(model, raw);
+        }
         return;
     }
     auto current = value(model);
-    if (line_page() && field == 0)
+    if (line_page() && field == 0) {
         current = detail::source_choice(
             resolve_source(detail::select_source(current, false), analog_sources_, switch_sources_),
             page_ == Page::mixes);
+    }
     int next = std::clamp(current + direction * step, minimum, maximum);
     if (line_page() && (field == 0)) {
         for (;;) {
             const auto source = detail::select_source(next, false);
-            if (source_available(source, model))
+            if (source_available(source, model)) {
                 break;
+            }
             next += direction;
-            if ((next < minimum) || (next > maximum))
+            if ((next < minimum) || (next > maximum)) {
                 return;
+            }
         }
     }
     set_value(model, next);
@@ -916,9 +949,11 @@ constexpr detail::SwitchChoices ModelEditor::switch_choices(const Model &model) 
     const auto virtual_switches = condition_switch_mask(analog_sources_, 0) & ~switch_sources_;
     choices.switches |= virtual_switches;
     choices.middle |= virtual_switches;
-    for (std::size_t i = 0; i < logical_switch_count; ++i)
-        if (model.logical_switches[i].function != LogicalFunction::disabled)
+    for (std::size_t i = 0; i < logical_switch_count; ++i) {
+        if (model.logical_switches[i].function != LogicalFunction::disabled) {
             choices.logical |= static_cast<std::uint8_t>(1U << i);
+        }
+    }
     return choices;
 }
 
@@ -928,10 +963,11 @@ constexpr bool ModelEditor::line_page() const noexcept {
 
 constexpr void ModelEditor::begin_edit(const Model &model) noexcept {
     if (firmware::features::tankmix && (page_ == Page::tank) && (row(model) == 10)) {
-        if (model.tank.third_curve != 0)
+        if (model.tank.third_curve != 0) {
             open_curve(static_cast<std::uint8_t>(model.tank.third_curve - 1));
-        else
+        } else {
             notice_ = "ENABLE 3RD MOTOR FIRST";
+        }
         return;
     }
     if (managed_mix(model)) {
@@ -939,16 +975,19 @@ constexpr void ModelEditor::begin_edit(const Model &model) noexcept {
         return;
     }
     if ((line_page() || (page_ == Page::curves)) && !validate(model)) {
-        if (line_page())
+        if (line_page()) {
             dialog_ = Dialog::actions;
+        }
         notice_ = "INVALID MODEL";
         return;
     }
-    if (firmware::features::tankmix && (page_ == Page::tank))
+    if (firmware::features::tankmix && (page_ == Page::tank)) {
         detail::begin_tank_edit(tank_draft_, model.tank);
+    }
     if ((page_ == Page::curves) && (selected_field() == 0) &&
-        ((row(model) == 0) || (row(model) == 4)))
+        ((row(model) == 0) || (row(model) == 4))) {
         return;
+    }
     saved_value_ = value(model);
     pending_destination_ = saved_value_;
     if (line_page()) {
@@ -979,8 +1018,9 @@ constexpr void ModelEditor::commit_edit(Model &model) noexcept {
         const bool changed = tank != model.tank;
         const auto status = configure_tank(model, tank);
         notice_ = status ? nullptr : detail::tank_error_message(status.code);
-        if (!status)
+        if (!status) {
             return;
+        }
         model_changed_ = model_changed_ || changed;
         editing_ = false;
         return;
@@ -991,8 +1031,9 @@ constexpr void ModelEditor::commit_edit(Model &model) noexcept {
                               ? detail::retarget(model.inputs, selected, pending_destination_)
                               : detail::retarget(model.mixes, selected, pending_destination_);
         notice_ = next.error;
-        if (notice_)
+        if (notice_) {
             return;
+        }
         rows_[detail::page_index(page_)] = static_cast<std::uint8_t>(next.selected);
     }
     model_changed_ = model_changed_ || (value(model) != saved_value_);
@@ -1142,8 +1183,9 @@ constexpr void ModelEditor::handle_key(const Key &key, Model &model, Controls *c
     } else if ((key == Key::left) || (key == Key::right)) {
         const int direction = key == Key::right ? 1 : -1;
         if (page_ == Page::controls) {
-            if (controls)
+            if (controls) {
                 adjust_control(*controls, direction, coarse);
+            }
         } else {
             const int fields = detail::field_count(page_);
             fields_[index] =
@@ -1198,8 +1240,9 @@ constexpr void ModelEditor::handle_pointer(Editor &editor, const PointerEvent &e
     const int origin_zone = detail::touch_zone(pointer_x_, pointer_y_);
     const int dx = event.x - pointer_x_;
     const int dy = event.y - pointer_y_;
-    if ((dx <= -4) || (dx >= 4) || (dy <= -4) || (dy >= 4))
+    if ((dx <= -4) || (dx >= 4) || (dy <= -4) || (dy >= 4)) {
         pointer_dragged_ = true;
+    }
     if ((page_ == Page::curves) && (pointer_y_ >= detail::header_height) &&
         (pointer_y_ < detail::footer_y)) {
         if ((event.kind == PointerKind::release) && !pointer_dragged_ && !editing_ &&
@@ -1208,8 +1251,9 @@ constexpr void ModelEditor::handle_pointer(Editor &editor, const PointerEvent &e
             fields_[detail::page_index(page_)] = event.x < 42 ? 0 : 1;
             dispatch(Key::enter);
         }
-        if (event.kind == PointerKind::release)
+        if (event.kind == PointerKind::release) {
             pointer_active_ = false;
+        }
         return;
     }
     if ((origin_zone < 6) && (detail::touch_zone(event.x, event.y) != origin_zone)) {
@@ -1321,28 +1365,33 @@ constexpr void ModelEditor::render_curve(const Model &model, Framebuffer &displa
         detail::indexed_label(display, 0, y, "P", point, true);
         for (int column = 0; column < 2; ++column) {
             const bool selected_cell = (point == selected) && (column == field);
-            if (selected_cell)
+            if (selected_cell) {
                 display.rectangle(16 + column * 26, y, 24, height / 5);
+            }
             display.number(38 + column * 26, y, column == 0 ? x : curve.y[point], !selected_cell);
         }
-        if ((point == selected) && editing_)
+        if ((point == selected) && editing_) {
             display.text(66, y, "*");
+        }
     }
     constexpr int left = 76;
     constexpr int width = 50;
     const auto graph_y = [&](const int value) constexpr {
         return top + (resolution - value) * (height - 1) / (2 * resolution);
     };
-    for (int x = left; x <= left + width; x += 2)
+    for (int x = left; x <= left + width; x += 2) {
         display.pixel(x, graph_y(0));
-    for (int y = top; y < top + height; y += 2)
+    }
+    for (int y = top; y < top + height; y += 2) {
         display.pixel(left + width / 2, y);
+    }
     int previous = graph_y(evaluate_curve(curve, -resolution));
     for (int column = 0; column <= width; ++column) {
         const int input = -resolution + column * (2 * resolution) / width;
         const int current = graph_y(evaluate_curve(curve, input));
-        for (int y = std::min(previous, current); y <= std::max(previous, current); ++y)
+        for (int y = std::min(previous, current); y <= std::max(previous, current); ++y) {
             display.pixel(left + column, y);
+        }
         previous = current;
     }
     for (std::size_t point = 0; point < curve.y.size(); ++point) {
@@ -1365,8 +1414,9 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
     constexpr auto names = [] {
         std::array<std::string_view, page_count> result{"CONTROLS", "INPUT", "MIXER",
                                                         "OUTPUT",   "MON",   "CURVES"};
-        if constexpr (firmware::features::tankmix)
+        if constexpr (firmware::features::tankmix) {
             result.back() = "TANK";
+        }
         return result;
     }();
     display.text(1, 4, names[index], false);
@@ -1390,8 +1440,9 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
         display.text(80, 4, detail::curve_fields[field], false);
         break;
     case Page::tank:
-        if constexpr (firmware::features::tankmix)
+        if constexpr (firmware::features::tankmix) {
             display.text(field_x, 4, tank_reversed(evaluation.frame) ? "REV" : "FWD", false);
+        }
         break;
     case Page::controls:
         break;
@@ -1461,19 +1512,21 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
                 detail::tank_settings(tank_draft_, model.tank, editing_ && (line == selected));
             const int current = detail::tank_value(tank, line);
             display.text(1, y, detail::tank_fields[line], ink);
-            if ((line == 0) || (line == 7) || (line == 8))
+            if ((line == 0) || (line == 7) || (line == 8)) {
                 display.text(104, y, current ? "ON" : "OFF", ink);
-            else if ((line <= 4) || (line == 9))
+            } else if ((line <= 4) || (line == 9)) {
                 detail::indexed_label(display, 98, y, line <= 2 ? "I" : "CH",
                                       static_cast<std::size_t>(current), ink);
-            else if (line == 10) {
-                if (current != 0)
+            } else if (line == 10) {
+                if (current != 0) {
                     detail::indexed_label(display, 104, y, "C",
                                           static_cast<std::size_t>(current - 1), ink);
-                else
+                } else {
                     display.text(104, y, "---", ink);
-            } else
+                }
+            } else {
                 display.number(126, y, current, ink);
+            }
         } else if (page_ == Page::controls) {
             const auto analogs = control_analog_count();
             detail::control_label(display, y, line, ink, analogs, switch_names_);
@@ -1562,10 +1615,11 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
                     display.text(104, y, source.inverted ? "YES" : "NO", ink);
                     break;
                 case detail::input_curve_field:
-                    if (item.curve == 0)
+                    if (item.curve == 0) {
                         display.text(104, y, "OFF", ink);
-                    else
+                    } else {
                         detail::indexed_label(display, 110, y, "C", item.curve - 1U, ink);
+                    }
                     break;
                 }
             } else {
@@ -1591,10 +1645,11 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
                     display.text(104, y, source.inverted ? "YES" : "NO", ink);
                     break;
                 case detail::mix_curve_field:
-                    if (item.curve == 0)
+                    if (item.curve == 0) {
                         display.text(104, y, "OFF", ink);
-                    else
+                    } else {
                         detail::indexed_label(display, 110, y, "C", item.curve - 1U, ink);
+                    }
                     break;
                 }
             }
@@ -1616,8 +1671,9 @@ constexpr void ModelEditor::render(const Model &model, const Controls &controls,
     if (row_count(model) == 0) {
         display.text(1, 20, "NO LINES");
     }
-    if (notice_)
+    if (notice_) {
         display.small_text(1, 41, notice_);
+    }
 }
 
 constexpr Model simulator_model() noexcept {

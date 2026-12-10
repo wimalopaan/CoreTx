@@ -209,10 +209,13 @@ inline constexpr auto font_columns = [] {
     std::array<std::array<std::uint16_t, 5>, '~' - ' ' + 1> font{};
     for (std::size_t i = 0; i < font.size(); ++i) {
         const auto rows = glyph(static_cast<char>(' ' + i));
-        for (std::size_t column = 0; column < font[i].size(); ++column)
-            for (std::size_t row = 0; row < rows.size(); ++row)
-                if ((rows[row] & (1U << (4 - column))) != 0)
+        for (std::size_t column = 0; column < font[i].size(); ++column) {
+            for (std::size_t row = 0; row < rows.size(); ++row) {
+                if ((rows[row] & (1U << (4 - column))) != 0) {
                     font[i][column] |= static_cast<std::uint16_t>(1U << row);
+                }
+            }
+        }
     }
     return font;
 }();

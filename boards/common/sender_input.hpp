@@ -16,16 +16,18 @@ template <typename Keys> class PhysicalInput {
         return Keys::service(now);
     }
     [[nodiscard]] constexpr bool ok_held() const noexcept {
-        if constexpr (requires { Keys::ok_held(); })
+        if constexpr (requires { Keys::ok_held(); }) {
             return Keys::ok_held();
-        else
+        } else {
             return false;
+        }
     }
     [[nodiscard]] constexpr std::uint8_t trim_buttons() const noexcept {
-        if constexpr (requires { Keys::trim_buttons(); })
+        if constexpr (requires { Keys::trim_buttons(); }) {
             return Keys::trim_buttons();
-        else
+        } else {
             return 0;
+        }
     }
     [[nodiscard]] constexpr std::optional<std::size_t> held_switch() const noexcept {
         return std::nullopt;

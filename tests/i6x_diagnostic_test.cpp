@@ -175,16 +175,21 @@ struct FakeRegisters {
             dma_length = value;
         }
         if (address == chip::Rcc::cr) {
-            if ((value & RCC_CR_HSION) != 0)
+            if ((value & RCC_CR_HSION) != 0) {
                 cell(address) |= RCC_CR_HSIRDY;
-            if ((value & RCC_CR_HSEON) != 0)
+            }
+            if ((value & RCC_CR_HSEON) != 0) {
                 cell(address) |= RCC_CR_HSERDY;
-            if ((value & RCC_CR_PLLON) != 0)
+            }
+            if ((value & RCC_CR_PLLON) != 0) {
                 cell(address) |= RCC_CR_PLLRDY;
-            if ((value & RCC_CR_PLLON) == 0)
+            }
+            if ((value & RCC_CR_PLLON) == 0) {
                 cell(address) &= ~std::uint32_t{RCC_CR_PLLRDY};
-            if ((value & RCC_CR_HSEON) == 0)
+            }
+            if ((value & RCC_CR_HSEON) == 0) {
                 cell(address) &= ~std::uint32_t{RCC_CR_HSERDY};
+            }
         } else if (address == chip::Rcc::cfgr) {
             cell(address) = (value & ~std::uint32_t{RCC_CFGR_SWS}) |
                             ((value & std::uint32_t{RCC_CFGR_SW}) << RCC_CFGR_SWS_Pos);
@@ -325,8 +330,9 @@ bool adc_scans() {
         return false;
     }
     constexpr std::uint32_t start = 0xFFFFFFF0U;
-    if (Adc::service(coretx::TimestampUs{start}) != hw::ScanEvent::pending)
+    if (Adc::service(coretx::TimestampUs{start}) != hw::ScanEvent::pending) {
         return false;
+    }
     for (std::uint32_t i = 0; i < 4; ++i) {
         const auto event = Adc::service(coretx::TimestampUs{start + 10U * (i + 1U)});
         if ((event != (i == 3 ? hw::ScanEvent::complete : hw::ScanEvent::pending)) ||
@@ -336,14 +342,16 @@ bool adc_scans() {
     }
     const CoherentAdc::Samples first{0, 1000, 2048, 4095};
     if ((Adc::samples() != first) || (io.cpu_dr_reads != 0) ||
-        ((io.cell(adc_dma_registers::ccr) & DMA_CCR_EN) == 0))
+        ((io.cell(adc_dma_registers::ccr) & DMA_CCR_EN) == 0)) {
         return false;
+    }
     if ((Adc::service(coretx::TimestampUs{start + 100U}) != hw::ScanEvent::pending) ||
         ((io.cell(adc_reg::cr) & ADC_CR_ADSTART) == 0)) {
         return false;
     }
-    if (Adc::samples() != first)
+    if (Adc::samples() != first) {
         return false; // No partial scan is published.
+    }
     io.cell(adc_reg::isr) |= ADC_ISR_OVR;
     return (Adc::service(coretx::TimestampUs{start + CoherentAdc::scan_period_us.count() + 20U}) ==
             hw::ScanEvent::failed) &&
@@ -417,8 +425,9 @@ template <bool Coherent = true> bool adc_failures() {
         Test::reset_registers();
         auto &io = Test::registers;
 
-        if (initialize_adc<Adc>(io) != hw::AdcError::none)
+        if (initialize_adc<Adc>(io) != hw::AdcError::none) {
             return false;
+        }
         (void)Adc::service(coretx::TimestampUs{100});
         if (failure == hw::AdcError::timeout) {
             io.paused = true;
@@ -674,13 +683,15 @@ bool expandable_scan() {
     Test::reset_registers();
     auto &io = Test::registers;
 
-    if (initialize_adc<Adc>(io) != hw::AdcError::none)
+    if (initialize_adc<Adc>(io) != hw::AdcError::none) {
         return false;
+    }
     (void)Adc::service(coretx::TimestampUs{0});
     for (std::uint32_t i = 0; i < 5; ++i) {
         const auto event = Adc::service(coretx::TimestampUs{10 + i});
-        if (event != (i == 4 ? hw::ScanEvent::complete : hw::ScanEvent::pending))
+        if (event != (i == 4 ? hw::ScanEvent::complete : hw::ScanEvent::pending)) {
             return false;
+        }
     }
     return Adc::valid() && (Adc::samples().back() == 73);
 }
@@ -729,46 +740,61 @@ bool sender_battery_scan() {
     Test::reset_registers();
     auto &io = Test::registers;
 
-    for (std::size_t i = 0; i < hw::sender_inputs.size(); ++i)
+    for (std::size_t i = 0; i < hw::sender_inputs.size(); ++i) {
         io.input[i] = static_cast<std::uint16_t>(100U + i * 300U);
+    }
     io.input[hw::battery_index] = 2526;
     if ((initialize_adc<Adc>(io) != hw::AdcError::none) || (io.cell(adc_reg::chselr) != 0x7FFU) ||
-        ((io.cell(chip::Gpio::moder(GPIOC_BASE)) & 3U) != 3U))
+        ((io.cell(chip::Gpio::moder(GPIOC_BASE)) & 3U) != 3U)) {
         return false;
+    }
     (void)Adc::service(coretx::TimestampUs{0});
-    for (std::uint32_t i = 0; i <= hw::battery_index; ++i)
+    for (std::uint32_t i = 0; i <= hw::battery_index; ++i) {
         if (Adc::service(coretx::TimestampUs{10U + i}) !=
-            (i == hw::battery_index ? hw::ScanEvent::complete : hw::ScanEvent::pending))
+            (i == hw::battery_index ? hw::ScanEvent::complete : hw::ScanEvent::pending)) {
             return false;
+        }
+    }
     hw::Diagnostics diagnostics{};
     diagnostics.observe(std::span{Adc::samples()}.first<hw::stock_inputs.size()>(),
                         coretx::TimestampUs{21});
-    for (std::size_t i = 0; i < hw::analog_indices.size(); ++i)
-        if (diagnostics.raw().analogs[i] != io.input[hw::analog_indices[i]])
+    for (std::size_t i = 0; i < hw::analog_indices.size(); ++i) {
+        if (diagnostics.raw().analogs[i] != io.input[hw::analog_indices[i]]) {
             return false;
+        }
+    }
     if ((hw::battery_millivolts(Adc::samples()[hw::battery_index]) != 6200) ||
-        (hw::battery_millivolts(421) != 1200))
+        (hw::battery_millivolts(421) != 1200)) {
         return false;
-    for (std::size_t i = 11; i < Adc::samples().size(); ++i)
-        if (Adc::samples()[i] != 0)
+    }
+    for (std::size_t i = 11; i < Adc::samples().size(); ++i) {
+        if (Adc::samples()[i] != 0) {
             return false;
-    if ((Adc::set_extended(true) != hw::AdcError::none) || Adc::valid())
+        }
+    }
+    if ((Adc::set_extended(true) != hw::AdcError::none) || Adc::valid()) {
         return false;
+    }
     const auto expected_mask = hw::extra_adc_count == 0          ? 0x7FFU
                                : coretx::firmware::features::i6s ? 0xFFFFU
                                                                  : 0xF7FFU;
-    if (io.cell(adc_reg::chselr) != expected_mask)
+    if (io.cell(adc_reg::chselr) != expected_mask) {
         return false;
+    }
     (void)Adc::service(coretx::TimestampUs{100});
     (void)Adc::service(coretx::TimestampUs{102});
-    for (std::uint32_t i = 0; i < hw::sender_inputs.size(); ++i)
+    for (std::uint32_t i = 0; i < hw::sender_inputs.size(); ++i) {
         if (Adc::service(coretx::TimestampUs{110U + i}) != ((i + 1) == hw::sender_inputs.size()
                                                                 ? hw::ScanEvent::complete
-                                                                : hw::ScanEvent::pending))
+                                                                : hw::ScanEvent::pending)) {
             return false;
-    for (std::size_t i = 0; i < Adc::samples().size(); ++i)
-        if (Adc::samples()[i] != io.input[i])
+        }
+    }
+    for (std::size_t i = 0; i < Adc::samples().size(); ++i) {
+        if (Adc::samples()[i] != io.input[i]) {
             return false;
+        }
+    }
     return (Adc::set_extended(false) == hw::AdcError::none) &&
            (io.cell(adc_reg::chselr) == 0x7FFU) && !Adc::valid();
 }
@@ -856,16 +882,19 @@ constexpr bool calibration_deferred_pipeline() {
     state.defer_refresh();
     state.handle(hw::Key::ok);
     if (!state.calibrated() || state.output_valid() ||
-        (state.phase() != hw::CalibrationPhase::idle))
+        (state.phase() != hw::CalibrationPhase::idle)) {
         return false;
+    }
     state.flush_refresh();
-    if (!state.output_valid())
+    if (!state.output_valid()) {
         return false;
+    }
     state.begin_calibration();
     state.defer_refresh();
     state.handle(hw::Key::cancel);
-    if (state.output_valid())
+    if (state.output_valid()) {
         return false;
+    }
     state.flush_refresh();
     return state.output_valid();
 }
@@ -881,24 +910,29 @@ constexpr bool editing_deferred_pipeline() {
     state.defer_refresh();
     model.trims[0] = coretx::TrimSteps::constant<10>();
     state.refresh_model();
-    if (state.output_valid() || (state.evaluation().frame.channels[0] != 0))
+    if (state.output_valid() || (state.evaluation().frame.channels[0] != 0)) {
         return false;
+    }
     state.flush_refresh();
-    if (!state.output_valid() || (state.evaluation().frame.channels[0] != 20))
+    if (!state.output_valid() || (state.evaluation().frame.channels[0] != 20)) {
         return false;
+    }
     auto samples = stock_samples();
     samples[0] = 400;
     state.observe(samples, coretx::TimestampUs{30'000});
     state.defer_refresh();
     model.inputs[0].weight_percent = coretx::InputWeight::constant<50>();
     state.refresh_model();
-    if (state.output_valid() || (state.evaluation().frame.channels[0] != 1024))
+    if (state.output_valid() || (state.evaluation().frame.channels[0] != 1024)) {
         return false;
+    }
     state.flush_refresh();
-    if (!state.output_valid() || (state.evaluation().frame.channels[0] != 532))
+    if (!state.output_valid() || (state.evaluation().frame.channels[0] != 532)) {
         return false;
-    if constexpr (coretx::firmware::features::i6s)
+    }
+    if constexpr (coretx::firmware::features::i6s) {
         return true;
+    }
     model.trim_switches = 3;
     auto &latch = model.logical_switches[0];
     latch.function = coretx::LogicalFunction::srff;
@@ -910,8 +944,9 @@ constexpr bool editing_deferred_pipeline() {
     state.observe_trims(1);
     state.refresh_model();
     state.flush_refresh();
-    if (!state.output_valid() || ((state.evaluation().frame.logical.active & 1U) == 0))
+    if (!state.output_valid() || ((state.evaluation().frame.logical.active & 1U) == 0)) {
         return false;
+    }
     state.observe_trims(0);
     return state.output_valid() && ((state.evaluation().frame.logical.active & 1U) != 0);
 }
@@ -962,8 +997,9 @@ bool calibration_pages_include_configured_pots() {
     coretx::InputSetup setup{};
     setup.extra_analog = true;
     setup.modes.fill(coretx::InputMode::pot);
-    if (!state.set_input_setup(setup))
+    if (!state.set_input_setup(setup)) {
         return false;
+    }
     std::array<std::uint16_t, hw::sender_inputs.size()> samples{};
     samples.fill(2000);
     state.observe(samples, coretx::TimestampUs{0});
@@ -983,8 +1019,9 @@ bool calibration_pages_include_configured_pots() {
     hw::render_dashboard(state, nullptr, display);
     const auto expected_first =
         ((4 + target) / hw::Diagnostics::calibration_rows) * hw::Diagnostics::calibration_rows;
-    if (state.calibration_first() != expected_first)
+    if (state.calibration_first() != expected_first) {
         return false;
+    }
     const int y =
         hw::CalibrationLayout::range_first_y +
         static_cast<int>(4 + target - expected_first) * hw::CalibrationLayout::range_row_spacing;
@@ -994,19 +1031,24 @@ bool calibration_pages_include_configured_pots() {
     expected.number(hw::CalibrationLayout::sample_right, y, 2000);
     expected.number(hw::CalibrationLayout::minimum_right, y, 2000);
     expected.number(hw::CalibrationLayout::maximum_right, y, 2000);
-    for (int row = y; row < (y + hw::OverviewLayout::character_height); ++row)
-        for (int x = 0; x < coretx::ui::Framebuffer::width; ++x)
-            if (display.pixel_at(x, row) != expected.pixel_at(x, row))
+    for (int row = y; row < (y + hw::OverviewLayout::character_height); ++row) {
+        for (int x = 0; x < coretx::ui::Framebuffer::width; ++x) {
+            if (display.pixel_at(x, row) != expected.pixel_at(x, row)) {
                 return false;
+            }
+        }
+    }
     state.handle(hw::Key::down);
-    if (state.calibration_first() != 0)
+    if (state.calibration_first() != 0) {
         return false;
+    }
     state.handle(hw::Key::ok);
     if ((state.phase() != hw::CalibrationPhase::range) ||
         (state.calibration_error() != hw::CalibrationError::range) ||
         (state.bad_axis_name() != coretx::auxiliary_names[target]) ||
-        (state.calibration_first() != expected_first))
+        (state.calibration_first() != expected_first)) {
         return false;
+    }
     samples.fill(400);
     state.observe(samples, coretx::TimestampUs{15'000});
     samples.fill(3600);
@@ -1114,8 +1156,9 @@ bool stock_keys() {
         }
     }
     if (!scan((std::uint16_t{1} << 10) | (std::uint16_t{1} << 11), hw::Key::none) ||
-        !scan(0, hw::Key::none))
+        !scan(0, hw::Key::none)) {
         return false;
+    }
     for (const auto [bit, expected] :
          std::array{std::pair{10U, hw::Key::ok_long}, std::pair{11U, hw::Key::cancel_long}}) {
         io.matrix_keys = static_cast<std::uint16_t>(1U << bit);
@@ -1124,35 +1167,40 @@ bool stock_keys() {
             now += 1000;
             const auto key = Keys::service(coretx::TimestampUs{now});
             if (key != hw::Key::none) {
-                if ((key != expected) || (i < 800))
+                if ((key != expected) || (i < 800)) {
                     return false;
+                }
                 ++events;
             }
         }
-        if ((events != 1) || !scan(0, hw::Key::none))
+        if ((events != 1) || !scan(0, hw::Key::none)) {
             return false;
+        }
     }
     // A ghost combination must not turn a held OK into a short OK action.
     if (!scan(std::uint16_t{1} << 10, hw::Key::none) || !Keys::ok_held() ||
         !scan((std::uint16_t{1} << 10) | (std::uint16_t{1} << 11), hw::Key::none) ||
         Keys::ok_held() || !scan(0, hw::Key::none) ||
         !scan(std::uint16_t{1} << 10, hw::Key::none) || !Keys::ok_held() || !scan(0, hw::Key::ok) ||
-        Keys::ok_held())
+        Keys::ok_held()) {
         return false;
+    }
     if (!scan(0x11, hw::Key::none) || (Keys::trim_buttons() != 0x11) ||
         !scan(0x411, hw::Key::none) || !Keys::ok_held() || (Keys::trim_buttons() != 0x11) ||
         !scan(0x11, hw::Key::ok) || !scan(0x33, hw::Key::none) || (Keys::trim_buttons() != 0) ||
-        !scan(0, hw::Key::none))
+        !scan(0, hw::Key::none)) {
         return false;
+    }
     io.matrix_keys = std::uint16_t{1} << 9;
     unsigned repeats{};
     for (unsigned i = 0; i < 700; ++i) {
         now += 1000;
         const auto key = Keys::service(coretx::TimestampUs{now});
-        if (key == hw::Key::up)
+        if (key == hw::Key::up) {
             ++repeats;
-        else if (key != hw::Key::none)
+        } else if (key != hw::Key::none) {
             return false;
+        }
     }
     return (repeats >= 3) && scan(0, hw::Key::none);
 }
@@ -1161,16 +1209,19 @@ constexpr bool extended_physical_footer() {
     hw::Diagnostics state{coretx::firmware::features::i6s};
     auto calibration = state.setup();
     calibration.calibration.fill({0, 2048, 4095});
-    if (!state.restore_calibration(calibration))
+    if (!state.restore_calibration(calibration)) {
         return false;
+    }
     auto setup = state.input_setup();
     setup.modes.fill(coretx::InputMode::six_position);
     setup.extra_analog = true;
     setup.external_module = false;
-    for (std::size_t i = 0; i < (coretx::firmware::features::i6s ? 5U : 2U); ++i)
+    for (std::size_t i = 0; i < (coretx::firmware::features::i6s ? 5U : 2U); ++i) {
         setup.set_digital_mode(i, coretx::DigitalInputMode::two_position);
-    if (!state.set_input_setup(setup))
+    }
+    if (!state.set_input_setup(setup)) {
         return false;
+    }
     std::array<std::uint16_t, 16> samples{};
     state.observe(samples, coretx::TimestampUs{100'000});
     state.observe_digital(0x15, coretx::TimestampUs{100'000});
@@ -1178,35 +1229,43 @@ constexpr bool extended_physical_footer() {
                                : coretx::firmware::features::i6s            ? std::uint16_t{0xFFFF}
                                                                             : std::uint16_t{0x1BFF};
     if (!state.output_valid() || (state.switch_mask() != expected_mask) ||
-        (state.prepared().controls.active_switches != expected_mask))
+        (state.prepared().controls.active_switches != expected_mask)) {
         return false;
+    }
     coretx::ui::Framebuffer display{};
     const auto row_matches = [&](const std::string_view text) constexpr {
         hw::render_dashboard(state, nullptr, display);
         coretx::ui::Framebuffer expected{};
         expected.compact();
         expected.text(0, 52, text);
-        for (int y = 52; y < 58; ++y)
-            for (int x = 0; x < 128; ++x)
-                if (display.pixel_at(x, y) != expected.pixel_at(x, y))
+        for (int y = 52; y < 58; ++y) {
+            for (int x = 0; x < 128; ++x) {
+                if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     return false;
+                }
+            }
+        }
         return true;
     };
     const std::string_view all = !coretx::firmware::features::extended_inputs ? "A1B1C1D1a1b1"
                                  : coretx::firmware::features::i6s
                                      ? "A1B1C1D1a1b1I1J1K1L1M1GvH^NvO^Pv"
                                      : "A1B1C1D1a1b1c1d1e1f1EvF^";
-    if (!row_matches(all))
+    if (!row_matches(all)) {
         return false;
+    }
     const auto unchanged = display;
     display.compact();
     hw::render_physical_switches(display, state.prepared().controls.switches, expected_mask, 0);
     for (int y = 0; y < 64; ++y) {
-        if ((y >= 52) && (y < 58))
+        if ((y >= 52) && (y < 58)) {
             continue;
-        for (int x = 0; x < 128; ++x)
-            if (display.pixel_at(x, y) != unchanged.pixel_at(x, y))
+        }
+        for (int x = 0; x < 128; ++x) {
+            if (display.pixel_at(x, y) != unchanged.pixel_at(x, y)) {
                 return false;
+            }
+        }
     }
     for (std::uint16_t position = 0; position < 6; ++position) {
         samples[4] = static_cast<std::uint16_t>(position * 683U);
@@ -1218,17 +1277,21 @@ constexpr bool extended_physical_footer() {
         expected.compact();
         const std::array<char, 2> label{'A', static_cast<char>('1' + position)};
         expected.text(0, 52, {label.data(), label.size()});
-        for (int y = 52; y < 58; ++y)
-            for (int x = 0; x < 8; ++x)
-                if (display.pixel_at(x, y) != expected.pixel_at(x, y))
+        for (int y = 52; y < 58; ++y) {
+            for (int x = 0; x < 8; ++x) {
+                if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     return false;
+                }
+            }
+        }
     }
     setup.modes[0] = coretx::InputMode::off;
     setup.modes[5] = coretx::InputMode::pot;
     setup.extra_analog = false;
     setup.digital_modes = 0;
-    if (!state.set_input_setup(setup) || !row_matches("B?C?D?a?"))
+    if (!state.set_input_setup(setup) || !row_matches("B?C?D?a?")) {
         return false;
+    }
     state.observe(samples, coretx::TimestampUs{500'000});
     return (state.prepared().controls.active_switches == 0x1E) && row_matches("B1C1D1a1");
 }
@@ -1268,69 +1331,82 @@ constexpr bool overview_trim_markers() {
     state.use_model(model);
     const auto selected =
         state.prepared().controls.switches[0] == coretx::SwitchPosition::up ? 1 : 2;
-    if (hw::overview_trim_origin(state, 4) != selected)
+    if (hw::overview_trim_origin(state, 4) != selected) {
         return false;
+    }
     const auto render_and_check = [&](const int expected_y, const bool visible) constexpr {
         coretx::ui::Framebuffer display{};
         hw::render_overview(state, display, {}, hw::RadioOutput::off, {}, "", nullptr);
         for (int y = Layout::bar_top; y <= Layout::bar_bottom; ++y) {
             const bool marker = visible && y == expected_y;
             if ((display.pixel_at(Layout::zero_left, y) != marker) ||
-                (display.pixel_at(Layout::bar_right + 1, y) != marker))
+                (display.pixel_at(Layout::bar_right + 1, y) != marker)) {
                 return false;
+            }
         }
         return display.pixel_at(Layout::fill_left, Layout::zero_y);
     };
     const int initial_y = Layout::zero_y + (selected == 1 ? -Layout::maximum_fill_height
                                                           : Layout::maximum_fill_height);
-    if (!render_and_check(initial_y, true))
+    if (!render_and_check(initial_y, true)) {
         return false;
+    }
     model.trims[static_cast<std::size_t>(selected)] = coretx::TrimSteps::constant<-127>();
     state.refresh_model();
-    if (!render_and_check(Layout::zero_y + Layout::maximum_fill_height, true))
+    if (!render_and_check(Layout::zero_y + Layout::maximum_fill_height, true)) {
         return false;
+    }
     model.trims[static_cast<std::size_t>(selected)] = {};
     state.refresh_model();
-    if (!render_and_check(Layout::zero_y, true))
+    if (!render_and_check(Layout::zero_y, true)) {
         return false;
+    }
     model.inputs[0].trim = model.inputs[1].trim = coretx::TrimSource::none;
     state.refresh_model();
-    if (!render_and_check(0, false))
+    if (!render_and_check(0, false)) {
         return false;
+    }
     model.inputs[0].trim = model.inputs[1].trim = coretx::TrimSource::stick4;
     model.trims[3] = coretx::TrimSteps::constant<127>();
     state.refresh_model();
-    if (!render_and_check(Layout::zero_y - Layout::maximum_fill_height, true))
+    if (!render_and_check(Layout::zero_y - Layout::maximum_fill_height, true)) {
         return false;
+    }
     model.mixes[0].carry_trim = false;
     state.refresh_model();
-    if (!render_and_check(0, false))
+    if (!render_and_check(0, false)) {
         return false;
+    }
     model.mixes[0].carry_trim = true;
     model.mixes[0].source = {coretx::SourceKind::analog, 3, false};
     model.trims[3] = coretx::TrimSteps::constant<127>();
     state.refresh_model();
-    if (!render_and_check(Layout::zero_y - Layout::maximum_fill_height, true))
+    if (!render_and_check(Layout::zero_y - Layout::maximum_fill_height, true)) {
         return false;
+    }
     model.trim_switches = static_cast<std::uint8_t>(1U << state.setup().mapping[3].physical_index);
     state.refresh_model();
-    if (!render_and_check(0, false))
+    if (!render_and_check(0, false)) {
         return false;
+    }
     model.trim_switches = 0;
     model.mixes.resize<2>();
     model.mixes[1].destination = 4;
     model.mixes[1].source = {coretx::SourceKind::analog, 0, false};
     state.refresh_model();
-    if (!render_and_check(0, false))
+    if (!render_and_check(0, false)) {
         return false;
+    }
     model.mixes[1].carry_trim = false;
     state.refresh_model();
-    if (!render_and_check(Layout::zero_y - Layout::maximum_fill_height, true))
+    if (!render_and_check(Layout::zero_y - Layout::maximum_fill_height, true)) {
         return false;
+    }
     model.mixes[1].multiplex = coretx::Multiplex::replace;
     state.refresh_model();
-    if (!render_and_check(0, false))
+    if (!render_and_check(0, false)) {
         return false;
+    }
     model.mixes[1].condition = {true, 0, state.prepared().controls.switches[0], true};
     state.refresh_model();
     return render_and_check(Layout::zero_y - Layout::maximum_fill_height, true);
@@ -1340,8 +1416,9 @@ constexpr bool overview_and_latch_lifecycle() {
     using coretx::LogicalFunction;
     hw::Diagnostics state{};
     state.handle(hw::Key::ok);
-    if ((state.page() != 0) || (state.phase() != hw::CalibrationPhase::idle))
+    if ((state.page() != 0) || (state.phase() != hw::CalibrationPhase::idle)) {
         return false;
+    }
     calibrate(state);
     coretx::Model model{};
     model.mixes.resize<2>();
@@ -1362,8 +1439,9 @@ constexpr bool overview_and_latch_lifecycle() {
     model.logical_switches[7].a = 15;
     model.logical_switches[7].inverted = true;
     state.use_model(model);
-    if (state.evaluation().frame.channels[15] != 1536)
+    if (state.evaluation().frame.channels[15] != 1536) {
         return false;
+    }
     coretx::telemetry::Pool pool{};
     pool.publish(coretx::telemetry::transmitter_battery, 6200, coretx::TimestampUs{100});
     pool.publish(
@@ -1382,31 +1460,37 @@ constexpr bool overview_and_latch_lifecycle() {
     coretx::ui::Framebuffer staged{};
     hw::render_overview(state, staged, pool, coretx::firmware::RadioOutput::internal,
                         coretx::TimestampUs{100}, "Glider", nullptr, hw::OverviewSection::header);
-    for (std::size_t slot = 0; slot < 8; ++slot)
+    for (std::size_t slot = 0; slot < 8; ++slot) {
         hw::render_overview(state, staged, pool, coretx::firmware::RadioOutput::internal,
                             coretx::TimestampUs{100}, "Glider", nullptr,
                             hw::OverviewSection::channel, slot);
+    }
     hw::render_overview(state, staged, pool, coretx::firmware::RadioOutput::internal,
                         coretx::TimestampUs{100}, "Glider", nullptr, hw::OverviewSection::footer);
-    if (staged.bytes() != display.bytes())
+    if (staged.bytes() != display.bytes()) {
         return false;
+    }
     using Layout = hw::OverviewLayout;
     coretx::ui::Framebuffer heading{};
     heading.compact();
     heading.text(Layout::left, Layout::channel_heading_y, coretx::ui::tr::output_channels);
     heading.text(104, Layout::model_y, "Glider");
     for (int y = Layout::channel_heading_y;
-         y < (Layout::channel_heading_y + Layout::character_height); ++y)
-        for (int x = 0; x < coretx::ui::Framebuffer::width; ++x)
-            if (display.pixel_at(x, y) != heading.pixel_at(x, y))
+         y < (Layout::channel_heading_y + Layout::character_height); ++y) {
+        for (int x = 0; x < coretx::ui::Framebuffer::width; ++x) {
+            if (display.pixel_at(x, y) != heading.pixel_at(x, y)) {
                 return false;
+            }
+        }
+    }
     if (!display.pixel_at(Layout::fill_left, Layout::zero_y - Layout::maximum_fill_height) ||
         display.pixel_at(Layout::fill_left, Layout::negative_fill_y + 2) ||
         !display.pixel_at(2 * Layout::channel_spacing + Layout::fill_left,
                           Layout::negative_fill_y + 2) ||
         display.pixel_at(2 * Layout::channel_spacing + Layout::fill_left, Layout::zero_y - 5) ||
-        display.pixel_at(Layout::channel_spacing + Layout::fill_left, Layout::zero_y))
+        display.pixel_at(Layout::channel_spacing + Layout::fill_left, Layout::zero_y)) {
         return false;
+    }
     const auto header_matches = [&](const std::string_view tx, const std::string_view rx,
                                     const std::string_view label,
                                     const std::string_view signal) constexpr {
@@ -1421,86 +1505,108 @@ constexpr bool overview_and_latch_lifecycle() {
         expected.text(Layout::signal_label_x, Layout::voltage_y, label);
         expected.text(Layout::right - static_cast<int>(signal.size()) * 4, Layout::voltage_y,
                       signal);
-        for (int y = 0; y < Layout::character_height; ++y)
-            for (int x = 0; x < 128; ++x)
-                if (display.pixel_at(x, y) != expected.pixel_at(x, y))
+        for (int y = 0; y < Layout::character_height; ++y) {
+            for (int x = 0; x < 128; ++x) {
+                if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     return false;
+                }
+            }
+        }
         return true;
     };
-    if (!header_matches("6.20V", "5.00V", "LQ", "12%"))
+    if (!header_matches("6.20V", "5.00V", "LQ", "12%")) {
         return false;
+    }
     for (const auto error : {0, 100}) {
         pool.publish(
             {coretx::telemetry::Source::afhds2a, coretx::telemetry::Quantity::receiver_error},
             error, coretx::TimestampUs{100});
         render(coretx::firmware::RadioOutput::internal, coretx::TimestampUs{100});
-        if (!header_matches("6.20V", "5.00V", "LQ", error == 0 ? "100%" : "0%"))
+        if (!header_matches("6.20V", "5.00V", "LQ", error == 0 ? "100%" : "0%")) {
             return false;
+        }
     }
     pool.invalidate(
         {coretx::telemetry::Source::afhds2a, coretx::telemetry::Quantity::receiver_error});
     render(coretx::firmware::RadioOutput::internal, coretx::TimestampUs{100});
-    if (!header_matches("6.20V", "5.00V", "LQ", "--"))
+    if (!header_matches("6.20V", "5.00V", "LQ", "--")) {
         return false;
+    }
     render(coretx::firmware::RadioOutput::external, coretx::TimestampUs{500'100});
-    if (!header_matches("--", "--", "RSSI", "-75"))
+    if (!header_matches("--", "--", "RSSI", "-75")) {
         return false;
+    }
     pool.publish(
         {coretx::telemetry::Source::crsf, coretx::telemetry::Quantity::flight_battery_voltage, 4},
         5200, coretx::TimestampUs{100});
     render(coretx::firmware::RadioOutput::external, coretx::TimestampUs{500'100});
-    if (!header_matches("--", "5.20V", "RSSI", "-75"))
+    if (!header_matches("--", "5.20V", "RSSI", "-75")) {
         return false;
+    }
     render(coretx::firmware::RadioOutput::external, coretx::TimestampUs{2'000'100});
-    if (!header_matches("--", "--", "RSSI", "--"))
+    if (!header_matches("--", "--", "RSSI", "--")) {
         return false;
+    }
     pool.publish({coretx::telemetry::Source::afhds2a, coretx::telemetry::Quantity::receiver_error},
                  88, coretx::TimestampUs{100});
     render(coretx::firmware::RadioOutput::internal, coretx::TimestampUs{2'000'100});
-    if (!header_matches("--", "--", "LQ", "--"))
+    if (!header_matches("--", "--", "LQ", "--")) {
         return false;
+    }
     render(coretx::firmware::RadioOutput::off, coretx::TimestampUs{100});
-    if (!header_matches("6.20V", "--", "RSSI", "--"))
+    if (!header_matches("6.20V", "--", "RSSI", "--")) {
         return false;
+    }
     coretx::ui::Framebuffer before_second{};
     hw::render_dashboard(state, nullptr, before_second, {}, pool,
                          coretx::firmware::RadioOutput::off, nullptr, coretx::TimestampUs{999'999},
                          "Glider");
     render(coretx::firmware::RadioOutput::off, coretx::TimestampUs{1'000'000});
-    if (display.bytes() != before_second.bytes())
+    if (display.bytes() != before_second.bytes()) {
         return false;
+    }
     render(coretx::firmware::RadioOutput::off, coretx::TimestampUs{1'999'999});
-    if (display.bytes() != before_second.bytes())
+    if (display.bytes() != before_second.bytes()) {
         return false;
+    }
     render(coretx::firmware::RadioOutput::off, coretx::TimestampUs{2'000'000});
-    if (!header_matches("--", "--", "RSSI", "--"))
+    if (!header_matches("--", "--", "RSSI", "--")) {
         return false;
+    }
     auto samples = stock_samples();
     samples[4] = 3500;
     state.observe(samples, coretx::TimestampUs{30'000});
     state.observe(samples, coretx::TimestampUs{50'000});
-    if ((state.evaluation().frame.logical.active & 1U) == 0)
+    if ((state.evaluation().frame.logical.active & 1U) == 0) {
         return false;
+    }
     render(coretx::firmware::RadioOutput::off, coretx::TimestampUs{50'000});
     coretx::ui::Framebuffer footer{};
     footer.compact();
     footer.text(0, 52, "AvBv");
     footer.text(0, 58, "L11");
     footer.text(112, 58, "L8?");
-    for (int y = 52; y < 64; ++y)
-        for (int x = 0; x < 16; ++x)
-            if (display.pixel_at(x, y) != footer.pixel_at(x, y))
+    for (int y = 52; y < 64; ++y) {
+        for (int x = 0; x < 16; ++x) {
+            if (display.pixel_at(x, y) != footer.pixel_at(x, y)) {
                 return false;
-    for (int y = 58; y < 64; ++y)
-        for (int x = 112; x < 128; ++x)
-            if (display.pixel_at(x, y) != footer.pixel_at(x, y))
+            }
+        }
+    }
+    for (int y = 58; y < 64; ++y) {
+        for (int x = 112; x < 128; ++x) {
+            if (display.pixel_at(x, y) != footer.pixel_at(x, y)) {
                 return false;
+            }
+        }
+    }
     samples[4] = 500;
     state.observe(samples, coretx::TimestampUs{70'000});
     state.observe(samples, coretx::TimestampUs{90'000});
     state.refresh_model();
-    if ((state.evaluation().frame.logical.active & 1U) == 0)
+    if ((state.evaluation().frame.logical.active & 1U) == 0) {
         return false;
+    }
     // Preview evaluations must never commit a Reset to the live latch.
     state.allow_logical_commit(false);
     samples[9] = 3500;
@@ -1511,19 +1617,22 @@ constexpr bool overview_and_latch_lifecycle() {
     state.observe(samples, coretx::TimestampUs{170'000});
     state.allow_logical_commit(true);
     state.refresh_model();
-    if ((state.evaluation().frame.logical.active & 1U) == 0)
+    if ((state.evaluation().frame.logical.active & 1U) == 0) {
         return false;
+    }
     state.use_model(model);
-    if ((state.evaluation().frame.logical.active & 1U) != 0)
+    if ((state.evaluation().frame.logical.active & 1U) != 0) {
         return false;
+    }
     model.dashboard_channels[0] = 17;
     state.refresh_model();
     return !state.output_valid() &&
            (state.evaluation().status.code == coretx::ErrorCode::dashboard_settings);
 }
 constexpr bool stock_dashboard() {
-    if (!stock_dashboard_empty())
+    if (!stock_dashboard_empty()) {
         return false;
+    }
     hw::Diagnostics state{};
     coretx::ui::Framebuffer display{};
     calibrate(state);
@@ -1538,8 +1647,9 @@ constexpr bool stock_dashboard() {
         return false;
     }
     hw::render_dashboard(state, nullptr, display);
-    if (display.bytes() == overview)
+    if (display.bytes() == overview) {
         return false;
+    }
     state.handle(hw::Key::down);
     if (state.page() != 0) {
         return false;
@@ -1550,8 +1660,9 @@ constexpr bool stock_dashboard() {
     }
     state.handle(hw::Key::up);
     state.handle(hw::Key::ok);
-    if (state.phase() != hw::CalibrationPhase::idle)
+    if (state.phase() != hw::CalibrationPhase::idle) {
         return false;
+    }
     state.begin_calibration();
     hw::render_dashboard(state, nullptr, display);
     const auto center = display.bytes();
@@ -1578,19 +1689,22 @@ constexpr bool dashboard_values() {
     }
     for (int y = 18; y < 56; ++y) {
         for (int x = 90; x < 128; ++x) {
-            if (display.pixel_at(x, y) != numbers.pixel_at(x, y))
+            if (display.pixel_at(x, y) != numbers.pixel_at(x, y)) {
                 return false;
+            }
         }
     }
     const auto valid = display.bytes();
     coretx::ui::render_adc_dashboard(labels, samples, false, nullptr, display);
-    if (display.bytes() == valid)
+    if (display.bytes() == valid) {
         return false;
+    }
     coretx::ui::render_adc_dashboard(labels, samples, false, "OVERRUN", display);
     for (int y = 44; y < 64; ++y) {
         for (int x = 0; x < 128; ++x) {
-            if (display.pixel_at(x, y))
+            if (display.pixel_at(x, y)) {
                 return false;
+            }
         }
     }
     return true;
@@ -1621,8 +1735,9 @@ constexpr bool system_info_rendering() {
         expected.text(0, 55, coretx::ui::tr::watchdog_resets);
         expected.unsigned_number(127, 55, 17);
         for (int y = 0; y < 64; ++y) {
-            if (!((y < 6) || ((y >= 8) && (y < 14)) || (y >= 39)))
+            if (!((y < 6) || ((y >= 8) && (y < 14)) || (y >= 39))) {
                 continue;
+            }
             for (int x = 0; x < 128; ++x) {
                 if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {
                     return false;
@@ -1669,27 +1784,32 @@ bool bootloader_message() {
     shared.clip_page(3);
     if (!Board::bootloader_message() || Board::Display::busy() || io.lcd_timing_error ||
         (io.cell(chip::TimerRegisters<TIM2_BASE>::psc) != 7) ||
-        ((io.cell(chip::Rcc::cr) & (RCC_CR_HSEON | RCC_CR_PLLON)) != 0))
+        ((io.cell(chip::Rcc::cr) & (RCC_CR_HSEON | RCC_CR_PLLON)) != 0)) {
         return false;
+    }
     coretx::ui::Framebuffer expected{};
     expected.text(22, 28, "DFU-Bootloader");
     std::size_t pixel{};
-    for (std::size_t i = 0; i < io.lcd_count; ++i)
+    for (std::size_t i = 0; i < io.lcd_count; ++i) {
         if (io.lcd_bytes[i].data) {
             if ((pixel >= expected.bytes().size()) ||
-                (io.lcd_bytes[i].value != expected.bytes()[pixel++]))
+                (io.lcd_bytes[i].value != expected.bytes()[pixel++])) {
                 return false;
+            }
         }
-    if ((pixel != expected.bytes().size()) || (io.lcd_bytes[io.lcd_count - 1].value != 0xAF))
+    }
+    if ((pixel != expected.bytes().size()) || (io.lcd_bytes[io.lcd_count - 1].value != 0xAF)) {
         return false;
+    }
     io.cell(Board::Bootloader::address) = 0x20004000;
     io.cell(Board::Bootloader::address + 4U) = 0x1FFFC901;
     if (!Board::Bootloader::prepare() || !io.barrier_called ||
         ((io.cell(chip::Gpio::odr(GPIOF_BASE)) & GPIO_ODR_3) == 0) ||
         ((io.cell(chip::Gpio::odr(GPIOC_BASE)) & GPIO_ODR_9) == 0) ||
         ((io.cell(chip::Gpio::odr(GPIOB_BASE)) & GPIO_ODR_4) == 0) ||
-        (io.cell(chip::Rcc::apb1enr) != 0))
+        (io.cell(chip::Rcc::apb1enr) != 0)) {
         return false;
+    }
     Test::reset_registers();
     io.timer_stopped = true;
     return !Board::bootloader_message() && (io.lcd_count == 0);
@@ -1750,28 +1870,32 @@ bool lcd_bounded_transfer() {
     io.timer_stopped = true;
     auto &display = Display::framebuffer();
     display.rectangle(0, 0, 128, 64);
-    if (Display::initialize() != LcdError::none)
+    if (Display::initialize() != LcdError::none) {
         return false;
+    }
     for (unsigned i = 0; Display::busy() && (i < 500); ++i) {
         io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) += 100;
         (void)Display::service();
     }
-    if (Display::busy())
+    if (Display::busy()) {
         return false;
+    }
     const auto initial_bytes = io.lcd_count;
     Display::begin_frame();
     const auto stopped_at = io.cell(chip::TimerRegisters<TIM2_BASE>::cnt);
     if ((Display::service() != LcdError::none) ||
         (io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) != stopped_at) ||
-        (io.lcd_count != initial_bytes))
+        (io.lcd_count != initial_bytes)) {
         return false;
+    }
     io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) = 0xFFFFFF00U;
     io.timer_stopped = false;
     for (unsigned calls = 0; Display::busy() && (calls < 150); ++calls) {
         const auto before = Test::Io::now_us();
         if ((Display::service() != LcdError::none) ||
-            ((Test::Io::now_us() - before) > coretx::DurationUs{110}))
+            ((Test::Io::now_us() - before) > coretx::DurationUs{110})) {
             return false;
+        }
     }
     if (Display::busy() || io.lcd_timing_error ||
         ((io.lcd_count - initial_bytes) != ((8 * (3 + 128)) + 1))) {
@@ -1814,8 +1938,9 @@ bool lcd_bus_and_board() {
     const auto first = io.lcd_count;
     Display::begin_frame();
     for (std::size_t i = 0; Display::busy() && (i < 100'000); ++i) {
-        if (Display::service() != LcdError::none)
+        if (Display::service() != LcdError::none) {
             return false;
+        }
     }
     if (Display::busy()) {
         return false;
@@ -1841,11 +1966,13 @@ bool lcd_bus_and_board() {
     Display::begin_frame();
     const auto before = io.lcd_count;
     for (std::size_t i = 0; Display::busy() && (i < 100'000); ++i) {
-        if (Display::service() != LcdError::none)
+        if (Display::service() != LcdError::none) {
             return false;
+        }
     }
-    if (Display::busy() || ((io.lcd_count - before) != (8 * (3 + 128))) || io.lcd_timing_error)
+    if (Display::busy() || ((io.lcd_count - before) != (8 * (3 + 128))) || io.lcd_timing_error) {
         return false;
+    }
     // With no elapsed time, repeated service calls must not advance a pulse.
     io.timer_stopped = true;
     Display::begin_frame();
@@ -2011,8 +2138,9 @@ bool storage_errors() {
     const auto untouched = UninitializedTest::registers.cell_count;
     Uninitialized::service(coretx::TimestampUs{0});
     if ((UninitializedTest::registers.cell_count != untouched) ||
-        (UninitializedTest::registers.probes != 0))
+        (UninitializedTest::registers.probes != 0)) {
         return false;
+    }
 
     struct Scenario {};
     using Test = coretx::test::RegisterFixture<Scenario, I2cRegisters>;
@@ -2410,14 +2538,16 @@ bool persistence_recovery() {
     InvalidProbe::initialize();
     if (!run_persistence<InvalidProbe>(invalid_io, invalid_storage, invalid_diagnostics) ||
         (invalid_storage.status() != hw::SettingsStatus::invalid) ||
-        invalid_diagnostics.calibrated() || (invalid_io.payload_writes != 0))
+        invalid_diagnostics.calibrated() || (invalid_io.payload_writes != 0)) {
         return false;
+    }
     // A new calibration replaces the rejected record in the other slot.
     apply_calibration(invalid_diagnostics, invalid_storage, 600);
     if (!run_persistence<InvalidProbe>(invalid_io, invalid_storage, invalid_diagnostics) ||
         (invalid_storage.status() != hw::SettingsStatus::saved) ||
-        (invalid_storage.generation() != 10))
+        (invalid_storage.generation() != 10)) {
         return false;
+    }
     struct ReplacedScenario {};
     using Replaced = PersistenceFixture<ReplacedScenario>;
     Replaced::reset();
@@ -2462,8 +2592,9 @@ bool persistence_slot_selection() {
     hw::Diagnostics untouched{};
     Ambiguous::Probe::initialize();
     if (!run_persistence<Ambiguous::Probe>(Ambiguous::registers, ambiguous, untouched) ||
-        (ambiguous.status() != hw::SettingsStatus::invalid) || untouched.calibrated())
+        (ambiguous.status() != hw::SettingsStatus::invalid) || untouched.calibrated()) {
         return false;
+    }
     apply_calibration(untouched, ambiguous);
     return untouched.calibrated() && !ambiguous.busy() &&
            (Ambiguous::registers.payload_writes == 0);
@@ -2575,8 +2706,9 @@ bool persistence_format_protection() {
     apply_calibration(factory_diagnostics, factory_storage);
     if (!run_persistence<FactoryProbe>(factory, factory_storage, factory_diagnostics) ||
         (factory_storage.status() != hw::SettingsStatus::saved) ||
-        !outside_calibration(factory.memory, 0x5A))
+        !outside_calibration(factory.memory, 0x5A)) {
         return false;
+    }
     struct RecreatedTestScenario {};
     using RecreatedTest = PersistenceFixture<RecreatedTestScenario>;
     RecreatedTest::reset();

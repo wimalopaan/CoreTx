@@ -20,9 +20,11 @@ class RoboRemo {
     }
     constexpr void configure(const std::uint32_t available) noexcept {
         analog_available_ = available;
-        for (std::size_t i = 0; i < analogs_.size(); ++i)
-            if ((available & (std::uint32_t{1} << bluetooth_analog_source(i))) == 0)
+        for (std::size_t i = 0; i < analogs_.size(); ++i) {
+            if ((available & (std::uint32_t{1} << bluetooth_analog_source(i))) == 0) {
                 analogs_[i] = 0;
+            }
+        }
     }
     [[nodiscard]] constexpr std::uint32_t held() const noexcept { return held_; }
     [[nodiscard]] constexpr const BluetoothAnalogs &analogs() const noexcept { return analogs_; }
@@ -51,10 +53,11 @@ class RoboRemo {
         byte_at_ = now;
         if (byte != '\n') {
             if (!dropping_) {
-                if (size_ == line_.size())
+                if (size_ == line_.size()) {
                     dropping_ = true;
-                else
+                } else {
                     line_[size_++] = static_cast<char>(byte);
+                }
             }
             return {};
         }
@@ -65,8 +68,9 @@ class RoboRemo {
         }
         auto size = size_;
         size_ = 0;
-        if ((size != 0) && (line_[size - 1] == '\r'))
+        if ((size != 0) && (line_[size - 1] == '\r')) {
             --size;
+        }
         const std::string_view command{line_.data(), size};
         if (command == "alive") {
             touch(now);
@@ -81,23 +85,29 @@ class RoboRemo {
             (line_[2] <= 'M') && (line_[3] == ' ')) {
             std::size_t pos = 4;
             const bool negative = line_[pos] == '-';
-            if (negative)
+            if (negative) {
                 ++pos;
-            if (pos == size)
+            }
+            if (pos == size) {
                 return "ERR COMMAND\n";
+            }
             std::int32_t value{};
             for (; pos < size; ++pos) {
-                if ((line_[pos] < '0') || (line_[pos] > '9'))
+                if ((line_[pos] < '0') || (line_[pos] > '9')) {
                     return "ERR COMMAND\n";
+                }
                 value = value * 10 + (line_[pos] - '0');
-                if (value > resolution)
+                if (value > resolution) {
                     return "ERR VALUE\n";
+                }
             }
-            if (!operable)
+            if (!operable) {
                 return "ERR BUSY\n";
+            }
             const auto index = static_cast<std::size_t>(line_[2] - 'C');
-            if ((analog_available_ & (std::uint32_t{1} << bluetooth_analog_source(index))) == 0)
+            if ((analog_available_ & (std::uint32_t{1} << bluetooth_analog_source(index))) == 0) {
                 return "ERR UNAVAILABLE\n";
+            }
             analogs_[index] = static_cast<std::int16_t>(negative ? -value : value);
             touch(now);
             analog_reply_[5] = line_[2];
@@ -105,26 +115,32 @@ class RoboRemo {
         }
         if ((size != 5) || (line_[0] != 'M') || (line_[1] < '1') || (line_[1] > '4') ||
             (line_[2] < '1') || (line_[2] > '8') || (line_[3] != ' ') ||
-            ((line_[4] != '0') && (line_[4] != '1')))
+            ((line_[4] != '0') && (line_[4] != '1'))) {
             return "ERR COMMAND\n";
-        if (!operable)
+        }
+        if (!operable) {
             return "ERR BUSY\n";
+        }
         const auto page = static_cast<std::size_t>(line_[1] - '1');
         const auto button = static_cast<std::size_t>(line_[2] - '1');
         const bool on = line_[4] == '1';
         const auto result = pages.set_manual(page, button, on);
-        if (result == multiswitch::Pages::SetResult::unavailable)
+        if (result == multiswitch::Pages::SetResult::unavailable) {
             return "ERR UNAVAILABLE\n";
-        if (result == multiswitch::Pages::SetResult::locked)
+        }
+        if (result == multiswitch::Pages::SetResult::locked) {
             return "ERR LOCKED\n";
+        }
         const auto bit = std::uint32_t{1} << (page * multiswitch::switch_count + button);
         if (result == multiswitch::Pages::SetResult::momentary) {
-            if (on)
+            if (on) {
                 held_ |= bit;
-            else
+            } else {
                 held_ &= ~bit;
-        } else
+            }
+        } else {
             held_ &= ~bit;
+        }
         touch(now);
         reply_[4] = line_[1];
         reply_[5] = line_[2];
@@ -133,8 +149,9 @@ class RoboRemo {
 
   private:
     constexpr void touch(const TimestampUs now) noexcept {
-        if (!connected_)
+        if (!connected_) {
             sync_ = true;
+        }
         connected_ = true;
         alive_at_ = now;
     }

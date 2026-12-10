@@ -98,19 +98,22 @@ constexpr void render_telemetry_value(const telemetry::Entry &entry,
         value < 0 ? 0U - static_cast<std::uint32_t>(value) : static_cast<std::uint32_t>(value);
     std::array<char, 16> buffer{};
     auto position = buffer.size();
-    for (auto i = format.unit.size(); i > 0; --i)
+    for (auto i = format.unit.size(); i > 0; --i) {
         buffer[--position] = format.unit[i - 1];
+    }
     buffer[--position] = ' ';
     unsigned digits{};
     do {
-        if ((format.decimals != 0) && (digits == format.decimals))
+        if ((format.decimals != 0) && (digits == format.decimals)) {
             buffer[--position] = '.';
+        }
         buffer[--position] = static_cast<char>('0' + magnitude % 10);
         magnitude /= 10;
         ++digits;
     } while ((magnitude != 0) || (digits <= format.decimals));
-    if (entry.value < 0)
+    if (entry.value < 0) {
         buffer[--position] = '-';
+    }
     const auto length = buffer.size() - position;
     display.text(128 - static_cast<int>(length) * display.character_width(), y,
                  {buffer.data() + position, length});
@@ -132,13 +135,15 @@ constexpr void render_telemetry(const telemetry::Pool &pool, coretx::ui::Framebu
                        : active == telemetry::Source::afhds2a ? tr::telemetry_local_afhds2a
                        : active == telemetry::Source::crsf    ? tr::telemetry_local_crsf
                                                               : tr::telemetry_local);
-    if (pool.entries().empty())
+    if (pool.entries().empty()) {
         display.text(0, 18, tr::no_data);
+    }
     const auto entries = pool.entries();
     for (std::size_t row = 0; row < telemetry_rows; ++row) {
         const auto index = selected * telemetry_rows + row;
-        if (index >= entries.size())
+        if (index >= entries.size()) {
             break;
+        }
         const auto &entry = entries[index];
         const auto y = 18 + static_cast<int>(row) * 10;
         display.text(0, y,
@@ -147,10 +152,11 @@ constexpr void render_telemetry(const telemetry::Pool &pool, coretx::ui::Framebu
                                                                       : "C");
         const auto label = telemetry_label(entry.key.quantity);
         display.text(10, y, label);
-        if (entry.key.instance != 0)
+        if (entry.key.instance != 0) {
             display.unsigned_number(
                 10 + static_cast<int>(label.size() + 1) * display.character_width() - 1, y,
                 entry.key.instance);
+        }
         render_telemetry_value(entry, display, y, now);
     }
     display.small_text(0, 58, tr::telemetry_next);

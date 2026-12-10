@@ -41,8 +41,9 @@ struct Pin {
 template <typename Range>
 [[nodiscard]] constexpr std::uint32_t gpio_clocks(const Range &pins) noexcept {
     std::uint32_t clocks{};
-    for (const auto pin : pins)
+    for (const auto pin : pins) {
         clocks |= gpio_clock(pin);
+    }
     return clocks;
 }
 
@@ -270,37 +271,49 @@ struct TimerTraits : TimerRegisters<Number == 1    ? TIM1_BASE
     // CH1 mappings used by the drivers; unsupported pin/function pairs fail at compile time.
     [[nodiscard]] static constexpr std::uint8_t alternate(const Pin pin) noexcept {
         if constexpr (Number == 1) {
-            if (same_pin(pin, {GPIOA_BASE, 8}))
+            if (same_pin(pin, {GPIOA_BASE, 8})) {
                 return 2;
+            }
         } else if constexpr (Number == 2) {
             if (same_pin(pin, {GPIOA_BASE, 0}) || same_pin(pin, {GPIOA_BASE, 5}) ||
-                same_pin(pin, {GPIOA_BASE, 15}))
+                same_pin(pin, {GPIOA_BASE, 15})) {
                 return 2;
+            }
         } else if constexpr (Number == 3) {
-            if (same_pin(pin, {GPIOA_BASE, 6}) || same_pin(pin, {GPIOB_BASE, 4}))
+            if (same_pin(pin, {GPIOA_BASE, 6}) || same_pin(pin, {GPIOB_BASE, 4})) {
                 return 1;
-            if (same_pin(pin, {GPIOC_BASE, 6}))
+            }
+            if (same_pin(pin, {GPIOC_BASE, 6})) {
                 return 0;
+            }
         } else if constexpr (Number == 14) {
-            if (same_pin(pin, {GPIOA_BASE, 4}) || same_pin(pin, {GPIOA_BASE, 7}))
+            if (same_pin(pin, {GPIOA_BASE, 4}) || same_pin(pin, {GPIOA_BASE, 7})) {
                 return 4;
-            if (same_pin(pin, {GPIOB_BASE, 1}))
+            }
+            if (same_pin(pin, {GPIOB_BASE, 1})) {
                 return 0;
+            }
         } else if constexpr (Number == 15) {
-            if (same_pin(pin, {GPIOA_BASE, 2}))
+            if (same_pin(pin, {GPIOA_BASE, 2})) {
                 return 0;
-            if (same_pin(pin, {GPIOB_BASE, 14}))
+            }
+            if (same_pin(pin, {GPIOB_BASE, 14})) {
                 return 1;
+            }
         } else if constexpr (Number == 16) {
-            if (same_pin(pin, {GPIOA_BASE, 6}))
+            if (same_pin(pin, {GPIOA_BASE, 6})) {
                 return 5;
-            if (same_pin(pin, {GPIOB_BASE, 8}))
+            }
+            if (same_pin(pin, {GPIOB_BASE, 8})) {
                 return 2;
+            }
         } else if constexpr (Number == 17) {
-            if (same_pin(pin, {GPIOA_BASE, 7}))
+            if (same_pin(pin, {GPIOA_BASE, 7})) {
                 return 5;
-            if (same_pin(pin, {GPIOB_BASE, 9}))
+            }
+            if (same_pin(pin, {GPIOB_BASE, 9})) {
                 return 2;
+            }
         }
         return invalid_af;
     }
@@ -345,11 +358,13 @@ template <unsigned Number> struct I2cTraits {
     [[nodiscard]] static constexpr std::uint8_t alternate(const Pin pin, const bool scl) noexcept {
         if constexpr (Number == 1) {
             if (same_pin(pin, {GPIOB_BASE, static_cast<std::uint8_t>(scl ? 6 : 7)}) ||
-                same_pin(pin, {GPIOB_BASE, static_cast<std::uint8_t>(scl ? 8 : 9)}))
+                same_pin(pin, {GPIOB_BASE, static_cast<std::uint8_t>(scl ? 8 : 9)})) {
                 return 1;
+            }
         } else {
-            if (same_pin(pin, {GPIOB_BASE, static_cast<std::uint8_t>(scl ? 10 : 11)}))
+            if (same_pin(pin, {GPIOB_BASE, static_cast<std::uint8_t>(scl ? 10 : 11)})) {
                 return 1;
+            }
         }
         return invalid_af;
     }
@@ -385,16 +400,20 @@ struct UartTraits : UartRegisters<Number == 1 ? USART1_BASE : USART2_BASE> {
     static constexpr unsigned rx_dma = Number == 1 ? 3 : 6;
     [[nodiscard]] static constexpr std::uint8_t alternate(const Pin pin, const bool tx) noexcept {
         if constexpr (Number == 1) {
-            if (same_pin(pin, {GPIOB_BASE, static_cast<std::uint8_t>(tx ? 6 : 7)}))
+            if (same_pin(pin, {GPIOB_BASE, static_cast<std::uint8_t>(tx ? 6 : 7)})) {
                 return 0;
-            if (same_pin(pin, {GPIOA_BASE, static_cast<std::uint8_t>(tx ? 9 : 10)}))
+            }
+            if (same_pin(pin, {GPIOA_BASE, static_cast<std::uint8_t>(tx ? 9 : 10)})) {
                 return 1;
+            }
         } else {
-            if (same_pin(pin, {GPIOD_BASE, static_cast<std::uint8_t>(tx ? 5 : 6)}))
+            if (same_pin(pin, {GPIOD_BASE, static_cast<std::uint8_t>(tx ? 5 : 6)})) {
                 return 0;
+            }
             if (same_pin(pin, {GPIOA_BASE, static_cast<std::uint8_t>(tx ? 2 : 3)}) ||
-                (!tx && same_pin(pin, {GPIOA_BASE, 15})))
+                (!tx && same_pin(pin, {GPIOA_BASE, 15}))) {
                 return 1;
+            }
         }
         return invalid_af;
     }
@@ -413,11 +432,13 @@ template <unsigned Number> struct SpiTraits {
     static constexpr auto dr = base + offsetof(SPI_TypeDef, DR);
     [[nodiscard]] static constexpr std::uint8_t alternate(const Pin pin,
                                                           const unsigned signal) noexcept {
-        if (same_pin(pin, {GPIOE_BASE, static_cast<std::uint8_t>(13U + signal)}))
+        if (same_pin(pin, {GPIOE_BASE, static_cast<std::uint8_t>(13U + signal)})) {
             return 1;
+        }
         if (same_pin(pin, {GPIOA_BASE, static_cast<std::uint8_t>(5U + signal)}) ||
-            same_pin(pin, {GPIOB_BASE, static_cast<std::uint8_t>(3U + signal)}))
+            same_pin(pin, {GPIOB_BASE, static_cast<std::uint8_t>(3U + signal)})) {
             return 0;
+        }
         return invalid_af;
     }
 };
@@ -438,12 +459,15 @@ template <unsigned Number> struct AdcTraits {
     static constexpr std::uint32_t reset_mask = RCC_APB2RSTR_ADCRST;
     static constexpr unsigned dma = 1;
     [[nodiscard]] static constexpr std::uint32_t channel(const Pin pin) noexcept {
-        if ((pin.port == GPIOA_BASE) && (pin.index < 8))
+        if ((pin.port == GPIOA_BASE) && (pin.index < 8)) {
             return std::uint32_t{ADC_CHSELR_CHSEL0} << pin.index;
-        if ((pin.port == GPIOB_BASE) && (pin.index < 2))
+        }
+        if ((pin.port == GPIOB_BASE) && (pin.index < 2)) {
             return std::uint32_t{ADC_CHSELR_CHSEL8} << pin.index;
-        if ((pin.port == GPIOC_BASE) && (pin.index < 6))
+        }
+        if ((pin.port == GPIOC_BASE) && (pin.index < 6)) {
             return std::uint32_t{ADC_CHSELR_CHSEL10} << pin.index;
+        }
         return 0;
     }
 };

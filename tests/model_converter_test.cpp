@@ -16,9 +16,11 @@ static_assert(fixture_versions.back() + 1 == fw::converter_target &&
               "Add an independent prior-current format fixture before raising the target");
 static_assert(
     [] {
-        for (std::size_t i = 0; i < fixture_versions.size(); ++i)
-            if (fixture_versions[i] != coretx::storage::oldest_format_version + i)
+        for (std::size_t i = 0; i < fixture_versions.size(); ++i) {
+            if (fixture_versions[i] != coretx::storage::oldest_format_version + i) {
                 return false;
+            }
+        }
         return true;
     }(),
     "Historical fixture versions must be contiguous and unique");
@@ -35,8 +37,9 @@ void seal(std::span<std::uint8_t> bytes) {
     out.word(coretx::storage::crc32(bytes.first(bytes.size() - 4)));
 }
 void word(md::Record &record, std::size_t offset, std::uint32_t value) {
-    for (unsigned i = 0; i < 4; ++i)
+    for (unsigned i = 0; i < 4; ++i) {
         record[offset + i] = static_cast<std::uint8_t>(value >> (i * 8));
+    }
 }
 
 // Independent native MDL1 fixtures: fixed historical field bytes, not the current
@@ -63,42 +66,55 @@ md::Record fixture(std::uint8_t version, std::uint8_t slot = 0, std::uint32_t ge
     constexpr std::array<std::uint8_t, 7> v11_input{0x10, 0x14, 0x40, 0xDC, 0x48, 0x3C, 0x1A};
     constexpr std::array<std::uint8_t, 6> v11_mixer{0x03, 0x21, 0x00, 0xCF, 0xF2, 0x2A};
     constexpr std::array<std::uint8_t, 6> v13_mixer{0x03, 0x22, 0x00, 0xCF, 0xF2, 0x2A};
-    for (const auto byte : version >= 11 ? v11_input : version >= 8 ? curve_input : old_input)
+    for (const auto byte : version >= 11 ? v11_input : version >= 8 ? curve_input : old_input) {
         r[p++] = byte;
-    for (const auto byte : version >= 13 ? v13_mixer : version >= 11 ? v11_mixer : mixer)
+    }
+    for (const auto byte : version >= 13 ? v13_mixer : version >= 11 ? v11_mixer : mixer) {
         r[p++] = byte;
-    for (unsigned i = 0; i < 16; ++i)
-        for (auto byte : {0xF4, 0x41, 0x9C, 0xE8, 0x03})
+    }
+    for (unsigned i = 0; i < 16; ++i) {
+        for (auto byte : {0xF4, 0x41, 0x9C, 0xE8, 0x03}) {
             r[p++] = static_cast<std::uint8_t>(byte); // -1000/+1000/0 output.
-    for (unsigned i = 1; i <= 8; ++i)
+        }
+    }
+    for (unsigned i = 1; i <= 8; ++i) {
         r[p++] = static_cast<std::uint8_t>(i);
-    for (unsigned i = 0; i < 56; ++i)
+    }
+    for (unsigned i = 0; i < 56; ++i) {
         r[p++] = 0; // Disabled logical switches.
+    }
     for (unsigned i = 0; i < 4; ++i) {
         r[p++] = version >= 12 ? 0x00 : 0xFF;
         r[p++] = version >= 12 ? 0x01 : 0xFF;
         r[p++] = 0; // Disabled SET4 page.
         r[p++] = 'A';
-        for (unsigned j = 1; j < (version >= 8 ? 42U : 48U); ++j)
+        for (unsigned j = 1; j < (version >= 8 ? 42U : 48U); ++j) {
             r[p++] = 0;
+        }
     }
     r[p++] = version == 6 ? 1 : 3; // Dashboard; v7 introduces mute.
-    for (unsigned i = 0; i < 96; ++i)
+    for (unsigned i = 0; i < 96; ++i) {
         r[p++] = 0;
-    for (auto byte : {0xDB, 42, 0x81, 127, 10})
+    }
+    for (auto byte : {0xDB, 42, 0x81, 127, 10}) {
         r[p++] = static_cast<std::uint8_t>(byte);
+    }
     if (version >= 8) {
-        for (unsigned i = 0; i < 4; ++i)
-            for (auto byte : {0xB5, 0, 60, 0x9C, 0xE7, 12, 50, 100})
+        for (unsigned i = 0; i < 4; ++i) {
+            for (auto byte : {0xB5, 0, 60, 0x9C, 0xE7, 12, 50, 100}) {
                 r[p++] = static_cast<std::uint8_t>(byte);
+            }
+        }
         r[p++] = 1; // Mixer curve 4: high selection bit, stored after curve coordinates.
     }
     if (version >= 9) {
         // Historical v9 tank defaults, reversal disabled; v10 adds third motor channel 3.
-        for (auto byte : {0x10, 0x08, 0xF2, 0x08})
+        for (auto byte : {0x10, 0x08, 0xF2, 0x08}) {
             r[p++] = static_cast<std::uint8_t>(byte);
-        if (version >= 10)
+        }
+        if (version >= 10) {
             r[p++] = 0x02;
+        }
         r[p++] = 0x00; // One manual mixer role.
     }
     seal(r);
@@ -248,8 +264,9 @@ struct Memory {
         if (cut && writes == cut) {
             std::copy_n(in.begin(), std::min<std::size_t>(tear, in.size()),
                         bytes.begin() + address);
-            if (tear == 65)
+            if (tear == 65) {
                 bytes[address + in.size() / 2] ^= 0x55;
+            }
             failure = fw::I2cError::timeout;
             return false;
         }
@@ -283,8 +300,9 @@ State settle(Converter &c) {
     for (unsigned i = 0; i < 10000; ++i) {
         c.service(coretx::TimestampUs{i * 1000});
         if (c.state() == State::preview || c.state() == State::complete ||
-            c.state() == State::failed)
+            c.state() == State::failed) {
             return c.state();
+        }
     }
     CHECK(false);
     return State::failed;
@@ -296,8 +314,9 @@ void seed() {
     put(fixture(8, 2, 1, false), 2);
     directory(0, 0, 0xFFFFFFFF);
     directory(1, 1, 0);
-    for (unsigned i = 0; i < md::base; ++i)
+    for (unsigned i = 0; i < md::base; ++i) {
         Memory::bytes[i] = static_cast<std::uint8_t>(i * 13);
+    }
     std::fill_n(Memory::bytes.begin() + fw::calibration_storage::base_address,
                 2 * fw::calibration_storage::record_size, 0xFF);
 }
@@ -325,8 +344,9 @@ void converted(const std::array<std::uint8_t, 16384> &original) {
         if (slot == 2) {
             const coretx::Curve curve{{-75, 0, 60}, {-100, -25, 12, 50, 100}};
             CHECK(data.model.curves[0] == curve);
-        } else
+        } else {
             CHECK(data.model.curves[0] == coretx::Curve{});
+        }
         CHECK(Memory::bytes[md::base + slot * 2 * md::record_size] == 0);
     }
     CHECK(std::all_of(Memory::bytes.begin() + fw::model_migration::address,
@@ -340,8 +360,9 @@ void basic() {
     c.initialize(tx);
     CHECK(settle(c) == State::preview && Memory::writes == 0);
     CHECK(c.model_count() == 2 && c.versions() == ((1 << 6) | (1 << 7) | (1 << 8)));
-    for (unsigned i = 0; i < 20; ++i)
+    for (unsigned i = 0; i < 20; ++i) {
         c.service(coretx::TimestampUs{i});
+    }
     CHECK(Memory::bytes == original && Memory::writes == 0);
     CHECK(c.confirm() && settle(c) == State::complete);
     converted(original);
@@ -360,17 +381,18 @@ void refusals() {
         } else if (which == 3 || which == 4) {
             r = fixture(7, 0, which == 3 ? 10U : 0x8000000AU);
             put(r, 0, 1);
-        } else if (which == 5)
+        } else if (which == 5) {
             directory(1, 1, 0x7FFFFFFFU);
-        else if (which == 6) {
+        } else if (which == 6) {
             fw::model_migration::Record marker{};
             fw::model_migration::encode(fw::model_migration::Kind::reset, 10, marker);
             std::copy(marker.begin(), marker.end(),
                       Memory::bytes.begin() + fw::model_migration::address);
-        } else if (which == 7)
+        } else if (which == 7) {
             Memory::bytes[fw::model_migration::address] = 0;
-        else
+        } else {
             Memory::bytes[md::directory_base + 30] ^= 1;
+        }
         const auto original = Memory::bytes;
         Converter c;
         c.initialize(tx);
@@ -414,8 +436,9 @@ void interruptions() {
                 CHECK(state == State::failed && before == Memory::bytes &&
                       writes == Memory::writes);
             } else {
-                if (state != State::preview)
+                if (state != State::preview) {
                     std::fprintf(stderr, "cut=%u tear=%u error=%s\n", cut, tear, resumed.error());
+                }
                 CHECK(state == State::preview);
                 CHECK(resumed.repairing_marker() ==
                       (marker_status == fw::model_migration::Status::invalid));
@@ -501,10 +524,11 @@ void marker_prefix_repairs() {
             Memory::reset();
             Memory::bytes = clearing ? targets : original;
             auto marker = expected;
-            if (clearing)
+            if (clearing) {
                 std::fill_n(marker.begin(), prefix, 0xFF);
-            else
+            } else {
                 std::fill(marker.begin() + static_cast<std::ptrdiff_t>(prefix), marker.end(), 0xFF);
+            }
             std::copy(marker.begin(), marker.end(),
                       Memory::bytes.begin() + fw::model_migration::address);
             const auto before = Memory::bytes;
@@ -545,8 +569,9 @@ void marker_repair_refusals() {
                 auto damaged = fixture(6, 0, 9);
                 damaged[200] ^= 1;
                 put(damaged, 0, 1);
-            } else
+            } else {
                 Memory::bytes[md::directory_base + 30] ^= 1;
+            }
         }
         std::copy(marker.begin(), marker.end(),
                   Memory::bytes.begin() + fw::model_migration::address);
@@ -565,14 +590,16 @@ void fixture_contract() {
         CHECK(md::decode<true>(record, 0, tx, data, info) == 1);
         CHECK(record[4] == version && info.generation == 10);
         fixture_lines(data, version);
-        for (const auto &page : data.model.multiswitch)
+        for (const auto &page : data.model.multiswitch) {
             CHECK(page.layout == coretx::MultiSwitchLayout::rows2_columns4);
+        }
         CHECK(!data.model.tank.third_motor && data.model.tank.third_curve == 0);
         CHECK(data.model.tank.reverse_steering == (version < 9));
         Memory::reset();
         put(record, 0);
-        if (version != 13)
+        if (version != 13) {
             directory(0, 0, 1); // Empty directories select model 0 in normal firmware.
+        }
         Converter converter;
         converter.initialize(tx);
         CHECK(settle(converter) == State::preview);
@@ -583,8 +610,9 @@ void fixture_contract() {
         CHECK(converted_record[4] == fw::converter_target);
         CHECK(md::decode(converted_record, 0, tx, data, info) == 1 && info.generation == 11);
         fixture_lines(data, version);
-        for (const auto &page : data.model.multiswitch)
+        for (const auto &page : data.model.multiswitch) {
             CHECK(page.layout == coretx::MultiSwitchLayout::rows2_columns4);
+        }
         CHECK(!data.model.tank.third_motor && data.model.tank.third_curve == 0);
         CHECK(data.model.tank.reverse_steering == (version < 9));
     }
@@ -597,8 +625,9 @@ void physical_stick_migration() {
         Memory::reset();
         coretx::ControlSetup setup{};
         setup.calibration.fill({0, 2048, 4095});
-        for (std::size_t i = 0; i < mapping.size(); ++i)
+        for (std::size_t i = 0; i < mapping.size(); ++i) {
             setup.mapping[i] = {mapping[i], mapping[i] < 2};
+        }
         coretx::ControlSetup older{};
         older.calibration.fill({0, 2048, 4095});
         older.mapping[0].reversed = older.mapping[1].reversed = true;
@@ -694,8 +723,9 @@ void physical_stick_interruption() {
     coretx::ControlSetup setup{};
     setup.calibration.fill({0, 2048, 4095});
     constexpr std::array<std::uint8_t, 4> mapping{3, 2, 1, 0};
-    for (std::size_t i = 0; i < mapping.size(); ++i)
+    for (std::size_t i = 0; i < mapping.size(); ++i) {
         setup.mapping[i] = {mapping[i], mapping[i] < 2};
+    }
     const auto calibration = fw::calibration_storage::encode(setup, 8);
     std::copy(calibration.begin(), calibration.end(),
               Memory::bytes.begin() + fw::calibration_storage::base_address);

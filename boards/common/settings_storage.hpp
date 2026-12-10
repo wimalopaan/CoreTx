@@ -49,8 +49,9 @@ template <typename Memory, typename Codec> class SettingsStorage {
         return loaded_ && (stage_ == Stage::ready) && (status_ == SettingsStatus::invalid);
     }
     [[nodiscard]] constexpr bool recover() noexcept {
-        if (!can_recover())
+        if (!can_recover()) {
             return false;
+        }
         record_ = Codec::encode(value_, 0);
         pending_checksum_ = checksum(record_);
         has_active_ = false;
@@ -65,16 +66,18 @@ template <typename Memory, typename Codec> class SettingsStorage {
     }
     [[nodiscard]] constexpr SettingsStatus status() const noexcept { return status_; }
     [[nodiscard]] constexpr bool recover(const Value &replacement) noexcept {
-        if (!can_recover() || !Codec::valid(replacement))
+        if (!can_recover() || !Codec::valid(replacement)) {
             return false;
+        }
         value_ = replacement;
         return recover();
     }
     [[nodiscard]] constexpr std::uint32_t generation() const noexcept { return generation_; }
     [[nodiscard]] constexpr const Value &value() const noexcept { return value_; }
     [[nodiscard]] constexpr bool save(const Value &value) noexcept {
-        if (!writable_ || !Codec::valid(value))
+        if (!writable_ || !Codec::valid(value)) {
             return false;
+        }
         value_ = value;
         dirty_ = true;
         return true;
@@ -86,8 +89,9 @@ template <typename Memory, typename Codec> class SettingsStorage {
                 return;
             }
             const auto selection = select_memory<Memory>(probe);
-            if (selection == ProbeSelection::wait)
+            if (selection == ProbeSelection::wait) {
                 return;
+            }
             if (selection != ProbeSelection::selected) {
                 finish(selection == ProbeSelection::missing ? SettingsStatus::missing
                                                             : SettingsStatus::multiple);
@@ -98,8 +102,9 @@ template <typename Memory, typename Codec> class SettingsStorage {
             transfer_.read(address(0), record_);
         }
         if (stage_ == Stage::ready) {
-            if (!dirty_ || !writable_)
+            if (!dirty_ || !writable_) {
                 return;
+            }
             target_ = has_active_ ? 1U - active_ : 0U;
             record_ = Codec::encode(value_, has_active_ ? generation_ + 1U : 0U);
             pending_checksum_ = checksum(record_);
@@ -135,8 +140,9 @@ template <typename Memory, typename Codec> class SettingsStorage {
                 continue;
             }
             case Stage::second:
-                if (!load(Codec::decode(record_)))
+                if (!load(Codec::decode(record_))) {
                     return;
+                }
                 transfer_.read(address(0), record_);
                 continue;
             case Stage::reload: {

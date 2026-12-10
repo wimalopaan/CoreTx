@@ -15,12 +15,15 @@ enum class ProbeSelection : std::uint8_t { wait, selected, missing, multiple };
 // Selects the single EEPROM found by the bus probe; several devices are ambiguous.
 template <typename Memory>
 [[nodiscard]] constexpr ProbeSelection select_memory(const StorageProbeResult probe) noexcept {
-    if ((probe.state == StorageProbeState::idle) || (probe.state == StorageProbeState::scanning))
+    if ((probe.state == StorageProbeState::idle) || (probe.state == StorageProbeState::scanning)) {
         return ProbeSelection::wait;
-    if (probe.state != StorageProbeState::found)
+    }
+    if (probe.state != StorageProbeState::found) {
         return ProbeSelection::missing;
-    if (std::popcount(probe.addresses) != 1)
+    }
+    if (std::popcount(probe.addresses) != 1) {
         return ProbeSelection::multiple;
+    }
     Memory::select(static_cast<std::uint8_t>(StorageProbeResult::first_address +
                                              std::countr_zero(probe.addresses)));
     return ProbeSelection::selected;
@@ -62,30 +65,35 @@ template <typename Memory> class SlotTransfer {
     [[nodiscard]] constexpr Result service(const TimestampUs now) noexcept {
         if (pending_) {
             Memory::service(now);
-            if (Memory::busy())
+            if (Memory::busy()) {
                 return Result::busy;
+            }
             pending_ = false;
-            if (Memory::error() != I2cError::none)
+            if (Memory::error() != I2cError::none) {
                 return stop(Result::failed);
+            }
             switch (step_) {
             case Step::read:
             case Step::body:
             case Step::verify:
                 offset_ = static_cast<std::uint16_t>(offset_ + count_);
                 if (offset_ == buffer_.size()) {
-                    if (step_ == Step::read)
+                    if (step_ == Step::read) {
                         return stop(Result::done);
-                    if (step_ == Step::verify)
+                    }
+                    if (step_ == Step::verify) {
                         return stop(coretx::storage::crc32(buffer_) == expected_
                                         ? Result::done
                                         : Result::mismatch);
+                    }
                     step_ = Step::commit;
                     offset_ = 0;
                 }
                 break;
             case Step::invalidate:
-                if (buffer_.empty())
+                if (buffer_.empty()) {
                     return stop(Result::done);
+                }
                 step_ = commit_ < buffer_.size() ? Step::body : Step::commit;
                 offset_ = commit_;
                 break;
@@ -96,8 +104,9 @@ template <typename Memory> class SlotTransfer {
             case Step::idle:
                 return Result::done;
             }
-        } else if (step_ == Step::idle)
+        } else if (step_ == Step::idle) {
             return Result::done;
+        }
         const auto address = static_cast<std::uint16_t>(address_ + offset_);
         count_ = static_cast<std::uint16_t>(std::min<std::size_t>(
             Memory::page_size - (address % Memory::page_size), buffer_.size() - offset_));
@@ -119,8 +128,9 @@ template <typename Memory> class SlotTransfer {
         case Step::idle:
             break;
         }
-        if (!started)
+        if (!started) {
             return stop(Result::failed);
+        }
         pending_ = true;
         return Result::busy;
     }

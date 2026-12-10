@@ -105,11 +105,13 @@ class TouchState : TouchRegisters<Assignment> {
         // Drain a 400 kHz report without unbounded flight-loop latency.
         for (unsigned step = 0; step < 512; ++step) {
             const auto elapsed = Io::now_us() - started;
-            if ((step != 0) && (elapsed >= 300_us))
+            if ((step != 0) && (elapsed >= 300_us)) {
                 break;
+            }
             const auto event = advance(now);
-            if ((event != TouchEvent::none) || !transfer_)
+            if ((event != TouchEvent::none) || !transfer_) {
                 return event;
+            }
         }
         return TouchEvent::none;
     }
@@ -123,20 +125,25 @@ class TouchState : TouchRegisters<Assignment> {
     // Blocking diagnostic access between reports; a failure enters normal recovery.
     [[nodiscard]] constexpr std::optional<std::uint8_t>
     read_register(const std::uint8_t index) noexcept {
-        if ((stage_ != Stage::idle) || transfer_)
+        if ((stage_ != Stage::idle) || transfer_) {
             return std::nullopt;
+        }
         const auto wait = [](const std::uint32_t mask) constexpr -> TouchError {
             const auto started = Io::now_us();
             for (;;) {
                 const auto flags = Io::read(Registers::isr);
-                if ((flags & I2C_ISR_NACKF) != 0)
+                if ((flags & I2C_ISR_NACKF) != 0) {
                     return TouchError::nack;
-                if ((flags & (I2C_ISR_BERR | I2C_ISR_ARLO | I2C_ISR_OVR)) != 0)
+                }
+                if ((flags & (I2C_ISR_BERR | I2C_ISR_ARLO | I2C_ISR_OVR)) != 0) {
                     return TouchError::bus;
-                if ((flags & mask) != 0)
+                }
+                if ((flags & mask) != 0) {
                     return TouchError::none;
-                if ((Io::now_us() - started) >= 2'000_us)
+                }
+                if ((Io::now_us() - started) >= 2'000_us) {
                     return TouchError::timeout;
+                }
             }
         };
         Io::write(Registers::icr, clear_flags);
@@ -168,8 +175,9 @@ class TouchState : TouchRegisters<Assignment> {
     [[nodiscard]] constexpr TouchEvent advance(const TimestampUs now) noexcept {
         if (stage_ == Stage::failed) {
             if ((error_ == TouchError::not_initialized) || (error_ == TouchError::packet) ||
-                ((now - since_) < 250'000_us))
+                ((now - since_) < 250'000_us)) {
                 return TouchEvent::failed;
+            }
             const auto error = error_;
             const auto frames = frames_;
             initialize();
@@ -183,14 +191,18 @@ class TouchState : TouchRegisters<Assignment> {
         std::uint32_t flags{};
         if (transfer_) {
             flags = Io::read(Registers::isr);
-            if ((flags & I2C_ISR_BERR) != 0)
+            if ((flags & I2C_ISR_BERR) != 0) {
                 return fail(TouchError::bus);
-            if ((flags & I2C_ISR_ARLO) != 0)
+            }
+            if ((flags & I2C_ISR_ARLO) != 0) {
                 return fail(TouchError::arbitration);
-            if ((flags & I2C_ISR_OVR) != 0)
+            }
+            if ((flags & I2C_ISR_OVR) != 0) {
                 return fail(TouchError::overrun);
-            if ((flags & I2C_ISR_NACKF) != 0)
+            }
+            if ((flags & I2C_ISR_NACKF) != 0) {
                 return fail(TouchError::nack);
+            }
         }
         switch (stage_) {
         case Stage::reset_low:
@@ -284,8 +296,9 @@ class TouchState : TouchRegisters<Assignment> {
             if ((flags & I2C_ISR_RXNE) != 0) {
                 bytes_[position_++] = static_cast<std::uint8_t>(Io::read(Registers::rxdr));
                 received_byte = true;
-                if (position_ == bytes_.size())
+                if (position_ == bytes_.size()) {
                     stage_ = Stage::stop;
+                }
             } else if ((flags & I2C_ISR_STOPF) != 0) {
                 return fail(TouchError::packet);
             }
@@ -295,8 +308,9 @@ class TouchState : TouchRegisters<Assignment> {
                 Io::write(Registers::icr, I2C_ICR_STOPCF);
                 transfer_ = false;
                 TouchSample decoded{};
-                if (!decode_touch(bytes_, decoded))
+                if (!decode_touch(bytes_, decoded)) {
                     return fail(TouchError::packet);
+                }
                 sample_ = decoded;
                 error_ = TouchError::none;
                 sampled_at_ = now;
@@ -310,10 +324,11 @@ class TouchState : TouchRegisters<Assignment> {
             break;
         }
         if (transfer_) {
-            if ((stage_ != previous_stage) || received_byte)
+            if ((stage_ != previous_stage) || received_byte) {
                 progressed_at_ = now;
-            else if ((now - progressed_at_) >= 10'000_us)
+            } else if ((now - progressed_at_) >= 10'000_us) {
                 return fail(TouchError::timeout);
+            }
         }
         return TouchEvent::none;
     }

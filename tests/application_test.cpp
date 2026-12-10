@@ -112,10 +112,12 @@ template <typename Test> struct Display {
         auto &c = Test::context;
         c.display_bytes = frame.bytes();
         ++c.display_calls;
-        if (c.finish_frame)
+        if (c.finish_frame) {
             c.busy = false;
-        if (c.break_stack_on_display)
+        }
+        if (c.break_stack_on_display) {
             c.stack_ok = false;
+        }
         return c.lcd_error;
     }
     static bool busy() {
@@ -143,10 +145,11 @@ template <typename Test> struct InputHardware {
                         fw::ClickTone tone = fw::ClickTone::control) {
         auto &c = Test::context;
         if (click) {
-            if (tone == fw::ClickTone::multiswitch)
+            if (tone == fw::ClickTone::multiswitch) {
                 ++c.multiswitch_clicks;
-            else
+            } else {
                 ++c.center_clicks;
+            }
         }
     }
     static void play(coretx::TimestampUs, std::uint32_t hz, coretx::DurationUs) {
@@ -181,8 +184,9 @@ template <typename Test> struct Platform {
       public:
         constexpr void initialize(coretx::afhds2a::TxId tx, coretx::afhds2a::RxId rx,
                                   coretx::TimestampUs now) {
-            if (!session_.initialize(tx, rx))
+            if (!session_.initialize(tx, rx)) {
                 std::abort();
+            }
             Radio::initialize(now);
         }
         constexpr void activate() { active_ = true; }
@@ -201,8 +205,9 @@ template <typename Test> struct Platform {
             c.radio_channels = channels;
             c.radio_valid = valid;
             c.radio_sampled_at = sampled_at;
-            if (active_ && c.powered)
+            if (active_ && c.powered) {
                 std::abort();
+            }
             c.internal_active = active_;
             c.internal_binding = session_.binding();
             c.internal_mode = session_.channel_mode();
@@ -211,12 +216,14 @@ template <typename Test> struct Platform {
             Radio::service(now);
         }
         constexpr bool bind(coretx::TimestampUs now) {
-            if (!active_)
+            if (!active_) {
                 return false;
-            if (session_.binding())
+            }
+            if (session_.binding()) {
                 session_.cancel_bind();
-            else
+            } else {
                 session_.start_bind(now);
+            }
             return true;
         }
         constexpr bool ready() const { return true; }
@@ -297,8 +304,9 @@ template <typename Test> struct Adc {
                 c.adc_error = fw::AdcError::ready;
                 return fw::ScanEvent::failed;
             }
-            if (elapsed >= coretx::DurationUs{2})
+            if (elapsed >= coretx::DurationUs{2}) {
                 c.adc_enabling = false;
+            }
             return fw::ScanEvent::pending;
         }
         return c.adc_event;
@@ -356,13 +364,15 @@ template <typename Test> struct Probe {
 template <typename Test> struct Memory {
     inline static constexpr std::size_t page_size = 64;
     static void select(std::uint8_t address) {
-        if (address != 0x50)
+        if (address != 0x50) {
             std::abort();
+        }
     }
     static void service(coretx::TimestampUs) {
         auto &c = Test::context;
-        if (c.memory_remaining != 0)
+        if (c.memory_remaining != 0) {
             --c.memory_remaining;
+        }
     }
     static bool busy() { return Test::context.memory_remaining != 0; }
     static fw::I2cError error() { return Test::context.memory_error; }
@@ -370,8 +380,9 @@ template <typename Test> struct Memory {
         auto &c = Test::context;
         c.memory_error = fw::I2cError::none;
         c.memory_remaining = c.memory_delay;
-        if ((address + bytes.size()) > c.eeprom.size())
+        if ((address + bytes.size()) > c.eeprom.size()) {
             std::abort();
+        }
         std::copy_n(c.eeprom.begin() + address, bytes.size(), bytes.begin());
         return true;
     }
@@ -379,10 +390,12 @@ template <typename Test> struct Memory {
         auto &c = Test::context;
         c.memory_remaining = c.memory_delay;
         c.memory_error = c.memory_fail_writes ? fw::I2cError::timeout : fw::I2cError::none;
-        if (c.memory_fail_writes)
+        if (c.memory_fail_writes) {
             return true;
-        if ((address + bytes.size()) > c.eeprom.size())
+        }
+        if ((address + bytes.size()) > c.eeprom.size()) {
             std::abort();
+        }
         std::copy(bytes.begin(), bytes.end(), c.eeprom.begin() + address);
         return true;
     }
@@ -398,8 +411,9 @@ template <typename Test> struct ExternalRFModule {
     }
     static void initialize(coretx::TimestampUs) {
         auto &c = Test::context;
-        if (c.internal_active)
+        if (c.internal_active) {
             std::abort();
+        }
         c.powered = true;
     }
     static void next_baud(coretx::TimestampUs) {
@@ -408,8 +422,9 @@ template <typename Test> struct ExternalRFModule {
     }
     static bool set_baud(const std::size_t index, coretx::TimestampUs) {
         auto &c = Test::context;
-        if (index >= coretx::firmware::crsf_baudrates.size())
+        if (index >= coretx::firmware::crsf_baudrates.size()) {
             return false;
+        }
         c.baud_index = index;
         return true;
     }
@@ -422,9 +437,11 @@ template <typename Test> struct ExternalRFModule {
         c.tx_channels = channels;
         c.crsf_config.service(now);
         c.sampled_at = sampled_at.count();
-        if (pages)
-            for (std::size_t i = 0; i < c.multiswitch_states.size(); ++i)
+        if (pages) {
+            for (std::size_t i = 0; i < c.multiswitch_states.size(); ++i) {
                 c.multiswitch_states[i] = pages->switches(i);
+            }
+        }
         return CrsfError::none;
     }
     static const coretx::crsf::Telemetry &telemetry() {
@@ -453,17 +470,20 @@ template <typename Test> struct Bluetooth {
     bool service(coretx::TimestampUs) { return !Test::context.bluetooth_fault; }
     bool read(std::uint8_t &byte) {
         auto &c = Test::context;
-        if (c.bluetooth_read == c.bluetooth_rx.size())
+        if (c.bluetooth_read == c.bluetooth_rx.size()) {
             return false;
+        }
         byte = c.bluetooth_rx[c.bluetooth_read++];
         return true;
     }
     bool write(const std::span<const std::uint8_t> bytes) {
         auto &c = Test::context;
-        if (c.bluetooth_backpressure)
+        if (c.bluetooth_backpressure) {
             return false;
-        for (const auto byte : bytes)
+        }
+        for (const auto byte : bytes) {
             c.bluetooth_tx.push_back(static_cast<char>(byte));
+        }
         return true;
     }
 };
@@ -533,8 +553,9 @@ template <typename App> void press_key(App &app, Context &c, const Key key) {
 
 template <typename App> void settle_menu(App &app, Context &c) {
     c.key = Key::none;
-    for (unsigned i = 0; i < 1000; ++i)
+    for (unsigned i = 0; i < 1000; ++i) {
         (void)step(app, c, c.now + 1U);
+    }
 }
 
 template <typename App> void press_rear_button(App &app, Context &c, const std::uint8_t buttons) {
@@ -559,8 +580,9 @@ template <typename App> void open_rf_setup(App &app, Context &c) {
     press_key(app, c, Key::ok_long);
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
-    for (unsigned i = 0; i < 3; ++i)
+    for (unsigned i = 0; i < 3; ++i) {
         press_key(app, c, Key::down);
+    }
     press_key(app, c, Key::ok);
 }
 
@@ -569,8 +591,9 @@ void set_output(App &app, Context &c, const coretx::firmware::RadioOutput output
     settle_menu(app, c);
     open_rf_setup(app, c);
     press_key(app, c, Key::ok);
-    for (unsigned i = 0; (i < 3) && (app.menu().requested_output() != output); ++i)
+    for (unsigned i = 0; (i < 3) && (app.menu().requested_output() != output); ++i) {
         press_key(app, c, Key::up);
+    }
     press_key(app, c, Key::ok);
     settle_menu(app, c);
     press_key(app, c, Key::cancel_long);
@@ -582,8 +605,9 @@ void set_format(App &app, Context &c, const coretx::afhds2a::ChannelMode mode) {
     open_rf_setup(app, c);
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
-    if (app.menu().requested_format() != mode)
+    if (app.menu().requested_format() != mode) {
         press_key(app, c, Key::up);
+    }
     press_key(app, c, Key::ok);
     settle_menu(app, c);
     press_key(app, c, Key::cancel_long);
@@ -628,8 +652,9 @@ template <template <typename> typename BoardPolicy> bool model_review_interlock(
     for (std::size_t slot = 0; slot < 2; ++slot) {
         fw::models::default_name(data.name, slot);
         fw::models::Record record{};
-        if (!fw::models::encode(data, slot, true, 0, record))
+        if (!fw::models::encode(data, slot, true, 0, record)) {
             return false;
+        }
         std::copy(record.begin(), record.end(),
                   c.eeprom.begin() + fw::models::base + slot * 2 * fw::models::record_size);
     }
@@ -639,36 +664,44 @@ template <template <typename> typename BoardPolicy> bool model_review_interlock(
     if (!app.model_review_required() || !app.model_review_ready() ||
         app.output() != fw::RadioOutput::off || c.powered || c.internal_active ||
         !app.diagnostics().output_valid() ||
-        app.diagnostics().evaluation().frame.channels[0] != -512)
+        app.diagnostics().evaluation().frame.channels[0] != -512) {
         return false;
+    }
     for (const auto output : {fw::RadioOutput::internal, fw::RadioOutput::external}) {
         if ((output == fw::RadioOutput::internal && !fw::features::a7105) ||
-            (output == fw::RadioOutput::external && !fw::features::crsf))
+            (output == fw::RadioOutput::external && !fw::features::crsf)) {
             continue;
+        }
         set_output(app, c, output);
-        if (app.output() != fw::RadioOutput::off || c.powered || c.internal_active)
+        if (app.output() != fw::RadioOutput::off || c.powered || c.internal_active) {
             return false;
+        }
     }
     press_key(app, c, Key::ok_long);
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
-    for (std::size_t i = 0; i < fw::menu_detail::review_row; ++i)
+    for (std::size_t i = 0; i < fw::menu_detail::review_row; ++i) {
         press_key(app, c, Key::down);
+    }
     press_key(app, c, Key::ok);
-    if (app.menu().screen() != fw::MenuScreen::model_review)
+    if (app.menu().screen() != fw::MenuScreen::model_review) {
         return false;
+    }
     press_key(app, c, Key::ok);
-    if (!app.model_review_required())
+    if (!app.model_review_required()) {
         return false;
+    }
     press_key(app, c, Key::ok);
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
-    if (!app.model_review_required() || !app.models().busy())
+    if (!app.model_review_required() || !app.models().busy()) {
         return false;
+    }
     settle_menu(app, c);
     if (app.model_review_required() || app.models().data().hardware_revision != 1 ||
-        app.output() != fw::RadioOutput::off)
+        app.output() != fw::RadioOutput::off) {
         return false;
+    }
     const auto select_second = [&](auto &sender) {
         press_key(sender, c, Key::cancel_long);
         press_key(sender, c, Key::ok_long);
@@ -682,22 +715,26 @@ template <template <typename> typename BoardPolicy> bool model_review_interlock(
     const auto output = fw::features::a7105 ? fw::RadioOutput::internal : fw::RadioOutput::external;
     if constexpr (fw::features::a7105 || fw::features::crsf) {
         set_output(app, c, output);
-        if (app.output() != output)
+        if (app.output() != output) {
             return false;
+        }
         set_output(app, c, fw::RadioOutput::off);
     }
     select_second(app);
-    if (app.models().active() != 1 || !app.model_review_required())
+    if (app.models().active() != 1 || !app.model_review_required()) {
         return false;
+    }
     App reboot{};
     (void)reboot.initialize();
     settle_menu(reboot, c);
     if (reboot.models().active() != 1 || !reboot.model_review_required() ||
-        reboot.output() != fw::RadioOutput::off)
+        reboot.output() != fw::RadioOutput::off) {
         return false;
+    }
     c.memory_fail_writes = true;
-    if (reboot.confirm_model_review())
+    if (reboot.confirm_model_review()) {
         return false;
+    }
     settle_menu(reboot, c);
     return reboot.model_review_required() && !reboot.models().editable() &&
            reboot.output() == fw::RadioOutput::off && !c.powered && !c.internal_active;
@@ -717,8 +754,9 @@ bool startup_framebuffer_reuse() {
     fw::Application<Dirty::Board> dirty{};
     fw::Application<Clean::Board> clean{};
     if ((dirty.initialize() != fw::ApplicationState::starting) ||
-        (clean.initialize() != fw::ApplicationState::starting))
+        (clean.initialize() != fw::ApplicationState::starting)) {
         return false;
+    }
     return frame.bytes() == Clean::Board::Display::framebuffer().bytes();
 }
 
@@ -731,17 +769,23 @@ bool disabled_module_types() {
     c.samples.fill(2000);
     c.adc_event = fw::ScanEvent::complete;
     fw::Application<Test::Board> app{};
-    if (app.initialize() != fw::ApplicationState::starting)
+    if (app.initialize() != fw::ApplicationState::starting) {
         return false;
-    for (unsigned i = 0; i < 600; ++i)
-        if (step(app, c, c.now + 1000U) != fw::ApplicationState::running)
+    }
+    for (unsigned i = 0; i < 600; ++i) {
+        if (step(app, c, c.now + 1000U) != fw::ApplicationState::running) {
             return false;
-    if (!app.models().loaded())
+        }
+    }
+    if (!app.models().loaded()) {
         return false;
-    if constexpr (fw::features::a7105)
+    }
+    if constexpr (fw::features::a7105) {
         set_output(app, c, fw::RadioOutput::internal);
-    if constexpr (fw::features::crsf)
+    }
+    if constexpr (fw::features::crsf) {
         set_output(app, c, fw::RadioOutput::external);
+    }
     return (app.output() == fw::RadioOutput::off) && !c.powered && !c.internal_active &&
            (c.radio_initializations == 0) && (c.radio_calls == 0) && (c.tx_calls == 0);
 }
@@ -758,19 +802,22 @@ bool touch_lifecycle() {
         c.adc_event = fw::ScanEvent::complete;
         c.samples.fill(2000);
         fw::Application<Test::Board, Test::Board::Input> app{};
-        if ((app.initialize() != fw::ApplicationState::starting) || (c.touch_initializations != 1))
+        if ((app.initialize() != fw::ApplicationState::starting) || (c.touch_initializations != 1)) {
             return false;
+        }
         c.touch_ready = true;
         c.touch_event = s::TouchEvent::sample;
         if ((step(app, c, base) != fw::ApplicationState::running) ||
             (app.diagnostics().phase() != fw::CalibrationPhase::idle) || (c.touch_calls != 1) ||
-            (c.display_calls != 1))
+            (c.display_calls != 1)) {
             return false;
+        }
         c.finish_frame = true;
         // Touch received while the first display frame was busy must not arm a gesture.
         c.touch_event = s::TouchEvent::none;
-        if (step(app, c, base + 1U) != fw::ApplicationState::running)
+        if (step(app, c, base + 1U) != fw::ApplicationState::running) {
             return false;
+        }
         c.touch_event = s::TouchEvent::sample;
         c.touch_sample = {0, 0, 64, 32, 0, s::Gesture::none};
         (void)step(app, c, base + 1U);
@@ -786,11 +833,13 @@ bool touch_lifecycle() {
         (void)step(app, c, base + 2U);
         c.touch_sample.x = 80;
         (void)step(app, c, base + 3U);
-        if ((app.diagnostics().phase() != fw::CalibrationPhase::idle) || app.menu().visible())
+        if ((app.diagnostics().phase() != fw::CalibrationPhase::idle) || app.menu().visible()) {
             return false;
+        }
         (void)step(app, c, base + 4U);
-        if (app.diagnostics().phase() != fw::CalibrationPhase::idle)
+        if (app.diagnostics().phase() != fw::CalibrationPhase::idle) {
             return false;
+        }
         const auto swipe = [&](const s::Gesture gesture) {
             c.touch_sample = {0, 0, 64, 32, 0, s::Gesture::none};
             (void)step(app, c, c.now + 1U);
@@ -806,35 +855,41 @@ bool touch_lifecycle() {
         (void)step(app, c, c.now + 1U);
         c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
         (void)step(app, c, c.now + 1U);
-        for (unsigned i = 0; i < 80; ++i)
+        for (unsigned i = 0; i < 80; ++i) {
             (void)step(app, c, c.now + 10'000U);
-        if (!app.menu().visible())
+        }
+        if (!app.menu().visible()) {
             return false;
+        }
         swipe(s::Gesture::down);
         swipe(s::Gesture::down);
         swipe(s::Gesture::right);
         swipe(s::Gesture::right);
-        if ((app.diagnostics().phase() != fw::CalibrationPhase::center) || app.menu().visible())
+        if ((app.diagnostics().phase() != fw::CalibrationPhase::center) || app.menu().visible()) {
             return false;
+        }
         const auto draws = c.draws;
         c.touch_error = s::TouchError::nack;
         c.touch_ready = false;
         c.touch_event = s::TouchEvent::failed;
-        if (step(app, c, c.now + 1U) != fw::ApplicationState::running)
+        if (step(app, c, c.now + 1U) != fw::ApplicationState::running) {
             return false;
+        }
         (void)step(app, c, c.now + 50'000U);
         if ((app.diagnostics().phase() != fw::CalibrationPhase::center) ||
             (c.draws != (draws + 1)) || (c.touch_calls != c.display_calls) || (c.key_calls != 0) ||
-            c.powered || c.internal_active)
+            c.powered || c.internal_active) {
             return false;
+        }
 
         c.touch_error = s::TouchError::none;
         c.touch_ready = true;
         c.touch_event = s::TouchEvent::sample;
         c.touch_sample.gesture = s::Gesture::right;
         (void)step(app, c, c.now + 1U);
-        if (app.diagnostics().phase() != fw::CalibrationPhase::center)
+        if (app.diagnostics().phase() != fw::CalibrationPhase::center) {
             return false;
+        }
         c.touch_sample.contacts = 0;
         c.touch_sample.gesture = s::Gesture::none;
         (void)step(app, c, c.now + 1U);
@@ -845,42 +900,51 @@ bool touch_lifecycle() {
             (void)step(app, c, c.now + 1U);
         };
         tap(64, 32);
-        if (app.diagnostics().phase() != fw::CalibrationPhase::center)
+        if (app.diagnostics().phase() != fw::CalibrationPhase::center) {
             return false;
+        }
         tap(32, 55);
-        if ((app.diagnostics().phase() != fw::CalibrationPhase::range) || (c.key_calls != 0))
+        if ((app.diagnostics().phase() != fw::CalibrationPhase::range) || (c.key_calls != 0)) {
             return false;
+        }
         tap(32, 55);
         if ((app.diagnostics().phase() != fw::CalibrationPhase::range) ||
-            (app.diagnostics().calibration_error() != fw::CalibrationError::range))
+            (app.diagnostics().calibration_error() != fw::CalibrationError::range)) {
             return false;
+        }
         tap(96, 55);
-        if (app.diagnostics().phase() != fw::CalibrationPhase::idle)
+        if (app.diagnostics().phase() != fw::CalibrationPhase::idle) {
             return false;
+        }
         c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
-        for (unsigned i = 0; i < 82; ++i)
+        for (unsigned i = 0; i < 82; ++i) {
             (void)step(app, c, c.now + 10'000U);
+        }
         c.touch_sample.contacts = 0;
         (void)step(app, c, c.now + 1U);
-        if (!app.menu().visible())
+        if (!app.menu().visible()) {
             return false;
+        }
         swipe(s::Gesture::down);
         swipe(s::Gesture::down);
         swipe(s::Gesture::right);
         swipe(s::Gesture::right);
-        if (app.diagnostics().phase() != fw::CalibrationPhase::center)
+        if (app.diagnostics().phase() != fw::CalibrationPhase::center) {
             return false;
+        }
         tap(32, 55);
-        if (app.diagnostics().phase() != fw::CalibrationPhase::range)
+        if (app.diagnostics().phase() != fw::CalibrationPhase::range) {
             return false;
+        }
         c.samples.fill(0);
         (void)step(app, c, c.now + 1U);
         c.samples.fill(4095);
         (void)step(app, c, c.now + 1U);
         tap(32, 55);
         if ((app.diagnostics().phase() != fw::CalibrationPhase::idle) ||
-            !app.diagnostics().calibrated())
+            !app.diagnostics().calibrated()) {
             return false;
+        }
     }
     return true;
 }
@@ -895,20 +959,23 @@ bool startup_errors() {
     touch.adc_event = fw::ScanEvent::complete;
     touch.samples.fill(2000);
     fw::Application<TouchTest::Board, TouchTest::Board::Input> touch_app{};
-    if (touch_app.initialize() != fw::ApplicationState::starting)
+    if (touch_app.initialize() != fw::ApplicationState::starting) {
         return false;
+    }
     const auto initial_draws = touch.draws;
     touch.touch_error = s::TouchError::timeout;
     touch.touch_event = s::TouchEvent::failed;
     if ((step(touch_app, touch, 1) != fw::ApplicationState::running) ||
-        (touch.draws != initial_draws))
+        (touch.draws != initial_draws)) {
         return false;
+    }
     touch.finish_frame = true;
     if ((step(touch_app, touch, 50'001) != fw::ApplicationState::running) ||
         (touch.draws != (initial_draws + 1)) ||
         (touch_app.diagnostics().phase() != fw::CalibrationPhase::idle) || (touch.key_calls != 0) ||
-        touch.powered || touch.internal_active)
+        touch.powered || touch.internal_active) {
         return false;
+    }
 
     struct SenderTestScenario {};
     using SenderTest = coretx::test::FakeApplication<SenderTestScenario, Context, SenderBoard>;
@@ -916,8 +983,9 @@ bool startup_errors() {
     auto &sender = SenderTest::context;
     sender.adc_error = fw::AdcError::calibration;
     fw::Application<SenderTest::Board> sender_app{};
-    if (sender_app.initialize() != fw::ApplicationState::input_error)
+    if (sender_app.initialize() != fw::ApplicationState::input_error) {
         return false;
+    }
     sender.key = Key::down;
     return (step(sender_app, sender, 1) == fw::ApplicationState::input_error) && !sender.powered &&
            !sender.tx_valid && (sender.tx_calls == 0) && (sender_app.diagnostics().page() == 1);
@@ -931,17 +999,21 @@ bool sender_lifecycle() {
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.samples.fill(2000);
-    for (const auto index : fw::switch_indices)
+    for (const auto index : fw::switch_indices) {
         c.samples[index] = 0;
+    }
     fw::Application<typename Test::Board> app{};
-    if (app.initialize() != fw::ApplicationState::starting)
+    if (app.initialize() != fw::ApplicationState::starting) {
         return false;
+    }
     (void)step(app, c, 0);
-    if ((app.state() != fw::ApplicationState::starting) || c.tx_valid)
+    if ((app.state() != fw::ApplicationState::starting) || c.tx_valid) {
         return false;
+    }
     c.adc_event = fw::ScanEvent::complete;
-    if ((step(app, c, 5'000) != fw::ApplicationState::running) || c.tx_valid)
+    if ((step(app, c, 5'000) != fw::ApplicationState::running) || c.tx_valid) {
         return false;
+    }
     settle_menu(app, c);
     open_sender_setup(app, c);
     press_key(app, c, Key::ok);
@@ -949,34 +1021,40 @@ bool sender_lifecycle() {
     (void)step(app, c, 10'000);
     (void)step(app, c, 15'000);
     c.key = Key::none;
-    for (const auto index : fw::analog_indices)
+    for (const auto index : fw::analog_indices) {
         c.samples[index] = 400;
+    }
     (void)step(app, c, 20'000);
-    for (const auto index : fw::analog_indices)
+    for (const auto index : fw::analog_indices) {
         c.samples[index] = 3600;
+    }
     (void)step(app, c, 25'000);
     c.key = Key::ok;
     (void)step(app, c, 30'000);
-    if (!app.diagnostics().calibrated() || c.tx_valid || (c.tx_calls != 0) || c.powered)
+    if (!app.diagnostics().calibrated() || c.tx_valid || (c.tx_calls != 0) || c.powered) {
         return false;
+    }
     if constexpr (coretx::firmware::features::crsf) {
         set_output(app, c, coretx::firmware::RadioOutput::external);
         c.key = Key::none;
         (void)step(app, c, 32'000);
-        if (!c.tx_valid || (c.sampled_at != 32'000) || !c.powered || c.internal_active)
+        if (!c.tx_valid || (c.sampled_at != 32'000) || !c.powered || c.internal_active) {
             return false;
+        }
     }
     c.adc_error = fw::AdcError::overrun;
     c.adc_event = fw::ScanEvent::failed;
     c.key = Key::down;
     if ((step(app, c, 35'000) != fw::ApplicationState::input_error) || c.tx_valid ||
-        (c.powered != coretx::firmware::features::crsf))
+        (c.powered != coretx::firmware::features::crsf)) {
         return false;
+    }
     if constexpr (coretx::firmware::features::crsf) {
         set_output(app, c, coretx::firmware::RadioOutput::off);
         open_rf_setup(app, c);
-        for (unsigned i = 0; i < (coretx::firmware::features::a7105 ? 3U : 1U); ++i)
+        for (unsigned i = 0; i < (coretx::firmware::features::a7105 ? 3U : 1U); ++i) {
             press_key(app, c, Key::down);
+        }
         press_key(app, c, Key::ok);
         press_key(app, c, Key::up);
         press_key(app, c, Key::ok);
@@ -1000,17 +1078,20 @@ template <template <typename> typename BoardPolicy> bool sender_fatal_priority()
         Test::reset();
         auto &c = Test::context;
         fw::Application<typename Test::Board, typename Test::Board::Input> app{};
-        if (kind == 0)
+        if (kind == 0) {
             c.hardware_error = HardwareError::pll_ready;
-        if (kind == 1)
+        }
+        if (kind == 1) {
             c.lcd_init_error = LcdError::frame_busy;
+        }
         const auto initialized = app.initialize();
         if (kind < 2) {
             if ((initialized != fw::ApplicationState::fatal) || c.powered ||
                 (c.touch_initializations != 0) ||
                 (app.failure() !=
-                 (kind == 0 ? fw::ApplicationFailure::hardware : fw::ApplicationFailure::lcd)))
+                 (kind == 0 ? fw::ApplicationFailure::hardware : fw::ApplicationFailure::lcd))) {
                 return false;
+            }
             continue;
         }
         c.key = Key::ok;
@@ -1018,21 +1099,26 @@ template <template <typename> typename BoardPolicy> bool sender_fatal_priority()
         c.touch_event = s::TouchEvent::sample;
         c.touch_sample = {0, 0, 80, 32, 1, s::Gesture::right};
         c.adc_event = fw::ScanEvent::complete;
-        if (kind == 2)
+        if (kind == 2) {
             c.lcd_error = LcdError::frame_busy;
-        if (kind == 3)
+        }
+        if (kind == 3) {
             c.stack_ok = false;
-        if (kind == 4)
+        }
+        if (kind == 4) {
             c.break_stack_on_display = true;
+        }
         if ((step(app, c, 1) != fw::ApplicationState::fatal) || c.powered || c.internal_active ||
             (c.key_calls != 0) || (c.touch_calls != 0) || (c.adc_calls != 0) || (c.tx_calls != 0) ||
             (app.diagnostics().phase() != fw::CalibrationPhase::idle) ||
             (app.failure() !=
-             (kind == 2 ? fw::ApplicationFailure::lcd : fw::ApplicationFailure::stack)))
+             (kind == 2 ? fw::ApplicationFailure::lcd : fw::ApplicationFailure::stack))) {
             return false;
+        }
         (void)step(app, c, 2);
-        if ((c.tx_calls != 0) || (c.touch_calls != 0) || (c.key_calls != 0) || (c.adc_calls != 0))
+        if ((c.tx_calls != 0) || (c.touch_calls != 0) || (c.key_calls != 0) || (c.adc_calls != 0)) {
             return false;
+        }
     }
     return true;
 }
@@ -1048,8 +1134,9 @@ bool shared_touch_sender() {
     fw::Application<Test::Board, Test::Board::Input> app{};
     if ((app.initialize() == fw::ApplicationState::fatal) ||
         (step(app, c, 0) != fw::ApplicationState::running) ||
-        (app.diagnostics().raw().switches[1] != coretx::SwitchPosition::middle))
+        (app.diagnostics().raw().switches[1] != coretx::SwitchPosition::middle)) {
         return false;
+    }
     c.touch_event = s::TouchEvent::sample;
     c.touch_sample = {0, 0, 64, 32, 0, s::Gesture::none};
     (void)step(app, c, 0);
@@ -1066,8 +1153,9 @@ bool shared_touch_sender() {
     (void)step(app, c, 2);
     // Each recognized stroke is confirmed audibly while the trim beep is enabled.
     if ((app.diagnostics().phase() != fw::CalibrationPhase::idle) ||
-        (app.diagnostics().page() != fw::Diagnostics::system_page) || (c.center_clicks != 2))
+        (app.diagnostics().page() != fw::Diagnostics::system_page) || (c.center_clicks != 2)) {
         return false;
+    }
     c.touch_error = s::TouchError::nack;
     c.touch_ready = false;
     (void)step(app, c, 50'001);
@@ -1090,8 +1178,9 @@ bool shared_touch_menus() {
         (void)step(app, c, now);
     }
     if (!app.menu().visible() || (app.menu().screen() != fw::MenuScreen::root) ||
-        (app.diagnostics().phase() != fw::CalibrationPhase::idle))
+        (app.diagnostics().phase() != fw::CalibrationPhase::idle)) {
         return false;
+    }
     c.touch_sample.contacts = 0;
     c.touch_event = s::TouchEvent::sample;
     (void)step(app, c, 820000);
@@ -1115,18 +1204,22 @@ bool safe_power_off() {
         c.adc_event = fw::ScanEvent::complete;
         c.samples.fill(2000);
         fw::Application<typename Test::Board> app{};
-        if (app.initialize() == fw::ApplicationState::fatal)
+        if (app.initialize() == fw::ApplicationState::fatal) {
             return false;
+        }
         settle_menu(app, c);
-        if (app.models().busy() || !app.models().editable())
+        if (app.models().busy() || !app.models().editable()) {
             return false;
-        if constexpr (fw::features::crsf)
+        }
+        if constexpr (fw::features::crsf) {
             set_output(app, c, fw::RadioOutput::external);
-        else if constexpr (fw::features::a7105)
+        } else if constexpr (fw::features::a7105) {
             set_output(app, c, fw::RadioOutput::internal);
+        }
         (void)step(app, c, c.now + 2'000'000U);
-        if (c.power_releases != 0)
+        if (c.power_releases != 0) {
             return false;
+        }
         c.power_button = false;
         (void)step(app, c, c.now + 1U);
         (void)step(app, c, c.now + 30'000U);
@@ -1141,36 +1234,43 @@ bool safe_power_off() {
             press_key(app, c, Key::down);
             c.key = Key::none;
             if (!app.menu().pending_model_edit() ||
-                (app.models().data().model.inputs[0].weight_percent.value() != 99))
+                (app.models().data().model.inputs[0].weight_percent.value() != 99)) {
                 return false;
+            }
         }
         c.power_button = true;
         (void)step(app, c, c.now + 1U);
         (void)step(app, c, c.now + 1'499'999U);
-        if (c.power_releases != 0)
+        if (c.power_releases != 0) {
             return false;
+        }
         c.trim_buttons = 1;
         (void)step(app, c, c.now);
         c.trim_buttons = 0;
-        if (!app.models().busy() || (app.models().data().model.trims[0].value() != 1))
+        if (!app.models().busy() || (app.models().data().model.trims[0].value() != 1)) {
             return false;
+        }
         c.memory_delay = 2;
         c.memory_fail_writes = failure;
         (void)step(app, c, c.now + 1U);
         if ((c.power_releases != 0) || c.powered || c.internal_active ||
             (app.output() != fw::RadioOutput::off) || app.menu().pending_model_edit() ||
-            (app.models().data().model.inputs[0].weight_percent.value() != 100))
+            (app.models().data().model.inputs[0].weight_percent.value() != 100)) {
             return false;
-        for (unsigned i = 0; i < 1000; ++i)
+        }
+        for (unsigned i = 0; i < 1000; ++i) {
             (void)step(app, c, c.now + 1000U);
+        }
         if (failure) {
             if ((c.power_releases != 0) || (app.state() == fw::ApplicationState::powered_off) ||
-                (app.output() != fw::RadioOutput::off))
+                (app.output() != fw::RadioOutput::off)) {
                 return false;
+            }
         } else {
             if ((c.power_releases != 1) || (app.state() != fw::ApplicationState::powered_off) ||
-                app.models().busy())
+                app.models().busy()) {
                 return false;
+            }
             const auto index = app.models().active();
             const auto bank = app.models().entries()[index].bank;
             fw::models::Record record{};
@@ -1182,17 +1282,20 @@ bool safe_power_off() {
             if ((fw::models::decode(record, index, Test::Board::transmitter_id(), restored, info) !=
                  1) ||
                 (restored.model.trims[0].value() != 1) ||
-                (restored.model.inputs[0].weight_percent.value() != 100))
+                (restored.model.inputs[0].weight_percent.value() != 100)) {
                 return false;
+            }
             const auto saved_output = fw::features::crsf    ? fw::RadioOutput::external
                                       : fw::features::a7105 ? fw::RadioOutput::internal
                                                             : fw::RadioOutput::off;
-            if (restored.radio.output != saved_output)
+            if (restored.radio.output != saved_output) {
                 return false;
+            }
             const auto adc_calls = c.adc_calls;
             (void)step(app, c, c.now + 2'000'000U);
-            if ((c.power_releases != 1) || (c.adc_calls != adc_calls))
+            if ((c.power_releases != 1) || (c.adc_calls != adc_calls)) {
                 return false;
+            }
         }
     }
     return true;
@@ -1221,8 +1324,9 @@ bool power_off_during_load() {
                         : fw::features::a7105 ? fw::RadioOutput::internal
                                               : fw::RadioOutput::off;
     fw::models::Record record{};
-    if (!fw::models::encode(data, 0, true, 0, record))
+    if (!fw::models::encode(data, 0, true, 0, record)) {
         return false;
+    }
     std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::models::base);
     fw::Application<typename Test::Board, typename Test::Board::Input> app{};
     (void)app.initialize();
@@ -1231,8 +1335,9 @@ bool power_off_during_load() {
     c.power_button = true;
     (void)step(app, c, 30'002);
     (void)step(app, c, 1'530'002);
-    if (c.power_releases != 0)
+    if (c.power_releases != 0) {
         return false;
+    }
     c.probe_state = fw::StorageProbeState::found;
     for (unsigned i = 0; i < 1000; ++i) {
         (void)step(app, c, c.now + 1000U);
@@ -1263,8 +1368,9 @@ template <template <typename> typename BoardPolicy> bool input_setup_recovery() 
     const auto base = coretx::firmware::input_storage::base_address;
     std::fill_n(c.eeprom.begin() + base, 256, 0);
     coretx::ControlSetup legacy{};
-    for (auto &axis : legacy.calibration)
+    for (auto &axis : legacy.calibration) {
         axis = {0, 2048, 4095};
+    }
     legacy.calibration[4] = {100, 1000, 3500};
     legacy.mapping[0].reversed = legacy.mapping[1].reversed = true;
     const auto calibration = coretx::firmware::calibration_storage::encode(legacy, 0);
@@ -1276,8 +1382,9 @@ template <template <typename> typename BoardPolicy> bool input_setup_recovery() 
         model.hardware_revision = slot == 0 ? 3U : 7U;
         fw::models::default_name(model.name, slot);
         fw::models::Record record{};
-        if (!fw::models::encode(model, slot, true, 0, record))
+        if (!fw::models::encode(model, slot, true, 0, record)) {
             return false;
+        }
         std::copy(record.begin(), record.end(),
                   c.eeprom.begin() + fw::models::base + slot * 2 * fw::models::record_size);
     }
@@ -1287,11 +1394,13 @@ template <template <typename> typename BoardPolicy> bool input_setup_recovery() 
         c.key = key;
         (void)step(app, c, c.now + 1000U);
     };
-    for (unsigned i = 0; i < 300; ++i)
+    for (unsigned i = 0; i < 300; ++i) {
         press(Key::none);
+    }
     const auto before = c.eeprom;
-    if (app.diagnostics().input_setup().calibration[4].center != 1000)
+    if (app.diagnostics().input_setup().calibration[4].center != 1000) {
         return false;
+    }
     press(Key::ok_long);
     press(Key::down);
     press(Key::down);
@@ -1301,21 +1410,24 @@ template <template <typename> typename BoardPolicy> bool input_setup_recovery() 
     press(Key::ok);
     press(Key::down);
     press(Key::ok);
-    for (unsigned i = 0; i < 100; ++i)
+    for (unsigned i = 0; i < 100; ++i) {
         press(Key::none);
+    }
     coretx::InputSetup restored_inputs{Board::sb_three_position};
     restored_inputs.hardware_revision = 8;
     if ((app.diagnostics().input_setup() != restored_inputs) || !app.model_review_required() ||
         (app.diagnostics().setup().calibration[4].center != 1000) ||
         (app.output() != coretx::firmware::RadioOutput::off) ||
         !std::equal(c.eeprom.begin(), c.eeprom.begin() + base, before.begin()) ||
-        !std::equal(c.eeprom.begin() + base + 256, c.eeprom.end(), before.begin() + base + 256))
+        !std::equal(c.eeprom.begin() + base + 256, c.eeprom.end(), before.begin() + base + 256)) {
         return false;
+    }
     press(Key::ok);
     press(Key::up);
     press(Key::ok);
-    for (unsigned i = 0; i < 100; ++i)
+    for (unsigned i = 0; i < 100; ++i) {
         press(Key::none);
+    }
     return coretx::firmware::features::extended_inputs
                ? app.diagnostics().input_setup().extra_analog
                : app.diagnostics().input_setup().modes[0] == coretx::InputMode::three_position;
@@ -1330,23 +1442,27 @@ bool display_refresh_interval() {
     (void)app.initialize();
     const auto initial = c.draws;
     (void)step(app, c, 19999);
-    if (c.draws != initial)
+    if (c.draws != initial) {
         return false;
+    }
     (void)step(app, c, 20000);
-    if (c.draws != (initial + 1))
+    if (c.draws != (initial + 1)) {
         return false;
+    }
     c.finish_frame = false;
     (void)step(app, c, 40000);
-    if (c.draws != (initial + 1))
+    if (c.draws != (initial + 1)) {
         return false;
+    }
     c.finish_frame = true;
     (void)step(app, c, 40001);
     return c.draws == (initial + 2);
 }
 
 bool overview_keeps_channels_live() {
-    if constexpr (!coretx::firmware::features::a7105)
+    if constexpr (!coretx::firmware::features::a7105) {
         return true;
+    }
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
     Test::reset();
@@ -1366,36 +1482,44 @@ bool overview_keeps_channels_live() {
     model.radio.receiver = {0x87654321};
     model.radio.output = coretx::firmware::RadioOutput::internal;
     fw::models::Record model_record{};
-    if (!fw::models::encode(model, 0, true, 0, model_record))
+    if (!fw::models::encode(model, 0, true, 0, model_record)) {
         return false;
+    }
     std::copy(model_record.begin(), model_record.end(), c.eeprom.begin() + fw::models::base);
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 300; ++i)
+    for (unsigned i = 0; i < 300; ++i) {
         (void)step(app, c, c.now + 1000U);
-    if (!app.diagnostics().output_valid() || !c.internal_active)
+    }
+    if (!app.diagnostics().output_valid() || !c.internal_active) {
         return false;
+    }
     for (unsigned i = 0; i < 2; ++i) {
         press_key(app, c, Key::ok);
         if ((app.output() != coretx::firmware::RadioOutput::internal) || c.internal_binding ||
             (app.diagnostics().phase() != fw::CalibrationPhase::idle) ||
-            (c.internal_mode != coretx::afhds2a::ChannelMode::standard14) || (c.baud_index != 1))
+            (c.internal_mode != coretx::afhds2a::ChannelMode::standard14) || (c.baud_index != 1)) {
             return false;
+        }
         press_key(app, c, Key::down);
     }
-    if (app.diagnostics().page() != fw::Diagnostics::overview_page)
+    if (app.diagnostics().page() != fw::Diagnostics::overview_page) {
         return false;
+    }
     c.key = Key::none;
     c.finish_frame = false;
-    for (unsigned i = 0; !c.busy && (i < 40); ++i)
+    for (unsigned i = 0; !c.busy && (i < 40); ++i) {
         (void)step(app, c, c.now + 1000U);
-    if (!c.busy)
+    }
+    if (!c.busy) {
         return false;
+    }
     const auto draws = c.draws;
     c.finish_frame = true;
     (void)step(app, c, c.now + 25000U);
-    if (c.draws != draws)
+    if (c.draws != draws) {
         return false;
+    }
     auto previous = c.radio_channels[1];
     for (unsigned i = 0; i < 8; ++i) {
         c.samples[1] = static_cast<std::uint16_t>(100U + i * 100U);
@@ -1404,20 +1528,24 @@ bool overview_keeps_channels_live() {
         if ((c.draws != draws) || (c.radio_calls != (calls + 1)) || !c.radio_valid ||
             (c.radio_sampled_at != coretx::TimestampUs{c.now}) ||
             (c.radio_channels[1] != app.diagnostics().evaluation().frame.channels[1]) ||
-            (c.radio_channels[1] == previous))
+            (c.radio_channels[1] == previous)) {
             return false;
+        }
         previous = c.radio_channels[1];
     }
     (void)step(app, c, c.now + 1000U);
-    if (c.draws != (draws + 1))
+    if (c.draws != (draws + 1)) {
         return false;
+    }
     (void)step(app, c, c.now + 25000U);
-    if (c.draws != (draws + 1))
+    if (c.draws != (draws + 1)) {
         return false;
+    }
     c.key = Key::ok_long;
     (void)step(app, c, c.now + 25000U);
-    if (!app.menu().visible() || (c.draws != (draws + 1)))
+    if (!app.menu().visible() || (c.draws != (draws + 1))) {
         return false;
+    }
     const auto menu_band = [&] {
         const auto calls = c.radio_calls;
         const auto old = c.radio_channels[1];
@@ -1429,35 +1557,45 @@ bool overview_keeps_channels_live() {
                (c.radio_channels[1] == app.diagnostics().evaluation().frame.channels[1]) &&
                (c.radio_channels[1] != old);
     };
-    for (unsigned i = 0; i < 3; ++i)
-        if (!menu_band() || (c.draws != (draws + 1)))
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!menu_band() || (c.draws != (draws + 1))) {
             return false;
+        }
+    }
     c.key = Key::down;
     (void)step(app, c, c.now + 1000U);
-    for (unsigned i = 0; i < 6; ++i)
-        if (!menu_band() || (c.draws != (draws + 1)))
+    for (unsigned i = 0; i < 6; ++i) {
+        if (!menu_band() || (c.draws != (draws + 1))) {
             return false;
-    if (!menu_band() || (c.draws != (draws + 2)))
+        }
+    }
+    if (!menu_band() || (c.draws != (draws + 2))) {
         return false;
+    }
     c.key = Key::none;
     (void)step(app, c, c.now + 1U);
     coretx::ui::Framebuffer expected_menu{};
     app.menu().render(app.models(), app.diagnostics(), app.output(), expected_menu);
-    if (c.display_bytes != expected_menu.bytes())
+    if (c.display_bytes != expected_menu.bytes()) {
         return false;
+    }
     c.key = Key::none;
     (void)step(app, c, c.now + 25000U);
-    if (c.draws != (draws + 2))
+    if (c.draws != (draws + 2)) {
         return false;
+    }
     c.key = Key::cancel;
     (void)step(app, c, c.now + 25000U);
-    if (app.menu().visible() || (c.draws != (draws + 2)))
+    if (app.menu().visible() || (c.draws != (draws + 2))) {
         return false;
+    }
     c.key = Key::none;
-    for (unsigned i = 0; i < 9; ++i)
+    for (unsigned i = 0; i < 9; ++i) {
         (void)step(app, c, c.now + 1000U);
-    if (c.draws != (draws + 3))
+    }
+    if (c.draws != (draws + 3)) {
         return false;
+    }
     // The real input-setup menu uses the same eight-band path.
     set_output(app, c, coretx::firmware::RadioOutput::off);
     open_sender_setup(app, c);
@@ -1466,16 +1604,21 @@ bool overview_keeps_channels_live() {
     c.key = Key::none;
     const auto input_draws = c.draws;
     (void)step(app, c, c.now + 25000U);
-    for (unsigned i = 0; i < 3; ++i)
-        if (!menu_band() || (c.draws != input_draws))
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!menu_band() || (c.draws != input_draws)) {
             return false;
+        }
+    }
     c.key = Key::down;
     (void)step(app, c, c.now + 1000U);
-    for (unsigned i = 0; i < 6; ++i)
-        if (!menu_band() || (c.draws != input_draws))
+    for (unsigned i = 0; i < 6; ++i) {
+        if (!menu_band() || (c.draws != input_draws)) {
             return false;
-    if (!menu_band() || (c.draws != (input_draws + 1)))
+        }
+    }
+    if (!menu_band() || (c.draws != (input_draws + 1))) {
         return false;
+    }
     c.key = Key::none;
     (void)step(app, c, c.now + 1U);
     coretx::firmware::InputMenu input_menu{};
@@ -1484,20 +1627,23 @@ bool overview_keeps_channels_live() {
     (void)input_menu.handle(Key::down, diagnostics, app.output(), true, false, nullptr, false);
     expected_menu.clear();
     input_menu.render(diagnostics, expected_menu, nullptr, false);
-    if (c.display_bytes != expected_menu.bytes())
+    if (c.display_bytes != expected_menu.bytes()) {
         return false;
+    }
     c.key = Key::none;
     (void)step(app, c, c.now + 25000U);
     c.key = Key::cancel_long;
     (void)step(app, c, c.now + 1000U);
-    if (c.draws != (input_draws + 1))
+    if (c.draws != (input_draws + 1)) {
         return false;
+    }
     c.key = Key::cancel_long;
     (void)step(app, c, c.now + 1000U);
     c.key = Key::none;
     (void)step(app, c, c.now + 25000U);
-    for (unsigned i = 0; i < 9; ++i)
+    for (unsigned i = 0; i < 9; ++i) {
         (void)step(app, c, c.now + 1000U);
+    }
     return !app.menu().visible() && (c.draws == (input_draws + 2));
 }
 
@@ -1510,10 +1656,12 @@ bool failed_input_storage_blocks_rf() {
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
     (void)step(app, c, 0);
-    if constexpr (coretx::firmware::features::a7105)
+    if constexpr (coretx::firmware::features::a7105) {
         set_output(app, c, coretx::firmware::RadioOutput::internal);
-    if constexpr (coretx::firmware::features::crsf)
+    }
+    if constexpr (coretx::firmware::features::crsf) {
         set_output(app, c, coretx::firmware::RadioOutput::external);
+    }
     return (app.output() == coretx::firmware::RadioOutput::off) && !c.powered && !c.internal_active;
 }
 
@@ -1527,8 +1675,9 @@ bool exclusive_outputs() {
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
     (void)step(app, c, 0);
-    if ((app.output() != coretx::firmware::RadioOutput::off) || c.powered || c.internal_active)
+    if ((app.output() != coretx::firmware::RadioOutput::off) || c.powered || c.internal_active) {
         return false;
+    }
     if constexpr (coretx::firmware::features::a7105 || coretx::firmware::features::crsf) {
         for (const auto output :
              {coretx::firmware::RadioOutput::internal, coretx::firmware::RadioOutput::external,
@@ -1536,23 +1685,27 @@ bool exclusive_outputs() {
             if (((output == coretx::firmware::RadioOutput::internal) &&
                  !coretx::firmware::features::a7105) ||
                 ((output == coretx::firmware::RadioOutput::external) &&
-                 !coretx::firmware::features::crsf))
+                 !coretx::firmware::features::crsf)) {
                 continue;
+            }
             set_output(app, c, output);
-            if (app.output() != output)
+            if (app.output() != output) {
                 return false;
+            }
             if ((c.powered != (app.output() == coretx::firmware::RadioOutput::external)) ||
                 (c.internal_active != (app.output() == coretx::firmware::RadioOutput::internal)) ||
-                (c.powered && c.internal_active))
+                (c.powered && c.internal_active)) {
                 return false;
+            }
         }
     }
     return app.output() == coretx::firmware::RadioOutput::off;
 }
 
 bool channel_mode_persistence() {
-    if constexpr (!coretx::firmware::features::a7105)
+    if constexpr (!coretx::firmware::features::a7105) {
         return true;
+    }
     using Mode = coretx::afhds2a::ChannelMode;
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Context, SenderBoard>;
@@ -1562,15 +1715,18 @@ bool channel_mode_persistence() {
     c.eeprom.fill(0xFF);
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 1000; ++i)
+    for (unsigned i = 0; i < 1000; ++i) {
         (void)step(app, c, i);
+    }
     set_format(app, c, Mode::extended16);
     if ((c.internal_mode != Mode::extended16) || c.internal_binding || c.internal_active ||
-        c.powered)
+        c.powered) {
         return false;
+    }
     c.key = Key::none;
-    for (unsigned i = 0; i < 100; ++i)
+    for (unsigned i = 0; i < 100; ++i) {
         (void)step(app, c, 2000 + i);
+    }
     struct RebootTestScenario {};
     using RebootTest = coretx::test::FakeApplication<RebootTestScenario, Context, SenderBoard>;
     RebootTest::reset();
@@ -1579,43 +1735,53 @@ bool channel_mode_persistence() {
     reboot.eeprom = c.eeprom;
     fw::Application<RebootTest::Board> restored{};
     (void)restored.initialize();
-    for (unsigned i = 0; i < 1000; ++i)
+    for (unsigned i = 0; i < 1000; ++i) {
         (void)step(restored, reboot, i);
-    if (reboot.internal_mode != Mode::extended16)
+    }
+    if (reboot.internal_mode != Mode::extended16) {
         return false;
+    }
     set_output(restored, reboot, coretx::firmware::RadioOutput::internal);
-    if (restored.output() != coretx::firmware::RadioOutput::internal)
+    if (restored.output() != coretx::firmware::RadioOutput::internal) {
         return false;
+    }
     bind_receiver(restored, reboot);
-    if (!reboot.internal_binding || (reboot.internal_mode != Mode::extended16))
+    if (!reboot.internal_binding || (reboot.internal_mode != Mode::extended16)) {
         return false;
+    }
     press_key(restored, reboot, Key::cancel);
     if ((reboot.internal_mode != Mode::extended16) || !reboot.internal_active ||
-        reboot.internal_binding)
+        reboot.internal_binding) {
         return false;
+    }
     if constexpr (coretx::firmware::features::crsf) {
         set_output(restored, reboot, coretx::firmware::RadioOutput::external);
-        if (restored.output() != coretx::firmware::RadioOutput::external)
+        if (restored.output() != coretx::firmware::RadioOutput::external) {
             return false;
+        }
         bind_receiver(restored, reboot);
         if ((reboot.internal_mode != Mode::extended16) || reboot.internal_binding ||
-            reboot.internal_active || !reboot.powered)
+            reboot.internal_active || !reboot.powered) {
             return false;
+        }
     }
 
     set_output(restored, reboot, coretx::firmware::RadioOutput::off);
     set_format(restored, reboot, Mode::standard14);
     if ((reboot.internal_mode != Mode::standard14) || reboot.internal_active ||
-        reboot.internal_binding || reboot.powered)
+        reboot.internal_binding || reboot.powered) {
         return false;
+    }
     reboot.key = Key::none;
-    for (unsigned i = 0; i < 100; ++i)
+    for (unsigned i = 0; i < 100; ++i) {
         (void)step(restored, reboot, 3000 + i);
+    }
     fw::ModelStorage<RebootTest::Board::Memory> journal{};
     journal.initialize({0x12345678});
-    for (unsigned i = 0; i < 1000; ++i)
+    for (unsigned i = 0; i < 1000; ++i) {
         journal.service(coretx::TimestampUs{i}, RebootTest::Board::Probe::result(),
                         fw::diagnostic_model, coretx::firmware::RadioSettings{{0x12345678}});
+    }
     return journal.loaded() && (journal.data().radio.channel_mode == Mode::standard14) &&
            std::all_of(reboot.eeprom.begin(), reboot.eeprom.begin() + 2048,
                        [](const auto byte) { return byte == 0xFF; });
@@ -1637,34 +1803,40 @@ bool unified_sender_telemetry() {
     (void)step(app, c, 100);
     const auto *battery = app.telemetry().find(tm::transmitter_battery);
     if (!battery || (battery->value != 6200) ||
-        (battery->updated_at != coretx::TimestampUs{100}))
+        (battery->updated_at != coretx::TimestampUs{100})) {
         return false;
+    }
     c.adc_event = fw::ScanEvent::pending;
     if constexpr (coretx::firmware::features::crsf) {
         set_output(app, c, coretx::firmware::RadioOutput::external);
         const auto received_at = c.now + 100U;
         std::array<std::uint8_t, 14> frame{0xEA, 0x0C, 0x14, 0xB5, 0xAE, 97, 0xF8};
         frame.back() = coretx::crsf::crc8(std::span{frame}.subspan(2, 11));
-        for (const auto byte : frame)
+        for (const auto byte : frame) {
             c.telemetry.push(byte, coretx::TimestampUs{received_at});
+        }
         c.key = Key::none;
         (void)step(app, c, received_at + 1U);
         const tm::Key quality{tm::Source::crsf, tm::Quantity::link_quality};
-        if ((app.telemetry().entries().size() != 5) || (app.telemetry().find(quality)->value != 97))
+        if ((app.telemetry().entries().size() != 5) || (app.telemetry().find(quality)->value != 97)) {
             return false;
+        }
         set_output(app, c, coretx::firmware::RadioOutput::off);
         if ((app.output() != coretx::firmware::RadioOutput::off) ||
-            app.telemetry().find(quality))
+            app.telemetry().find(quality)) {
             return false;
+        }
     }
     battery = app.telemetry().find(tm::transmitter_battery);
     if ((app.telemetry().entries().size() != 1) || (battery->value != 6200) ||
-        (battery->updated_at != coretx::TimestampUs{100}))
+        (battery->updated_at != coretx::TimestampUs{100})) {
         return false;
+    }
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
-    if (app.diagnostics().phase() != fw::CalibrationPhase::idle)
+    if (app.diagnostics().phase() != fw::CalibrationPhase::idle) {
         return false;
+    }
     c.adc_error = fw::AdcError::overrun;
     c.adc_event = fw::ScanEvent::failed;
     c.key = Key::none;
@@ -1684,8 +1856,9 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
     c.samples.fill(2048);
     c.samples[0] = 0;
     coretx::ControlSetup legacy{};
-    for (auto &axis : legacy.calibration)
+    for (auto &axis : legacy.calibration) {
         axis = {0, 2048, 4095};
+    }
     legacy.mapping[0].reversed = legacy.mapping[1].reversed = true;
     const auto calibration = coretx::firmware::calibration_storage::encode(legacy, 0);
     std::copy(calibration.begin(), calibration.end(),
@@ -1715,11 +1888,13 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
                                            : coretx::firmware::RadioOutput::off;
     fw::models::default_name(second.name, 1);
     fw::models::Record record{};
-    if (!fw::models::encode(first, 0, true, 0, record))
+    if (!fw::models::encode(first, 0, true, 0, record)) {
         return false;
+    }
     std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::models::base);
-    if (!fw::models::encode(second, 1, true, 0, record))
+    if (!fw::models::encode(second, 1, true, 0, record)) {
         return false;
+    }
     std::copy(record.begin(), record.end(),
               c.eeprom.begin() + fw::models::base + 2 * fw::models::record_size);
     fw::Application<Board> app{};
@@ -1730,14 +1905,16 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
     };
     const auto settle = [&] {
         c.key = Key::none;
-        for (unsigned i = 0; i < 1000; ++i)
+        for (unsigned i = 0; i < 1000; ++i) {
             (void)step(app, c, c.now + 1);
+        }
     };
     settle();
     const auto initial = app.diagnostics().evaluation().frame.channels[0];
     press(Key::ok_long);
-    if (!app.menu().visible() || (app.diagnostics().phase() != fw::CalibrationPhase::idle))
+    if (!app.menu().visible() || (app.diagnostics().phase() != fw::CalibrationPhase::idle)) {
         return false;
+    }
     press(Key::down);
     press(Key::ok);
     press(Key::ok);
@@ -1747,44 +1924,52 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
     press(Key::down);
     if (!app.diagnostics().output_valid() ||
         (app.models().data().model.inputs[0].weight_percent.value() != 99) ||
-        (app.diagnostics().evaluation().frame.channels[0] == initial))
+        (app.diagnostics().evaluation().frame.channels[0] == initial)) {
         return false;
+    }
     press(Key::ok);
     settle();
     if ((app.models().data().model.inputs[0].weight_percent.value() != 99) ||
-        (app.diagnostics().evaluation().frame.channels[0] == initial))
+        (app.diagnostics().evaluation().frame.channels[0] == initial)) {
         return false;
+    }
     if constexpr (coretx::firmware::features::a7105) {
         press(Key::ok);
         press(Key::down);
         c.receiver_changed = true;
         settle();
         if (!app.menu().pending_model_edit() || !app.models().busy() ||
-            (app.models().data().model.inputs[0].weight_percent.value() != 98))
+            (app.models().data().model.inputs[0].weight_percent.value() != 98)) {
             return false;
+        }
         press(Key::cancel);
         settle();
         if (app.models().busy() ||
-            (app.models().data().model.inputs[0].weight_percent.value() != 99))
+            (app.models().data().model.inputs[0].weight_percent.value() != 99)) {
             return false;
+        }
     }
     press(Key::cancel_long);
     press(Key::ok_long);
     press(Key::down);
     press(Key::ok);
-    for (std::size_t i = 0; i < fw::menu_detail::trim_row; ++i)
+    for (std::size_t i = 0; i < fw::menu_detail::trim_row; ++i) {
         press(Key::down);
+    }
     press(Key::ok);
-    if (app.menu().screen() != fw::MenuScreen::trims)
+    if (app.menu().screen() != fw::MenuScreen::trims) {
         return false;
-    if constexpr (!coretx::firmware::features::i6s)
+    }
+    if constexpr (!coretx::firmware::features::i6s) {
         press(Key::down);
+    }
     press(Key::ok);
     press(Key::up);
     press(Key::ok);
     if (!app.diagnostics().output_valid() || (app.models().data().model.trims[0].value() != 1) ||
-        (app.diagnostics().prepared().controls.trims[0].value() != 1))
+        (app.diagnostics().prepared().controls.trims[0].value() != 1)) {
         return false;
+    }
     settle();
     press(Key::cancel_long);
     press(Key::ok_long);
@@ -1795,8 +1980,9 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
     settle();
     if ((app.models().active() != 1) || (app.models().data().radio.receiver.value != 0x10203040) ||
         (app.models().data().model.inputs.size() != 4) ||
-        (app.output() != coretx::firmware::RadioOutput::off) || c.powered || c.internal_active)
+        (app.output() != coretx::firmware::RadioOutput::off) || c.powered || c.internal_active) {
         return false;
+    }
     if constexpr (coretx::firmware::features::a7105 || coretx::firmware::features::crsf) {
         press(Key::cancel_long);
         press(Key::ok_long);
@@ -1809,20 +1995,24 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
         press(Key::ok);
         press(Key::ok);
         settle();
-        if (app.output() != second.radio.output)
+        if (app.output() != second.radio.output) {
             return false;
+        }
         press(Key::cancel_long);
         press(Key::ok_long);
         press(Key::ok);
         press(Key::ok);
         press(Key::ok);
         settle();
-        if (app.models().active() != (coretx::firmware::features::secure_ui ? 1U : 0U))
+        if (app.models().active() != (coretx::firmware::features::secure_ui ? 1U : 0U)) {
             return false;
-        if constexpr (!coretx::firmware::features::secure_ui)
+        }
+        if constexpr (!coretx::firmware::features::secure_ui) {
             if ((app.output() != coretx::firmware::RadioOutput::off) || c.powered ||
-                c.internal_active)
+                c.internal_active) {
                 return false;
+            }
+        }
         press(Key::cancel_long);
         set_output(app, c, coretx::firmware::RadioOutput::off);
         settle();
@@ -1835,8 +2025,9 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
     settle();
     if ((app.models().active() != 0) || (app.models().data().radio.receiver.value != 0x87654321) ||
         (app.models().data().radio.channel_mode != coretx::afhds2a::ChannelMode::standard14) ||
-        (app.models().data().model.inputs[0].weight_percent.value() != 99))
+        (app.models().data().model.inputs[0].weight_percent.value() != 99)) {
         return false;
+    }
     struct RebootTestScenario {};
     using RebootTest = coretx::test::FakeApplication<RebootTestScenario, Context, BoardPolicy>;
     RebootTest::reset();
@@ -1845,8 +2036,9 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
     reboot.eeprom = c.eeprom;
     fw::Application<typename RebootTest::Board> restored{};
     (void)restored.initialize();
-    for (unsigned i = 0; i < 1000; ++i)
+    for (unsigned i = 0; i < 1000; ++i) {
         (void)step(restored, reboot, i);
+    }
     return (restored.models().active() == 0) &&
            (restored.models().data().model.inputs[0].weight_percent.value() == 99) &&
            (restored.models().data().model.inputs[0].source.index ==
@@ -1873,8 +2065,9 @@ bool i6s_startup_calibration() {
                                  : fw::features::crsf ? fw::RadioOutput::external
                                                       : fw::RadioOutput::off;
             fw::models::Record record{};
-            if (!fw::models::encode(model, 0, true, 0, record))
+            if (!fw::models::encode(model, 0, true, 0, record)) {
                 return false;
+            }
             std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::models::base);
         } else if (scenario == 2) {
             coretx::ControlSetup setup{};
@@ -1886,24 +2079,28 @@ bool i6s_startup_calibration() {
         }
         fw::Application<Test::Board, Test::Board::Input> app{};
         (void)app.initialize();
-        if (app.diagnostics().phase() != fw::CalibrationPhase::idle)
+        if (app.diagnostics().phase() != fw::CalibrationPhase::idle) {
             return false;
+        }
         settle_menu(app, c);
         if (scenario == 2) {
             if (!app.diagnostics().calibrated() ||
-                app.diagnostics().phase() != fw::CalibrationPhase::idle || c.setup_active)
+                app.diagnostics().phase() != fw::CalibrationPhase::idle || c.setup_active) {
                 return false;
+            }
         } else {
             if (app.diagnostics().calibrated() ||
                 app.diagnostics().phase() != fw::CalibrationPhase::center ||
                 app.output() != fw::RadioOutput::off || c.powered || c.internal_active ||
-                !c.setup_active || app.menu().visible())
+                !c.setup_active || app.menu().visible()) {
                 return false;
+            }
             press_rear_button(app, c, 2);
             settle_menu(app, c);
             if (app.diagnostics().phase() != fw::CalibrationPhase::idle ||
-                app.diagnostics().calibrated() || c.setup_active)
+                app.diagnostics().calibrated() || c.setup_active) {
                 return false;
+            }
         }
     }
     return true;
@@ -1921,21 +2118,26 @@ bool i6s_first_calibration_reboot() {
     fw::Application<Test::Board, Test::Board::Input> app{};
     (void)app.initialize();
     settle_menu(app, c);
-    if (app.diagnostics().phase() != fw::CalibrationPhase::center)
+    if (app.diagnostics().phase() != fw::CalibrationPhase::center) {
         return false;
+    }
     press_rear_button(app, c, 1);
-    if (app.diagnostics().phase() != fw::CalibrationPhase::range)
+    if (app.diagnostics().phase() != fw::CalibrationPhase::range) {
         return false;
-    for (const auto index : fw::analog_indices)
+    }
+    for (const auto index : fw::analog_indices) {
         c.samples[index] = 400;
+    }
     (void)step(app, c, c.now + 1000U);
-    for (const auto index : fw::analog_indices)
+    for (const auto index : fw::analog_indices) {
         c.samples[index] = 3600;
+    }
     (void)step(app, c, c.now + 1000U);
     press_rear_button(app, c, 1);
     settle_menu(app, c);
-    if (!app.diagnostics().calibrated() || app.diagnostics().phase() != fw::CalibrationPhase::idle)
+    if (!app.diagnostics().calibrated() || app.diagnostics().phase() != fw::CalibrationPhase::idle) {
         return false;
+    }
     struct RebootScenario {};
     using Reboot = coretx::test::FakeApplication<RebootScenario, Context, SetupSenderBoard>;
     Reboot::reset();
@@ -1969,22 +2171,27 @@ template <template <typename> typename BoardPolicy> bool calibration_reboot() {
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
     press_key(app, c, Key::ok);
-    if (app.diagnostics().phase() != fw::CalibrationPhase::center)
+    if (app.diagnostics().phase() != fw::CalibrationPhase::center) {
         return false;
+    }
     press_key(app, c, Key::ok);
-    if (app.diagnostics().phase() != fw::CalibrationPhase::range)
+    if (app.diagnostics().phase() != fw::CalibrationPhase::range) {
         return false;
+    }
     c.key = Key::none;
-    for (const auto index : fw::analog_indices)
+    for (const auto index : fw::analog_indices) {
         c.samples[index] = 400;
+    }
     (void)step(app, c, c.now + 1000U);
-    for (const auto index : fw::analog_indices)
+    for (const auto index : fw::analog_indices) {
         c.samples[index] = 3600;
+    }
     (void)step(app, c, c.now + 1000U);
     press_key(app, c, Key::ok);
     if (!app.diagnostics().calibrated() || !app.diagnostics().output_valid() ||
-        (app.diagnostics().phase() != fw::CalibrationPhase::idle))
+        (app.diagnostics().phase() != fw::CalibrationPhase::idle)) {
         return false;
+    }
     settle_menu(app, c);
     struct RebootScenario {};
     using Reboot = coretx::test::FakeApplication<RebootScenario, Context, BoardPolicy>;
@@ -2003,8 +2210,9 @@ template <template <typename> typename BoardPolicy> bool calibration_reboot() {
 }
 
 template <template <typename> typename BoardPolicy> bool stored_adc_extension_startup() {
-    if constexpr (!coretx::firmware::features::extended_inputs)
+    if constexpr (!coretx::firmware::features::extended_inputs) {
         return true;
+    }
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
     Test::reset();
@@ -2022,8 +2230,9 @@ template <template <typename> typename BoardPolicy> bool stored_adc_extension_st
               c.eeprom.begin() + coretx::firmware::input_storage::base_address);
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 1000; ++i)
+    for (unsigned i = 0; i < 1000; ++i) {
         (void)step(app, c, c.now + 10U);
+    }
     return c.extra_analog && (c.adc_error == fw::AdcError::none) &&
            (app.state() == fw::ApplicationState::running) && app.diagnostics().valid() &&
            (app.diagnostics().input_setup() == setup);
@@ -2046,20 +2255,23 @@ bool expanded_input_reboot() {
     std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::input_storage::base_address);
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 1000; ++i)
+    for (unsigned i = 0; i < 1000; ++i) {
         (void)step(app, c, i);
+    }
     if ((app.diagnostics().input_setup() != setup) ||
         (c.extra_analog != fw::features::extended_inputs) ||
-        (c.extra_digital != (fw::features::extended_inputs ? 3 : 0)))
+        (c.extra_digital != (fw::features::extended_inputs ? 3 : 0))) {
         return false;
+    }
     std::uint32_t now = 1000;
     const auto press = [&](const Key key) {
         c.key = key;
         (void)step(app, c, ++now);
     };
     press(Key::ok_long);
-    if (!app.menu().visible())
+    if (!app.menu().visible()) {
         return false;
+    }
     if constexpr (fw::features::extended_inputs) {
         press(Key::down);
         press(Key::down);
@@ -2070,11 +2282,13 @@ bool expanded_input_reboot() {
         press(Key::down);
         press(Key::ok);
         if (app.output() == fw::RadioOutput::off) {
-            if (c.extra_analog)
+            if (c.extra_analog) {
                 return false;
+            }
             c.key = Key::none;
-            for (unsigned i = 0; i < 100; ++i)
+            for (unsigned i = 0; i < 100; ++i) {
                 (void)step(app, c, ++now);
+            }
             struct RebootTestScenario {};
             using RebootTest =
                 coretx::test::FakeApplication<RebootTestScenario, Context, TouchSenderBoard>;
@@ -2084,10 +2298,12 @@ bool expanded_input_reboot() {
             reboot.probe_state = fw::StorageProbeState::found;
             fw::Application<RebootTest::Board> restored{};
             (void)restored.initialize();
-            for (unsigned i = 0; i < 1000; ++i)
+            for (unsigned i = 0; i < 1000; ++i) {
                 (void)step(restored, reboot, i);
-            if (reboot.extra_analog || (reboot.extra_digital != 3))
+            }
+            if (reboot.extra_analog || (reboot.extra_digital != 3)) {
                 return false;
+            }
         }
     }
     return true;
@@ -2120,8 +2336,9 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
     for (std::size_t i = 0; i < 2; ++i) {
         fw::models::default_name(data.name, i);
         data.model.dashboard_channels[0] = i == 0 ? 16 : 9;
-        if (!fw::models::encode(data, i, true, 0, model_record))
+        if (!fw::models::encode(data, i, true, 0, model_record)) {
             return false;
+        }
         std::copy(model_record.begin(), model_record.end(),
                   c.eeprom.begin() + fw::models::base +
                       static_cast<std::ptrdiff_t>(i * 2 * fw::models::record_size));
@@ -2130,8 +2347,9 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
     (void)app.initialize();
     const auto settle = [&] {
         c.key = Key::none;
-        for (int i = 0; i < 1000; ++i)
+        for (int i = 0; i < 1000; ++i) {
             (void)step(app, c, c.now + 1000);
+        }
     };
     const auto press = [&](const Key key) {
         c.key = key;
@@ -2142,8 +2360,9 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
         press(Key::cancel_long);
         press(Key::ok_long);
         press(Key::ok);
-        for (std::size_t i = 0; i < index; ++i)
+        for (std::size_t i = 0; i < index; ++i) {
             press(Key::down);
+        }
         press(Key::ok);
         press(Key::ok);
         settle();
@@ -2154,51 +2373,61 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
         return app.diagnostics().output_valid() &&
                ((app.diagnostics().evaluation().frame.logical.active & 1U) != 0);
     };
-    if ((app.diagnostics().page() != 0) || active())
+    if ((app.diagnostics().page() != 0) || active()) {
         return false;
+    }
     c.samples[4] = 3500;
     settle();
     c.samples[4] = 0;
     settle();
-    if (!active())
+    if (!active()) {
         return false;
+    }
     press(Key::ok_long);
     press(Key::down);
     press(Key::ok);
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 4; ++i) {
         press(Key::down);
+    }
     press(Key::ok);
     press(Key::ok);
     press(Key::ok); // Save an unchanged dashboard assignment.
     settle();
-    if (!active())
+    if (!active()) {
         return false;
+    }
     select(0);
-    if (!active())
+    if (!active()) {
         return false;
+    }
     press(Key::ok_long);
     press(Key::ok);
     press(Key::ok);
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 3; ++i) {
         press(Key::down);
+    }
     press(Key::ok);
     press(Key::up);
     press(Key::ok_long); // Rename, without changing model identity.
     settle();
-    if (!active())
+    if (!active()) {
         return false;
+    }
     select(1);
-    if (active() || (app.diagnostics().model().dashboard_channels[0] != 9))
+    if (active() || (app.diagnostics().model().dashboard_channels[0] != 9)) {
         return false;
+    }
     select(0);
-    if (active() || (app.diagnostics().model().dashboard_channels[0] != 16))
+    if (active() || (app.diagnostics().model().dashboard_channels[0] != 16)) {
         return false;
+    }
     c.samples[4] = 3500;
     settle();
     c.samples[4] = 0;
     settle();
-    if (!active())
+    if (!active()) {
         return false;
+    }
     struct RebootScenario {};
     using Reboot = coretx::test::FakeApplication<RebootScenario, Context, BoardPolicy>;
     Reboot::reset();
@@ -2209,8 +2438,9 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
     reboot.adc_event = fw::ScanEvent::complete;
     fw::Application<typename Reboot::Board> restarted{};
     (void)restarted.initialize();
-    for (int i = 0; i < 1000; ++i)
+    for (int i = 0; i < 1000; ++i) {
         (void)step(restarted, reboot, reboot.now + 1000);
+    }
     return restarted.diagnostics().output_valid() &&
            ((restarted.diagnostics().evaluation().frame.logical.active & 1U) == 0) &&
            (restarted.diagnostics().model().dashboard_channels[0] == 16);
@@ -2234,16 +2464,18 @@ bool dashboard_touch_configuration() {
     fw::Application<Test::Board, Test::Board::Input> app{};
     (void)app.initialize();
     const auto packet = [&] { (void)step(app, c, c.now + 20'000); };
-    for (int i = 0; i < 1000; ++i)
+    for (int i = 0; i < 1000; ++i) {
         packet();
+    }
     const auto press = [&](const Key key) {
         c.touch_sample = {0, 0, 64, 32, 0, s::Gesture::none};
         packet();
         c.touch_sample.contacts = 1;
         packet();
         if (key == Key::ok_long) {
-            for (int i = 0; i < 41; ++i)
+            for (int i = 0; i < 41; ++i) {
                 packet();
+            }
         } else {
             c.touch_sample.gesture = key == Key::down ? s::Gesture::down
                                      : key == Key::up ? s::Gesture::up
@@ -2258,28 +2490,34 @@ bool dashboard_touch_configuration() {
     press(Key::ok_long);
     press(Key::down);
     press(Key::ok);
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 4; ++i) {
         press(Key::down);
+    }
     press(Key::ok);
-    if (app.menu().screen() != fw::MenuScreen::dashboard_channels)
+    if (app.menu().screen() != fw::MenuScreen::dashboard_channels) {
         return false;
+    }
     press(Key::ok);
     press(Key::down);
     press(Key::ok);
-    for (int i = 0; i < 100; ++i)
+    for (int i = 0; i < 100; ++i) {
         packet();
-    if (app.models().data().model.dashboard_channels[0] != 0)
+    }
+    if (app.models().data().model.dashboard_channels[0] != 0) {
         return false;
+    }
     press(Key::cancel);
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 5; ++i) {
         press(Key::down);
+    }
     press(Key::ok);
     press(Key::ok);
     press(Key::ok);
     press(Key::up); // Analog > threshold.
     press(Key::ok_long);
-    for (int i = 0; i < 100; ++i)
+    for (int i = 0; i < 100; ++i) {
         packet();
+    }
     return (app.menu().screen() == fw::MenuScreen::logical_switches) &&
            (app.models().data().model.logical_switches[0].function ==
             coretx::LogicalFunction::greater) &&
@@ -2305,24 +2543,28 @@ bool static_sender_isolation_and_reset() {
     if ((first_app.initialize() != fw::ApplicationState::starting) ||
         (second_app.initialize() != fw::ApplicationState::starting) ||
         (step(first_app, first, 1) != fw::ApplicationState::running) || (first.adc_calls != 1) ||
-        (first.key_calls != 1) || (second.adc_calls != 0) || (second.key_calls != 0))
+        (first.key_calls != 1) || (second.adc_calls != 0) || (second.key_calls != 0)) {
         return false;
+    }
     if ((step(second_app, second, 2) != fw::ApplicationState::running) || (first.adc_calls != 1) ||
         (second.adc_calls != 1) || (first_app.diagnostics().page() != 1) ||
-        (second_app.diagnostics().page() != 0))
+        (second_app.diagnostics().page() != 0)) {
         return false;
+    }
     first.stack_ok = false;
     if ((step(first_app, first, 3) != fw::ApplicationState::fatal) ||
         (step(second_app, second, 3) != fw::ApplicationState::running) || (first.adc_calls != 1) ||
-        (second.adc_calls != 2))
+        (second.adc_calls != 2)) {
         return false;
+    }
     first.extra_analog = true;
     first.extra_digital = 1;
     First::reset();
     if (!first.stack_ok || (first.adc_calls != 0) || (first.key_calls != 0) ||
         (first.display_initializations != 0) || first.extra_analog || first.extra_digital ||
-        (first.eeprom[0] != 0) || (second.adc_calls != 2))
+        (first.eeprom[0] != 0) || (second.adc_calls != 2)) {
         return false;
+    }
     fw::Application<First::Board> restarted{};
     return (restarted.initialize() == fw::ApplicationState::starting) &&
            (step(restarted, first, 4) == fw::ApplicationState::starting) &&
@@ -2351,35 +2593,42 @@ bool crsf_configuration_menu(const bool dashboard = false) {
     data.radio.transmitter = {0x12345678};
     data.model.crsf_dashboard = dashboard;
     fw::models::Record model{};
-    if (!fw::models::encode(data, 0, true, 0, model))
+    if (!fw::models::encode(data, 0, true, 0, model)) {
         return false;
+    }
     std::copy(model.begin(), model.end(), c.eeprom.begin() + fw::models::base);
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 300; ++i)
+    for (unsigned i = 0; i < 300; ++i) {
         (void)step(app, c, c.now + 1000U);
+    }
     if (dashboard) {
         set_output(app, c, coretx::firmware::RadioOutput::external);
         press_key(app, c, Key::down);
         press_key(app, c, Key::down);
-        if ((app.diagnostics().page() != fw::Diagnostics::page_count) || !app.crsf_menu().visible())
+        if ((app.diagnostics().page() != fw::Diagnostics::page_count) || !app.crsf_menu().visible()) {
             return false;
+        }
         press_key(app, c, Key::ok);
     } else {
         open_sender_setup(app, c);
-        for (unsigned i = 0; i < 2; ++i)
+        for (unsigned i = 0; i < 2; ++i) {
             press_key(app, c, Key::down);
+        }
         press_key(app, c, Key::ok);
-        if (app.crsf_menu().visible() || (app.output() != coretx::firmware::RadioOutput::off))
+        if (app.crsf_menu().visible() || (app.output() != coretx::firmware::RadioOutput::off)) {
             return false;
+        }
         set_output(app, c, coretx::firmware::RadioOutput::external);
         open_sender_setup(app, c);
-        for (unsigned i = 0; i < 2; ++i)
+        for (unsigned i = 0; i < 2; ++i) {
             press_key(app, c, Key::down);
+        }
         press_key(app, c, Key::ok);
     }
-    if (!app.crsf_menu().visible() || (c.crsf_config.mode() != coretx::crsf::config::Mode::devices))
+    if (!app.crsf_menu().visible() || (c.crsf_config.mode() != coretx::crsf::config::Mode::devices)) {
         return false;
+    }
 
     const auto draw_cycle = [&]() {
         c.key = Key::none;
@@ -2389,64 +2638,77 @@ bool crsf_configuration_menu(const bool dashboard = false) {
             c.samples[1] = (i & 1U) != 0 ? 1000 : 3000;
             (void)step(app, c, c.now + 1000U);
             if (!c.tx_valid || (c.sampled_at != c.now) ||
-                (c.tx_channels != app.diagnostics().evaluation().frame.channels))
+                (c.tx_channels != app.diagnostics().evaluation().frame.channels)) {
                 return false;
+            }
         }
         return c.tx_calls == (calls + 9);
     };
-    if (!draw_cycle())
+    if (!draw_cycle()) {
         return false;
+    }
     const auto discovery = c.display_bytes;
     const auto feed = [&](auto &frame) {
         frame.back() = coretx::crsf::crc8(std::span{frame}.subspan(2, frame.size() - 3));
-        for (const auto byte : frame)
+        for (const auto byte : frame) {
             c.telemetry.push(byte, coretx::TimestampUs{c.now}, c.crsf_config);
+        }
     };
     std::array<std::uint8_t, 23> info{0xEA, 21, 0x29, 0xEA, 0xEE, 'T', 'X', 0};
     info[20] = 1;
     feed(info);
     press_key(app, c, Key::ok);
     coretx::crsf::config::Frame outbound{};
-    if (c.crsf_config.next_frame(coretx::TimestampUs{c.now}, outbound) != 8)
+    if (c.crsf_config.next_frame(coretx::TimestampUs{c.now}, outbound) != 8) {
         return false;
+    }
     std::array<std::uint8_t, 14> root{0xEA, 12, 0x2B, 0xEA, 0xEE, 0, 0, 0, 11, 'R', 0, 1, 255};
     feed(root);
-    if (!draw_cycle() || (c.display_bytes == discovery))
+    if (!draw_cycle() || (c.display_bytes == discovery)) {
         return false;
+    }
     const auto pending = c.display_bytes;
-    if (c.crsf_config.next_frame(coretx::TimestampUs{c.now}, outbound) != 8)
+    if (c.crsf_config.next_frame(coretx::TimestampUs{c.now}, outbound) != 8) {
         return false;
+    }
     std::array<std::uint8_t, 17> value{0xEA, 15,  0x2B, 0xEA, 0xEE, 1,   0, 0,
                                        0,    'V', 0,    12,   0,    100, 0, 0};
     feed(value);
-    if (!draw_cycle() || c.crsf_config.busy() || (c.display_bytes == pending))
+    if (!draw_cycle() || c.crsf_config.busy() || (c.display_bytes == pending)) {
         return false;
+    }
     coretx::ui::Framebuffer expected{};
     app.crsf_menu().render(c.crsf_config, expected, coretx::TimestampUs{c.now}, dashboard,
                            dashboard ? coretx::ui::tr::crsf_dashboard_active_help : nullptr);
-    if (c.display_bytes != expected.bytes())
+    if (c.display_bytes != expected.bytes()) {
         return false;
+    }
     press_key(app, c, Key::cancel_long);
     if (dashboard) {
         if (!app.crsf_menu().visible() ||
-            (c.crsf_config.mode() != coretx::crsf::config::Mode::parameters))
+            (c.crsf_config.mode() != coretx::crsf::config::Mode::parameters)) {
             return false;
+        }
         press_key(app, c, Key::down);
         if (app.crsf_menu().visible() ||
             (c.crsf_config.mode() != coretx::crsf::config::Mode::closed) ||
-            (c.crsf_config.view_mode() != coretx::crsf::config::Mode::parameters))
+            (c.crsf_config.view_mode() != coretx::crsf::config::Mode::parameters)) {
             return false;
+        }
         press_key(app, c, Key::up);
         if (!app.crsf_menu().visible() || (c.crsf_config.folder() != 0) ||
-            c.crsf_config.parameter(1))
+            c.crsf_config.parameter(1)) {
             return false;
+        }
         if ((c.crsf_config.next_frame(coretx::TimestampUs{c.now}, outbound) != 8) ||
-            (outbound[5] != 0))
+            (outbound[5] != 0)) {
             return false;
+        }
         feed(root);
         if ((c.crsf_config.next_frame(coretx::TimestampUs{c.now}, outbound) != 8) ||
-            (outbound[5] != 1))
+            (outbound[5] != 1)) {
             return false;
+        }
         value[11] = 25;
         feed(value);
         return !c.crsf_config.busy() && (c.crsf_config.parameter(1)->value == 25);
@@ -2493,16 +2755,19 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
                   static_cast<std::uint8_t>(coretx::multiswitch_switch_base + 8), false};
     const auto m21_channel = m21.destination;
     fw::models::Record model_record{};
-    if (!fw::models::encode(model, 0, true, 0, model_record))
+    if (!fw::models::encode(model, 0, true, 0, model_record)) {
         return false;
+    }
     std::copy(model_record.begin(), model_record.end(), c.eeprom.begin() + fw::models::base);
     fw::Application<typename Test::Board, typename Test::Board::Input> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 300; ++i)
+    for (unsigned i = 0; i < 300; ++i) {
         (void)step(app, c, c.now + 1000U);
+    }
     if (!app.diagnostics().output_valid() || !c.powered ||
-        (app.diagnostics().dashboard_pages() != 5) || (c.tx_channels[m21_channel] >= 0))
+        (app.diagnostics().dashboard_pages() != 5) || (c.tx_channels[m21_channel] >= 0)) {
         return false;
+    }
     const auto touch = [&](const unsigned x, const unsigned y, const bool pressed,
                            const s::Gesture gesture = s::Gesture::none) {
         c.touch_sample = {0,
@@ -2518,71 +2783,86 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
             touch(64, 32, true);
             touch(64, 32, true, s::Gesture::left);
             touch(64, 32, false);
-        } else
+        } else {
             press_key(app, c, Key::down);
+        }
     };
     next();
     next();
-    if (app.diagnostics().page() != 2)
+    if (app.diagnostics().page() != 2) {
         return false;
+    }
     if constexpr (Test::Board::Input::touch) {
         touch(0, 0, false); // Release the touch that navigated into this page.
         touch(4, 16, true);
         touch(4, 16, false);
-        if (c.multiswitch_states[1] != 1)
+        if (c.multiswitch_states[1] != 1) {
             return false;
+        }
         touch(36, 16, true);
-        if (c.multiswitch_states[1] != 3)
+        if (c.multiswitch_states[1] != 3) {
             return false;
+        }
         touch(36, 16, false);
-        if (c.multiswitch_states[1] != 1)
+        if (c.multiswitch_states[1] != 1) {
             return false;
+        }
         touch(36, 16, true);
         c.touch_error = s::TouchError::nack;
         c.touch_ready = false;
         (void)step(app, c, c.now + 1000U);
-        if (c.multiswitch_states[1] != 1)
+        if (c.multiswitch_states[1] != 1) {
             return false;
+        }
         c.touch_error = s::TouchError::none;
         c.touch_ready = true;
         touch(0, 0, false);
     } else {
         press_key(app, c, Key::ok); // Activate selection without toggling.
-        if (c.multiswitch_states[1] != 0)
+        if (c.multiswitch_states[1] != 0) {
             return false;
+        }
         press_key(app, c, Key::ok);
-        if (c.multiswitch_states[1] != 1)
+        if (c.multiswitch_states[1] != 1) {
             return false;
+        }
         press_key(app, c, Key::down);
         c.ok_held = true;
         press_key(app, c, Key::none);
-        if (c.multiswitch_states[1] != 3)
+        if (c.multiswitch_states[1] != 3) {
             return false;
+        }
         press_key(app, c, Key::ok_long);
-        if (app.menu().visible() || (c.multiswitch_states[1] != 3))
+        if (app.menu().visible() || (c.multiswitch_states[1] != 3)) {
             return false;
+        }
         c.ok_held = false;
         press_key(app, c, Key::none);
-        if (c.multiswitch_states[1] != 1)
+        if (c.multiswitch_states[1] != 1) {
             return false;
+        }
         press_key(app, c, Key::cancel);
     }
-    if (c.tx_channels[m21_channel] <= 0)
+    if (c.tx_channels[m21_channel] <= 0) {
         return false;
+    }
     next();
     if ((app.diagnostics().page() != 3) || (c.multiswitch_states[1] != 1) ||
-        (c.multiswitch_states[3] != 0))
+        (c.multiswitch_states[3] != 0)) {
         return false;
+    }
     if constexpr (Test::Board::Input::touch) {
         touch(0, 0, false);
         touch(100, 34, true);
         touch(100, 34, false);
-        if (c.multiswitch_states[3] != 0x80)
+        if (c.multiswitch_states[3] != 0x80) {
             return false;
+        }
     }
     next();
-    if ((app.diagnostics().page() != 4) || !app.crsf_menu().visible())
+    if ((app.diagnostics().page() != 4) || !app.crsf_menu().visible()) {
         return false;
+    }
     if constexpr (Test::Board::Input::touch) {
         touch(64, 32, true);
         touch(64, 32, true, s::Gesture::down);
@@ -2591,8 +2871,9 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
         press_key(app, c, Key::ok);
         next();
     }
-    if (app.diagnostics().page() != 4)
+    if (app.diagnostics().page() != 4) {
         return false; // UP/DOWN now belongs to the CRSF list.
+    }
     if constexpr (Test::Board::Input::touch) {
         const auto tap = [&](const unsigned x, const unsigned y) {
             touch(x, y, true);
@@ -2600,26 +2881,30 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
         };
         const auto feed = [&](auto &frame) {
             frame.back() = coretx::crsf::crc8(std::span{frame}.subspan(2, frame.size() - 3));
-            for (const auto byte : frame)
+            for (const auto byte : frame) {
                 c.telemetry.push(byte, coretx::TimestampUs{c.now}, c.crsf_config);
+            }
         };
         std::array<std::uint8_t, 23> info{0xEA, 21, 0x29, 0xEA, 0xEE, 'T', 'X', 0};
         info[20] = 2;
         feed(info);
         tap(12, 50);
-        if (c.crsf_config.mode() != coretx::crsf::config::Mode::parameters)
+        if (c.crsf_config.mode() != coretx::crsf::config::Mode::parameters) {
             return false;
+        }
         coretx::crsf::config::Frame outbound{};
-        if (c.crsf_config.next_frame(coretx::TimestampUs{c.now}, outbound) != 8)
+        if (c.crsf_config.next_frame(coretx::TimestampUs{c.now}, outbound) != 8) {
             return false;
+        }
         std::array<std::uint8_t, 15> root{0xEA, 13, 0x2B, 0xEA, 0xEE, 0, 0,
                                           0,    11, 'R',  0,    1,    2, 255};
         feed(root);
         std::array<std::uint8_t, 17> value{0xEA, 15,  0x2B, 0xEA, 0xEE, 1,   0, 0,
                                            0,    'V', 0,    25,   0,    100, 0, 0};
         for (std::uint8_t id = 1; id <= 2; ++id) {
-            if (c.crsf_config.next_frame(coretx::TimestampUs{c.now}, outbound) != 8)
+            if (c.crsf_config.next_frame(coretx::TimestampUs{c.now}, outbound) != 8) {
                 return false;
+            }
             value[5] = id;
             feed(value);
         }
@@ -2631,39 +2916,46 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
         };
         const auto confirm = [&] {
             touch(12, 50, true);
-            for (unsigned i = 0; i < 81; ++i)
+            for (unsigned i = 0; i < 81; ++i) {
                 (void)step(app, c, c.now + 10'000U);
+            }
             touch(12, 50, false);
         };
         touch(64, 32, true);
         touch(64, 32, true, s::Gesture::down);
         touch(64, 32, false);
         change();
-        if (!app.crsf_menu().editing() || (app.diagnostics().page() != 4))
+        if (!app.crsf_menu().editing() || (app.diagnostics().page() != 4)) {
             return false;
+        }
         tap(90, 50);
-        if (app.crsf_menu().editing() || c.crsf_config.pending_write())
+        if (app.crsf_menu().editing() || c.crsf_config.pending_write()) {
             return false;
+        }
         change();
         confirm();
         if (!c.crsf_config.pending_write() || app.crsf_menu().editing() || !c.tx_valid ||
             (c.crsf_config.next_frame(coretx::TimestampUs{c.now}, outbound) != 8) ||
-            (outbound[5] != 2) || (outbound[6] != 26))
+            (outbound[5] != 2) || (outbound[6] != 26)) {
             return false;
+        }
         std::array<std::uint8_t, 8> ack{0xEA, 6, 0x2D, 0xEA, 0xEE, 2, 26};
         feed(ack);
     }
     const auto hold = [&] {
         if constexpr (Test::Board::Input::touch) {
             touch(60, 56, true);
-            for (unsigned i = 0; i < 81; ++i)
+            for (unsigned i = 0; i < 81; ++i) {
                 (void)step(app, c, c.now + 10'000U);
+            }
             touch(60, 56, false);
-        } else
+        } else {
             press_key(app, c, Key::cancel_long);
+        }
     };
-    if constexpr (!Test::Board::Input::touch)
+    if constexpr (!Test::Board::Input::touch) {
         hold();
+    }
     if constexpr (Test::Board::Input::touch) {
         // Swipe left is Back: it first leaves the CRSF parameter list, then the page changes.
         if (c.crsf_config.mode() == coretx::crsf::config::Mode::parameters) {
@@ -2674,22 +2966,27 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
     }
     next();
     if ((app.diagnostics().page() != 0) || app.crsf_menu().visible() ||
-        (c.crsf_config.mode() != coretx::crsf::config::Mode::closed))
+        (c.crsf_config.mode() != coretx::crsf::config::Mode::closed)) {
         return false;
+    }
     if constexpr (Test::Board::Input::touch) {
         touch(64, 32, true);
         touch(64, 32, true, s::Gesture::right);
         touch(64, 32, false);
-    } else
+    } else {
         press_key(app, c, Key::up);
-    if ((app.diagnostics().page() != 4) || !app.crsf_menu().visible())
+    }
+    if ((app.diagnostics().page() != 4) || !app.crsf_menu().visible()) {
         return false;
-    if constexpr (Test::Board::Input::touch)
+    }
+    if constexpr (Test::Board::Input::touch) {
         hold();
-    else
+    } else {
         press_key(app, c, Key::ok_long);
-    if (!app.menu().visible() || (c.multiswitch_states[1] != 1) || !c.tx_valid)
+    }
+    if (!app.menu().visible() || (c.multiswitch_states[1] != 1) || !c.tx_valid) {
         return false;
+    }
     if constexpr (Test::Board::Input::touch) {
         const auto swipe = [&](const s::Gesture gesture) {
             touch(64, 32, true);
@@ -2699,23 +2996,27 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
         swipe(s::Gesture::down);
         swipe(s::Gesture::down);
         swipe(s::Gesture::right);
-        for (unsigned i = 0; i < 2; ++i)
+        for (unsigned i = 0; i < 2; ++i) {
             swipe(s::Gesture::down);
+        }
         swipe(s::Gesture::right);
         if (!app.crsf_menu().visible() ||
-            (c.crsf_config.mode() != coretx::crsf::config::Mode::devices))
+            (c.crsf_config.mode() != coretx::crsf::config::Mode::devices)) {
             return false;
+        }
     }
     c.key = Key::none;
     c.samples[0] = 0;
     (void)step(app, c, c.now + 1000U);
-    if (c.multiswitch_states[1] != 0x41)
+    if (c.multiswitch_states[1] != 0x41) {
         return false; // A logical assignment remains active outside its dashboard.
+    }
     if constexpr (!Test::Board::Input::touch) {
         press_key(app, c, Key::down);
         press_key(app, c, Key::ok);
-        for (unsigned i = 0; i < 6; ++i)
+        for (unsigned i = 0; i < 6; ++i) {
             press_key(app, c, Key::down);
+        }
         press_key(app, c, Key::ok);
         press_key(app, c, Key::down);
         press_key(app, c, Key::ok);
@@ -2751,22 +3052,26 @@ bool trim_controls() {
         !keys.update(model, setup, 1, coretx::TimestampUs{401000}) ||
         (model.trims[0].value() != 2) ||
         !keys.update(model, setup, 2, coretx::TimestampUs{402000}) ||
-        (model.trims[0].value() != 1) || keys.update(model, setup, 3, coretx::TimestampUs{403000}))
+        (model.trims[0].value() != 1) || keys.update(model, setup, 3, coretx::TimestampUs{403000})) {
         return false;
+    }
     (void)keys.update(model, setup, 0, coretx::TimestampUs{404000});
     setup.mapping[1].physical_index = 2;
     setup.mapping[2].physical_index = 1;
-    if (!keys.update(model, setup, 4, coretx::TimestampUs{405000}) || (model.trims[2].value() != 1))
+    if (!keys.update(model, setup, 4, coretx::TimestampUs{405000}) || (model.trims[2].value() != 1)) {
         return false;
+    }
     model.trim_switches = 2;
     (void)keys.update(model, setup, 0, coretx::TimestampUs{406000});
     if (keys.update(model, setup, 4, coretx::TimestampUs{407000}) ||
-        keys.update(model, setup, 4, coretx::TimestampUs{807000}) || (model.trims[2].value() != 1))
+        keys.update(model, setup, 4, coretx::TimestampUs{807000}) || (model.trims[2].value() != 1)) {
         return false;
+    }
     keys.reset();
     if (keys.update(model, setup, 1, coretx::TimestampUs{808000}) ||
-        keys.update(model, setup, 1, coretx::TimestampUs{1'808000}))
+        keys.update(model, setup, 1, coretx::TimestampUs{1'808000})) {
         return false;
+    }
     (void)keys.update(model, setup, 0, coretx::TimestampUs{1'809000});
     model.trims[0] = coretx::TrimSteps::constant<127>();
     return !keys.update(model, setup, 1, coretx::TimestampUs{1'810000}) &&
@@ -2774,8 +3079,9 @@ bool trim_controls() {
 }
 
 template <template <typename> typename BoardPolicy> bool active_model_background_loading() {
-    if constexpr (!fw::features::a7105 && !fw::features::crsf)
+    if constexpr (!fw::features::a7105 && !fw::features::crsf) {
         return true;
+    }
     for (int failure = 0; failure < 3; ++failure) {
         struct Scenario {};
         using Test = coretx::test::FakeApplication<Scenario, Context, BoardPolicy>;
@@ -2801,20 +3107,23 @@ template <template <typename> typename BoardPolicy> bool active_model_background
             fw::features::crsf ? fw::RadioOutput::external : fw::RadioOutput::internal;
         data.model.mixes[0].weight_percent = coretx::MixWeight::constant<37>();
         fw::models::Record record{};
-        if (!fw::models::encode(data, 0, true, 9, record))
+        if (!fw::models::encode(data, 0, true, 9, record)) {
             return false;
+        }
         std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::models::base);
         data.model.mixes[0].weight_percent = coretx::MixWeight::constant<61>();
-        if (!fw::models::encode(data, 0, true, 10, record))
+        if (!fw::models::encode(data, 0, true, 10, record)) {
             return false;
+        }
         std::copy(record.begin(), record.end(),
                   c.eeprom.begin() + fw::models::base + fw::models::record_size);
         if (failure != 0) {
-            if (!fw::models::encode(data, 7, true, 0, record))
+            if (!fw::models::encode(data, 7, true, 0, record)) {
                 return false;
-            if (failure == 1)
+            }
+            if (failure == 1) {
                 record[700] ^= 1;
-            else {
+            } else {
                 record[4] = fw::models::format_version + 1;
                 coretx::storage::detail::Writer crc{std::span{record}.last(4)};
                 crc.word(
@@ -2829,22 +3138,27 @@ template <template <typename> typename BoardPolicy> bool active_model_background
         for (unsigned i = 0; !app.models().loaded() && (i < 1000); ++i) {
             (void)step(app, c, c.now + 1000U);
             if (!app.models().loaded() &&
-                ((app.output() != fw::RadioOutput::off) || c.powered || c.internal_active))
+                ((app.output() != fw::RadioOutput::off) || c.powered || c.internal_active)) {
                 return false;
+            }
         }
         if (!app.models().loaded() ||
-            (app.models().data().model.mixes[0].weight_percent.value() != 61))
+            (app.models().data().model.mixes[0].weight_percent.value() != 61)) {
             return false;
+        }
         if (app.models().busy() || (c.eeprom != before) ||
             (app.models().editable() != (failure == 0)) ||
             (app.output() != (failure == 0 ? data.radio.output : fw::RadioOutput::off)) ||
             (c.powered != ((failure == 0) && fw::features::crsf)) ||
-            (c.internal_active != ((failure == 0) && !fw::features::crsf)))
+            (c.internal_active != ((failure == 0) && !fw::features::crsf))) {
             return false;
-        if ((failure == 1) && (app.models().message() != coretx::ui::tr::models_error))
+        }
+        if ((failure == 1) && (app.models().message() != coretx::ui::tr::models_error)) {
             return false;
-        if ((failure == 2) && (app.models().message() != coretx::ui::tr::models_version))
+        }
+        if ((failure == 2) && (app.models().message() != coretx::ui::tr::models_version)) {
             return false;
+        }
     }
     return true;
 }
@@ -2872,8 +3186,9 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
                        coretx::afhds2a::ChannelMode::standard14};
         model.model.inputs[0].weight_percent = coretx::InputWeight::constant<61>();
         fw::models::Record record{};
-        if (!fw::models::encode(model, 0, true, 1, record))
+        if (!fw::models::encode(model, 0, true, 1, record)) {
             return false;
+        }
         if (old_format) {
             namespace codec = coretx::storage::detail;
             const auto &snapshot = model.model;
@@ -2885,8 +3200,9 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
                 !codec::transfer_dashboard_options(out, snapshot) ||
                 !codec::transfer_multiswitch_controls(out, snapshot) ||
                 !fw::models::transfer_curves(out, snapshot, true) ||
-                !codec::transfer_tank(out, snapshot, true, false))
+                !codec::transfer_tank(out, snapshot, true, false)) {
                 return false;
+            }
             std::fill(record.begin() + static_cast<std::ptrdiff_t>(out.position), record.end() - 4,
                       0xFF);
         }
@@ -2898,8 +3214,9 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
         if (old_format) {
             fw::models::Data decoded{};
             fw::models::Info info{};
-            if (fw::models::decode<true>(record, 0, model.radio.transmitter, decoded, info) != 1)
+            if (fw::models::decode<true>(record, 0, model.radio.transmitter, decoded, info) != 1) {
                 return false;
+            }
         }
         std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::models::base);
         std::array<std::uint8_t, 64> directory{};
@@ -2922,8 +3239,9 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
             (app.models().message() != coretx::ui::tr::models_version) ||
             (app.models().can_convert() != (old_format && fw::features::storage_converter)) ||
             (app.models().detected_version() != version) ||
-            (app.models().expected_version() != fw::models::format_version))
+            (app.models().expected_version() != fw::models::format_version)) {
             return false;
+        }
         const auto navigate = [&](const Key key) {
             if constexpr (Board::Input::touch) {
                 c.touch_sample = {0,  0, 60,
@@ -2931,14 +3249,16 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
                 (void)step(app, c, c.now + 1000U);
                 c.touch_sample.contacts = 0;
                 (void)step(app, c, c.now + 1000U);
-            } else
+            } else {
                 press_key(app, c, key);
+            }
         };
         const auto choose = [&](const unsigned selection) {
             navigate(Key::up);
             navigate(Key::up);
-            for (unsigned i = 0; i < selection; ++i)
+            for (unsigned i = 0; i < selection; ++i) {
                 navigate(Key::down);
+            }
             if constexpr (Board::Input::touch) {
                 c.touch_sample = {0, 0, 30, 50, 1, s::Gesture::none};
                 (void)step(app, c, c.now + 1000U);
@@ -2952,88 +3272,103 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
             c.memory_fail_writes = action == 7;
             choose(2);
             for (unsigned i = 0; !app.models().loaded() && (i < 3000); ++i) {
-                if (c.powered || c.internal_active || (app.output() != fw::RadioOutput::off))
+                if (c.powered || c.internal_active || (app.output() != fw::RadioOutput::off)) {
                     return false;
+                }
                 (void)step(app, c, c.now + 1000U);
             }
             if (action == 7) {
                 if (!app.models().recovery_required() || app.models().editable() ||
                     app.models().can_convert() || (c.eeprom != before) ||
-                    (app.output() != fw::RadioOutput::off) || c.powered || c.internal_active)
+                    (app.output() != fw::RadioOutput::off) || c.powered || c.internal_active) {
                     return false;
+                }
                 continue;
             }
             if (!app.models().editable() || app.models().recovery_required() ||
                 (app.models().data().radio != model.radio) ||
                 (app.models().data().name != model.name) ||
                 (app.models().data().model.inputs[0].weight_percent.value() != 61) ||
-                !std::equal(c.eeprom.begin(), c.eeprom.begin() + fw::models::base, before.begin()))
+                !std::equal(c.eeprom.begin(), c.eeprom.begin() + fw::models::base, before.begin())) {
                 return false;
+            }
             const auto converted = c.eeprom;
             fw::Application<Board, typename Board::Input> reboot{};
             (void)reboot.initialize();
             settle_menu(reboot, c);
             if (!reboot.models().editable() || reboot.models().recovery_required() ||
                 (c.eeprom != converted) ||
-                (reboot.models().data().model.inputs[0].weight_percent.value() != 61))
+                (reboot.models().data().model.inputs[0].weight_percent.value() != 61)) {
                 return false;
+            }
             continue;
         }
         if (reset) {
             choose(true);
-            if ((c.eeprom != before) || app.models().busy())
+            if ((c.eeprom != before) || app.models().busy()) {
                 return false;
+            }
             choose(false); // The confirmation defaults to cancellation, not deletion.
-            if ((c.eeprom != before) || app.models().busy())
+            if ((c.eeprom != before) || app.models().busy()) {
                 return false;
+            }
             choose(true);
             c.memory_fail_writes = choice == 2;
             choose(true);
             settle_menu(app, c);
             if (choice == 2) {
                 if (!app.models().recovery_required() || app.models().editable() ||
-                    (c.eeprom != before))
+                    (c.eeprom != before)) {
                     return false;
+                }
                 choose(false);
                 settle_menu(app, c);
                 if ((app.state() != fw::ApplicationState::powered_off) ||
-                    (c.power_releases != (Board::Input::touch ? 1U : 0U)))
+                    (c.power_releases != (Board::Input::touch ? 1U : 0U))) {
                     return false;
+                }
                 continue;
             }
             if (!app.models().editable() || app.models().recovery_required() ||
                 (app.models().data().model.mixes.size() != 4) ||
                 (app.models().data().radio.receiver.value != 0) ||
                 (app.output() != fw::RadioOutput::off) || c.powered || c.internal_active ||
-                !std::equal(c.eeprom.begin(), c.eeprom.begin() + fw::models::base, before.begin()))
+                !std::equal(c.eeprom.begin(), c.eeprom.begin() + fw::models::base, before.begin())) {
                 return false;
-            for (std::size_t i = 1; i < fw::models::count; ++i)
-                if (app.models().entries()[i].present)
+            }
+            for (std::size_t i = 1; i < fw::models::count; ++i) {
+                if (app.models().entries()[i].present) {
                     return false;
+                }
+            }
         } else {
-            if constexpr (Board::Input::touch)
+            if constexpr (Board::Input::touch) {
                 choose(false);
-            else
+            } else {
                 press_key(app, c, Key::ok); // First/default choice is power off.
+            }
             settle_menu(app, c);
             if ((app.state() != fw::ApplicationState::powered_off) || (c.eeprom != before) ||
-                (c.power_releases != (Board::Input::touch ? 1U : 0U)))
+                (c.power_releases != (Board::Input::touch ? 1U : 0U))) {
                 return false;
+            }
         }
     }
     return true;
 }
 
 bool trim_application() {
-    if constexpr (coretx::firmware::features::i6s)
+    if constexpr (coretx::firmware::features::i6s) {
         return true;
+    }
     for (int mode = 0; mode < 12; ++mode) {
         const bool trim_sound = ((mode / 3) % 2) == 0;
         const bool multiswitch_sound = mode < 6;
         const bool switches = (mode % 3) != 0;
         const bool bound = (mode % 3) == 2;
-        if (bound && !fw::features::multiswitch)
+        if (bound && !fw::features::multiswitch) {
             continue;
+        }
         struct Scenario {};
         using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
         Test::reset();
@@ -3064,8 +3399,9 @@ bool trim_application() {
         data.model.mixes[0].destination = 7;
         data.model.trim_switches = switches ? 1 : 0;
         if (switches) {
-            if constexpr (coretx::firmware::features::crsf)
+            if constexpr (coretx::firmware::features::crsf) {
                 data.radio.output = coretx::firmware::RadioOutput::external;
+            }
             data.model.trims[0] = coretx::TrimSteps::constant<10>();
             data.model.mixes[0].condition = {true, coretx::physical_switch_count,
                                              coretx::SwitchPosition::down};
@@ -3076,18 +3412,23 @@ bool trim_application() {
                 {true, coretx::physical_switch_count, coretx::SwitchPosition::down});
         }
         fw::models::Record model_record{};
-        if (!fw::models::encode(data, 0, true, 0, model_record))
+        if (!fw::models::encode(data, 0, true, 0, model_record)) {
             return false;
+        }
         std::copy(model_record.begin(), model_record.end(), c.eeprom.begin() + fw::models::base);
         fw::Application<Test::Board> app{};
         (void)app.initialize();
-        for (unsigned i = 0; i < 300; ++i)
+        for (unsigned i = 0; i < 300; ++i) {
             (void)step(app, c, c.now + 1000U);
-        if (!app.diagnostics().output_valid())
+        }
+        if (!app.diagnostics().output_valid()) {
             return false;
-        if constexpr (coretx::firmware::features::crsf)
-            if (switches && (app.output() != coretx::firmware::RadioOutput::external))
+        }
+        if constexpr (coretx::firmware::features::crsf) {
+            if (switches && (app.output() != coretx::firmware::RadioOutput::external)) {
                 return false;
+            }
+        }
         const auto before = c.eeprom;
         const auto control_clicks = c.center_clicks;
         const auto multiswitch_clicks = c.multiswitch_clicks;
@@ -3098,21 +3439,25 @@ bool trim_application() {
             (c.center_clicks != (control_clicks + (!switches && trim_sound ? 1U : 0U))) ||
             (c.multiswitch_clicks !=
              (multiswitch_clicks + (bound && multiswitch_sound ? 1U : 0U))) ||
-            (c.multiswitch_states[0] != (bound ? 1 : 0)))
+            (c.multiswitch_states[0] != (bound ? 1 : 0))) {
             return false;
+        }
         c.trim_buttons = 0;
         (void)step(app, c, c.now + 1000U);
-        for (unsigned i = 0; i < 300; ++i)
+        for (unsigned i = 0; i < 300; ++i) {
             (void)step(app, c, c.now + 1000U);
+        }
         if ((c.eeprom != before) ||
             (app.diagnostics().evaluation().frame.channels[7] != (switches ? 0 : 2)) ||
             (c.center_clicks != (control_clicks + (!switches && trim_sound ? 1U : 0U))) ||
             (c.multiswitch_clicks !=
              (multiswitch_clicks + (bound && multiswitch_sound ? 2U : 0U))) ||
-            (c.multiswitch_states[0] != 0))
+            (c.multiswitch_states[0] != 0)) {
             return false;
-        for (unsigned i = 0; i < 400; ++i)
+        }
+        for (unsigned i = 0; i < 400; ++i) {
             (void)step(app, c, c.now + 1000U);
+        }
         const auto offset =
             fw::models::base + app.models().entries()[0].bank * fw::models::record_size;
         std::copy_n(c.eeprom.begin() + static_cast<std::ptrdiff_t>(offset), model_record.size(),
@@ -3120,8 +3465,9 @@ bool trim_application() {
         fw::models::Info info{};
         if ((fw::models::decode(model_record, 0, data.radio.transmitter, data, info) != 1) ||
             (data.model.trims[0].value() != (switches ? 10 : 1)) ||
-            (switches && (c.eeprom != before)))
+            (switches && (c.eeprom != before))) {
             return false;
+        }
         if (!switches) {
             const auto press = [&](const Key key) {
                 c.key = key;
@@ -3134,19 +3480,23 @@ bool trim_application() {
             press(Key::down);
             press(Key::down);
             press(Key::ok);
-            for (unsigned i = 0; i < fw::menu_detail::trim_beep_row; ++i)
+            for (unsigned i = 0; i < fw::menu_detail::trim_beep_row; ++i) {
                 press(Key::down);
+            }
             press(Key::ok);
             if ((app.diagnostics().input_setup().trim_beep == trim_sound) ||
                 !app.diagnostics().output_valid() ||
                 (app.diagnostics().evaluation().frame.channels != channels) ||
-                (c.adc_started_at != adc_started_at))
+                (c.adc_started_at != adc_started_at)) {
                 return false;
+            }
             press(Key::ok); // Input journal is busy; leave the setting unchanged.
-            if (app.diagnostics().input_setup().trim_beep == trim_sound)
+            if (app.diagnostics().input_setup().trim_beep == trim_sound) {
                 return false;
-            for (unsigned i = 0; i < 300; ++i)
+            }
+            for (unsigned i = 0; i < 300; ++i) {
                 (void)step(app, c, c.now + 1000U);
+            }
             fw::input_storage::Record saved_inputs{};
             std::copy_n(c.eeprom.begin() + fw::input_storage::base_address +
                             fw::input_storage::record_size,
@@ -3154,13 +3504,16 @@ bool trim_application() {
             auto expected_inputs = inputs;
             expected_inputs.trim_beep = !trim_sound;
             const auto decoded_inputs = fw::input_storage::decode(saved_inputs);
-            if (!decoded_inputs.valid() || (decoded_inputs.setup != expected_inputs))
+            if (!decoded_inputs.valid() || (decoded_inputs.setup != expected_inputs)) {
                 return false;
+            }
             press(Key::ok);
-            if (app.diagnostics().input_setup().trim_beep != trim_sound)
+            if (app.diagnostics().input_setup().trim_beep != trim_sound) {
                 return false;
-            for (unsigned i = 0; i < 300; ++i)
+            }
+            for (unsigned i = 0; i < 300; ++i) {
                 (void)step(app, c, c.now + 1000U);
+            }
             press(Key::cancel_long);
             const auto saved = c.eeprom;
             press(Key::ok_long);
@@ -3168,31 +3521,37 @@ bool trim_application() {
             press(Key::down);
             press(Key::ok);
             press(Key::ok);
-            if (app.diagnostics().phase() == fw::CalibrationPhase::idle)
+            if (app.diagnostics().phase() == fw::CalibrationPhase::idle) {
                 return false;
+            }
             c.trim_buttons = 1;
-            for (unsigned i = 0; i < 6; ++i)
+            for (unsigned i = 0; i < 6; ++i) {
                 (void)step(app, c, c.now + 100'000U);
-            if ((app.models().data().model.trims[0].value() != 1) || (c.eeprom != saved))
+            }
+            if ((app.models().data().model.trims[0].value() != 1) || (c.eeprom != saved)) {
                 return false;
+            }
             press(Key::cancel);
             if ((app.diagnostics().phase() != fw::CalibrationPhase::idle) ||
-                (app.models().data().model.trims[0].value() != 1))
+                (app.models().data().model.trims[0].value() != 1)) {
                 return false;
+            }
             c.trim_buttons = 0;
             (void)step(app, c, c.now + 1000U);
             c.trim_buttons = 1;
             (void)step(app, c, c.now + 1000U);
-            if (app.models().data().model.trims[0].value() != 2)
+            if (app.models().data().model.trims[0].value() != 2) {
                 return false;
+            }
         }
     }
     return true;
 }
 
 bool external_module_polarity() {
-    if constexpr (!fw::features::crsf)
+    if constexpr (!fw::features::crsf) {
         return true;
+    }
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
     Test::reset();
@@ -3205,17 +3564,20 @@ bool external_module_polarity() {
     (void)app.initialize();
     settle_menu(app, c);
     open_sender_setup(app, c);
-    for (std::size_t row = 0; row < fw::menu_detail::external_module_polarity_row; ++row)
+    for (std::size_t row = 0; row < fw::menu_detail::external_module_polarity_row; ++row) {
         press_key(app, c, Key::down);
+    }
     press_key(app, c, Key::ok);
     press_key(app, c, Key::up);
-    if (c.module_power_inverted || app.diagnostics().input_setup().external_module_inverted)
+    if (c.module_power_inverted || app.diagnostics().input_setup().external_module_inverted) {
         return false;
+    }
     press_key(app, c, Key::ok);
     settle_menu(app, c);
     if (!c.module_power_inverted || !app.diagnostics().input_setup().external_module_inverted ||
-        c.powered)
+        c.powered) {
         return false;
+    }
     struct RebootScenario {};
     using Reboot = coretx::test::FakeApplication<RebootScenario, Context, SenderBoard>;
     Reboot::reset();
@@ -3230,8 +3592,9 @@ bool external_module_polarity() {
 }
 
 bool external_module_inputs() {
-    if constexpr (!fw::features::i6s || !fw::features::extended_inputs || !fw::features::crsf)
+    if constexpr (!fw::features::i6s || !fw::features::extended_inputs || !fw::features::crsf) {
         return true;
+    }
     struct Scenario {};
     using Test = coretx::test::FakeApplication<Scenario, Context, TouchSenderBoard>;
     Test::reset();
@@ -3256,15 +3619,18 @@ bool external_module_inputs() {
     model.radio.transmitter = {0x12345678};
     model.radio.output = fw::RadioOutput::external;
     fw::models::Record record{};
-    if (!fw::models::encode(model, 0, true, 0, record))
+    if (!fw::models::encode(model, 0, true, 0, record)) {
         return false;
+    }
     std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::models::base);
     fw::Application<Test::Board> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 1000; ++i)
+    for (unsigned i = 0; i < 1000; ++i) {
         (void)step(app, c, c.now + 1000U);
-    if ((app.output() != fw::RadioOutput::off) || c.powered || (c.extra_digital != 0x1C))
+    }
+    if ((app.output() != fw::RadioOutput::off) || c.powered || (c.extra_digital != 0x1C)) {
         return false;
+    }
     const auto open_setting = [&](auto &application, auto &context) {
         const auto press = [&](const Key key) {
             context.key = key;
@@ -3274,19 +3640,22 @@ bool external_module_inputs() {
         press(Key::down);
         press(Key::down);
         press(Key::ok);
-        for (std::size_t i = 0; i < fw::menu_detail::external_module_row; ++i)
+        for (std::size_t i = 0; i < fw::menu_detail::external_module_row; ++i) {
             press(Key::down);
+        }
         press(Key::ok);
     };
     open_setting(app, c);
     if (!app.diagnostics().input_setup().external_module || !app.model_review_required() ||
         (c.extra_digital != 0x10) ||
         (app.diagnostics().input_setup().digital_mode(2) !=
-         coretx::DigitalInputMode::three_position))
+         coretx::DigitalInputMode::three_position)) {
         return false;
+    }
     c.key = Key::none;
-    for (unsigned i = 0; i < 1000; ++i)
+    for (unsigned i = 0; i < 1000; ++i) {
         (void)step(app, c, c.now + 1000U);
+    }
     struct RebootScenario {};
     using Reboot = coretx::test::FakeApplication<RebootScenario, Context, TouchSenderBoard>;
     Reboot::reset();
@@ -3297,17 +3666,21 @@ bool external_module_inputs() {
     reboot.samples.fill(2048);
     fw::Application<Reboot::Board> restored{};
     (void)restored.initialize();
-    for (unsigned i = 0; i < 1000; ++i)
+    for (unsigned i = 0; i < 1000; ++i) {
         (void)step(restored, reboot, reboot.now + 1000U);
+    }
     if (!restored.diagnostics().input_setup().external_module ||
         !restored.model_review_required() || (restored.output() != fw::RadioOutput::off) ||
-        reboot.powered || (reboot.extra_digital != 0x10))
+        reboot.powered || (reboot.extra_digital != 0x10)) {
         return false;
-    if (restored.confirm_model_review())
+    }
+    if (restored.confirm_model_review()) {
         return false;
+    }
     settle_menu(restored, reboot);
-    if (restored.model_review_required() || restored.output() != fw::RadioOutput::off)
+    if (restored.model_review_required() || restored.output() != fw::RadioOutput::off) {
         return false;
+    }
     set_output(restored, reboot, fw::RadioOutput::external);
     open_setting(restored, reboot);
     return restored.diagnostics().input_setup().external_module &&
@@ -3345,15 +3718,18 @@ bool setup_controls() {
     }
     model.model.crsf_dashboard = fw::features::crsf;
     fw::models::Record model_record{};
-    if (!fw::models::encode(model, 0, true, 0, model_record))
+    if (!fw::models::encode(model, 0, true, 0, model_record)) {
         return false;
+    }
     std::copy(model_record.begin(), model_record.end(), c.eeprom.begin() + fw::models::base);
     fw::Application<Test::Board, Test::Board::Input> app{};
     (void)app.initialize();
-    for (unsigned i = 0; i < 300; ++i)
+    for (unsigned i = 0; i < 300; ++i) {
         (void)step(app, c, c.now + 1000U);
-    if (!app.diagnostics().output_valid() || c.setup_active || !c.setup_leds)
+    }
+    if (!app.diagnostics().output_valid() || c.setup_active || !c.setup_leds) {
         return false;
+    }
     c.samples[6] = 4095;
     c.samples[7] = 0;
     c.rear_pressed = 1;
@@ -3362,14 +3738,17 @@ bool setup_controls() {
     const auto before = app.diagnostics().evaluation().frame.channels;
     if ((before[4] != coretx::resolution) || (before[5] != -coretx::resolution) ||
         (before[10] != coretx::resolution) || (before[11] != -coretx::resolution) ||
-        app.menu().visible())
+        app.menu().visible()) {
         return false;
+    }
     c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
     (void)step(app, c, c.now + 1000U);
-    for (unsigned i = 0; i < 4; ++i)
+    for (unsigned i = 0; i < 4; ++i) {
         (void)step(app, c, c.now + 200'000U);
-    if ((app.menu().screen() != fw::MenuScreen::root) || !c.setup_active)
+    }
+    if ((app.menu().screen() != fw::MenuScreen::root) || !c.setup_active) {
         return false;
+    }
     c.touch_sample.contacts = 0;
     c.rear_pressed = 0;
     c.samples[0] = 0;
@@ -3379,8 +3758,9 @@ bool setup_controls() {
     (void)step(app, c, c.now + 20'000U);
     const auto held = app.diagnostics().evaluation().frame.channels;
     if ((held[4] != before[4]) || (held[5] != before[5]) || (held[10] != before[10]) ||
-        (held[11] != before[11]) || (held[0] == before[0]))
+        (held[11] != before[11]) || (held[0] == before[0])) {
         return false;
+    }
     c.samples[7] = 2048;
     (void)step(app, c, c.now + 1000U);
     c.samples[6] = 4095;
@@ -3394,21 +3774,25 @@ bool setup_controls() {
     c.rear_pressed = 0;
     (void)step(app, c, c.now + 1000U);
     (void)step(app, c, c.now + 20'000U);
-    if (app.menu().screen() != fw::MenuScreen::setup)
+    if (app.menu().screen() != fw::MenuScreen::setup) {
         return false;
+    }
     (void)step(app, c, c.now + 250'000U);
-    if (c.setup_leds)
+    if (c.setup_leds) {
         return false;
+    }
     (void)step(app, c, c.now + 250'000U);
-    if (!c.setup_leds)
+    if (!c.setup_leds) {
         return false;
+    }
     c.rear_pressed = 2;
     (void)step(app, c, c.now + 1000U);
     (void)step(app, c, c.now + 20'000U);
     (void)step(app, c, c.now + 800'000U);
     if (app.menu().visible() || c.setup_active || !c.setup_leds ||
-        (app.diagnostics().evaluation().frame.channels[5] != coretx::resolution))
+        (app.diagnostics().evaluation().frame.channels[5] != coretx::resolution)) {
         return false;
+    }
     c.rear_pressed = 0;
     (void)step(app, c, c.now + 1000U);
     (void)step(app, c, c.now + 20'000U);
@@ -3416,8 +3800,9 @@ bool setup_controls() {
     (void)step(app, c, c.now + 1000U);
     if (app.menu().visible() || c.setup_active ||
         (app.diagnostics().evaluation().frame.channels[4] != -coretx::resolution) ||
-        (app.diagnostics().evaluation().frame.channels[10] != -coretx::resolution))
+        (app.diagnostics().evaluation().frame.channels[10] != -coretx::resolution)) {
         return false;
+    }
     if constexpr (fw::features::crsf) {
         c.touch_error = s::TouchError::none;
         c.touch_event = s::TouchEvent::sample;
@@ -3436,8 +3821,9 @@ bool setup_controls() {
         if ((app.diagnostics().page() != fw::Diagnostics::page_count) || c.setup_active ||
             !c.setup_leds ||
             (app.diagnostics().evaluation().frame.channels[4] != coretx::resolution) ||
-            (app.diagnostics().evaluation().frame.channels[10] != -coretx::resolution))
+            (app.diagnostics().evaluation().frame.channels[10] != -coretx::resolution)) {
             return false;
+        }
     }
     return true;
 }
@@ -3456,15 +3842,17 @@ bool bluetooth_feedback_backpressure() {
     model.multiswitch[0].address = 42;
     model.multiswitch[0].momentary = 2;
     if (!model.multiswitch[0].controls[2].set_condition(
-            {true, 0, coretx::SwitchPosition::down, false}))
+            {true, 0, coretx::SwitchPosition::down, false})) {
         return false;
+    }
     coretx::multiswitch::Pages pages{};
     pages.configure(model);
     coretx::Controls controls{};
     controls.switches[0] = coretx::SwitchPosition::down;
     const auto queue = [&](const std::string_view text) {
-        for (const auto byte : text)
+        for (const auto byte : text) {
             c.bluetooth_rx.push_back(static_cast<std::uint8_t>(byte));
+        }
     };
     const auto tick = [&](const std::uint32_t now) {
         control.service(coretx::TimestampUs{now}, pages, true, coretx::all_analogs);
@@ -3474,35 +3862,45 @@ bool bluetooth_feedback_backpressure() {
     c.bluetooth_backpressure = true;
     queue("M12 1\nVRM -1024\n");
     tick(1);
-    if ((control.held() != 2) || !c.bluetooth_tx.empty() || control.message())
+    if ((control.held() != 2) || !c.bluetooth_tx.empty() || control.message()) {
         return false;
+    }
     tick(1'000'001);
-    if ((control.held() != 0) || control.message())
+    if ((control.held() != 0) || control.message()) {
         return false;
+    }
     c.bluetooth_backpressure = false;
     tick(1'000'002);
-    if (!c.bluetooth_tx.starts_with("OK M12\nOK VRM\n") || (control.analogs().back() != -1024))
+    if (!c.bluetooth_tx.starts_with("OK M12\nOK VRM\n") || (control.analogs().back() != -1024)) {
         return false;
-    if (pages.set_manual(0, 0, true) != coretx::multiswitch::Pages::SetResult::ok)
+    }
+    if (pages.set_manual(0, 0, true) != coretx::multiswitch::Pages::SetResult::ok) {
         return false;
+    }
     for (unsigned i = 1; i <= 50; ++i) {
-        if ((i % 10) == 0)
+        if ((i % 10) == 0) {
             queue("alive\n");
+        }
         tick(1'000'002 + i * 20'000);
     }
     for (const auto status :
-         {"M11 1\n", "M12 0\n", "M13 1\n", "M48 0\n", "VRC 0\n", "VRH 0\n", "VRM -1024\n"})
-        if (c.bluetooth_tx.find(status) == std::string::npos)
+         {"M11 1\n", "M12 0\n", "M13 1\n", "M48 0\n", "VRC 0\n", "VRH 0\n", "VRM -1024\n"}) {
+        if (c.bluetooth_tx.find(status) == std::string::npos) {
             return false;
-    if (control.message() || !c.bluetooth_running)
+        }
+    }
+    if (control.message() || !c.bluetooth_running) {
         return false;
+    }
     control.model_changed(coretx::TimestampUs{2'000'003});
-    if (control.analogs() != coretx::BluetoothAnalogs{})
+    if (control.analogs() != coretx::BluetoothAnalogs{}) {
         return false;
+    }
     queue("VRH 1024\n");
     tick(2'000'004);
-    if (control.analogs()[5] != 1024)
+    if (control.analogs()[5] != 1024) {
         return false;
+    }
     control.stop();
     return control.analogs() == coretx::BluetoothAnalogs{};
 }
@@ -3538,82 +3936,104 @@ template <template <typename> typename BoardPolicy> bool bluetooth_control() {
     model.model.logical_switches[0].a = 16;
     model.model.logical_switches[0].threshold = 500;
     if (!model.model.multiswitch[0].controls[2].set_condition(
-            {true, coretx::switch_count, coretx::SwitchPosition::down, false}))
+            {true, coretx::switch_count, coretx::SwitchPosition::down, false})) {
         return false;
+    }
     fw::models::Record record{};
-    if (!fw::models::encode(model, 0, true, 0, record))
+    if (!fw::models::encode(model, 0, true, 0, record)) {
         return false;
+    }
     std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::models::base);
-    if (!fw::models::encode(model, 1, true, 0, record))
+    if (!fw::models::encode(model, 1, true, 0, record)) {
         return false;
+    }
     std::copy(record.begin(), record.end(),
               c.eeprom.begin() + fw::models::base + 2 * fw::models::record_size);
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();
     settle_menu(app, c);
-    if (!c.bluetooth_running || (c.bluetooth_baud != 38400) || !app.diagnostics().output_valid())
+    if (!c.bluetooth_running || (c.bluetooth_baud != 38400) || !app.diagnostics().output_valid()) {
         return false;
+    }
     const auto send = [&](const std::string_view text) {
         c.bluetooth_tx.clear();
-        for (const auto byte : text)
+        for (const auto byte : text) {
             c.bluetooth_rx.push_back(static_cast<std::uint8_t>(byte));
+        }
         (void)step(app, c, c.now + 1000U);
         return std::string_view{c.bluetooth_tx};
     };
-    if (send("M11 1\nM12 1\n") != "OK M11\nOK M12\n")
+    if (send("M11 1\nM12 1\n") != "OK M11\nOK M12\n") {
         return false;
-    if (app.diagnostics().prepared().controls.multiswitch != 3)
+    }
+    if (app.diagnostics().prepared().controls.multiswitch != 3) {
         return false;
+    }
     (void)step(app, c, c.now + 1'000'000U);
-    if (app.diagnostics().prepared().controls.multiswitch != 1)
+    if (app.diagnostics().prepared().controls.multiswitch != 1) {
         return false;
+    }
     set_output(app, c, fw::RadioOutput::external);
-    if ((send("M11 0\n") != "OK M11\n") || (c.multiswitch_states[0] != 0))
+    if ((send("M11 0\n") != "OK M11\n") || (c.multiswitch_states[0] != 0)) {
         return false;
-    if (!send("VRM -1024\nVRC 512\nVRH 1024\n").starts_with("OK VRM\nOK VRC\nOK VRH\n"))
+    }
+    if (!send("VRM -1024\nVRC 512\nVRH 1024\n").starts_with("OK VRM\nOK VRC\nOK VRH\n")) {
         return false;
+    }
     if ((app.diagnostics().prepared().controls.analogs[21] != -coretx::resolution) ||
         (app.diagnostics().prepared().controls.analogs[10] != 512) ||
-        (app.diagnostics().prepared().controls.multiswitch != 4))
+        (app.diagnostics().prepared().controls.multiswitch != 4)) {
         return false;
+    }
     (void)send("sync\n");
-    for (unsigned i = 0; i < 45; ++i)
+    for (unsigned i = 0; i < 45; ++i) {
         (void)step(app, c, c.now + 20'000U);
+    }
     for (const auto status :
-         {"OK sync\n", "M11 0\n", "M13 1\n", "M48 0\n", "VRM -1024\n", "VRC 512\n", "VRH 1024\n"})
-        if (c.bluetooth_tx.find(status) == std::string::npos)
+         {"OK sync\n", "M11 0\n", "M13 1\n", "M48 0\n", "VRM -1024\n", "VRC 512\n", "VRH 1024\n"}) {
+        if (c.bluetooth_tx.find(status) == std::string::npos) {
             return false;
+        }
+    }
     (void)step(app, c, c.now + 100'000U);
     if ((app.diagnostics().prepared().controls.analogs[21] != 0) ||
         (app.diagnostics().prepared().controls.analogs[10] != 0) ||
-        (app.diagnostics().prepared().controls.multiswitch != 0))
+        (app.diagnostics().prepared().controls.multiswitch != 0)) {
         return false;
+    }
 
     open_sender_setup(app, c);
-    for (unsigned i = 0; i < fw::menu_detail::bluetooth_baud_row; ++i)
+    for (unsigned i = 0; i < fw::menu_detail::bluetooth_baud_row; ++i) {
         press_key(app, c, Key::down);
+    }
     press_key(app, c, Key::ok);
     press_key(app, c, Key::up);
     press_key(app, c, Key::ok);
-    if (!app.diagnostics().output_valid() || !c.tx_valid)
+    if (!app.diagnostics().output_valid() || !c.tx_valid) {
         return false;
+    }
     settle_menu(app, c);
-    if ((c.bluetooth_baud != 57600) || (app.diagnostics().input_setup().bluetooth_baud != 3))
+    if ((c.bluetooth_baud != 57600) || (app.diagnostics().input_setup().bluetooth_baud != 3)) {
         return false;
+    }
     press_key(app, c, Key::up);
     press_key(app, c, Key::ok);
-    if (!app.diagnostics().output_valid() || !c.tx_valid)
+    if (!app.diagnostics().output_valid() || !c.tx_valid) {
         return false;
+    }
     settle_menu(app, c);
-    if (c.bluetooth_running || app.diagnostics().input_setup().bluetooth)
+    if (c.bluetooth_running || app.diagnostics().input_setup().bluetooth) {
         return false;
+    }
     press_key(app, c, Key::ok);
     settle_menu(app, c);
-    if (!c.bluetooth_running)
+    if (!c.bluetooth_running) {
         return false;
+    }
     press_key(app, c, Key::cancel_long);
-    if (send("M11 1\nM12 1\nM11") != "OK M11\nOK M12\n")
+    if (send("M11 1\nM12 1\nM11") != "OK M11\nOK M12\n") {
         return false;
+    }
     press_key(app, c, Key::ok_long);
     press_key(app, c, Key::ok);
     press_key(app, c, Key::down);
@@ -3621,34 +4041,40 @@ template <template <typename> typename BoardPolicy> bool bluetooth_control() {
     press_key(app, c, Key::ok);
     settle_menu(app, c);
     if ((app.models().active() != 1) || (app.diagnostics().prepared().controls.multiswitch != 0) ||
-        (send(" 1\n") != "ERR COMMAND\n"))
+        (send(" 1\n") != "ERR COMMAND\n")) {
         return false;
+    }
     press_key(app, c, Key::cancel_long);
-    if (send("M12 1\n") != "OK M12\n")
+    if (send("M12 1\n") != "OK M12\n") {
         return false;
+    }
     c.bluetooth_fault = true;
     const auto starts = c.bluetooth_starts;
     (void)step(app, c, c.now + 1000U);
-    if (c.bluetooth_running || (app.diagnostics().prepared().controls.multiswitch != 0))
+    if (c.bluetooth_running || (app.diagnostics().prepared().controls.multiswitch != 0)) {
         return false;
+    }
     c.bluetooth_fault = false;
     settle_menu(app, c);
-    if (c.bluetooth_running || (c.bluetooth_starts != starts))
+    if (c.bluetooth_running || (c.bluetooth_starts != starts)) {
         return false; // UART faults require an explicit settings change to retry.
+    }
     fw::Application<typename Test::Board> reboot{};
     (void)reboot.initialize();
     settle_menu(reboot, c);
     if (!c.bluetooth_running || (c.bluetooth_baud != 57600) ||
         !reboot.diagnostics().input_setup().bluetooth ||
-        (reboot.diagnostics().prepared().controls.multiswitch != 0))
+        (reboot.diagnostics().prepared().controls.multiswitch != 0)) {
         return false;
+    }
     if constexpr (requires { typename Test::Board::Power; }) {
         (void)step(reboot, c, c.now + 30'000U);
         c.power_button = true;
         (void)step(reboot, c, c.now + 1000U);
         (void)step(reboot, c, c.now + 1'500'000U);
-        if (c.bluetooth_running)
+        if (c.bluetooth_running) {
             return false;
+        }
     }
     return true;
 }
@@ -3662,8 +4088,9 @@ struct UsbTestLink {
     static bool connected() noexcept { return online; }
     static bool take_error() noexcept { return std::exchange(fault, false); }
     static std::size_t read(std::uint8_t *bytes, std::size_t size) noexcept {
-        if ((size == 0) || (position == input.size()))
+        if ((size == 0) || (position == input.size())) {
             return 0;
+        }
         bytes[0] = static_cast<std::uint8_t>(input[position++]);
         return 1;
     }
@@ -3705,22 +4132,28 @@ bool usb_idle_touch_menu() {
             session.service(app, coretx::TimestampUs{c.now});
             (void)step(app, c, c.now);
         };
-        for (unsigned i = 0; i < 1000; ++i)
+        for (unsigned i = 0; i < 1000; ++i) {
             pump();
-        if (!app.diagnostics().calibrated() || app.menu().visible())
+        }
+        if (!app.diagnostics().calibrated() || app.menu().visible()) {
             return false;
+        }
         c.touch_sample = {0, 0, 64, 32, 1, s::Gesture::none};
-        for (unsigned i = 0; i < 42; ++i)
+        for (unsigned i = 0; i < 42; ++i) {
             pump();
+        }
         c.touch_sample.contacts = 0;
         pump();
-        if (!app.menu().visible())
+        if (!app.menu().visible()) {
             return false;
+        }
         const auto draws = c.draws;
-        for (unsigned i = 0; i < 32; ++i)
+        for (unsigned i = 0; i < 32; ++i) {
             pump();
-        if (c.draws == draws)
+        }
+        if (c.draws == draws) {
             return false;
+        }
     }
     return true;
 }
@@ -3738,8 +4171,9 @@ bool usb_model_session() {
     fw::Application<Test::Board> app{};
     (void)app.initialize();
     settle_menu(app, c);
-    if (!app.transfer_ready(0))
+    if (!app.transfer_ready(0)) {
         return false;
+    }
     fw::usb::Session<UsbTestLink> session{};
     UsbTestLink::input.clear();
     UsbTestLink::output.clear();
@@ -3759,8 +4193,9 @@ bool usb_model_session() {
     const auto send = [&](const std::string &line, const std::string_view expected) {
         UsbTestLink::input += line;
         const auto start = UsbTestLink::output.size();
-        for (unsigned i = 0; i < 5000 && UsbTestLink::output.size() < start + expected.size(); ++i)
+        for (unsigned i = 0; i < 5000 && UsbTestLink::output.size() < start + expected.size(); ++i) {
             pump();
+        }
         return UsbTestLink::output.substr(start) == expected;
     };
     const auto ok = frame(static_cast<std::uint8_t>(usb::Reply::ok));
@@ -3769,65 +4204,77 @@ bool usb_model_session() {
         static_cast<std::uint8_t>(usb::Error::unavailable)};
     if (!send(frame(static_cast<std::uint8_t>(usb::Command::hello)), ok) ||
         !send(frame(static_cast<std::uint8_t>(usb::Command::get), wrong_slot),
-              frame(static_cast<std::uint8_t>(usb::Reply::error), unavailable)))
+              frame(static_cast<std::uint8_t>(usb::Reply::error), unavailable))) {
         return false;
+    }
     auto incoming = app.models().data();
     incoming.name = {'U', 'S', 'B'};
     incoming.radio.transmitter = {0x11223344};
     fw::models::Record record{};
-    if (!fw::models::encode(incoming, 7, true, 0, record))
+    if (!fw::models::encode(incoming, 7, true, 0, record)) {
         return false;
+    }
     std::array<std::uint8_t, 7> header{};
     usb::put_word(header.data() + 1, 768);
     usb::put_dword(header.data() + 3, coretx::storage::crc32(record));
-    if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok))
+    if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok)) {
         return false;
+    }
     for (std::size_t offset = 0; offset < record.size(); offset += 32) {
         std::array<std::uint8_t, 34> data{};
         usb::put_word(data.data(), static_cast<std::uint16_t>(offset));
         std::copy_n(record.begin() + static_cast<std::ptrdiff_t>(offset), 32, data.begin() + 2);
-        if (!send(frame(static_cast<std::uint8_t>(usb::Command::data), data), ok))
+        if (!send(frame(static_cast<std::uint8_t>(usb::Command::data), data), ok)) {
             return false;
+        }
     }
     c.finish_frame = false;
     if (!send(frame(static_cast<std::uint8_t>(usb::Command::commit)),
               frame(static_cast<std::uint8_t>(usb::Reply::wait))) ||
-        (app.usb_transfer_state() != fw::UsbTransferState::confirm))
+        (app.usb_transfer_state() != fw::UsbTransferState::confirm)) {
         return false;
+    }
     press_key(app, c, Key::ok);
-    if (app.usb_transfer_state() != fw::UsbTransferState::confirm)
+    if (app.usb_transfer_state() != fw::UsbTransferState::confirm) {
         return false;
+    }
     c.key = Key::none;
     c.finish_frame = true;
     (void)step(app, c, c.now + 25'000U);
     (void)step(app, c, c.now + 25'000U);
     press_key(app, c, Key::ok);
     c.key = Key::none;
-    if (app.usb_transfer_state() != fw::UsbTransferState::approved)
+    if (app.usb_transfer_state() != fw::UsbTransferState::approved) {
         return false;
+    }
     const auto start = UsbTestLink::output.size();
     const auto saved = frame(static_cast<std::uint8_t>(usb::Reply::saved));
-    for (unsigned i = 0; i < 5000 && UsbTestLink::output.size() < start + saved.size(); ++i)
+    for (unsigned i = 0; i < 5000 && UsbTestLink::output.size() < start + saved.size(); ++i) {
         pump();
+    }
     if ((UsbTestLink::output.substr(start) != saved) ||
         (app.models().data().name != incoming.name) ||
         (app.models().data().radio.transmitter != Test::Board::transmitter_id()) ||
-        (app.output() != fw::RadioOutput::off))
+        (app.output() != fw::RadioOutput::off)) {
         return false;
+    }
     fw::models::Record exported{};
-    if (!app.export_active_model(0, exported))
+    if (!app.export_active_model(0, exported)) {
         return false;
+    }
     std::array<std::uint8_t, 6> info{};
     usb::put_word(info.data(), 768);
     usb::put_dword(info.data() + 2, coretx::storage::crc32(exported));
     const std::array<std::uint8_t, 1> slot{0};
     if (!send(frame(static_cast<std::uint8_t>(usb::Command::get), slot),
-              frame(static_cast<std::uint8_t>(usb::Reply::info), info)))
+              frame(static_cast<std::uint8_t>(usb::Reply::info), info))) {
         return false;
+    }
     const auto sent = UsbTestLink::output.size();
     const auto end = frame(static_cast<std::uint8_t>(usb::Reply::end));
-    for (unsigned i = 0; i < 10000 && !UsbTestLink::output.ends_with(end); ++i)
+    for (unsigned i = 0; i < 10000 && !UsbTestLink::output.ends_with(end); ++i) {
         pump();
+    }
     auto expected = std::string{};
     for (std::size_t offset = 0; offset < exported.size(); offset += 32) {
         std::array<std::uint8_t, 34> data{};
@@ -3837,10 +4284,12 @@ bool usb_model_session() {
     }
     expected += end;
     if (UsbTestLink::output.substr(sent) != expected ||
-        app.usb_transfer_state() != fw::UsbTransferState::idle)
+        app.usb_transfer_state() != fw::UsbTransferState::idle) {
         return false;
-    if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok))
+    }
+    if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok)) {
         return false;
+    }
     UsbTestLink::input += "CT";
     pump();
     UsbTestLink::fault = true;
@@ -3850,24 +4299,29 @@ bool usb_model_session() {
     if (!send({}, frame(static_cast<std::uint8_t>(usb::Reply::error), transport_error)) ||
         app.usb_transfer_state() != fw::UsbTransferState::idle ||
         app.models().data().name != incoming.name ||
-        !send(frame(static_cast<std::uint8_t>(usb::Command::hello)), ok))
+        !send(frame(static_cast<std::uint8_t>(usb::Command::hello)), ok)) {
         return false;
-    if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok))
+    }
+    if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok)) {
         return false;
+    }
     UsbTestLink::online = false;
     pump();
-    if (app.usb_transfer_state() != fw::UsbTransferState::idle)
+    if (app.usb_transfer_state() != fw::UsbTransferState::idle) {
         return false;
+    }
     UsbTestLink::online = true;
-    if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok))
+    if (!send(frame(static_cast<std::uint8_t>(usb::Command::put), header), ok)) {
         return false;
+    }
     session.service(app, coretx::TimestampUs{c.now + 60'000'001U});
     const std::array<std::uint8_t, 1> timeout{static_cast<std::uint8_t>(usb::Error::timeout)};
     const auto timeout_reply = frame(static_cast<std::uint8_t>(usb::Reply::error), timeout);
     const auto timeout_start = UsbTestLink::output.size();
     for (unsigned i = 0;
-         i < 100 && UsbTestLink::output.size() < timeout_start + timeout_reply.size(); ++i)
+         i < 100 && UsbTestLink::output.size() < timeout_start + timeout_reply.size(); ++i) {
         pump();
+    }
     return UsbTestLink::output.substr(timeout_start) == timeout_reply &&
            app.usb_transfer_state() == fw::UsbTransferState::idle;
 }

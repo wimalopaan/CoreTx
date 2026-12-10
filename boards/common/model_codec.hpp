@@ -78,38 +78,46 @@ constexpr bool valid_data(const Data &data, const afhds2a::TxId transmitter) noe
         (data.radio.channel_mode > afhds2a::ChannelMode::extended16) ||
         (data.baud_index >= crsf_baudrates.size()) || (data.hardware_revision > review_required) ||
         ((data.radio.receiver.value != 0) && !afhds2a::valid_id(data.radio.receiver.value)) ||
-        (data.name[0] == 0) || (data.name.back() != 0))
+        (data.name[0] == 0) || (data.name.back() != 0)) {
         return false;
+    }
     bool ended{};
     for (const char ch : data.name) {
-        if (ch == 0)
+        if (ch == 0) {
             ended = true;
-        else if (ended || (ch < ' ') || (ch > '~'))
+        } else if (ended || (ch < ' ') || (ch > '~')) {
             return false;
+        }
     }
     return true;
 }
 
 template <typename Archive, typename Snapshot>
 constexpr bool transfer_curves(Archive &archive, Snapshot &model, const bool enabled) noexcept {
-    if (!coretx::storage::detail::transfer_curves(archive, model, enabled, false))
+    if (!coretx::storage::detail::transfer_curves(archive, model, enabled, false)) {
         return false;
-    if (!enabled)
+    }
+    if (!enabled) {
         return archive.good;
+    }
     // The low two mixer selection bits are stored in the packed line's spare bits.
     for (std::size_t group = 0; group < model.mixes.size(); group += 8) {
         std::uint8_t high{};
-        if constexpr (std::is_const_v<Snapshot>)
-            for (std::size_t i = group; (i < group + 8) && (i < model.mixes.size()); ++i)
+        if constexpr (std::is_const_v<Snapshot>) {
+            for (std::size_t i = group; (i < group + 8) && (i < model.mixes.size()); ++i) {
                 high |= static_cast<std::uint8_t>((model.mixes[i].curve >> 2) << (i - group));
+            }
+        }
         archive.field(high);
         if constexpr (!std::is_const_v<Snapshot>) {
             const auto remaining = std::min(std::size_t{8}, model.mixes.size() - group);
-            if ((static_cast<unsigned>(high) >> remaining) != 0)
+            if ((static_cast<unsigned>(high) >> remaining) != 0) {
                 archive.reject(archive.position - 1);
-            for (std::size_t i = 0; i < remaining; ++i)
+            }
+            for (std::size_t i = 0; i < remaining; ++i) {
                 model.mixes[group + i].curve |=
                     static_cast<std::uint8_t>(((static_cast<unsigned>(high) >> i) & 1U) << 2);
+            }
         }
     }
     return archive.good;
@@ -117,8 +125,9 @@ constexpr bool transfer_curves(Archive &archive, Snapshot &model, const bool ena
 
 constexpr bool encode(const Data &data, const std::size_t index, const bool present,
                       const std::uint32_t generation, Record &record) noexcept {
-    if ((index >= count) || !valid_data(data, data.radio.transmitter))
+    if ((index >= count) || !valid_data(data, data.radio.transmitter)) {
         return false;
+    }
     record.fill(0xFF);
     coretx::storage::detail::Writer out{record};
     out.word(magic);
@@ -135,8 +144,9 @@ constexpr bool encode(const Data &data, const std::size_t index, const bool pres
                                         static_cast<unsigned>(data.radio.output)));
     out.field(static_cast<std::uint8_t>(((revision >> 18 & 0x7FU) << 1) |
                                         static_cast<unsigned>(data.radio.channel_mode)));
-    for (const auto ch : data.name)
+    for (const auto ch : data.name) {
         out.field(static_cast<std::uint8_t>(ch));
+    }
     if (!coretx::storage::detail::transfer_model_counts(out, data.model) ||
         !coretx::storage::detail::transfer_model_lines<true>(out, data.model, true) ||
         !coretx::storage::detail::transfer_model_extension<true>(out, data.model) ||
@@ -144,8 +154,9 @@ constexpr bool encode(const Data &data, const std::size_t index, const bool pres
         !coretx::storage::detail::transfer_dashboard_options(out, data.model) ||
         !coretx::storage::detail::transfer_multiswitch_controls(out, data.model) ||
         !models::transfer_curves(out, data.model, true) ||
-        !coretx::storage::detail::transfer_tank(out, data.model))
+        !coretx::storage::detail::transfer_tank(out, data.model)) {
         return false;
+    }
     coretx::storage::detail::Writer crc{std::span{record}.last(4)};
     crc.word(coretx::storage::crc32(std::span{record}.first(record_size - 4)));
     return out.good && (out.position <= (record_size - 4));
@@ -155,32 +166,39 @@ constexpr bool encode(const Data &data, const std::size_t index, const bool pres
 template <bool Historical = false>
 constexpr int decode(const Record &record, const std::size_t index, const afhds2a::TxId transmitter,
                      Data &data, Info &info) noexcept {
-    if (std::all_of(record.begin(), record.end(), [](auto b) { return b == 0xFF; }))
+    if (std::all_of(record.begin(), record.end(), [](auto b) { return b == 0xFF; })) {
         return 0;
+    }
     if ((record[0] == 0) && (((record[1] == 'D') && (record[2] == 'L') && (record[3] == '1')) ||
-                             ((record[1] == 0xFF) && (record[2] == 0xFF) && (record[3] == 0xFF))))
+                             ((record[1] == 0xFF) && (record[2] == 0xFF) && (record[3] == 0xFF)))) {
         return 0; // Uncommitted journal bank.
+    }
     coretx::storage::detail::Reader crc{std::span{record}.last(4)};
     std::uint32_t checksum{};
     crc.word(checksum);
-    if (checksum != coretx::storage::crc32(std::span{record}.first(record_size - 4)))
+    if (checksum != coretx::storage::crc32(std::span{record}.first(record_size - 4))) {
         return 2;
+    }
     coretx::storage::detail::Reader in{std::span{record}.first(record_size - 4)};
     std::uint32_t identifier{};
     std::uint8_t version{}, slot{};
     in.word(identifier);
     in.field(version);
     in.field(slot);
-    if (identifier != magic)
+    if (identifier != magic) {
         return 2;
+    }
     if constexpr (Historical) {
-        if ((version > format_version) || (version < coretx::storage::oldest_format_version))
+        if ((version > format_version) || (version < coretx::storage::oldest_format_version)) {
             return 3;
-    } else if (version != format_version)
+        }
+    } else if (version != format_version) {
         return 3;
+    }
     const auto source_format = Historical ? version : format_version;
-    if (slot != index)
+    if (slot != index) {
         return 2;
+    }
     std::uint8_t present{};
     in.field(present);
     in.field(data.baud_index);
@@ -191,8 +209,9 @@ constexpr int decode(const Record &record, const std::size_t index, const afhds2
     if (source_format >= 15) {
         present &= 1U;
         data.baud_index &= 7U;
-    } else if (present > 1)
+    } else if (present > 1) {
         return 2;
+    }
     info.present = present != 0;
     in.word(info.generation);
     in.word(data.radio.transmitter.value);
@@ -208,8 +227,9 @@ constexpr int decode(const Record &record, const std::size_t index, const afhds2
     }
     data.radio.output = static_cast<RadioOutput>(output);
     data.radio.channel_mode = static_cast<afhds2a::ChannelMode>(channel_mode);
-    for (auto &ch : data.name)
+    for (auto &ch : data.name) {
         ch = static_cast<char>(in.byte());
+    }
     if (!coretx::storage::detail::transfer_model_counts(in, data.model) ||
         !coretx::storage::detail::transfer_model_lines<!Historical>(
             in, data.model, source_format >= 8, source_format >= 11, source_format) ||
@@ -221,15 +241,19 @@ constexpr int decode(const Record &record, const std::size_t index, const afhds2
         !coretx::storage::detail::transfer_multiswitch_controls(in, data.model) ||
         !models::transfer_curves(in, data.model, source_format >= 8) ||
         !coretx::storage::detail::transfer_tank(in, data.model, source_format >= 9,
-                                                source_format >= 10))
+                                                source_format >= 10)) {
         return 2;
+    }
     if (!in.good || !std::all_of(record.begin() + static_cast<std::ptrdiff_t>(in.position),
-                                 record.end() - 4, [](auto b) { return b == 0xFF; }))
+                                 record.end() - 4, [](auto b) { return b == 0xFF; })) {
         return 2;
-    if (coretx::validate(data.model).code == ErrorCode::tank_unavailable)
+    }
+    if (coretx::validate(data.model).code == ErrorCode::tank_unavailable) {
         return 4;
-    if (!valid_data(data, transmitter))
+    }
+    if (!valid_data(data, transmitter)) {
         return 2;
+    }
     info.name = data.name;
     info.checksum = checksum;
     info.valid = true;

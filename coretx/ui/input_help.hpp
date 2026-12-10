@@ -30,12 +30,14 @@ struct ValueInput {
     std::vector<InputOption> options{};
 
     [[nodiscard]] bool accepts(const std::int64_t candidate) const noexcept {
-        if (id == 0)
+        if (id == 0) {
             return false;
-        if (kind == InputKind::choice)
+        }
+        if (kind == InputKind::choice) {
             return std::any_of(options.begin(), options.end(), [candidate](const auto &option) {
                 return option.value == candidate;
             });
+        }
         return candidate >= minimum && candidate <= maximum &&
                (candidate == value || (step > 0 && (candidate - minimum) % step == 0));
     }
