@@ -287,34 +287,14 @@ enum class OverviewSection : std::uint8_t { all, header, channel, footer };
         if (!mix.carry_trim || mix.weight_percent.value() == 0) {
             continue;
         }
-        const int candidate = [&mix, &model, &controls, &frame]() -> int {
-            if ((mix.source.kind == SourceKind::analog) && (mix.source.index < trim_count)) {
-                return mix.source.index;
-            }
-            if (mix.source.kind != SourceKind::input) {
-                return -1;
-            }
-            for (const auto& input : model.inputs) {
-                if ((input.destination != mix.source.index) ||
-                    !coretx::detail::matches(input.condition, controls, frame.logical)) {
-                    continue;
-                }
-                const auto value = coretx::detail::source_value(input.source, controls, frame);
-                if (((input.side == InputSide::negative) && (value >= 0)) ||
-                    ((input.side == InputSide::positive) && (value < 0))) {
-                    continue;
-                }
-                return coretx::detail::trim_origin(input);
-            }
-            return -1;
-        }();
-        if (candidate < 0) {
+        const auto stick = coretx::detail::source_trim(mix.source, frame);
+        if (stick == 0) {
             continue;
         }
         if (origin >= 0) {
             return -1;
         }
-        origin = candidate;
+        origin = (stick < 0 ? -stick : stick) - 1;
     }
     if ((origin < 0) || ((active_lines > 1) && non_additive)) {
         return -1;

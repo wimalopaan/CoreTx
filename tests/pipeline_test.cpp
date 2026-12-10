@@ -23,12 +23,16 @@ constexpr std::int32_t diagnostic_value(const coretx::MixValue value) noexcept {
     return value.raw();
 }
 
-void compare(const coretx::Model& model, const coretx::Controls& controls,
-             edgetx_reference::Pipeline& reference, const char* const scenario,
-             const std::size_t step) {
-    const auto actual = coretx::evaluate(model, controls);
+struct Comparison {
+    coretx::LogicalState state{};
+    edgetx_reference::Pipeline reference{};
+};
+
+coretx::Frame compare(const coretx::Model& model, const coretx::Controls& controls,
+                      Comparison& pipeline, const char* const scenario, const std::size_t step) {
+    const auto actual = coretx::evaluate(model, controls, pipeline.state);
     CHECK(actual);
-    const auto expected = reference.evaluate(model, controls);
+    const auto expected = pipeline.reference.evaluate(model, controls);
     auto equal = [&](const auto& left, const auto& right, const char* const stage) {
         for (std::size_t i{0}; i < left.size(); ++i) {
             if (left[i] != right[i]) {
@@ -42,6 +46,7 @@ void compare(const coretx::Model& model, const coretx::Controls& controls,
     equal(actual.frame.inputs, expected.inputs, "input");
     equal(actual.frame.mixes, expected.mixes, "mix");
     equal(actual.frame.channels, expected.channels, "output");
+    return actual.frame;
 }
 
 coretx::Model direct_model() {
@@ -61,7 +66,7 @@ void signed_full_range_pipeline() {
     model.outputs[0] = {coretx::TravelPermille::constant<-700>(),
                         coretx::TravelPermille::constant<1300>(),
                         coretx::SubtrimPermille::constant<123>(), true};
-    edgetx_reference::Pipeline reference{};
+    Comparison reference{};
     coretx::Controls controls{};
     controls.trims[0] = coretx::TrimSteps::constant<37>();
     for (int value{-1024}; value <= 1024; ++value) {
@@ -84,7 +89,7 @@ void input_selection_and_switch_timeline() {
     model.inputs[1].side = coretx::InputSide::positive;
     model.inputs[1].weight_percent = coretx::InputWeight::constant<50>();
     model.inputs[2].weight_percent = coretx::InputWeight::constant<75>();
-    edgetx_reference::Pipeline reference{};
+    Comparison reference{};
     coretx::Controls controls{};
     controls.trims[0] = coretx::TrimSteps::constant<13>();
     controls.trims[1] = coretx::TrimSteps::constant<-21>();
@@ -118,7 +123,7 @@ void multiplex_and_output_timeline() {
     model.outputs[1] = {coretx::TravelPermille::constant<-300>(),
                         coretx::TravelPermille::constant<900>(),
                         coretx::SubtrimPermille::constant<-450>(), false};
-    edgetx_reference::Pipeline reference{};
+    Comparison reference{};
     coretx::Controls controls{};
     controls.analogs[0] = 700;
     controls.analogs[1] = -500;
@@ -165,7 +170,7 @@ void trim_direction_combinations() {
                 model.inputs[0].source.inverted = input_inverted;
                 for (const bool mix_inverted : {false, true}) {
                     model.mixes[0].source.inverted = mix_inverted;
-                    edgetx_reference::Pipeline reference{};
+                    Comparison reference{};
                     compare(model, controls, reference, "trim-direction", step++);
                 }
             }
@@ -234,7 +239,7 @@ void generated_multicycle_models() {
             CHECK(output.subtrim_permille.try_set(random.number(-1000, 1000)));
             output.reversed = random.flag();
         }
-        edgetx_reference::Pipeline reference{};
+        Comparison reference{};
         for (std::size_t step{0}; step < 32; ++step) {
             coretx::Controls controls{};
             for (auto& value : controls.analogs) {
@@ -252,42 +257,45 @@ void generated_multicycle_models() {
     }
 }
 
-void intentional_unmatched_input_difference() {
+void unmatched_input_timeline() {
     auto model = direct_model();
+    model.inputs.resize<2>();
     model.inputs[0].condition = {true, 0, coretx::SwitchPosition::down, false};
+    model.inputs[0].side = coretx::InputSide::positive;
+    model.inputs[0].weight_percent = coretx::InputWeight::constant<-100>();
+    model.inputs[1].condition = {true, 0, coretx::SwitchPosition::middle, false};
     coretx::Controls controls{};
     controls.analogs[0] = 512;
     controls.trims[0] = coretx::TrimSteps::constant<20>();
     controls.switches[0] = coretx::SwitchPosition::down;
-    edgetx_reference::Pipeline reference{};
-    compare(model, controls, reference, "matched-input", 0);
+    Comparison reference{};
+    CHECK(compare(model, controls, reference, "matched-input", 0).channels[0] == -552);
 
     controls.switches[0] = coretx::SwitchPosition::up;
     controls.analogs[0] = -100;
-    const auto core = coretx::evaluate(model, controls);
-    const auto edge = reference.evaluate(model, controls);
-    CHECK(core);
-    CHECK(core.frame.inputs[0] == 0);
-    CHECK(core.frame.channels[0] == 0);
-    CHECK(edge.inputs[0] == 512);
-    CHECK(edge.channels[0] == 552);
+    const auto held = compare(model, controls, reference, "unmatched-switch", 1);
+    CHECK(held.inputs[0] == -512);
+    CHECK(held.channels[0] == -552);
+    CHECK(!held.active_input_lines[0] && !held.active_input_lines[1]);
 
-    model.inputs[0].condition = {};
-    model.inputs[0].side = coretx::InputSide::positive;
-    controls.analogs[0] = 512;
-    compare(model, controls, reference, "positive-half", 0);
-    controls.analogs[0] = -512;
-    const auto negative_core = coretx::evaluate(model, controls);
-    const auto negative_edge = reference.evaluate(model, controls);
-    CHECK(negative_core);
-    CHECK(negative_core.frame.channels[0] == 0);
-    CHECK(negative_edge.inputs[0] == 0);
-    CHECK(negative_edge.channels[0] == 40);
+    controls.switches[0] = coretx::SwitchPosition::down;
+    const auto wrong_half = compare(model, controls, reference, "unmatched-half", 2);
+    CHECK(wrong_half.inputs[0] == 0);
+    CHECK(wrong_half.channels[0] == -40);
+
+    controls.switches[0] = coretx::SwitchPosition::middle;
+    CHECK(compare(model, controls, reference, "matching-fallback", 3).channels[0] == -60);
+    controls.switches[0] = coretx::SwitchPosition::up;
+    CHECK(compare(model, controls, reference, "fallback-trim-direction", 4).channels[0] == -60);
+
+    reference.state = {};
+    const auto fresh = coretx::evaluate(model, controls, reference.state);
+    CHECK(fresh && fresh.frame.inputs[0] == 0 && fresh.frame.channels[0] == 0);
 }
 
 void firmware_workload_pipeline() {
     const auto model = coretx::firmware::maximum_model();
-    edgetx_reference::Pipeline reference{};
+    Comparison reference{};
     for (std::uint32_t phase{0}; phase < 2049U; ++phase) {
         compare(model, coretx::firmware::synthetic_controls(phase), reference, "firmware-workload",
                 phase);
@@ -306,7 +314,7 @@ int main() {
     multiplex_and_output_timeline();
     trim_direction_combinations();
     generated_multicycle_models();
-    intentional_unmatched_input_difference();
+    unmatched_input_timeline();
     firmware_workload_pipeline();
     std::puts("CoreTX: upstream pipeline comparisons passed");
 }

@@ -44,7 +44,7 @@ their provenance remain independent of this implementation layout.
 | Input evaluation loop, `expo()`, `positive_expo()`
 | First matching line, side selection, expo, weight, offset, trim assignment.
 | `mixer.cpp`: `evalTrims()`, `getSourceTrimOrigin()`, `getSourceTrimValue()`
-| `trim_origin()`, `mix_trim()`
+| `input_trim()`, `mix_trim()`
 | Normal trims, explicit assignment, negative input weight and source inversion.
   No throttle-idle trim or flight-mode trim inheritance.
 | `mixer.cpp`: `evalFlightModeMixes()`
@@ -72,10 +72,11 @@ Six-position switches use {-1024, -614, -205, 205, 614, 1024}.
 The captured EdgeTX comparisons continue to cover the original supported
 input/mixer/output arithmetic rather than these board-specific decoders.
 
-* Each evaluation starts with empty inputs. If no input line matches, its value
-  is zero and there is no trim assignment; a previous cycle is not retained.
-  The upstream pipeline comparison explicitly demonstrates both stale values
-  after a false switch condition and retained trims after a nonmatching half.
+* In successive evaluations, inputs follow EdgeTX's retained-value behavior:
+  a false switch condition leaves the previous value and trim assignment in
+  place. A line with a matching condition but a nonmatching stick half sets
+  the value to zero without clearing the trim assignment. A later matching
+  line can replace both. CoreTX clears this runtime state on model activation.
 * Unrepresentable mixer results fail with `arithmetic_overflow` instead of
   overflowing signed arithmetic. A widened multiplication intermediate is
   permitted, but floating point is not.

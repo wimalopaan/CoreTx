@@ -424,40 +424,40 @@ constexpr std::int32_t expo(const std::int32_t value, const ExpoPercent setting)
     return value < 0 ? -transformed : transformed;
 }
 
-constexpr std::int8_t trim_origin(const InputLine& line) noexcept {
-    if (line.trim == TrimSource::none) {
-        return -1;
+constexpr std::int8_t input_trim(const InputLine& line) noexcept {
+    const auto stick = [&line] {
+        if (line.trim == TrimSource::automatic) {
+            return (line.source.kind == SourceKind::analog) && (line.source.index < trim_count)
+                       ? line.source.index + 1
+                       : 0;
+        }
+        return std::to_underlying(line.trim) - std::to_underlying(TrimSource::none);
+    }();
+    return static_cast<std::int8_t>(line.weight_percent.value() < 0 ? -stick : stick);
+}
+
+constexpr int source_trim(const Source& source, const Frame& frame) noexcept {
+    if ((source.kind == SourceKind::analog) && (source.index < trim_count)) {
+        return source.index + 1;
     }
-    if (line.trim != TrimSource::automatic) {
-        return static_cast<std::int8_t>(std::to_underlying(line.trim) -
-                                        std::to_underlying(TrimSource::stick1));
+    if (source.kind == SourceKind::input) {
+        return frame.input_trims[source.index];
     }
-    if ((line.source.kind == SourceKind::analog) && (line.source.index < trim_count)) {
-        return static_cast<std::int8_t>(line.source.index);
-    }
-    return -1;
+    return 0;
 }
 
 constexpr std::int32_t mix_trim(const MixLine& line, const Controls& controls,
-                                const std::array<std::int8_t, input_count>& origins,
-                                const FixedBitset<input_count> reversed) noexcept {
+                                const Frame& frame) noexcept {
     if (!line.carry_trim) {
         return 0;
     }
-    const auto [origin, reverse] = [&line, &origins, &reversed]() -> std::pair<std::int8_t, bool> {
-        if ((line.source.kind == SourceKind::analog) && (line.source.index < trim_count)) {
-            return {static_cast<std::int8_t>(line.source.index), false};
-        }
-        if (line.source.kind == SourceKind::input) {
-            return {origins[line.source.index], reversed[line.source.index]};
-        }
-        return {-1, false};
-    }();
-    if (origin < 0) {
+    const auto stick = source_trim(line.source, frame);
+    if (stick == 0) {
         return 0;
     }
-    const std::int32_t value = controls.trims[static_cast<std::size_t>(origin)].value() * 2;
-    return reverse != line.source.inverted ? -value : value;
+    const auto index = static_cast<std::size_t>((stick < 0 ? -stick : stick) - 1);
+    const std::int32_t value = controls.trims[index].value() * 2;
+    return (stick < 0) != line.source.inverted ? -value : value;
 }
 
 constexpr MixValue mix_contribution(const std::int32_t value, const MixLine& line) noexcept {
@@ -797,9 +797,8 @@ constexpr Evaluation evaluate(const Model& model, const Controls& controls,
     auto& frame = result.frame;
     auto next = state;
     frame.logical = detail::evaluate_logical(model, controls, next);
-    std::array<std::int8_t, input_count> origins{};
-    origins.fill(-1);
-    FixedBitset<input_count> reversed{};
+    frame.inputs = state.inputs;
+    frame.input_trims = state.input_trims;
     FixedBitset<input_count> selected{};
     for (std::size_t i{0}; i < model.inputs.size(); ++i) {
         const auto& line = model.inputs[i];
@@ -812,6 +811,7 @@ constexpr Evaluation evaluate(const Model& model, const Controls& controls,
                                 static_cast<std::int32_t>(resolution));
         if (((line.side == InputSide::negative) && (value >= 0)) ||
             ((line.side == InputSide::positive) && (value < 0))) {
+            frame.inputs[destination] = 0;
             continue;
         }
         value = detail::expo(value, line.expo_percent);
@@ -822,10 +822,7 @@ constexpr Evaluation evaluate(const Model& model, const Controls& controls,
         value += detail::round_divide(
             detail::round_divide(line.offset_percent.value() * 10 * resolution, 100), 10);
         frame.inputs[destination] = static_cast<std::int16_t>(value);
-        origins[destination] = detail::trim_origin(line);
-        if (line.weight_percent.value() < 0) {
-            reversed.set(destination);
-        }
+        frame.input_trims[destination] = detail::input_trim(line);
         selected.set(destination);
         frame.active_input_lines.set(i);
     }
@@ -841,7 +838,7 @@ constexpr Evaluation evaluate(const Model& model, const Controls& controls,
             continue;
         }
         auto value = detail::source_value(line.source, controls, frame) +
-                     detail::mix_trim(line, controls, origins, reversed);
+                     detail::mix_trim(line, controls, frame);
         if (line.curve != 0) {
             value = evaluate_curve(model.curves[line.curve - 1], value);
         }
@@ -859,6 +856,8 @@ constexpr Evaluation evaluate(const Model& model, const Controls& controls,
     for (std::size_t i{0}; i < channel_count; ++i) {
         frame.channels[i] = detail::apply_output(frame.mixes[i], model.outputs[i]);
     }
+    next.inputs = frame.inputs;
+    next.input_trims = frame.input_trims;
     state = next;
     return result;
 }

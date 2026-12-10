@@ -225,6 +225,9 @@ struct LogicalSwitch {
 };
 
 struct LogicalState {
+    std::array<std::int16_t, input_count> inputs{};
+    // Zero means no trim; the magnitude is the one-based stick and the sign its direction.
+    std::array<std::int8_t, input_count> input_trims{};
     std::uint8_t latches{};
     [[no_unique_address]]
     std::conditional_t<firmware::features::tankmix, bool, firmware::DisabledFeature> tank_reverse{};
@@ -439,6 +442,7 @@ struct Controls {
 
 struct Frame {
     std::array<std::int16_t, input_count> inputs{};
+    std::array<std::int8_t, input_count> input_trims{};
     std::array<MixValue, channel_count> mixes{};
     std::array<std::int16_t, channel_count> channels{};
     LogicalFrame logical{};
