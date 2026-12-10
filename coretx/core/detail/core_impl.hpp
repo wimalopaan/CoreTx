@@ -429,8 +429,8 @@ constexpr std::int8_t trim_origin(const InputLine &line) noexcept {
         return -1;
     }
     if (line.trim != TrimSource::automatic) {
-        return static_cast<std::int8_t>(static_cast<std::uint8_t>(line.trim) -
-                                        static_cast<std::uint8_t>(TrimSource::stick1));
+        return static_cast<std::int8_t>(std::to_underlying(line.trim) -
+                                        std::to_underlying(TrimSource::stick1));
     }
     if ((line.source.kind == SourceKind::analog) && (line.source.index < trim_count)) {
         return static_cast<std::int8_t>(line.source.index);
@@ -608,10 +608,7 @@ constexpr Status validate(const Model &model) noexcept {
         if (!valid_condition(line.condition)) {
             return {ErrorCode::condition, Stage::inputs, i};
         }
-        if ((static_cast<std::uint8_t>(line.side) >
-             static_cast<std::uint8_t>(InputSide::positive)) ||
-            (static_cast<std::uint8_t>(line.trim) >
-             static_cast<std::uint8_t>(TrimSource::stick4)) ||
+        if ((line.side > InputSide::positive) || (line.trim > TrimSource::stick4) ||
             (line.curve > curve_count)) {
             return {ErrorCode::input_settings, Stage::inputs, i};
         }
@@ -647,7 +644,7 @@ constexpr Status validate(const Model &model) noexcept {
                                          : line.destination == model.tank.left_channel ? 0
                                                                                        : 1];
                 const auto bit =
-                    static_cast<std::uint8_t>(1U << (static_cast<unsigned>(line.role) - 1));
+                    static_cast<std::uint8_t>(1U << (std::to_underlying(line.role) - 1));
                 if ((roles & bit) != 0) {
                     return {ErrorCode::tank_settings, Stage::mixes, i};
                 }
@@ -670,9 +667,7 @@ constexpr Status validate(const Model &model) noexcept {
         if (!valid_condition(line.condition)) {
             return {ErrorCode::condition, Stage::mixes, i};
         }
-        if ((static_cast<std::uint8_t>(line.multiplex) >
-             static_cast<std::uint8_t>(Multiplex::replace)) ||
-            (line.curve > curve_count)) {
+        if ((line.multiplex > Multiplex::replace) || (line.curve > curve_count)) {
             return {ErrorCode::mix_settings, Stage::mixes, i};
         }
     }

@@ -9,6 +9,7 @@
 #include "platform/stm32f072/i2c.hpp"
 
 #include <type_traits>
+#include <utility>
 
 namespace coretx::firmware {
 
@@ -128,7 +129,7 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
         display.rectangle(0, 48, 128, 16, false);
         display.compact();
         display.text(0, 48, "K");
-        display.unsigned_number(15, 48, static_cast<unsigned>(key));
+        display.unsigned_number(15, 48, std::to_underlying(key));
         display.text(24, 48, "C");
         display.unsigned_number(39, 48, Touch::sample().contacts);
         display.text(48, 48, "G");

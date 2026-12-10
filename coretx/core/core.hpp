@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <limits>
 #include <type_traits>
+#include <utility>
 
 namespace coretx {
 
@@ -145,7 +146,7 @@ enum class SwitchPosition : std::int8_t {
 
 [[nodiscard]] constexpr std::int16_t switch_value(const SwitchPosition position) noexcept {
     if (position <= SwitchPosition::down) {
-        return static_cast<std::int16_t>(static_cast<int>(position) * resolution);
+        return static_cast<std::int16_t>(std::to_underlying(position) * resolution);
     }
     constexpr std::array<std::int16_t, 6> values{-1024, -614, -205, 205, 614, 1024};
     return valid_switch_position(position) ? values[static_cast<std::size_t>(position) - 2] : 0;

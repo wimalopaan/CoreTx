@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <type_traits>
+#include <utility>
 
 namespace coretx::ui {
 namespace detail {
@@ -427,8 +428,8 @@ constexpr void draw_trim(Framebuffer &display, const int y, const TrimSource &so
     } else {
         draw_source(display, 98, y,
                     {SourceKind::analog,
-                     static_cast<std::uint8_t>(static_cast<unsigned>(source) -
-                                               static_cast<unsigned>(TrimSource::stick1))},
+                     static_cast<std::uint8_t>(std::to_underlying(source) -
+                                               std::to_underlying(TrimSource::stick1))},
                     ink, nullptr);
     }
 }
