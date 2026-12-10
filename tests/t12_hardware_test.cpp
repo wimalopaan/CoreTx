@@ -176,6 +176,25 @@ void inputs_and_lcd_do_not_enable_rf_or_access_storage() {
     }
 }
 
+void buzzer_plays_click_and_stops_at_midscale() {
+    using Inputs = coretx::t12::Board<FakeIo>::Inputs;
+    constexpr auto timer = 0x40001000U, dac = 0x40007400U, stream = 0x40026088U;
+    FakeIo::reset();
+    Board::safe_pins();
+    Inputs::initialize();
+    CHECK((FakeIo::values[gpio(audio_mute) + 0x14U] & (1U << audio_mute.number)) == 0);
+    CHECK(FakeIo::values[stream + 4U] == 2);
+    CHECK(FakeIo::values[stream + 8U] == dac + 8U);
+    Inputs::service(coretx::TimestampUs{100}, true);
+    CHECK(FakeIo::values[timer + 0x2CU] == 226);
+    CHECK(FakeIo::values[timer] == 1);
+    Inputs::service(coretx::TimestampUs{10'099}, false);
+    CHECK(FakeIo::values[timer] == 1);
+    Inputs::service(coretx::TimestampUs{10'100}, false);
+    CHECK(FakeIo::values[timer] == 0);
+    CHECK(FakeIo::values[dac + 8U] == 2048);
+}
+
 void application_controls() {
     using namespace coretx;
     using coretx::firmware::Key;
@@ -261,6 +280,7 @@ void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
 } // namespace
 
 int main() {
+    buzzer_plays_click_and_stops_at_midscale();
     safety_preloads_power_and_rf_before_output_mode();
     clock_and_adc_failures_are_reported();
     inputs_and_lcd_do_not_enable_rf_or_access_storage();

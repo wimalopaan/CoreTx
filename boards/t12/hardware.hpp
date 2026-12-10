@@ -35,6 +35,7 @@ struct SdPins {
 inline constexpr Pin backlight{d, 13}; // Active low.
 inline constexpr Pin haptic{b, 8};
 inline constexpr Pin audio_mute{e, 12};
+inline constexpr Pin audio_output{a, 4};
 namespace lcd {
 inline constexpr Pin select{a, 15};
 inline constexpr Pin reset{d, 12};

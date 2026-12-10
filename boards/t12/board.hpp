@@ -8,6 +8,7 @@
 #include "boards/common/sd_storage.hpp"
 #include "boards/t12/driver.hpp"
 #include "boards/t12/keys.hpp"
+#include "platform/stm32f2/buzzer.hpp"
 #include "platform/stm32f2/crsf.hpp"
 #include "platform/stm32f2/i2c.hpp"
 
@@ -108,12 +109,21 @@ template <typename Io> struct Board {
         [[nodiscard]] static std::uint8_t trim_buttons() noexcept { return navigation_.trims(); }
     };
     struct Inputs {
-        static void initialize() noexcept {}
+        using Buzzer = stm32f2::DacBuzzer<Io, audio_output, audio_mute>;
+        static void initialize() noexcept { Buzzer::initialize(); }
         static void configure(std::uint8_t) noexcept {}
         [[nodiscard]] static std::uint8_t read() noexcept { return snapshot_.binary_switches; }
-        static void service(TimestampUs, bool) noexcept {}
-        static void play(TimestampUs, std::uint32_t, DurationUs) noexcept {}
-        static void stop() noexcept {}
+        static void service(const TimestampUs now, const bool click) noexcept {
+            Buzzer::service(now);
+            if (click) {
+                play(now, 2'200, 10'000_us);
+            }
+        }
+        static void play(const TimestampUs now, const std::uint32_t hz,
+                         const DurationUs duration) noexcept {
+            Buzzer::play(now, hz, duration);
+        }
+        static void stop() noexcept { Buzzer::stop(); }
     };
     struct Display {
         static fw::LcdError initialize() noexcept {

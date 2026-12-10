@@ -36,6 +36,7 @@ power-button state machine are also shared through `boards/common/`.
 |External CRSF module |PD8 high = power; USART2 PD5 TX / PD6 RX (AF7), PD4 low = receive; PA7 PPM unused
 |LCD 128x64 |PC10 clock, PC12 data, PC11 A0, PA15 chip select, PD12 reset
 |Backlight / haptic / audio mute |PD13 active low / PB8 active high / PE12 high = mute
+|Speaker signal |PA4 DAC1, triggered by TIM6 and fed by DMA1 stream 5
 |LH / LV / RV / RH |PA3 ADC3 inverted / PA2 ADC2 / PA0 ADC0 inverted / PA1 ADC1
 |S1 / S2 / battery divider |PB0 ADC8 / PA6 ADC6 / PC0 ADC10
 |EXIT / ENTER / UP / DOWN / LEFT / RIGHT |PD2 / PE10 / PE9 / PE11 / PD7 / PD3, active low
@@ -80,7 +81,8 @@ sectors. Verify the actual erase/write range before programming.
 
 The firmware runs on the internal 16 MHz HSI, not the final 120 MHz system clock.
 Both module power enables start low. Inherited DMA, timers and serial peripherals
-are reset; audio is muted and haptic disabled. USB and model conversion are not enabled.
+are reset; audio starts muted and haptic remains disabled. USB and model conversion are not enabled.
+The DAC plays CoreTX control clicks and shutdown tones; voice playback is not supported.
 
 === Application and storage
 
@@ -126,4 +128,4 @@ that cannot transmit, configure T12 with `-DCORETX_CRSF=OFF`.
 
 Verify the application on real T12 hardware: EEPROM and optional SD initialization, calibration,
 model edits, storage errors and persistence across a normal shutdown/restart.
-Other RF protocols, audio, trainer and USB remain unimplemented.
+Other RF protocols, voice playback, trainer and USB remain unimplemented.

@@ -80,6 +80,7 @@ template <typename Io> struct Driver {
 
     static void power_off() noexcept {
         using namespace stm32f2;
+        drive<Io>(audio_mute, true);
         drive<Io>(internal_power, false);
         drive<Io>(external_power, false);
         Lcd::power_off();
