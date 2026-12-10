@@ -24,6 +24,33 @@ https://github.com/wimalopaan/CoreTx/releases[Releases-Seite] verfuegbar.
 * Internes A7105/AFHDS 2A oder externes UART-CRSF-Modul; andere Protokolle und
   heli-spezifische Funktionen entfallen.
 
+== EdgeTX-Kompatibilität
+
+Bei gleichen kalibrierten Eingaben und Modelleinstellungen liefert CoreTX
+im unterstützten Funktionsumfang dieselben ganzzahligen Kanalwerte wie die
+getestete EdgeTX-Version. Das gilt für die Kanalberechnung, nicht für
+Modelldateien oder Firmware.
+
+=== Gleich
+
+* *Inputs:* Erste passende Zeile pro Ziel, mit Expo, Gewichtung, Offset und
+  Trimmzuordnung.
+* *Mischer:* Addieren, Multiplizieren und Ersetzen in Zeilenreihenfolge.
+* *Ausgänge:* Asymmetrische Servowege, Subtrim, Begrenzung und Umkehr.
+* *Berechnung:* Gleiche Reihenfolge der ganzzahligen Rundungsschritte.
+
+=== Anders
+
+* *Modellformat:* CoreTX verwendet ein eigenes EEPROM-Format und importiert
+  keine EdgeTX-Modelldateien.
+* *Funktionsumfang:* Keine Flugphasen-Überblendung, Trimmvererbung, Lua oder
+  Helikopterfunktionen.
+* *Trimmbereich:* -127 bis +127 statt -128 bis +128.
+* *Nicht im Referenzvergleich:* CoreTX-Fünfpunktkurven, MultiSwitch und
+  Kettenmischer.
+
+Details stehen unter link:COMPATIBILITY.adoc[Referenzrevision und dokumentierte Abweichungen (EN)].
+
 == Releases, Bauen und Flashen
 
 Senderspezifische Binärdateien stehen unter
@@ -202,4 +229,3 @@ image::images/roboremo-layout-example.png[Beispielpanel mit vier Mxy-Schaltern, 
 
 Verdrahtung, Pinbelegung, Versorgung und Grenzen sind getrennt beschrieben:
 link:PERIPHERALS_de.adoc#i6x[FS-i6X] und link:PERIPHERALS_de.adoc#i6s[FS-i6S].
-Siehe auch link:COMPATIBILITY.adoc[EdgeTX-Kompatibilität und bewusste Einschränkungen (EN)].

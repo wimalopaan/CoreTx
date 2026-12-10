@@ -24,6 +24,31 @@ https://github.com/wimalopaan/CoreTx/releases[releases page].
 * Support internal A7105/AFHDS 2A or an external UART CRSF module; omit unrelated
   protocols and helicopter-specific functionality.
 
+== EdgeTX compatibility
+
+For the supported subset, CoreTX produces the same integer channel values as
+the tested EdgeTX revision with the same calibrated inputs and model settings.
+This does not imply compatibility with EdgeTX model files or firmware.
+
+=== Same
+
+* *Inputs:* First matching line per destination, with expo, weight, offset and
+  trim routing.
+* *Mixer:* Add, Multiply and Replace in line order.
+* *Outputs:* Asymmetric travel, subtrim, clipping and reversal.
+* *Arithmetic:* Same order of integer rounding steps.
+
+=== Different
+
+* *Model format:* CoreTX uses its own EEPROM format and does not import EdgeTX
+  model files.
+* *Feature set:* No flight-mode blending, trim inheritance, Lua or helicopter features.
+* *Trim range:* -127 to +127 instead of -128 to +128.
+* *Outside the reference comparison:* CoreTX's five-point curves, MultiSwitch
+  and tank mixer.
+
+See link:COMPATIBILITY.adoc[the reference revision and detailed differences].
+
 == Releases, building and flashing
 
 Download board-specific binaries from the
@@ -185,4 +210,3 @@ image::images/roboremo-layout-example.png[Example panel with four Mxy switches, 
 
 Wiring, pin ownership, power control and board-specific limitations:
 link:PERIPHERALS.adoc#i6x[FS-i6X] and link:PERIPHERALS.adoc#i6s[FS-i6S].
-See also link:COMPATIBILITY.adoc[EdgeTX compatibility and deliberate restrictions].
