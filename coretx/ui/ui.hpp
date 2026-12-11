@@ -171,7 +171,7 @@ class Framebuffer {
     constexpr void clear() noexcept;
     // Limit drawing, including clear(), to one eight-row LCD page.
     constexpr void clip_page(std::uint8_t page) noexcept;
-    constexpr void reset_clip() noexcept { clipped_page_ = height / 8; }
+    constexpr void reset_clip() noexcept { clipped_page_ = 0; }
     constexpr void compact(const bool enabled = true) noexcept { compact_ = enabled; }
     [[nodiscard]] constexpr int character_width() const noexcept { return compact_ ? 4 : 6; }
     [[nodiscard]] constexpr int character_height() const noexcept { return compact_ ? 6 : 10; }
@@ -200,13 +200,16 @@ class Framebuffer {
 
   private:
     enum class Fill : std::uint8_t { clear, set, invert };
+    [[nodiscard]] constexpr bool page_visible(const std::size_t page) const noexcept {
+        return clipped_page_ == 0 || page + 1 == clipped_page_;
+    }
     constexpr void fill(int x, int y, int w, int h, Fill mode) noexcept;
     constexpr void render_number(int right, int y, std::uint32_t magnitude, bool negative,
                                  bool ink) noexcept;
     // Display page order: byte x + (y / 8) * 128, bit y % 8.
     std::array<std::uint8_t, width * height / 8> pixels_{};
     bool compact_{};
-    std::uint8_t clipped_page_{height / 8};
+    std::uint8_t clipped_page_{}; // Zero means unclipped; otherwise the page number is one-based.
 };
 
 enum class Page : std::uint8_t { controls, inputs, mixes, outputs, monitor, curves, tank };

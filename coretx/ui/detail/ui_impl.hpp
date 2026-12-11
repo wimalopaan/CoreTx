@@ -437,14 +437,14 @@ constexpr void draw_trim(Framebuffer& display, const int y, const TrimSource& so
 } // namespace detail
 
 constexpr void Framebuffer::clip_page(const std::uint8_t page) noexcept {
-    clipped_page_ = std::min<std::uint8_t>(page, height / 8 - 1);
+    clipped_page_ = static_cast<std::uint8_t>(std::min<int>(page, height / 8 - 1) + 1);
 }
 
 constexpr void Framebuffer::clear() noexcept {
-    if (clipped_page_ == (height / 8)) {
+    if (clipped_page_ == 0) {
         pixels_.fill(0);
     } else {
-        std::fill_n(pixels_.begin() + static_cast<std::ptrdiff_t>(clipped_page_) * width, width, 0);
+        std::fill_n(pixels_.begin() + (clipped_page_ - 1) * width, width, 0);
     }
 }
 
@@ -452,7 +452,7 @@ constexpr void Framebuffer::pixel(const int x, const int y, const bool ink) noex
     if ((x < 0) || (y < 0) || (x >= width) || (y >= height)) {
         return;
     }
-    if ((clipped_page_ != (height / 8)) && ((y / 8) != clipped_page_)) {
+    if (!page_visible(static_cast<std::size_t>(y / 8))) {
         return;
     }
     auto& byte = pixels_[static_cast<std::size_t>(x + (y / 8) * width)];
@@ -483,8 +483,8 @@ constexpr void Framebuffer::fill(const int x, const int y, const int w, const in
         return;
     }
     const int left = std::max(x, 0);
-    const int clip_top = clipped_page_ == (height / 8) ? 0 : clipped_page_ * 8;
-    const int clip_bottom = clipped_page_ == (height / 8) ? height : clip_top + 8;
+    const int clip_top = clipped_page_ == 0 ? 0 : (clipped_page_ - 1) * 8;
+    const int clip_bottom = clipped_page_ == 0 ? height : clipped_page_ * 8;
     const int top = std::max(y, clip_top);
     const int right = x >= (width - w) ? width : x + w;
     const int bottom = std::min(y >= (height - h) ? height : y + h, clip_bottom);
@@ -509,8 +509,8 @@ constexpr void Framebuffer::text(int x, const int y, const std::string_view& val
     if ((y <= -(compact_ ? 6 : 9)) || (y >= height)) {
         return;
     }
-    if ((clipped_page_ != (height / 8)) &&
-        ((y >= ((clipped_page_ + 1) * 8)) || (y <= (clipped_page_ * 8 - (compact_ ? 6 : 9))))) {
+    if ((clipped_page_ != 0) &&
+        ((y >= (clipped_page_ * 8)) || (y <= ((clipped_page_ - 1) * 8 - (compact_ ? 6 : 9))))) {
         return;
     }
     const auto page = static_cast<std::size_t>(std::max(y, 0) / 8);
@@ -528,13 +528,12 @@ constexpr void Framebuffer::text(int x, const int y, const std::string_view& val
             }
             const auto offset = page * width + static_cast<std::size_t>(x + column);
             const auto low = static_cast<std::uint8_t>(bits);
-            if ((clipped_page_ == (height / 8)) || (page == clipped_page_)) {
+            if (page_visible(page)) {
                 pixels_[offset] = ink ? static_cast<std::uint8_t>(pixels_[offset] | low)
                                       : static_cast<std::uint8_t>(pixels_[offset] & ~low);
             }
             const auto high = static_cast<std::uint8_t>(bits >> 8);
-            if ((high != 0) && ((page + 1) < (height / 8)) &&
-                ((clipped_page_ == (height / 8)) || ((page + 1) == clipped_page_))) {
+            if ((high != 0) && ((page + 1) < (height / 8)) && page_visible(page + 1)) {
                 pixels_[offset + width] =
                     ink ? static_cast<std::uint8_t>(pixels_[offset + width] | high)
                         : static_cast<std::uint8_t>(pixels_[offset + width] & ~high);
