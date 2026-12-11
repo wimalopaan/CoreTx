@@ -174,10 +174,10 @@ template <typename Link, typename Device = void> class Session {
 
     template <typename App> void calibration_sample(const App& app) noexcept {
         const auto& diagnostics = app.usb_calibration_diagnostics();
+        // Keep the write-capable flag for older FS-i6 browser clients; saves still require confirmation.
         std::array<std::uint8_t, 20> data{
             static_cast<std::uint8_t>((diagnostics.valid() ? 1U : 0U) |
-                                      (diagnostics.calibrated() ? 2U : 0U) |
-                                      (app.usb_upload_allowed() ? 4U : 0U)),
+                                      (diagnostics.calibrated() ? 2U : 0U) | 4U),
             static_cast<std::uint8_t>(diagnostics.phase()),
             static_cast<std::uint8_t>(diagnostics.calibration_error()),
             static_cast<std::uint8_t>(diagnostics.bad_axis())};
@@ -186,6 +186,13 @@ template <typename Link, typename Device = void> class Session {
         }
         for (std::size_t i{}; i < 4; ++i) {
             data[16 + i] = static_cast<std::uint8_t>(diagnostics.raw().switches[i]);
+        }
+        if constexpr (features::i6_swd_switches) {
+            // Presence, then the active-low SE/SF contacts as debounced down positions.
+            const auto& switches = diagnostics.raw().switches;
+            data[0] = static_cast<std::uint8_t>(
+                data[0] | 8U | (switches[auxiliary_count] == SwitchPosition::down ? 16U : 0U) |
+                (switches[auxiliary_count + 1] == SwitchPosition::down ? 32U : 0U));
         }
         reply(Reply::calibration, data);
     }
@@ -269,8 +276,7 @@ template <typename Link, typename Device = void> class Session {
             } else {
                 live_.active = true;
                 app.usb_live_activity(now);
-                const std::array info{static_cast<std::uint8_t>(slot),
-                                      static_cast<std::uint8_t>(app.usb_upload_allowed())};
+                const std::array info{static_cast<std::uint8_t>(slot), std::uint8_t{1}};
                 reply(Reply::device_info, info);
             }
             return true;
@@ -443,12 +449,6 @@ template <typename Link, typename Device = void> class Session {
             break;
         }
         case Command::put:
-            if constexpr (requires { app.usb_upload_allowed(); }) {
-                if (!app.usb_upload_allowed()) {
-                    error(Error::unavailable);
-                    break;
-                }
-            }
             if ((state != UsbTransferState::idle) || !app.usb_begin(request.slot)) {
                 error(Error::unavailable);
             } else if (auto* const buffer = app.usb_buffer();

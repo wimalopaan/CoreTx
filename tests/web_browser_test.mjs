@@ -1328,7 +1328,7 @@ try {
   const usbContext = await browser.newContext();
   await usbContext.addInitScript(({ model }) => {
     const mock = window.usbMock = { model, commands: [], closes: 0, signals: [], opens: [],
-      calPhase: 0, calWritable: false, calError: 0, waitingForCalConfirm: false,
+      calPhase: 0, calWritable: false, calError: 0, swdSwitchFlags: 0, waitingForCalConfirm: false,
       senderSettings: [2, 1, 1], settingsDraft: null, switchUpdate: false };
     const crc32 = bytes => {
       let crc = 0xffffffff;
@@ -1347,7 +1347,8 @@ try {
       mock.input.enqueue(bytes.subarray(0, 3));
       mock.input.enqueue(bytes.subarray(3));
     };
-    const calibration = () => respond(0x88, [mock.calWritable ? 5 : 1, mock.calPhase, mock.calError, 0,
+    const calibration = () => respond(0x88, [(mock.calWritable ? 5 : 1) | mock.swdSwitchFlags,
+      mock.calPhase, mock.calError, 0,
       0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 255, 0, 1, 0]);
     mock.finishCalibration = saved => {
       if (!mock.waitingForCalConfirm) throw new Error("No calibration awaiting confirmation");
@@ -1463,10 +1464,13 @@ try {
   assert.equal(await usbPage.locator("#i6-cal-next").isDisabled(), true);
   assert.equal(await usbPage.locator("#i6-sender-field-0").isDisabled(), true);
   assert.match(await usbPage.locator("#i6-cal-samples").textContent(), /2048.*-1 \/ 0 \/ 1 \/ 0/);
+  assert.doesNotMatch(await usbPage.locator("#i6-cal-samples").textContent(), /SE:/);
   await usbPage.locator("#i6-cal-close").click();
   await usbPage.locator("#i6-cal-panel").waitFor({ state: "hidden" });
-  await usbPage.evaluate(() => { usbMock.calWritable = true; });
+  await usbPage.evaluate(() => { usbMock.calWritable = true; usbMock.swdSwitchFlags = 0x18; });
   await usbPage.locator("#i6-cal-connect").click();
+  await usbPage.waitForFunction(() =>
+    /SE: 1\s+SF: -1/.test(document.querySelector("#i6-cal-samples").textContent));
   const calNext = usbPage.locator("#i6-cal-next");
   await calNext.click();
   await usbPage.getByRole("button", { name: "Mittelstellung erfassen" }).click();

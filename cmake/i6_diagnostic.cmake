@@ -2,10 +2,10 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 enable_language(ASM)
 
-if(((CORETX_A7105 OR CORETX_CRSF) AND NOT CORETX_I6_SENDER) OR CORETX_MULTISWITCH OR CORETX_BLUETOOTH
+if(((CORETX_A7105 OR CORETX_CRSF OR CORETX_MULTISWITCH) AND NOT CORETX_I6_SENDER) OR CORETX_BLUETOOTH
    OR CORETX_USB OR CORETX_RAW_SERIAL OR CORETX_MODUL_TANKMIX OR CORETX_STORAGE_CONVERTER
    OR CORETX_EXTENDED_INPUTS)
-    message(FATAL_ERROR "FS-i6 supports A7105 and CRSF only in the sender target; other enabled features are unsupported")
+    message(FATAL_ERROR "FS-i6 supports A7105, CRSF and CRSF-dependent MultiSwitch only in the sender target; other enabled features are unsupported")
 endif()
 
 set(i6_target coretx-i6-diagnostic)
@@ -37,12 +37,14 @@ target_link_libraries(${i6_target} PRIVATE coretx
     -Wl,--start-group c gcc -Wl,--end-group)
 if(CORETX_I6_SENDER)
     target_link_libraries(${i6_target} PRIVATE coretx_stm32f072_cmsis)
+    target_compile_options(${i6_target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Oz>)
     target_compile_definitions(${i6_target} PRIVATE CORETX_MINIMAL_SENDER_UI=1
         CORETX_SINGLE_MODEL_STORAGE=1 CORETX_MODEL_TRANSFER=1 CORETX_I6_UART_TRANSFER=1
-        CORETX_I6_PAGE_LCD=1)
+        CORETX_I6_PAGE_LCD=1 CORETX_I6_SWD_SWITCHES=$<BOOL:${CORETX_I6_SWD_SWITCHES}>)
     if(CORETX_LTO)
         target_compile_options(${i6_target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-flto>)
-        target_link_options(${i6_target} PRIVATE -flto -fstack-usage -dumpdir "${i6_stack_dir}/")
+        target_link_options(${i6_target} PRIVATE -Oz -flto -flto-partition=one
+            -fstack-usage -dumpdir "${i6_stack_dir}/")
         add_custom_command(TARGET ${i6_target} PRE_LINK
             COMMAND "${CMAKE_COMMAND}" "-DCORETX_STACK_DIR=${i6_stack_dir}"
                 -P "${PROJECT_SOURCE_DIR}/cmake/prepare_lto_stack.cmake"

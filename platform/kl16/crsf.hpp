@@ -2,6 +2,7 @@
 #pragma once
 
 #include "boards/common/crsf_link.hpp"
+#include "coretx/radio/crsf_compact_config.hpp"
 #include "coretx/radio/multiswitch.hpp"
 #include "platform/kl16/dma.hpp"
 
@@ -33,6 +34,9 @@ template <typename Io, Pin Power> struct CrsfUart0 {
         Rx::start();
         Io::write8(c2, uart_enable);
         last_frame_ = now;
+        tx_started_ = now;
+        sent_channels_ = false;
+        last_aux_multiswitch_ = false;
         enabled_ = true;
         drive<Io>(Power, true);
     }
@@ -48,13 +52,18 @@ template <typename Io, Pin Power> struct CrsfUart0 {
         input<Io>(rx);
         enabled_ = false;
         telemetry_.invalidate();
+        config_.close();
     }
 
     [[nodiscard]] static const crsf::Telemetry& telemetry() noexcept { return telemetry_; }
+    [[nodiscard]] static crsf::config::CompactClient& config() noexcept { return config_; }
+    [[nodiscard]] static firmware_error error() noexcept {
+        return enabled_ ? firmware_error::none : firmware_error::not_initialized;
+    }
 
     static firmware_error service(const TimestampUs now, const crsf::Channels& channels,
                                   const bool valid, const TimestampUs sampled_at,
-                                  coretx::multiswitch::Pages*) noexcept {
+                                  coretx::multiswitch::Pages* const pages) noexcept {
         if (!enabled_) {
             return firmware_error::not_initialized;
         }
@@ -69,27 +78,36 @@ template <typename Io, Pin Power> struct CrsfUart0 {
             flush_rx();
             Rx::start();
             telemetry_.invalidate();
+            config_.reset_stream();
         } else {
             for (std::size_t i{}; i < *count; ++i) {
-                telemetry_.push(incoming[i], now);
+                telemetry_.push(incoming[i], now, config_);
             }
         }
-        telemetry_.service(now);
+        telemetry_.service(now, config_);
+        config_.service(now);
         const auto elapsed = now - last_frame_;
         if ((Tx::state() & dma::count_mask) != 0 || (Io::read8(s1) & tx_complete) == 0) {
-            if (elapsed >= DurationUs{16'000}) {
+            if (now - tx_started_ >= DurationUs{16'000}) {
                 power_off();
                 return firmware_error::timeout;
             }
             return firmware_error::none;
         }
-        constexpr auto wire_time_us = crsf::ChannelsFrame{}.size() * 10'000'000U / baud.rate;
-        if (valid && (now - sampled_at) < DurationUs{10'000U - wire_time_us} &&
-            elapsed >= baud.period_us) {
-            packet_ = crsf::encode(channels);
+        if (!valid) {
+            return firmware_error::none;
+        }
+        if (elapsed >= baud.period_us) {
+            if (!fresh(now, sampled_at, crsf::ChannelsFrame{}.size())) {
+                return firmware_error::none;
+            }
+            const auto frame = crsf::encode(channels);
+            std::ranges::copy(frame, packet_.begin());
             last_frame_ = now;
-            Tx::start(reinterpret_cast<std::uintptr_t>(packet_.data()), data,
-                      packet_.size(), dma::src_increment);
+            sent_channels_ = true;
+            transmit(now, frame.size());
+        } else if (sent_channels_) {
+            transmit_aux(now, sampled_at, pages);
         }
         return firmware_error::none;
     }
@@ -97,6 +115,62 @@ template <typename Io, Pin Power> struct CrsfUart0 {
     static void dma_rx_interrupt() noexcept { Rx::interrupt(); }
 
   private:
+    static void transmit_aux(TimestampUs now, const TimestampUs sampled_at,
+                             coretx::multiswitch::Pages* const pages) noexcept {
+        const auto started = Io::now_us();
+        const auto config_size = config_.next_frame_size();
+        std::optional<std::size_t> slot;
+        if constexpr (firmware::features::multiswitch) {
+            if (pages && (config_size == 0 || !last_aux_multiswitch_)) {
+                slot = pages->due(now);
+            }
+        }
+        const auto size = slot ? coretx::multiswitch::Frame{}.size() : config_size;
+        if (!size || !fits(now, sampled_at, size)) {
+            return;
+        }
+        if (slot) {
+            const auto frame = pages->frame(*slot);
+            std::ranges::copy(frame, packet_.begin());
+        } else if (config_.next_frame(now, packet_) != size) {
+            config_.defer_frame();
+            return;
+        }
+        now = now + DurationUs{Io::now_us() - started};
+        if (!fits(now, sampled_at, size)) {
+            if (!slot) {
+                config_.defer_frame();
+            }
+            return;
+        }
+        transmit(now, size);
+        last_aux_multiswitch_ = slot.has_value();
+        if (slot) {
+            pages->sent(*slot, now);
+        }
+    }
+
+    [[nodiscard]] static constexpr auto wire_time(const std::size_t size) noexcept {
+        return DurationUs{static_cast<std::uint32_t>(size * 25U)}; // 400 kbaud, 8N1.
+    }
+
+    [[nodiscard]] static constexpr bool fresh(const TimestampUs now, const TimestampUs sample,
+                                               const std::size_t size) noexcept {
+        return (now - sample).count() < 10'000U - wire_time(size).count();
+    }
+
+    [[nodiscard]] static constexpr bool fits(const TimestampUs now, const TimestampUs sample,
+                                             const std::size_t size) noexcept {
+        return fresh(now, sample, size) &&
+               (now - last_frame_) + wire_time(size) + DurationUs{100} < baud.period_us;
+    }
+
+    static void transmit(const TimestampUs now, const std::size_t size) noexcept {
+        tx_started_ = now;
+        Tx::start(reinterpret_cast<std::uintptr_t>(packet_.data()), data,
+                  static_cast<std::uint32_t>(size), dma::src_increment);
+    }
+
     static void flush_rx() noexcept {
         const auto status = Io::read8(s1);
         (void)Io::read8(data);
@@ -113,9 +187,13 @@ template <typename Io, Pin Power> struct CrsfUart0 {
     static constexpr std::uint8_t errors = 0x0F, tx_complete = 1U << 6;
     static constexpr std::uint8_t uart_enable = 0xAC; // TIE, RIE, TE, RE
     inline static bool enabled_{};
-    inline static crsf::ChannelsFrame packet_{};
+    inline static bool sent_channels_{};
+    inline static bool last_aux_multiswitch_{};
+    inline static crsf::config::Frame packet_{};
     inline static crsf::Telemetry telemetry_{};
+    inline static crsf::config::CompactClient config_{};
     inline static TimestampUs last_frame_{};
+    inline static TimestampUs tx_started_{};
 };
 
 } // namespace coretx::kl16

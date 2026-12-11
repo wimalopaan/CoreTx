@@ -106,7 +106,9 @@
       "cacheVariables": {
         "CORETX_I6_CORE": "OFF",
         "CORETX_I6_SENDER": "ON",
-        "CORETX_CRSF": "ON"
+        "CORETX_CRSF": "ON",
+        "CORETX_MULTISWITCH": "ON",
+        "CORETX_LTO": "ON"
       }
     }
   ],

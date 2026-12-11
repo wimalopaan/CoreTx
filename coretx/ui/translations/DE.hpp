@@ -40,7 +40,6 @@ inline constexpr auto uart_rf_off = text<21>("HF ausschalten");
 inline constexpr auto uart_select_rf = text<21>("HF im Web einstellen");
 inline constexpr auto uart_crsf_off = text<21>("CRSF ausschalten");
 inline constexpr auto uart_wait_adapter = text<32>("Transfer am PC starten");
-inline constexpr auto uart_read_only = text<32>("Nur lesen (Bind beim Start)");
 inline constexpr auto touch_edit_ok = text<16>("OK: Bearb.");
 inline constexpr auto touch_confirm_ok = text<16>("OK: Ja");
 inline constexpr auto multiswitch_type = text<13>("Typ");

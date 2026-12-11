@@ -6,7 +6,7 @@
 
 namespace coretx::i6 {
 
-template <typename Io> struct Driver {
+template <typename Io, bool ReadBind = true> struct Driver {
     static void hold_rf_off() noexcept {
         using namespace kl16;
         using namespace kl16::registers;
@@ -52,7 +52,9 @@ template <typename Io> struct Driver {
             kl16::input<Io>(pin);
         for (const auto pin : switches)
             kl16::input<Io>(pin);
-        kl16::input<Io>(bind);
+        if constexpr (ReadBind) {
+            kl16::input<Io>(bind);
+        }
     }
 
     [[nodiscard]] static bool initialize_adc() noexcept {
@@ -103,7 +105,9 @@ template <typename Io> struct Driver {
             if (kl16::level<Io>(switches[i]))
                 snapshot.switch_levels |= static_cast<std::uint8_t>(1U << i);
         }
-        snapshot.bind_pressed = !kl16::level<Io>(bind);
+        if constexpr (ReadBind) {
+            snapshot.bind_pressed = !kl16::level<Io>(bind);
+        }
         return true;
     }
 

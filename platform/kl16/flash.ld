@@ -17,6 +17,7 @@ SECTIONS
 {
     .isr_vector ORIGIN(FLASH) : { KEEP(*(.isr_vector)) } > FLASH
     .startup : { KEEP(*(.startup)) } > FLASH
+    .early_rodata : { *(.kl16_early_rodata) } > FLASH
     .flash_config 0x400 : { KEEP(*(.kl16_flash_config)) } > FLASH
     .text :
     {
@@ -52,6 +53,7 @@ SECTIONS
 
 ASSERT(SIZEOF(.isr_vector) == 192, "FS-i6 requires 48 reset vector entries")
 ASSERT(ADDR(.startup) + SIZEOF(.startup) <= ADDR(.flash_config), "FS-i6 startup overlaps the flash configuration")
+ASSERT(ADDR(.early_rodata) + SIZEOF(.early_rodata) <= ADDR(.flash_config), "FS-i6 early constants overlap the flash configuration")
 ASSERT(SIZEOF(.flash_config) == 16, "FS-i6 requires one 16-byte flash configuration field")
 ASSERT(SIZEOF(.init_array) == 0, "FS-i6 does not run runtime constructors")
 ASSERT(SIZEOF(.unexpected_hardware) == 0, "FS-i6 must not contain extra bootloader/security sections")

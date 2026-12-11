@@ -17,6 +17,8 @@ inline constexpr std::array matrix_drives{Pin{Port::b, 1}, Pin{Port::b, 2}, Pin{
 inline constexpr std::array matrix_senses{Pin{Port::b, 16}, Pin{Port::b, 17}, Pin{Port::b, 18},
                                           Pin{Port::b, 19}};
 inline constexpr std::array switches{Pin{Port::d, 0}, Pin{Port::c, 1}, Pin{Port::d, 4}};
+inline constexpr Pin se{Port::a, 3};
+inline constexpr Pin sf{Port::a, 0};
 inline constexpr std::array rf_disable{Pin{Port::e, 0}, Pin{Port::e, 1}};
 inline constexpr Pin rf_select{Port::c, 4};
 inline constexpr Pin rf0{Port::c, 7};

@@ -1164,7 +1164,7 @@ const ENGLISH = {
   "Kalibrierung starten": "Start calibration",
   "Mittelstellung erfassen": "Capture center positions",
   "Kalibrierung speichern": "Save calibration",
-  "Nur lesen. Zum Kalibrieren Sender mit gehaltener Bind-Taste starten.": "Read only. To calibrate, hold Bind while powering on the transmitter.",
+  "Nur lesen. Die Sender-Firmware erlaubt keine Kalibrierung in dieser Sitzung.": "Read only. The transmitter firmware does not allow calibration in this session.",
   "Keine gueltigen Geberwerte.": "No valid control samples.",
   "Geber {0}: Beide Endanschlaege vollstaendig bewegen.": "Control {0}: move it fully to both endpoints.",
   "Sender ist kalibriert.": "Transmitter is calibrated.",
@@ -1186,7 +1186,7 @@ const ENGLISH = {
   "Sender-Einstellungen gespeichert; HF bleibt aus.": "Transmitter settings saved; RF remains off.",
   "Aenderungen verworfen.": "Changes discarded.",
   "Feste Schalterbelegung speichern. Danach ist eine Modellpruefung am Sender erforderlich.": "Save the fixed switch mapping. Then review the model on the transmitter.",
-  "Feste Schalterbelegung noch nicht gespeichert. Zum Speichern beim Einschalten Bind halten.": "Fixed switch mapping not saved. To save, hold Bind while powering on.",
+  "Feste Schalterbelegung noch nicht gespeichert. Die Sender-Firmware erlaubt kein Speichern.": "Fixed switch mapping not saved. The transmitter firmware does not allow saving.",
   "Sender meldet Transferfehler {0}: {1}": "Transmitter reports transfer error {0}: {1}",
   "Transfer-Antwortzeit ueberschritten": "Transfer response timed out",
   "Transferverbindung beendet": "Transfer connection ended",
@@ -1474,12 +1474,11 @@ const ENGLISH = {
   "FS-i6-Liveverbindung beendet: {0}": "FS-i6 live session ended: {0}",
   "Modelltransfer am Sender oeffnen und UART-Adapter auswaehlen.": "Open Model transfer on the transmitter and select the UART adapter.",
   "Sendermodell zur Livebearbeitung geoeffnet.": "Transmitter model opened for live editing.",
-  "Live im RAM. Zum Speichern Sender mit gehaltener Bind-Taste starten.": "Live in RAM. To enable saving, start the transmitter while holding Bind.",
   "Live-Aenderungen verworfen; gespeichertes Modell ist aktiv.": "Live changes discarded; the saved model is active.",
   "Am Sender das Speichern des Modells bestaetigen.": "Confirm saving the model on the transmitter.",
   "Live-Entwurf konnte nicht kodiert werden.": "Could not encode the live draft.",
   "Live uebernommen; noch nicht gespeichert.": "Applied live; not yet saved.",
-  "Live uebernommen; Speichern erfordert Bind beim Einschalten.": "Applied live; saving requires holding Bind at startup.",
+  "Live uebernommen; die Sender-Firmware erlaubt kein Speichern.": "Applied live; the transmitter firmware does not allow saving.",
   "USB-Port auswaehlen ...": "Select USB port ...",
   "Modelltransfer mit 300 Baud; bitte etwa eine Minute warten ...": "Transferring model at 300 baud; please wait about one minute ...",
   "Modelltransfer ...": "Transferring model ...",
@@ -4491,7 +4490,7 @@ function startBrowser() {
       updateButtons();
       if (switchUpdate) show(writableSettings ?
         t("Feste Schalterbelegung speichern. Danach ist eine Modellpruefung am Sender erforderlich.") :
-        t("Feste Schalterbelegung noch nicht gespeichert. Zum Speichern beim Einschalten Bind halten."));
+        t("Feste Schalterbelegung noch nicht gespeichert. Die Sender-Firmware erlaubt kein Speichern."));
     };
     const render = ({ type, payload }) => {
       if (type !== 0x88 || payload.length !== 20 || payload[1] > 2 || payload[2] > 2)
@@ -4507,11 +4506,13 @@ function startBrowser() {
       phase = step;
       samples.textContent = valid ?
         `ADC: ${analog.join(" / ")}  |  SW A-D: ${switches.join(" / ")}` : "ADC: --";
+      if (valid && (flags & 8))
+        samples.textContent += `  |  SE: ${flags & 16 ? 1 : -1}  SF: ${flags & 32 ? 1 : -1}`;
       next.textContent = [t("Kalibrierung starten"), t("Mittelstellung erfassen"),
         t("Kalibrierung speichern")][phase];
       updateButtons();
       if (dirty() || switchUpdate) return;
-      if (!writable) show(t("Nur lesen. Zum Kalibrieren Sender mit gehaltener Bind-Taste starten."));
+      if (!writable) show(t("Nur lesen. Die Sender-Firmware erlaubt keine Kalibrierung in dieser Sitzung."));
       else if (!valid || error === 1) show(t("Keine gueltigen Geberwerte."));
       else if (error === 2) show(t`Geber ${axis + 1}: Beide Endanschlaege vollstaendig bewegen.`);
       else show([flags & 2 ? t("Sender ist kalibriert.") : t("Sender ist nicht kalibriert."),
@@ -4647,7 +4648,7 @@ function startBrowser() {
       session.token = editorState.token;
       session.lastActivity = session.changedAt = performance.now();
       liveI6Status(session.canSave ? t("Sendermodell zur Livebearbeitung geoeffnet.")
-        : t("Live im RAM. Zum Speichern Sender mit gehaltener Bind-Taste starten."));
+        : t("Live uebernommen; die Sender-Firmware erlaubt kein Speichern."));
       session.timer = setInterval(() => void serviceI6Live(session), 100);
       updateEnabled();
     } catch (error) {
@@ -4699,7 +4700,7 @@ function startBrowser() {
         session.token = token;
         if (editorState.token === token)
           liveI6Status(session.canSave ? t("Live uebernommen; noch nicht gespeichert.")
-            : t("Live uebernommen; Speichern erfordert Bind beim Einschalten."));
+            : t("Live uebernommen; die Sender-Firmware erlaubt kein Speichern."));
       } else {
         await link.write(14);
         await link.expect(0x80);

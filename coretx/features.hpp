@@ -65,6 +65,11 @@ inline constexpr bool i6_uart_transfer = model_transfer;
 #else
 inline constexpr bool i6_uart_transfer = false;
 #endif
+#if defined(CORETX_I6_SWD_SWITCHES) && CORETX_I6_SWD_SWITCHES
+inline constexpr bool i6_swd_switches = true;
+#else
+inline constexpr bool i6_swd_switches = false;
+#endif
 #if defined(CORETX_RAW_SERIAL) && CORETX_RAW_SERIAL
 inline constexpr bool raw_serial = true;
 #else

@@ -28,23 +28,10 @@ inline constexpr Pin elrs_enable{Port::d, 2};
 }
 
 template <typename Io> struct Board {
-    using Hardware = Driver<Io>;
+    using Hardware = Driver<Io, false>;
     using Bus = kl16::GpioI2c<Io, Pin{Port::e, 24}, Pin{Port::e, 25}>;
 
-    struct EepromBus : Bus {
-        static void protect(const bool enabled) noexcept {
-            write_blocked_ = !enabled && !write_armed_;
-        }
-        static fw::I2cError start() noexcept {
-            return write_blocked_ ? fw::I2cError::invalid_request : Bus::start();
-        }
-        inline static bool write_armed_{};
-
-      private:
-        inline static bool write_blocked_{};
-    };
-
-    using Memory = fw::Eeprom24xx<EepromBus, 0x50, 16'384>;
+    using Memory = fw::Eeprom24xx<Bus, 0x50, 16'384>;
     static_assert(fw::models::memory_size <= Memory::capacity);
     using Probe = fw::FixedEepromProbe<Memory>;
     using Radio = std::conditional_t<fw::features::a7105, A7105<Io>, void>;
@@ -53,6 +40,7 @@ template <typename Io> struct Board {
         std::conditional_t<fw::features::crsf, kl16::CrsfUart0<Io, elrs_enable>, void>;
     inline static constexpr auto name = "FlySky FS-i6";
     inline static constexpr bool sb_three_position = false;
+    inline static constexpr bool uart_model_transfer = true;
     inline static constexpr std::uint32_t stack_marker = 0xC012A516;
 
     [[nodiscard]] static constexpr InputSetup input_defaults() noexcept {
@@ -116,9 +104,21 @@ template <typename Io> struct Board {
     };
 
     struct Inputs {
-        static void initialize() noexcept {}
+        static void initialize() noexcept {
+            if constexpr (fw::features::i6_swd_switches) {
+                kl16::input<Io>(se, true);
+                kl16::input<Io>(sf, true);
+            }
+        }
         static void configure(std::uint8_t) noexcept {}
-        static std::uint8_t read() noexcept { return 0; }
+        static std::uint8_t read() noexcept {
+            if constexpr (fw::features::i6_swd_switches) {
+                const auto pressed = ~Io::read32(kl16::gpio(Port::a) + 0x10U);
+                return static_cast<std::uint8_t>(((pressed & kl16::mask(se)) >> se.index) |
+                                                 ((pressed & kl16::mask(sf)) << 1U));
+            }
+            return 0;
+        }
         static void service(TimestampUs, bool) noexcept {}
         static void play(TimestampUs, std::uint32_t, DurationUs) noexcept {}
         static void stop() noexcept {}
@@ -152,10 +152,7 @@ template <typename Io> struct Board {
         static constexpr std::uint32_t last_fault() noexcept { return 0; }
     };
 
-    static fw::stm32f072::HardwareError initialize() noexcept {
-        kl16::input<Io>(bind);
-        // Explicit opt-in before any code can write CoreTX records to the stock EEPROM.
-        EepromBus::write_armed_ = !kl16::level<Io>(bind);
+    static constexpr fw::stm32f072::HardwareError initialize() noexcept {
         return fw::stm32f072::HardwareError::none;
     }
     static constexpr std::int32_t battery_millivolts(const std::uint16_t raw) noexcept {
@@ -166,7 +163,6 @@ template <typename Io> struct Board {
         const auto id = Io::read32(kl16::registers::uid_low);
         return {afhds2a::valid_id(id) ? id : 0xC012A516U};
     }
-    static bool model_writes_armed() noexcept { return EepromBus::write_armed_; }
     static bool stack_intact() noexcept {
         return *static_cast<volatile std::uint32_t*>(&__stack_limit) == stack_marker;
     }

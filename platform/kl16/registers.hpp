@@ -55,9 +55,9 @@ template <typename Io> void output(const Pin pin, const bool high) noexcept {
     Io::write32(pcr(pin), 0x100);
 }
 
-template <typename Io> void input(const Pin pin) noexcept {
+template <typename Io> void input(const Pin pin, const bool pull_up = false) noexcept {
     Io::write32(gpio(pin.port) + 0x14U, Io::read32(gpio(pin.port) + 0x14U) & ~mask(pin));
-    Io::write32(pcr(pin), 0x100);
+    Io::write32(pcr(pin), pull_up ? 0x103 : 0x100);
 }
 
 template <typename Io> [[nodiscard]] bool level(const Pin pin) noexcept {

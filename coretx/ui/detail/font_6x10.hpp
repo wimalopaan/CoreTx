@@ -205,6 +205,9 @@ constexpr std::array<std::uint8_t, 9> glyph(const char ch) noexcept {
     }
 }
 
+#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD
+[[gnu::used, gnu::section(".kl16_early_rodata")]]
+#endif
 inline constexpr auto font_columns = [] {
     // Five low column bytes followed by the five bits of the ninth row.
     std::array<std::array<std::uint8_t, 6>, '~' - ' ' + 1> font{};

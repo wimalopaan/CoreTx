@@ -3,6 +3,10 @@ option(CORETX_WEB_SITE "Assemble the browser simulator for all boards and langua
 option(CORETX_I6_CORE "Build the FS-i6 Cortex-M0+ core link probe (not flashable firmware)" OFF)
 option(CORETX_I6_DIAGNOSTIC "Build the RF-OFF original-FS-i6 hardware diagnostic" OFF)
 option(CORETX_I6_SENDER "Build the original-FS-i6 sender application" OFF)
+option(CORETX_I6_SWD_SWITCHES "Use FS-i6 SWDIO/SWCLK as fixed SE/SF switch inputs" OFF)
+if(CORETX_I6_SWD_SWITCHES AND (NOT CORETX_I6_SENDER OR CORETX_WEB_SITE))
+    message(FATAL_ERROR "CORETX_I6_SWD_SWITCHES requires the FS-i6 sender target")
+endif()
 if(CORETX_WEB_SITE)
     if(CORETX_I6_CORE OR CORETX_I6_DIAGNOSTIC OR CORETX_I6_SENDER)
         message(FATAL_ERROR "FS-i6 targets require separate build directories")
@@ -232,7 +236,7 @@ if(BUILD_TESTING)
     endif()
     add_executable(coretx_i6_diagnostic_tests tests/i6_diagnostic_test.cpp)
     target_compile_definitions(coretx_i6_diagnostic_tests PRIVATE CORETX_MINIMAL_SENDER_UI=1
-        CORETX_MODEL_TRANSFER=1 CORETX_I6_UART_TRANSFER=1
+        CORETX_MODEL_TRANSFER=1 CORETX_I6_UART_TRANSFER=1 CORETX_I6_SWD_SWITCHES=1
         $<$<NOT:$<BOOL:${CORETX_STORAGE_CONVERTER}>>:CORETX_SINGLE_MODEL_STORAGE=1>)
     target_link_libraries(coretx_i6_diagnostic_tests PRIVATE coretx_ui coretx_stm32f072_cmsis)
     add_test(NAME coretx_i6_diagnostic COMMAND coretx_i6_diagnostic_tests)

@@ -522,7 +522,8 @@ not an unverified voltage conversion.
 |Address / field |Diagnostic and sender layout
 |`0x0000..0x00BF` |48-entry vector table: initial MSP `0x20001800`,
 followed by the Thumb reset-handler address and exception/IRQ entries.
-|`0x00C0..0x03FF` |Reset and fault startup code, followed by unused space.
+|`0x00C0..0x03FF` |Reset and fault startup code, plus selected read-only
+tables (including the sender LCD font).
 |`0x0400..0x040F` |KL16 flash configuration field: FSEC `0xFE` keeps
 debug unsecured and mass erase enabled. FOPT `0xFB` disables NMI so
 `PTA4` can drive LCD chip select after reset. Other bytes are `0xFF`.
@@ -626,18 +627,17 @@ behavior on the host. They do not execute KL16 peripheral code.
 The separate `i6-sender` preset instantiates the shared sender application
 with the KL16 controls, minimal LCD interface and 24C128 EEPROM adapter.
 The original `i6` diagnostic remains a separate RF-off build. The sender
-preset enables external full-duplex CRSF on UART0 by default. To include
+preset enables LTO, external full-duplex CRSF on UART0 and MultiSwitch by default. To include
 the internal AFHDS 2A radio, configure with `-DCORETX_A7105=ON`; add
-`-DCORETX_CRSF=OFF` for an internal-only build. Bluetooth, USB, MultiSwitch,
-tank mixing, extended inputs and the startup converter remain disabled.
+`-DCORETX_CRSF=OFF` for an internal-only build. `-DCORETX_MULTISWITCH=OFF`
+disables the MultiSwitch pages and SET4 without disabling CRSF configuration.
+Bluetooth, USB, tank mixing, extended inputs and the startup converter remain disabled.
 RF always starts off, and only one output can be active.
 
 [source,shell]
 ----
 cmake --preset i6-sender
 cmake --build --preset i6-sender
-cmake --preset i6-sender -B build-i6-sender-lto -DCORETX_LTO=ON
-cmake --build build-i6-sender-lto
 cmake --preset i6-sender -B build-i6-afhds -DCORETX_A7105=ON -DCORETX_LTO=ON
 cmake --build build-i6-afhds
 ----
@@ -646,9 +646,9 @@ With A7105 support, select the RF output and the AFHDS 2A channel format
 (14 or 16 channels) in the web simulator's FS-i6 live model editor. Save
 the model on the transmitter with RF off. RF is then enabled locally
 from the transmitter menu, after calibration and model review. Select
-*Bind* in that menu with internal RF active. The transmitter must have
-been started with Bind held for the receiver ID to be written to the
-active model. After binding, RF switches off for the EEPROM write and
+*Bind* in that menu with internal RF active. The physical Bind button
+has no function in the sender application. After binding, RF switches
+off while the receiver ID is saved to the active model and
 can be enabled locally again once the save finishes. The settings use
 existing model fields; no EEPROM format change is required.
 
@@ -699,8 +699,8 @@ original-bootloader layout (not the current direct-boot budget):
 
 The flash region also holds the initial values copied to RAM. Do not
 raise either linker limit or flash a file produced by bypassing it.
-The reduced build omits the disabled MultiSwitch and RF menus and uses
-a single battery telemetry entry when there is no RF module. Explicit
+The reduced build omits the full model editor and uses a single battery
+telemetry entry when there is no RF module. Explicit
 startup construction moves the application state into `.bss`; it reduces
 flash initialization data, not RAM. The sender renders and sends one
 128-byte LCD page per main-loop iteration after RF servicing, reusing the
@@ -729,20 +729,19 @@ slots before allocating a hardware revision.
 
 The sender keeps one decoded model and the existing 768-byte encoded
 record buffer. The EEPROM format and A/B journal are unchanged. The
-AFHDS 2A + CRSF LTO build with UART DMA occupies flash through `0xD6C7`
-(10,552 bytes free above the image) and leaves 1,464 bytes of static RAM
-with the 2 KiB stack reserve intact.
+AFHDS 2A + CRSF + MultiSwitch build needs LTO with the tested toolchain and
+leaves very little flash space. Use the linker summary for the occupied
+address span, which includes the initializers and any remaining gaps.
 
-The LTO sender image is `build-i6-sender-lto/coretx-i6-sender.hex`; install it
+The default sender image is `build-i6-sender/coretx-i6-sender.hex`; install it
 over SWD using the same procedure as for the diagnostic. It has not been run
 on hardware. CoreTX handles model transfer separately while the sender runs.
 
-The untested EEPROM adapter assumes address `0x50` and reads by default.
-Booting the sender application with Bind held explicitly arms CoreTX
-writes until reset, including saving calibration or changing the active
-model. The existing recovery UI still controls model
-initialization. Verify the address and back up the stock EEPROM before
-arming writes. The axes, switch polarity and battery scaling are
+The untested EEPROM adapter assumes address `0x50`. Like on the i6X,
+normal EEPROM saves do not require a separate power-on unlock; the
+recovery UI still controls model initialization. Verify the address and
+back up the stock EEPROM before booting the sender firmware.
+The axes, switch polarity and battery scaling are
 provisional until verified on the board. The buzzer is not exercised by
 this first sender target.
 
@@ -776,9 +775,8 @@ The connection uses non-inverted 8N1 with no flow control. Match the
 simulator's *Active transmitter model* selector to the sender's active
 slot. The simulator's own active model is the other end of the transfer.
 
-Before overwriting a model, back up the EEPROM. Hold Bind when starting
-CoreTX to arm writes, then confirm the replacement on the sender.
-Without that opt-in models can still be exported. The import replaces
+Before overwriting a model, back up the EEPROM and confirm the replacement
+on the sender. The import replaces
 only the active model through its existing A/B journal and preserves
 the sender's radio settings while forcing RF off. Back closes the
 waiting screen or cancels an uncommitted transfer; the waiting screen
@@ -794,11 +792,35 @@ UART2 after a short pause, without changing the model in browser storage.
 RF remains off. The tables show the simulator's preview, not telemetry
 from the radio.
 
-*Save on transmitter* requires Bind at boot and confirmation on the radio.
+*Save on transmitter* requires confirmation on the radio.
 It writes the active slot's A/B journal and ends the session. *Discard live
 changes and disconnect*, Back on the radio, or eight seconds without
 communication restores the previously saved model. A write already
 confirmed on the radio is allowed to finish even if the cable is unplugged.
+
+=== Optional SE/SF switches on the SWD pins
+
+Build the sender with `-DCORETX_I6_SWD_SWITCHES=ON` (default: `OFF`).
+For example:
+
+[source,shell]
+----
+cmake --preset i6-sender -B build-i6-swd-switches -DCORETX_I6_SWD_SWITCHES=ON
+cmake --build build-i6-swd-switches
+----
+
+Use one switch contact from SWDIO (`PTA3`) to GND for SE and one from
+SWCLK (`PTA0`) to GND for SF. Firmware uses internal pull-ups after
+startup: open is up, closed is down. These are fixed two-position inputs
+with the same model source IDs as on i6X; trim keys are unaffected. No
+sender menu or EEPROM change is needed. Verify channel behavior with RF
+off before using models that refer to SE or SF after changing builds.
+
+Use a removable connector or two jumpers to disconnect *both* contacts
+before attaching an SWD probe. The running firmware takes over the
+pins, so connect `RESET_b` for attach-under-reset. Reset cannot override
+a switch that shorts an SWD line to ground. Test SWD recovery on the
+actual radio before relying on this setup.
 
 === Configure and calibrate the transmitter from the simulator
 
@@ -807,7 +829,8 @@ the simulator and click *Configure FS-i6*. The browser reads the radio's
 backlight timeout and VRA/VRB modes, and displays its six live analog
 samples and four switch positions. SWA, SWB and SWD are fixed two-position
 switches; the analog-sampled SWC is a fixed three-position switch.
-Hold Bind at power-on to enable writes; without Bind the values are read-only.
+If the sender was built with `CORETX_I6_SWD_SWITCHES`, this panel also
+shows the live SE and SF positions. It does not configure or calibrate them.
 
 *Save transmitter settings* requires confirmation on the FS-i6 and writes
 the existing input-settings journal. The firmware applies the new settings
@@ -844,7 +867,7 @@ switch, disabling CRSF stops the UART but does not cut that supply.
 
 After confirming the wiring and calibrating the sticks, check the active
 model and use *Everything checked?* in the minimal menu to record the review if
-it is pending. This EEPROM write requires Bind at boot. Use *Enable
+it is pending. Use *Enable
 CRSF* to activate the link explicitly after each power cycle or model
 switch. Use *Disable CRSF* or hold Back to turn it off. Model selection,
 calibration and UART2 model transfer require RF off.
@@ -852,10 +875,43 @@ calibration and UART2 model transfer require RF off.
 The sender targets a 4 ms channel-frame interval, omits frames when
 controls are invalid or stale, and disables the module on a UART TX
 stall. Returned telemetry drives the link quality indicator; `--` means
-no fresh link statistics. Configure binding, module options and receiver
-failsafe separately: the minimal UI does not implement a CRSF parameter
-menu. Verify both directions, signal levels, channel timing, model review
-and failsafe on the bench before connecting moving hardware.
+no fresh link statistics. Parameter frames and MultiSwitch SET4 use spare
+UART time between channel frames. Verify both directions, signal levels,
+channel timing, model review and failsafe on the bench before connecting
+moving hardware.
+
+=== Configure external CRSF locally
+
+With RF off, choose *Enable CRSF* explicitly after calibration and model
+review. On a dual-radio firmware, this menu item explicitly selects CRSF
+for this session without changing the model's saved RF selection. Hold OK
+to open the sender menu, then select *CRSF configuration*. Opening the
+configuration menu does not enable RF.
+
+Use Up/Down to browse devices and parameters, OK to open or edit an item,
+and Back to leave a folder or cancel. The compact client fetches the
+current folder and individual parameters on demand. Numeric and choice
+parameters are editable; info and free-text values are read-only.
+Commands such as Bind require a separate confirmation, in addition to
+any confirmation requested by the device. Only options the device
+publishes over CRSF are available.
+
+=== Set up and operate MultiSwitch locally
+
+With RF off, hold OK to
+open the sender menu and choose *MultiSwitch*. Select a page, set its
+address, and configure each button's output number, toggle/momentary
+mode and optional address override (`-` uses the page address).
+Up/Down browse or change values, OK edits and saves, and Back cancels or
+goes up one level. The inactive address disables a page. An existing
+model's labels, button conditions and layout are preserved.
+
+After enabling CRSF, use Up/Down on the dashboard to reach an active
+MultiSwitch page. Press OK to select a button, Up/Down to move, then OK
+to toggle it or hold OK for a momentary button. Use Back to exit button
+selection. The receiver/module chain must support SET4. MultiSwitch
+and CRSF configuration require no browser; stick calibration remains
+in the web simulator.
 
 == Next hardware milestone
 
