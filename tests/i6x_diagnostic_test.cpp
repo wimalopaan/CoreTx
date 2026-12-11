@@ -1336,7 +1336,8 @@ constexpr bool overview_trim_markers() {
     }
     const auto render_and_check = [&](const int expected_y, const bool visible) constexpr {
         coretx::ui::Framebuffer display{};
-        hw::render_overview(state, display, {}, hw::RadioOutput::off, {}, "", nullptr);
+        hw::render_overview(state, display, coretx::telemetry::Pool{}, hw::RadioOutput::off, {},
+                            "", nullptr);
         for (int y{Layout::bar_top}; y <= Layout::bar_bottom; ++y) {
             const bool marker = visible && y == expected_y;
             if ((display.pixel_at(Layout::zero_left, y) != marker) ||
