@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlySky FS-i6 UART and ELRS power-enable pads</title>
+<style>
+  body { margin: 1rem auto; max-width: 1510px; padding: 0 1rem; font: 1rem system-ui, sans-serif; }
+  figure { margin: 0; }
+  .close-up { position: relative; background: #101923; }
+  .photo { position: absolute; inset: 0 21.8543% 0 0; overflow: hidden; }
+  .photo img { display: block; width: 362.0339%; max-width: none; height: auto; }
+  .photo-error { padding: 1rem; color: white; }
+  .photo-error a { color: #55e6ff; }
+  .uart-photo img { transform: translate(-4.9157%, -67.0646%); }
+  .power-photo img { transform: translate(-38.8577%, -57.2331%); }
+  .reference { display: block; width: min(100%, 1000px); height: auto; }
+  svg { position: relative; display: block; width: 100%; height: auto; }
+  .uart0 { color: #55e6ff; }
+  .uart2 { color: #ffcb65; }
+  .power { color: #b6fa73; }
+  .ground { color: white; }
+  circle, polyline { fill: none; stroke: currentColor; stroke-width: 5; filter: drop-shadow(0 0 2px black); }
+  text { fill: currentColor; font: bold 25px system-ui, sans-serif; }
+</style>
+<h1>FlySky FS-i6 test pads (i6-M V2.0)</h1>
+<script>
+  function loadPhotoFallback(photo) {
+    if (photo.dataset.original) {
+      photo.src = photo.dataset.original;
+      delete photo.dataset.original;
+    } else {
+      photo.style.display = "none";
+      photo.nextElementSibling.hidden = false;
+      photo.closest("figure").querySelector("svg").style.visibility = "hidden";
+    }
+  }
+</script>
+<p><a href="https://basejunction.wordpress.com/wp-content/uploads/2015/08/image-2-img_1220.jpg">Open the original PCB photo at full resolution (4272 × 2848)</a>.</p>
+<h2>UART and ground</h2>
+<figure class="close-up uart-photo">
+<div class="photo">
+  <img src="../../../i6-platinenfoto.jpg"
+    data-original="https://basejunction.wordpress.com/wp-content/uploads/2015/08/image-2-img_1220.jpg"
+    onerror="loadPhotoFallback(this)" width="4272" height="2848" alt="">
+  <p class="photo-error" hidden>Board photo unavailable. <a href="https://basejunction.wordpress.com/wp-content/uploads/2015/08/image-2-img_1220.jpg">Open the original photo</a>.</p>
+</div>
+<svg viewBox="0 0 1510 590" role="img" aria-labelledby="photo-title photo-description">
+  <title id="photo-title">Annotated close-up around J1</title>
+  <desc id="photo-description">UART0 at PPM-IN and PPM-OUT, UART2 on the RX and TX pads near J1, and ground to the left.</desc>
+  <g class="uart0">
+    <circle cx="825" cy="148" r="39"/>
+    <polyline points="864,148 1140,148 1180,124 1200,124"/>
+    <text x="1214" y="119">PTA2 / UART0 TX<tspan x="1214" dy="30">PPM-IN</tspan></text>
+    <circle cx="834" cy="247" r="39"/>
+    <polyline points="873,247 1140,247 1180,225 1200,225"/>
+    <text x="1214" y="220">PTA1 / UART0 RX<tspan x="1214" dy="30">PPM-OUT</tspan></text>
+  </g>
+  <g class="uart2">
+    <circle cx="816" cy="371" r="38"/>
+    <polyline points="854,371 1140,371 1180,350 1200,350"/>
+    <text x="1214" y="345">PTE17 / UART2 RX<tspan x="1214" dy="30">Updater RX</tspan></text>
+    <circle cx="913" cy="416" r="39"/>
+    <polyline points="952,416 1140,416 1180,452 1200,452"/>
+    <text x="1214" y="447">PTE16 / UART2 TX<tspan x="1214" dy="30">Updater TX</tspan></text>
+  </g>
+  <g class="ground">
+    <circle cx="87" cy="486" r="39"/>
+    <polyline points="126,486 159,486"/>
+    <rect x="155" y="464" width="84" height="43" rx="8" fill="#101923"/>
+    <text x="166" y="495">GND</text>
+  </g>
+</svg>
+</figure>
+<h2 id="module-power">ELRS power enable</h2>
+<figure class="close-up power-photo">
+<div class="photo">
+  <img src="../../../i6-platinenfoto.jpg"
+    data-original="https://basejunction.wordpress.com/wp-content/uploads/2015/08/image-2-img_1220.jpg"
+    onerror="loadPhotoFallback(this)" width="4272" height="2848" alt="">
+  <p class="photo-error" hidden>Board photo unavailable. <a href="https://raw.githubusercontent.com/wiki/qba667/FlySkyI6/swe-testpoint.jpg">Open the marked FlyPlus photo</a>.</p>
+</div>
+<svg viewBox="0 0 1510 470" role="img" aria-labelledby="power-title power-description">
+  <title id="power-title">Annotated close-up of the unmarked PTD2 pad</title>
+  <desc id="power-description">The unmarked pad right of GIO1 and left of the KL16 is PTD2. Use it as the proposed load-switch enable, not as the module power supply.</desc>
+  <g class="power">
+    <circle cx="345" cy="229" r="37"/>
+    <polyline points="382,229 455,229 527,341 1200,341"/>
+    <text x="1214" y="335">PTD2 / SwE<tspan x="1214" dy="30">Load-switch enable</tspan></text>
+  </g>
+</svg>
+</figure>
+<p>Photo: Thom, <a href="https://basejunction.wordpress.com/2015/09/13/en-flysky-i6-part-2-inside-the-tx/">FlySky i6 Part 2: Inside the Tx</a>.
+  The page uses a local copy if available and otherwise loads the photo from Basejunction.</p>
+<figure>
+  <a href="https://raw.githubusercontent.com/wiki/qba667/FlySkyI6/swe-testpoint.jpg">
+    <img class="reference" src="https://raw.githubusercontent.com/wiki/qba667/FlySkyI6/swe-testpoint.jpg"
+      width="1600" height="929" alt="FlyPlus close-up marking the SwE solder pad next to GIO1" loading="lazy">
+  </a>
+  <figcaption>FlyPlus close-up marking the same pad as SwE. Click to open the full-size image.</figcaption>
+</figure>
+</html>
