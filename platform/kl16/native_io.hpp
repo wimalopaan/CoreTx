@@ -12,6 +12,9 @@ struct NativeIo {
     static void write32(const std::uintptr_t address, const std::uint32_t value) noexcept {
         *reinterpret_cast<volatile std::uint32_t *>(address) = value;
     }
+    static void write_address(const std::uintptr_t address, const std::uintptr_t value) noexcept {
+        write32(address, static_cast<std::uint32_t>(value));
+    }
     [[nodiscard]] static std::uint8_t read8(const std::uintptr_t address) noexcept {
         return *reinterpret_cast<volatile std::uint8_t *>(address);
     }

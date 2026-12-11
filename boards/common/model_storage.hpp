@@ -15,10 +15,16 @@
 
 namespace coretx::firmware {
 
-template <typename Memory> class ModelStorage {
+template <typename Memory, bool SingleModel = features::single_model_storage> class ModelStorage {
     static_assert(Memory::page_size == 64);
+    static constexpr bool single_model = SingleModel;
+    static_assert(!single_model || !features::storage_converter);
     struct ConversionAvailability {
         bool value{};
+    };
+    struct InPlace {
+        const char* restore_message{};
+        bool active{}, catalog_ready{}, restore_writable{}, write_present{}, replace_active{}, preview{};
     };
 
   public:
@@ -40,6 +46,9 @@ template <typename Memory> class ModelStorage {
         bank_ = directory_bank_ = 0;
         directory_generation_ = 0;
         greatest_hardware_revision_ = 0;
+        if constexpr (single_model) {
+            in_place_ = {};
+        }
         entries_.fill({});
         message_ = coretx::ui::tr::models_loading;
         make_diagnostic_model(data_.model);
@@ -56,8 +65,33 @@ template <typename Memory> class ModelStorage {
     [[nodiscard]] constexpr std::uint32_t next_hardware_revision() const noexcept {
         return greatest_hardware_revision_ + 1U;
     }
-    [[nodiscard]] constexpr bool loaded() const noexcept { return loaded_; }
-    [[nodiscard]] constexpr bool editable() const noexcept { return loaded_ && writable_; }
+    [[nodiscard]] constexpr bool replacing_model() const noexcept {
+        if constexpr (single_model) {
+            return in_place_.active;
+        }
+        return false;
+    }
+    [[nodiscard]] constexpr bool loaded() const noexcept { return loaded_ && !replacing_model(); }
+    [[nodiscard]] constexpr bool editable() const noexcept { return loaded() && writable_; }
+    [[nodiscard]] constexpr bool catalog_loaded() const noexcept {
+        if constexpr (single_model) {
+            return in_place_.catalog_ready && !replacing_model();
+        }
+        return true;
+    }
+    constexpr bool load_catalog() noexcept {
+        if constexpr (single_model) {
+            if (!in_place_.catalog_ready && editable() && !busy()) {
+                target_ = active_ == 0 ? 1 : 0;
+                bank_ = 0;
+                start_in_place();
+                stage_ = Stage::background_scan;
+                message_ = coretx::ui::tr::models_loading;
+            }
+            return catalog_loaded();
+        }
+        return true;
+    }
     [[nodiscard]] constexpr bool can_initialize() const noexcept { return resettable_; }
     [[nodiscard]] constexpr bool recovery_required() const noexcept { return resettable_; }
     [[nodiscard]] constexpr bool can_convert() const noexcept {
@@ -89,6 +123,7 @@ template <typename Memory> class ModelStorage {
         if (!resettable_ || busy()) {
             return false;
         }
+        start_in_place();
         models::four_channel_model(data_.model);
         data_.hardware_revision = models::review_required;
         data_.radio = {transmitter_, {}, RadioOutput::off, afhds2a::ChannelMode::extended16};
@@ -113,7 +148,7 @@ template <typename Memory> class ModelStorage {
         return (stage_ != Stage::ready) || dirty_;
     }
     [[nodiscard]] constexpr bool background_loading() const noexcept {
-        return loaded_ && (stage_ == Stage::background_scan);
+        return !single_model && loaded_ && (stage_ == Stage::background_scan);
     }
     [[nodiscard]] constexpr bool owns_memory() const noexcept {
         return (stage_ != Stage::wait) && (stage_ != Stage::ready);
@@ -125,7 +160,7 @@ template <typename Memory> class ModelStorage {
         return changed;
     }
     constexpr bool save() noexcept {
-        if (!loaded_ || !writable_) {
+        if (!editable()) {
             return false;
         }
         dirty_ = true;
@@ -152,33 +187,56 @@ template <typename Memory> class ModelStorage {
     // The caller must enforce RF-off and explicit sender-side confirmation.
     constexpr bool import_active(const models::Record& record,
                                  const bool preserve_review = false) noexcept {
-        if (!available() || (record[4] != models::format_version) ||
-            (record[5] >= models::count)) {
+        if (!decode_import(record, preserve_review)) {
             return false;
         }
-        coretx::storage::detail::Reader header{record};
-        header.position = 12;
-        std::uint32_t source_transmitter{};
-        header.word(source_transmitter);
-        models::Info info{};
-        if ((models::decode(record, record[5], afhds2a::TxId{source_transmitter}, scratch_, info) !=
-             1) ||
-            !info.present) {
-            return false;
+        if constexpr (single_model) {
+            // The directory already selects this slot; commit only its new journal bank.
+            in_place_.replace_active = true;
         }
-        scratch_.radio = data_.radio;
-        scratch_.radio.output = RadioOutput::off;
-        scratch_.baud_index = data_.baud_index;
-        scratch_.hardware_revision =
-            preserve_review ? data_.hardware_revision : models::review_required;
-        return begin_save(active_, true, true);
+        return begin_save(active_, true, !single_model);
     }
+
+    constexpr bool preview_active(const models::Record& record) noexcept
+        requires(single_model)
+    {
+        if (!decode_import(record, false)) {
+            return false;
+        }
+        in_place_.active = false;
+        in_place_.preview = true;
+        changed_ = true;
+        return true;
+    }
+
+    constexpr bool save_preview() noexcept
+        requires(single_model)
+    {
+        if (!in_place_.preview || !available()) {
+            return false;
+        }
+        start_in_place();
+        in_place_.replace_active = true;
+        return begin_save(active_, true, false);
+    }
+
+    constexpr bool discard_preview() noexcept
+        requires(single_model)
+    {
+        if (!in_place_.preview || !available()) {
+            return false;
+        }
+        start_in_place();
+        start_restore(coretx::ui::tr::models_loaded, true);
+        return true;
+    }
+
     constexpr bool confirm_review(const std::uint32_t revision) noexcept {
         if (!available() || (revision == models::review_required)) {
             return false;
         }
-        scratch_ = data_;
-        scratch_.hardware_revision = revision;
+        stage_model();
+        working_model().hardware_revision = revision;
         return begin_save(active_, true, true);
     }
     constexpr bool select(const std::size_t index) noexcept {
@@ -194,12 +252,17 @@ template <typename Memory> class ModelStorage {
         }
         target_ = index;
         bank_ = entries_[index].bank;
+        start_in_place();
         stage_ = Stage::select;
         message_ = coretx::ui::tr::models_loading_one;
         return true;
     }
     constexpr bool create(const bool copy, const std::size_t source = models::count) noexcept {
         if (!available()) {
+            return false;
+        }
+        if (!catalog_loaded()) {
+            message_ = coretx::ui::tr::models_loading;
             return false;
         }
         if (source > models::count) {
@@ -222,17 +285,19 @@ template <typename Memory> class ModelStorage {
             copy_target_ = index;
             target_ = source;
             bank_ = entries_[source].bank;
+            start_in_place();
             stage_ = Stage::copy;
             return true;
         }
-        scratch_ = data_;
+        stage_model();
+        auto& next = working_model();
         if (!copy) {
-            models::four_channel_model(scratch_.model);
-            scratch_.radio = {transmitter_, {}, RadioOutput::off, afhds2a::ChannelMode::extended16};
-            scratch_.baud_index = 1;
+            models::four_channel_model(next.model);
+            next.radio = {transmitter_, {}, RadioOutput::off, afhds2a::ChannelMode::extended16};
+            next.baud_index = 1;
         }
-        models::default_name(scratch_.name, index);
-        scratch_.hardware_revision = models::review_required;
+        models::default_name(next.name, index);
+        next.hardware_revision = models::review_required;
         return begin_save(index, true, true);
     }
     constexpr bool rename(const std::size_t index, const models::Name& name) noexcept {
@@ -256,6 +321,7 @@ template <typename Memory> class ModelStorage {
         pending_name_ = name;
         target_ = index;
         bank_ = entries_[index].bank;
+        start_in_place();
         stage_ = Stage::rename;
         return true;
     }
@@ -271,8 +337,8 @@ template <typename Memory> class ModelStorage {
             message_ = coretx::ui::tr::models_active_delete;
             return false;
         }
-        scratch_ = data_;
-        models::default_name(scratch_.name, index);
+        stage_model();
+        models::default_name(working_model().name, index);
         return begin_save(index, false, false);
     }
     constexpr void service(const TimestampUs now, const StorageProbeResult probe,
@@ -323,7 +389,9 @@ template <typename Memory> class ModelStorage {
             }
             trim_save_pending_ = false;
             dirty_ = false;
-            scratch_ = data_;
+            if constexpr (!single_model) {
+                scratch_ = data_;
+            }
             if (!begin_save(active_, true, false)) {
                 return;
             }
@@ -371,7 +439,8 @@ template <typename Memory> class ModelStorage {
         directory,
         // Keep converter-free sender state values unchanged.
         conversion_check,
-        converting
+        converting,
+        restore
     };
     using Transfer = SlotTransfer<Memory>;
     [[nodiscard]] constexpr std::uint16_t record_address() const noexcept {
@@ -398,6 +467,7 @@ template <typename Memory> class ModelStorage {
         case Stage::select:
         case Stage::copy:
         case Stage::rename:
+        case Stage::restore:
             transfer_.read(record_address(), record_);
             return true;
         case Stage::write:
@@ -479,11 +549,14 @@ template <typename Memory> class ModelStorage {
                 return true;
             }
             entries_.fill({});
+            if constexpr (single_model) {
+                in_place_.catalog_ready = true;
+            }
             active_ = 0;
             directory_bank_ = 0;
             directory_generation_ = 0;
             directory_damaged_ = slot_damaged_ = false;
-            scratch_ = data_;
+            stage_model();
             return begin_save(0, true, true);
         case Stage::directory_load:
             return load_directory();
@@ -495,18 +568,19 @@ template <typename Memory> class ModelStorage {
         case Stage::copy:
         case Stage::rename: {
             models::Info info{};
-            if ((models::decode(record_, target_, transmitter_, scratch_, info) != 1) ||
+            auto& next = working_model();
+            if ((models::decode(record_, target_, transmitter_, next, info) != 1) ||
                 !info.present || (info.checksum != entries_[target_].checksum)) {
                 finish(coretx::ui::tr::models_error, false);
                 return false;
             }
             if (stage_ == Stage::copy) {
-                scratch_.hardware_revision = models::review_required;
-                models::default_name(scratch_.name, copy_target_);
+                next.hardware_revision = models::review_required;
+                models::default_name(next.name, copy_target_);
                 return begin_save(copy_target_, true, true);
             }
             if (stage_ == Stage::rename) {
-                scratch_.name = pending_name_;
+                next.name = pending_name_;
                 return begin_save(target_, true, false);
             }
             switch_after_ = true;
@@ -515,13 +589,30 @@ template <typename Memory> class ModelStorage {
         }
         case Stage::write: {
             models::Info info{};
-            if (models::decode(record_, target_, transmitter_, scratch_, info) != 1) {
-                finish(coretx::ui::tr::models_error, false);
-                return false;
+            if constexpr (single_model) {
+                // SlotTransfer already compared the readback with the verified encode.
+                coretx::storage::detail::Reader crc{std::span{record_}.last(4)};
+                crc.word(info.checksum);
+                info.generation = write_generation(target_);
+                info.name = data_.name;
+                info.present = in_place_.write_present;
+                info.valid = true;
+            } else {
+                if (models::decode(record_, target_, transmitter_, scratch_, info) != 1) {
+                    finish(coretx::ui::tr::models_error, false);
+                    return false;
+                }
             }
             observe_hardware_revision();
             info.bank = bank_;
             entries_[target_] = info;
+            if constexpr (single_model) {
+                if (in_place_.replace_active) {
+                    in_place_.active = false;
+                    in_place_.preview = false;
+                    changed_ = true;
+                }
+            }
             if (switch_after_) {
                 start_directory();
                 return true;
@@ -529,11 +620,29 @@ template <typename Memory> class ModelStorage {
             finish(coretx::ui::tr::models_saved, true);
             return false;
         }
+        case Stage::restore:
+            if constexpr (single_model) {
+                models::Info info{};
+                if ((models::decode(record_, active_, transmitter_, data_, info) != 1) ||
+                    !info.present || (info.checksum != entries_[active_].checksum)) {
+                    finish(coretx::ui::tr::models_error, false);
+                    return false;
+                }
+                in_place_.active = false;
+                changed_ = changed_ || !loaded_ || in_place_.preview;
+                in_place_.preview = false;
+                finish(in_place_.restore_message, in_place_.restore_writable);
+            }
+            return false;
         case Stage::directory:
             directory_bank_ = bank_;
             ++directory_generation_;
             if (switch_after_) {
-                data_ = scratch_;
+                if constexpr (single_model) {
+                    in_place_.active = false;
+                } else {
+                    data_ = scratch_;
+                }
                 active_ = target_;
                 changed_ = !resetting_;
             }
@@ -558,7 +667,7 @@ template <typename Memory> class ModelStorage {
                (stage_ == Stage::background_scan);
     }
     constexpr bool available() noexcept {
-        if (!loaded_ || !writable_) {
+        if (!editable()) {
             return false;
         }
         if (busy() || dirty_) {
@@ -567,7 +676,50 @@ template <typename Memory> class ModelStorage {
         }
         return true;
     }
+    constexpr bool decode_import(const models::Record& record,
+                                 const bool preserve_review) noexcept {
+        if (!available() || (record[4] != models::format_version) ||
+            (record[5] >= models::count)) {
+            return false;
+        }
+        coretx::storage::detail::Reader header{record};
+        header.position = 12;
+        std::uint32_t source_transmitter{};
+        header.word(source_transmitter);
+        const auto radio = data_.radio;
+        const auto baud = data_.baud_index;
+        const auto revision = preserve_review ? data_.hardware_revision : models::review_required;
+        start_in_place();
+        auto& next = working_model();
+        models::Info info{};
+        if ((models::decode(record, record[5], afhds2a::TxId{source_transmitter}, next, info) != 1) ||
+            !info.present) {
+            if constexpr (single_model) {
+                finish(coretx::ui::tr::models_error, true);
+            }
+            return false;
+        }
+        next.radio = radio;
+        next.radio.output = RadioOutput::off;
+        next.baud_index = baud;
+        next.hardware_revision = revision;
+        return true;
+    }
     constexpr void finish(const char* message, const bool writable) noexcept {
+        if constexpr (single_model) {
+            in_place_.replace_active = false;
+            if (in_place_.active) {
+                if ((stage_ != Stage::restore) && loaded_ && entries_[active_].present) {
+                    start_restore(message, writable);
+                    return;
+                }
+                in_place_.active = false;
+                changed_ = changed_ || in_place_.preview;
+                in_place_.preview = false;
+                make_diagnostic_model(data_.model);
+                data_.hardware_revision = models::review_required;
+            }
+        }
         message_ = message;
         writable_ = writable;
         stage_ = Stage::ready;
@@ -585,15 +737,48 @@ template <typename Memory> class ModelStorage {
                               const bool switch_after) noexcept {
         target_ = target;
         bank_ = entries_[target].valid ? static_cast<std::uint8_t>(1U - entries_[target].bank) : 0;
-        const auto generation = entries_[target].valid ? entries_[target].generation + 1U : 0U;
-        if (!models::encode(scratch_, target, present, generation, record_)) {
+        if (!models::encode(working_model(), target, present, write_generation(target), record_)) {
             finish(coretx::ui::tr::models_error, false);
             return false;
+        }
+        if constexpr (single_model) {
+            in_place_.write_present = present;
         }
         switch_after_ = switch_after;
         stage_ = Stage::write;
         message_ = coretx::ui::tr::models_saving;
         return true;
+    }
+    constexpr std::uint32_t write_generation(const std::size_t target) const noexcept {
+        return entries_[target].valid ? entries_[target].generation + 1U : 0U;
+    }
+    constexpr models::Data& working_model() noexcept {
+        if constexpr (single_model) {
+            return data_;
+        } else {
+            return scratch_;
+        }
+    }
+    constexpr void start_in_place() noexcept {
+        if constexpr (single_model) {
+            in_place_.active = true;
+        }
+    }
+    constexpr void stage_model() noexcept {
+        if constexpr (single_model) {
+            start_in_place();
+        } else {
+            scratch_ = data_;
+        }
+    }
+    constexpr void start_restore(const char* message, const bool writable) noexcept {
+        in_place_.restore_message = message;
+        in_place_.restore_writable = writable;
+        target_ = active_;
+        bank_ = entries_[active_].bank;
+        transfer_ = {};
+        stage_ = Stage::restore;
+        message_ = coretx::ui::tr::models_loading_one;
     }
     constexpr void start_directory() noexcept {
         bank_ = static_cast<std::uint8_t>(1U - directory_bank_);
@@ -666,11 +851,12 @@ template <typename Memory> class ModelStorage {
         bank_ = 0;
         target_ = directory_damaged_ ? 0 : active_;
         stage_ = directory_damaged_ ? Stage::scan : Stage::active_scan;
+        start_in_place();
         return true;
     }
     constexpr bool scan_record() noexcept {
         models::Info info{};
-        const auto status = models::decode(record_, target_, transmitter_, scratch_, info);
+        const auto status = models::decode(record_, target_, transmitter_, working_model(), info);
         if (status == 1) {
             observe_hardware_revision();
         }
@@ -710,8 +896,10 @@ template <typename Memory> class ModelStorage {
         if (chosen) {
             info.bank = bank_;
             entry = info;
-            if ((target_ == active_) && info.present) {
-                data_ = scratch_;
+            if constexpr (!single_model) {
+                if ((target_ == active_) && info.present) {
+                    data_ = scratch_;
+                }
             }
         }
         if (bank_ == 0) {
@@ -724,9 +912,21 @@ template <typename Memory> class ModelStorage {
         slot_empty_ = true;
         bank_ = 0;
         if (stage_ == Stage::active_scan) {
+            if constexpr (single_model) {
+                if (entry.valid && entry.present && directory_valid_) {
+                    if (chosen) {
+                        in_place_.active = false;
+                        changed_ = true;
+                        finish(coretx::ui::tr::models_loaded, true);
+                        return false;
+                    }
+                    start_restore(coretx::ui::tr::models_loaded, true);
+                    return true;
+                }
+            }
             stage_ = Stage::background_scan;
             target_ = active_ == 0 ? 1 : 0;
-            if constexpr (!features::full_model_scan_on_startup) {
+            if constexpr (!single_model && !features::full_model_scan_on_startup) {
                 if (entry.valid && entry.present) {
                     loaded_ = changed_ = true;
                     return false;
@@ -748,16 +948,23 @@ template <typename Memory> class ModelStorage {
                    false);
             return false;
         }
+        if constexpr (single_model) {
+            in_place_.catalog_ready = true;
+        }
         if (scan_empty_ && directory_empty_) {
             writable_ = loaded_ = true;
-            scratch_ = data_;
-            models::default_name(scratch_.name, 0);
+            stage_model();
+            models::default_name(working_model().name, 0);
             return begin_save(0, true, true);
         }
         if (!entries_[active_].valid || !entries_[active_].present) {
             resettable_ = true;
             finish(coretx::ui::tr::models_active_missing, false);
             return false;
+        }
+        if constexpr (single_model) {
+            start_restore(coretx::ui::tr::models_loaded, true);
+            return true;
         }
         if (!loaded_) {
             changed_ = true;
@@ -766,7 +973,15 @@ template <typename Memory> class ModelStorage {
         return false;
     }
     models::Data data_{models::empty_model};
-    models::Data scratch_{models::empty_model};
+    [[no_unique_address]] std::conditional_t<single_model, DisabledFeature, models::Data> scratch_{
+        [] {
+            if constexpr (single_model) {
+                return DisabledFeature{};
+            } else {
+                return models::Data{models::empty_model};
+            }
+        }()};
+    [[no_unique_address]] std::conditional_t<single_model, InPlace, DisabledFeature> in_place_{};
     models::Name pending_name_{};
     models::Record record_{};
     [[no_unique_address]]
@@ -784,9 +999,10 @@ template <typename Memory> class ModelStorage {
     const char* message_{coretx::ui::tr::models_loading};
     std::uint32_t directory_generation_{};
     constexpr void observe_hardware_revision() noexcept {
-        if (scratch_.hardware_revision != models::review_required) {
+        const auto revision = working_model().hardware_revision;
+        if (revision != models::review_required) {
             greatest_hardware_revision_ =
-                std::max(greatest_hardware_revision_, scratch_.hardware_revision);
+                std::max(greatest_hardware_revision_, revision);
         }
     }
     std::uint32_t greatest_hardware_revision_{};

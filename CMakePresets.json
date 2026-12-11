@@ -98,6 +98,16 @@
         "CORETX_I6_CORE": "OFF",
         "CORETX_I6_DIAGNOSTIC": "ON"
       }
+    },
+    {
+      "name": "i6-sender",
+      "inherits": "i6-core",
+      "binaryDir": "${sourceDir}/build-i6-sender",
+      "cacheVariables": {
+        "CORETX_I6_CORE": "OFF",
+        "CORETX_I6_SENDER": "ON",
+        "CORETX_CRSF": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -110,7 +120,8 @@
     { "name": "t12", "configurePreset": "t12" },
     { "name": "web-sim", "configurePreset": "web-sim" },
     { "name": "i6-core", "configurePreset": "i6-core" },
-    { "name": "i6", "configurePreset": "i6" }
+    { "name": "i6", "configurePreset": "i6" },
+    { "name": "i6-sender", "configurePreset": "i6-sender" }
   ],
   "testPresets": [
     {

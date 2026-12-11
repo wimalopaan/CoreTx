@@ -25,7 +25,7 @@ template <typename Io> struct Driver {
     [[nodiscard]] static bool initialize_clock() noexcept {
         using namespace kl16::registers;
         Io::write32(copc, 0);
-        // Enter external bypass first, even when the bootloader left the PLL running.
+        // Enter external bypass before configuring the PLL.
         Io::write32(clkdiv1, 0xF0070000);
         Io::write32(kl16::pcr({Port::a, 18}), 0);
         Io::write32(kl16::pcr({Port::a, 19}), 0);
@@ -129,15 +129,22 @@ template <typename Io> struct Driver {
         Io::delay_us(20'000);
     }
 
-    static void lcd_frame(const ui::Framebuffer &display) noexcept {
+    static void lcd_frame(const ui::BasicFramebuffer<false>& display) noexcept {
         for (std::size_t page = 0; page < 8; ++page) {
-            lcd_byte(static_cast<std::uint8_t>(0xB0U | page), false);
-            lcd_byte(4, false);
-            lcd_byte(0x10, false);
-            for (std::size_t x = 0; x < 128; ++x)
-                lcd_byte(display.bytes()[page * 128 + x], true);
+            lcd_page(display, page);
         }
-        lcd_byte(0xAF, false);
+    }
+
+    template <bool SinglePage>
+    static void lcd_page(const ui::BasicFramebuffer<SinglePage>& display,
+                         const std::size_t page) noexcept {
+        lcd_byte(static_cast<std::uint8_t>(0xB0U | page), false);
+        lcd_byte(4, false);
+        lcd_byte(0x10, false);
+        for (const auto byte : display.page_bytes(page))
+            lcd_byte(byte, true);
+        if (page == 7)
+            lcd_byte(0xAF, false);
     }
 
   private:

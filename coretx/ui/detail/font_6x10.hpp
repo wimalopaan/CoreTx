@@ -206,23 +206,31 @@ constexpr std::array<std::uint8_t, 9> glyph(const char ch) noexcept {
 }
 
 inline constexpr auto font_columns = [] {
-    std::array<std::array<std::uint16_t, 5>, '~' - ' ' + 1> font{};
+    // Five low column bytes followed by the five bits of the ninth row.
+    std::array<std::array<std::uint8_t, 6>, '~' - ' ' + 1> font{};
     for (std::size_t i{0}; i < font.size(); ++i) {
         const auto rows = glyph(static_cast<char>(' ' + i));
-        for (std::size_t column{0}; column < font[i].size(); ++column) {
-            for (std::size_t row{0}; row < rows.size(); ++row) {
+        for (std::size_t column{0}; column < 5; ++column) {
+            for (std::size_t row{0}; row < 8; ++row) {
                 if ((rows[row] & (1U << (4 - column))) != 0) {
-                    font[i][column] |= static_cast<std::uint16_t>(1U << row);
+                    font[i][column] |= static_cast<std::uint8_t>(1U << row);
                 }
             }
         }
+        font[i][5] = rows[8];
     }
     return font;
 }();
 
-[[nodiscard]] constexpr const std::array<std::uint16_t, 5>& glyph_columns(const char ch) noexcept {
-    return font_columns[(ch >= ' ') && (ch <= '~') ? static_cast<std::size_t>(ch - ' ')
-                                                   : static_cast<std::size_t>('?' - ' ')];
+[[nodiscard]] constexpr std::array<std::uint16_t, 5> glyph_columns(const char ch) noexcept {
+    const auto& packed = font_columns[(ch >= ' ') && (ch <= '~') ? static_cast<std::size_t>(ch - ' ')
+                                                                 : static_cast<std::size_t>('?' - ' ')];
+    std::array<std::uint16_t, 5> columns{};
+    for (std::size_t i{}; i < columns.size(); ++i) {
+        columns[i] = static_cast<std::uint16_t>(
+            packed[i] | ((static_cast<unsigned>(packed[5]) >> (4U - i) & 1U) << 8));
+    }
+    return columns;
 }
 
 } // namespace coretx::ui::detail

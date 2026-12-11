@@ -41,9 +41,6 @@ constinit coretx::ui::Framebuffer display{};
 
 } // namespace
 
-extern "C" [[gnu::used, gnu::section(".signature")]] const std::uint32_t coretx_i6_signature[4] = {
-    0xC87251CC, 0x92017EA0, 0xE7FD, coretx::firmware_version};
-
 extern "C" void coretx_i6_safe_pins() noexcept {
     Io::write32(coretx::kl16::registers::copc, 0);
     Board::hold_rf_off();

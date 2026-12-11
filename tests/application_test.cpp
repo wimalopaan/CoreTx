@@ -133,6 +133,14 @@ template <typename Test> struct Display {
     }
 };
 
+template <typename Test> struct PagedDisplay : Display<Test> {
+    inline static std::uint8_t page{};
+    static bool busy() { return page < 8; }
+    static void begin_frame() { page = 0; }
+    static void begin_page() { Display<Test>::frame.clip_page(page); }
+    static void send_page() { ++page; }
+};
+
 template <typename Test> struct InputHardware {
     static void initialize() {}
     static void configure(std::uint8_t enabled) {
@@ -503,6 +511,9 @@ template <typename Test> struct SenderBoard : Platform<Test> {
     using Input = coretx::firmware::PhysicalInput<Keys>;
     using Bluetooth = ::Bluetooth<Test>;
     static void reset() noexcept {}
+};
+template <typename Test> struct PagedSenderBoard : SenderBoard<Test> {
+    using Display = PagedDisplay<Test>;
 };
 template <typename Test> struct TouchSenderBoard : SenderBoard<Test> {
     using Input = coretx::firmware::TouchInput<::Touch<Test>>;
@@ -3272,6 +3283,146 @@ template <template <typename> typename BoardPolicy> bool active_model_background
     return true;
 }
 
+template <typename Test> struct ObservedModelMemory : Memory<Test> {
+    inline static std::vector<std::uint16_t> reads{};
+    static bool read(const std::uint16_t address, const std::span<std::uint8_t> bytes) {
+        reads.push_back(address);
+        return Memory<Test>::read(address, bytes);
+    }
+};
+
+template <bool SingleModel = !fw::features::storage_converter> bool single_model_lazy_catalog() {
+    if constexpr (!SingleModel) {
+        return true;
+    } else {
+        struct Scenario {};
+        using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
+        using Mem = ObservedModelMemory<Test>;
+        using Compact = fw::ModelStorage<Mem, SingleModel>;
+        Test::reset();
+        auto& c = Test::context;
+        c.eeprom.fill(0xFF);
+        c.memory_delay = 1;
+        const auto tx = Test::Board::transmitter_id();
+        const fw::StorageProbeResult probe{fw::StorageProbeState::found, fw::I2cError::none, 1};
+        const fw::RadioSettings settings{tx, {}, fw::RadioOutput::off};
+        const auto settle = [&](auto& store) {
+            for (unsigned i = 0; i < 2'000 && store.busy(); ++i) {
+                store.service(coretx::TimestampUs{++c.now}, probe, fw::diagnostic_model, settings);
+            }
+            return !store.busy();
+        };
+        fw::ModelStorage<Mem, false> original{};
+        original.initialize(tx);
+        const fw::models::Name second{'S', 'e', 'c', 'o', 'n', 'd'};
+        if (!settle(original) || !original.create(false, 1) || !settle(original) ||
+            !original.rename(1, second) || !settle(original) || !original.confirm_review(9) ||
+            !settle(original) || !original.select(0) || !settle(original)) {
+            return false;
+        }
+        const auto before = c.eeprom;
+        const auto read_other_slot = [&] {
+            return std::ranges::any_of(Mem::reads, [](const auto address) {
+                return (address >= fw::models::bank_address(1, 0)) &&
+                       (address < fw::models::bank_address(1, 1) + fw::models::record_size);
+            });
+        };
+        Compact store{};
+        Mem::reads.clear();
+        store.initialize(tx);
+        if (!settle(store) || !store.editable() || store.catalog_loaded() ||
+            !store.take_changed() || (store.active() != 0) || read_other_slot() ||
+            (c.eeprom != before)) {
+            return false;
+        }
+        const auto first = store.data().name;
+        if (store.load_catalog() || !store.replacing_model() || store.loaded() || store.save() ||
+            !settle(store) || !store.catalog_loaded() || !read_other_slot() ||
+            (store.data().name != first) || (store.next_hardware_revision() != 10) ||
+            store.take_changed() || (c.eeprom != before)) {
+            return false;
+        }
+        const fw::models::Name first_renamed{'F', 'i', 'r', 's', 't'};
+        if (!store.select(1) || !settle(store) || !store.take_changed() ||
+            (store.active() != 1) || (store.data().name != second) ||
+            !store.rename(0, first_renamed) || !settle(store) ||
+            (store.data().name != second) || (store.entries()[0].name != first_renamed) ||
+            store.take_changed()) {
+            return false;
+        }
+        auto* const record = store.transfer_buffer();
+        if (!record) {
+            return false;
+        }
+        fw::models::Data from_simulator{};
+        from_simulator.name = {'U', 'p', 'l', 'o', 'a', 'd'};
+        from_simulator.radio = {{0x87654321}, {}, fw::RadioOutput::external};
+        from_simulator.model.mixes[0].weight_percent = coretx::MixWeight::constant<39>();
+        const auto before_preview = c.eeprom;
+        if (!fw::models::encode(from_simulator, 0, true, 0, *record) ||
+            !store.preview_active(*record) || !store.take_changed() || !store.editable() ||
+            (store.data().name != from_simulator.name) ||
+            (store.data().model.mixes[0].weight_percent.value() != 39) ||
+            (store.data().radio.output != fw::RadioOutput::off) ||
+            (c.eeprom != before_preview) || !store.discard_preview() || store.loaded() ||
+            !settle(store) || !store.take_changed() || (store.data().name != second) ||
+            (c.eeprom != before_preview)) {
+            return false;
+        }
+        if (!fw::models::encode(from_simulator, 0, true, 0, *record)) {
+            return false;
+        }
+        const auto directory_before =
+            std::span{c.eeprom}.subspan(fw::models::directory_base, 2 * Mem::page_size);
+        std::array<std::uint8_t, 2 * Mem::page_size> directory{};
+        std::ranges::copy(directory_before, directory.begin());
+        if (!store.import_active(*record) || store.loaded() || !settle(store) ||
+            !store.take_changed() || !store.editable() || (store.active() != 1) ||
+            (store.data().name != from_simulator.name) ||
+            (store.data().radio.transmitter != tx) ||
+            (store.data().radio.output != fw::RadioOutput::off) ||
+            (store.data().hardware_revision != fw::models::review_required) ||
+            (store.data().model.mixes[0].weight_percent.value() != 39) ||
+            !std::ranges::equal(directory, directory_before)) {
+            return false;
+        }
+        const auto before_failure = c.eeprom;
+        if (!fw::models::encode(from_simulator, 0, true, 0, *record)) {
+            return false;
+        }
+        (*record)[22] = 0; // Semantic error after the decoder has overwritten the model metadata.
+        coretx::storage::detail::Writer crc{std::span{*record}.last(4)};
+        crc.word(coretx::storage::crc32(std::span{*record}.first(record->size() - 4)));
+        if (store.import_active(*record) || !settle(store) || !store.editable() ||
+            (store.data().name != from_simulator.name) || (c.eeprom != before_failure)) {
+            return false;
+        }
+        from_simulator.model.mixes[0].weight_percent = coretx::MixWeight::constant<57>();
+        if (!fw::models::encode(from_simulator, 0, true, 0, *record) ||
+            !store.preview_active(*record) || !store.take_changed() ||
+            (c.eeprom != before_failure) || !store.save_preview() || !settle(store) ||
+            !store.take_changed() || (c.eeprom == before_failure) ||
+            !std::ranges::equal(directory, directory_before)) {
+            return false;
+        }
+        const auto after_save = c.eeprom;
+        c.memory_fail_writes = true;
+        if (!store.select(0) || !store.replacing_model() || store.loaded() || !settle(store) ||
+            !store.loaded() || store.editable() || store.recovery_required() ||
+            (store.active() != 1) || (store.data().name != from_simulator.name) ||
+            store.take_changed() ||
+            (store.message() != fw::error_message(fw::I2cError::timeout)) ||
+            (c.eeprom != after_save)) {
+            return false;
+        }
+        c.memory_fail_writes = false;
+        store.initialize(tx);
+        return settle(store) && store.editable() && !store.catalog_loaded() &&
+               (store.active() == 1) && (store.data().name == from_simulator.name) &&
+               (store.data().model.mixes[0].weight_percent.value() == 57);
+    }
+}
+
 template <template <typename> typename BoardPolicy> bool model_recovery_dialog() {
     for (unsigned action{0}; action < (fw::features::storage_converter ? 8U : 6U); ++action) {
         const bool old_format = action >= 3;
@@ -4305,6 +4456,41 @@ bool usb_idle_touch_menu() {
     return true;
 }
 
+bool paged_lcd_shows_full_prompt_before_confirmation() {
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, PagedSenderBoard>;
+    using Lcd = typename Test::Board::Display;
+    Test::reset();
+    auto& c = Test::context;
+    c.probe_state = fw::StorageProbeState::found;
+    c.eeprom.fill(0xFF);
+    c.samples.fill(2000);
+    c.adc_event = fw::ScanEvent::complete;
+    fw::Application<Test::Board> app{};
+    (void)app.initialize();
+    settle_menu(app, c);
+    if (!app.usb_begin(app.models().active())) {
+        return false;
+    }
+    (void)step(app, c, c.now + 1U);
+    if (Lcd::page != 1 || !app.usb_confirm() || Lcd::page != 0) {
+        return false;
+    }
+    for (unsigned page{}; page < 8; ++page) {
+        press_key(app, c, Key::ok);
+        if (app.usb_transfer_state() != fw::UsbTransferState::confirm || Lcd::page != page + 1U) {
+            return false;
+        }
+    }
+    c.key = Key::none;
+    (void)step(app, c, c.now + 50'000U);
+    if (Lcd::busy()) {
+        return false;
+    }
+    press_key(app, c, Key::ok);
+    return app.usb_transfer_state() == fw::UsbTransferState::approved;
+}
+
 bool usb_model_session() {
     namespace usb = fw::usb;
     struct Scenario {};
@@ -4315,7 +4501,16 @@ bool usb_model_session() {
     c.eeprom.fill(0xFF);
     c.samples.fill(2000);
     c.adc_event = fw::ScanEvent::complete;
-    fw::Application<Test::Board> app{};
+    struct LiveApp : fw::Application<Test::Board> {
+        bool preview{};
+        bool usb_live_apply(const fw::models::Record& bytes) {
+            return preview = usb_buffer() == &bytes;
+        }
+        bool usb_live_discard() { return std::exchange(preview, false); }
+        bool usb_live_confirm_save() { return false; }
+        bool usb_live_save() { return false; }
+        void usb_live_activity(coretx::TimestampUs) {}
+    } app{};
     (void)app.initialize();
     settle_menu(app, c);
     if (!app.transfer_ready(0)) {
@@ -4504,7 +4699,42 @@ bool usb_model_session() {
     }
     UsbTestLink::input += command(usb::Command::dfu_reset);
     pump();
-    return UsbTestDevice::resets == 1;
+    if (UsbTestDevice::resets != 1) {
+        return false;
+    }
+    UsbTestLink::online = false;
+    pump();
+    UsbTestLink::online = true;
+    const std::array<std::uint8_t, 2> live_info{0, 1};
+    if (!send(command(usb::Command::live_open),
+              frame(static_cast<std::uint8_t>(usb::Reply::device_info), live_info)) ||
+        !send(frame(static_cast<std::uint8_t>(usb::Command::live_put), header), ok)) {
+        return false;
+    }
+    for (std::size_t offset{0}; offset < record.size(); offset += 32) {
+        std::array<std::uint8_t, 34> data{};
+        usb::put_word(data.data(), static_cast<std::uint16_t>(offset));
+        std::copy_n(record.begin() + static_cast<std::ptrdiff_t>(offset), 32, data.begin() + 2);
+        if (!send(frame(static_cast<std::uint8_t>(usb::Command::data), data), ok)) {
+            return false;
+        }
+    }
+    if (!send(command(usb::Command::live_apply),
+              frame(static_cast<std::uint8_t>(usb::Reply::live_applied))) ||
+        !app.preview || !send(command(usb::Command::live_ping), ok)) {
+        return false;
+    }
+    session.service(app, coretx::TimestampUs{c.now + 7'000'000U});
+    if (!app.preview) {
+        return false;
+    }
+    const auto live_timeout_start = UsbTestLink::output.size();
+    session.service(app, coretx::TimestampUs{c.now + 8'000'001U});
+    for (unsigned i{0};
+         i < 100 && UsbTestLink::output.size() < live_timeout_start + timeout_reply.size(); ++i) {
+        pump();
+    }
+    return !app.preview && UsbTestLink::output.substr(live_timeout_start) == timeout_reply;
 }
 
 } // namespace
@@ -4520,6 +4750,7 @@ int main() {
     RUN(i6s_startup_calibration());
     RUN(i6s_first_calibration_reboot());
     RUN(usb_idle_touch_menu());
+    RUN(paged_lcd_shows_full_prompt_before_confirmation());
     RUN(usb_model_session());
     RUN(disabled_module_types());
     RUN(startup_framebuffer_reuse());
@@ -4531,6 +4762,7 @@ int main() {
     RUN(trim_controls());
     RUN(active_model_background_loading<SenderBoard>());
     RUN(active_model_background_loading<TouchSenderBoard>());
+    RUN(single_model_lazy_catalog());
     RUN(model_recovery_dialog<SenderBoard>());
     RUN(model_recovery_dialog<TouchSenderBoard>());
     RUN(trim_application());

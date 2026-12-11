@@ -25,6 +25,18 @@ enum class Command : std::uint8_t {
     device_info = 7,
     dfu_prepare = 8,
     dfu_reset = 9,
+    live_open = 10,
+    live_put = 11,
+    live_apply = 12,
+    live_save = 13,
+    live_ping = 14,
+    calibration_open = 15,
+    calibration_poll = 16,
+    calibration_start = 17,
+    calibration_center = 18,
+    calibration_save = 19,
+    input_settings = 20,
+    input_settings_save = 21,
     invalid = 255
 };
 enum class Reply : std::uint8_t {
@@ -35,6 +47,9 @@ enum class Reply : std::uint8_t {
     wait = 0x84,
     saved = 0x85,
     device_info = 0x86,
+    live_applied = 0x87,
+    calibration = 0x88,
+    input_settings = 0x89,
     error = 0xff
 };
 enum class Error : std::uint8_t {
@@ -134,14 +149,23 @@ class Parser {
         const auto* const payload = buffer_.data() + header_size;
         if (((command == Command::hello) || (command == Command::commit) ||
              (command == Command::abort) || (command == Command::device_info) ||
-             (command == Command::dfu_prepare) || (command == Command::dfu_reset)) &&
+             (command == Command::dfu_prepare) || (command == Command::dfu_reset) ||
+             (command == Command::live_open) || (command == Command::live_apply) ||
+             (command == Command::live_save) || (command == Command::live_ping) ||
+             (command >= Command::calibration_open && command <= Command::input_settings)) &&
             (length == 0)) {
             return {command};
         }
         if ((command == Command::get) && (length == 1) && (payload[0] < models::count)) {
             return {command, {}, 0, 0, payload[0]};
         }
-        if ((command == Command::put) && (length == 7) && (payload[0] < models::count) &&
+        if (command == Command::input_settings_save && length == 3) {
+            Request result{command};
+            std::copy_n(payload, length, result.data.begin());
+            return result;
+        }
+        if (((command == Command::put) || (command == Command::live_put)) &&
+            (length == 7) && (payload[0] < models::count) &&
             (word(payload + 1) == models::record_size)) {
             return {command, {}, dword(payload + 3), 0, payload[0]};
         }
@@ -167,7 +191,8 @@ class Parser {
 class Upload {
   public:
     [[nodiscard]] constexpr bool begin(const Request& request, models::Record& record) noexcept {
-        if ((request.command != Command::put) || (request.slot >= models::count) || active_) {
+        if (((request.command != Command::put) && (request.command != Command::live_put)) ||
+            (request.slot >= models::count) || active_) {
             return false;
         }
         record_ = &record;

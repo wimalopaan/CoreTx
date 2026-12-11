@@ -83,9 +83,10 @@ struct Entry {
     }
 };
 
-class Pool {
+template <std::size_t Capacity> class FixedPool {
   public:
-    inline static constexpr std::size_t capacity = 16;
+    static_assert(Capacity > 0 && Capacity <= 255);
+    inline static constexpr std::size_t capacity = Capacity;
 
     constexpr void publish(const Key key, const std::int32_t value,
                            const TimestampUs sampled_at) noexcept {
@@ -158,6 +159,8 @@ class Pool {
     std::uint8_t size_{};
     bool full_{};
 };
+
+using Pool = FixedPool<16>;
 
 inline constexpr Key transmitter_battery{Source::local, Quantity::transmitter_voltage};
 

@@ -6,15 +6,20 @@
 namespace coretx::kl16 {
 
 namespace registers {
+inline constexpr std::uintptr_t sopt2 = 0x40048004;
+inline constexpr std::uintptr_t sopt5 = 0x40048010;
 inline constexpr std::uintptr_t scgc4 = 0x40048034;
 inline constexpr std::uintptr_t scgc5 = 0x40048038;
 inline constexpr std::uintptr_t scgc6 = 0x4004803C;
+inline constexpr std::uintptr_t scgc7 = 0x40048040;
 inline constexpr std::uintptr_t clkdiv1 = 0x40048044;
+inline constexpr std::uintptr_t uid_low = 0x40048060;
 inline constexpr std::uintptr_t copc = 0x40048100;
 inline constexpr std::uintptr_t mcg = 0x40064000;
 inline constexpr std::uintptr_t adc = 0x4003B000;
 inline constexpr std::uintptr_t systick = 0xE000E010;
 inline constexpr std::uintptr_t vtor = 0xE000ED08;
+inline constexpr std::uintptr_t nvic_enable = 0xE000E100;
 inline constexpr std::uintptr_t nvic_disable = 0xE000E180;
 inline constexpr std::uintptr_t nvic_clear = 0xE000E280;
 } // namespace registers

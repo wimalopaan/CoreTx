@@ -310,7 +310,7 @@ bool rectangles_match_pixel_rendering() {
 }
 
 bool clipped_frames_match_full_rendering() {
-    const auto draw = [](Framebuffer& display) {
+    const auto draw = [](auto& display) {
         display.clear();
         display.rectangle(-2, -3, 7, 20);
         display.rectangle(8, 5, 110, 49);
@@ -325,12 +325,18 @@ bool clipped_frames_match_full_rendering() {
         display.pixel(127, 63);
     };
     Framebuffer full{}, staged{};
+    coretx::ui::PageFramebuffer single_page{};
     draw(full);
     staged.rectangle(0, 0, 128, 64);
     for (std::uint8_t page{0}; page < 8; ++page) {
         const auto previous = staged;
         staged.clip_page(page);
         draw(staged);
+        single_page.clip_page(page);
+        draw(single_page);
+        if (!std::ranges::equal(full.page_bytes(page), single_page.bytes())) {
+            return false;
+        }
         for (std::size_t i{0}; i < staged.bytes().size(); ++i) {
             const auto expected = (i / 128) == page ? full.bytes()[i] : previous.bytes()[i];
             if (staged.bytes()[i] != expected) {
@@ -1243,7 +1249,7 @@ int main() {
     check(rectangles_match_pixel_rendering(),
           "page masks preserve rectangles, clipped edges and background pixels");
     check(clipped_frames_match_full_rendering(),
-          "clipped frame bands preserve full rendering and leave other bands untouched");
+          "clipped frame bands and single-page storage render identical LCD pixels");
     controls();
     inputs();
     mixers();

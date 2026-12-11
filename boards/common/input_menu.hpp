@@ -17,6 +17,7 @@ class InputMenu {
         *this = {};
         visible_ = true;
     }
+    constexpr void close() noexcept { visible_ = false; }
     [[nodiscard]] constexpr bool visible() const noexcept { return visible_; }
     [[nodiscard]] constexpr bool editing() const noexcept { return editing_; }
     [[nodiscard]] coretx::ui::ValueInput value_input(const Diagnostics& diagnostics) const;
@@ -37,7 +38,7 @@ class InputMenu {
             return {};
         }
         if ((key == Key::cancel_long) || ((key == Key::cancel) && !editing_)) {
-            visible_ = false;
+            close();
             confirming_ = false;
             return {};
         }
@@ -70,6 +71,10 @@ class InputMenu {
             } else if (confirming_ && ((key == Key::up) || (key == Key::down))) {
                 confirm_reset_ = !confirm_reset_;
             }
+            return {};
+        }
+        if constexpr (features::minimal_sender_ui) {
+            close();
             return {};
         }
         confirming_ = false;
@@ -149,6 +154,12 @@ class InputMenu {
                 display.text(0, 37, tr::inputs_reset, false);
             }
             display.small_text(0, 58, notice_ ? notice_ : tr::inputs_reset_help);
+            return;
+        }
+        if constexpr (features::minimal_sender_ui) {
+            if (storage_message) {
+                display.text(0, 20, storage_message);
+            }
             return;
         }
         const auto first = selected_ >= 4 ? selected_ - 3 : 0;

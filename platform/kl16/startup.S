@@ -8,9 +8,25 @@
 coretx_i6_vectors:
     .word __stack_top
     .word Reset_Handler
+#if defined(CORETX_I6_UART_TRANSFER) && CORETX_I6_UART_TRANSFER
+    .rept 14
+    .word Default_Handler
+    .endr
+#if CORETX_CRSF
+    .word DMA0_IRQHandler
+#else
+    .word Default_Handler
+#endif
+    .word Default_Handler
+    .word DMA2_IRQHandler
+    .rept 29
+    .word Default_Handler
+    .endr
+#else
     .rept 46
     .word Default_Handler
     .endr
+#endif
 
 .section .startup, "ax", %progbits
 .global Reset_Handler
@@ -43,10 +59,10 @@ Reset_Handler:
 1:
     cmp r1, r2
     bcs 2f
-    ldr r3, [r0]
-    str r3, [r1]
-    adds r0, #4
-    adds r1, #4
+    ldrb r3, [r0]
+    strb r3, [r1]
+    adds r0, #1
+    adds r1, #1
     b 1b
 2:
     ldr r1, =__bss_start
@@ -73,3 +89,8 @@ Default_Handler:
     bl coretx_i6_fault
     b .
 .size Default_Handler, . - Default_Handler
+
+.section .kl16_flash_config, "a", %progbits
+    .fill 12, 1, 0xff
+    /* FSEC keeps SWD open; FOPT disables NMI so PTA4 works as LCD chip select from reset. */
+    .byte 0xfe, 0xfb, 0xff, 0xff

@@ -1,11 +1,13 @@
-= Original FlySky FS-i6: hardware diagnostic and core probe
+= Original FlySky FS-i6: hardware diagnostic, core probe and CRSF sender
 :toc:
 
 WARNING: This is not FS-i6X or FS-i6S firmware. The `i6` target is an
 *experimental RF-OFF diagnostic*, not operational transmitter firmware.
 The separate `i6-core` target remains a *non-bootable link-only resource probe*.
-Only the diagnostic's `.updater.bin` is intended for the original serial
-bootloader; never use STM32 DFU instructions or a full-flash/bootloader image.
+The `i6-sender` target is an experimental application with RF off at boot.
+Both bootable targets replace the original firmware *and* bootloader. Back
+up the sender over SWD before programming the CoreTX HEX. Neither the FlySky
+serial updater nor STM32 DFU can install these images.
 No device has been read, programmed or electrically verified by this port.
 
 == Evidence and remaining hardware work
@@ -177,22 +179,22 @@ radio protocol, TPM1 for audio and TPM2 for trainer PPM. These are useful
 driver references, not a requirement to retain er9x's scheduling architecture.
 
 [[i6-expansion-baseline]]
-==== Agreed expansion baseline: external ELRS with the original updater
+==== Expansion baseline: external ELRS and UART2 model transfer
 
 * *Bidirectional CRSF on UART0.* A single-wire `S.Port/Data` module uses
 `PTA2` for both directions. A module with separate RX/TX uses `PTA2` for
 radio TX and `PTA1` for radio RX. The choice depends on the module; no
 particular module has been validated.
-* *Original updater stays available.* Reserve UART2 (`PTE16`/`PTE17`)
-exclusively for the serial updater. Do not connect the ELRS module or
+* *UART2 is reserved for PC model transfer.* Reserve `PTE16`/`PTE17`
+for the manually opened CoreTX model-transfer session. Do not connect the ELRS module or
 permanently attach analog inputs to these pins in this configuration.
 * *Switch ELRS power with `PTD2`.* Reserve the unmarked `SwE` pad for the
 enable input of a high-side load switch. The module stays off by default
 at reset and during firmware updates. `PTD2` is not used as a user input.
 
-This is the hardware design baseline, not a feature of the current
-RF-OFF diagnostic. No KL16 CRSF transport or ELRS power control has been
-implemented or verified on a transmitter. See the
+The `i6-sender` target implements the two-wire UART0 option only. The
+RF-OFF diagnostic does not drive the module interface. Neither UART0
+nor the load-switch wiring has been verified on an actual transmitter. See the
 link:i6-uart-pads.html[marked UART/ground photo] and
 link:i6-uart-pads.html#module-power[marked PTD2 photo].
 
@@ -204,12 +206,12 @@ key at the top. TX and RX names are from the transmitter's perspective.
 
 [cols="1,1,1,2,2,2",options="header"]
 |===
-|Socket contact |Board pad |KL16 pin |UART0 single-wire |UART0 full duplex |UART2 full duplex
+|Socket contact |Board pad |KL16 pin |UART0 single-wire |UART0 full duplex |UART2 PC connection
 |Upper left |`PPM-OUT` |`PTA1` (23) |PPM output remains available |Radio RX from module TX |PPM output remains available
 |Upper right |`PPM-IN` |`PTA2` (24) |Bidirectional module `S.Port/Data` |Radio TX to module RX |PPM input remains available
-|Lower left |`TX` near `J1` |`PTE16` (5) |Reserved for updater |Reserved for updater |Radio TX to module RX; shared with updater
-|Lower right |`RX` near `J1` |`PTE17` (6) |Reserved for updater |Reserved for updater |Radio RX from module TX; shared with updater
-|Metal shell |`GND` |-- |Module ground |Module ground |Module ground
+|Lower left |`TX` near `J1` |`PTE16` (5) |Reserved for PC |Reserved for PC |Radio TX to adapter RX
+|Lower right |`RX` near `J1` |`PTE17` (6) |Reserved for PC |Reserved for PC |Radio RX from adapter TX
+|Metal shell |`GND` |-- |Module ground |Module ground |Adapter ground
 |===
 
 * *Single-wire module:* UART0 on `PTA2` is the documented erfly6 approach for
@@ -218,12 +220,12 @@ and releases the line after transmitting so the module can reply. Check the
 selected module's polarity and baud rate; this is not a compatibility
 claim for current modules.
 * *Module with separate 3.3 V RX/TX:* UART0 can use `PTA2` (TX) and `PTA1`
-(RX), both ALT2. This uses both trainer PPM lines but does not touch the
-updater. The other UART0 RX choices (`PTE21`, `PTB16`, `PTD6`) are used by
+(RX), both ALT2. This uses both trainer PPM lines but leaves UART2 free
+for model transfer. The other UART0 RX choices (`PTE21`, `PTB16`, `PTD6`) are used by
 the LCD, key/trim matrix and a stick ADC respectively.
-* *UART2 reference only (not part of the baseline):* `PTE16` and `PTE17`
-are UART2 TX and RX in ALT3 and are used by the erfly6 voice extension.
-Repurposing them would share the updater lines. Do not repurpose UART1
+* *UART2 is for PC connections only:* `PTE16` and `PTE17` are UART2 TX
+and RX in ALT3. They serve CoreTX model transfer, not firmware updates.
+Do not repurpose UART1
 on `PTE0`/`PTE1`: those pins control the A7105 front end.
 
 The mini-DIN carries signals, not module power. Use a supply rated for the
@@ -232,9 +234,9 @@ wiring on the actual board.
 
 ===== Power control, spare inputs and bench checks
 
-Leave `PTE16`/`PTE17` dedicated to the original firmware updater. The same
+Leave `PTE16`/`PTE17` dedicated to PC model transfer. The same
 pads can act as ADC inputs (`PTE16` = ADC0 `SE1`, `PTE17` = ADC0 `SE5a`),
-but are not spare ADC inputs when the updater must remain usable without
+but are not spare ADC inputs when model transfer must remain usable without
 disconnecting other circuitry. `PTC1` (`SE15`) is already occupied by
 switch B. No unused ADC pad is confirmed. An external ADC on `I2C0` is
 an option outside the baseline; check its address and bus loading first.
@@ -249,7 +251,7 @@ an option outside the baseline; check its address and bus loading first.
 `PTD2` (KL16 pin 59) is the *unmarked round pad immediately to the right of
 `GIO1`*, between the radio module and the MCU. It is the only documented
 spare GPIO when both UART0 pins are used for full duplex and UART2 is kept
-for updates. It is not ADC-capable. FlyPlus uses it as the optional `SwE`
+for PC connections. It is not ADC-capable. FlyPlus uses it as the optional `SwE`
 input; erfly6 drives it as a LoRa chip select. Do not share it with either
 function when it controls module power.
 
@@ -259,7 +261,7 @@ directly. An active-high enable with an external pull-down keeps the
 module off while the GPIO is high-impedance at reset or during updates.
 Ensure the CRSF data lines cannot back-power the module when it is off.
 On the bench, with no model connected and the internal A7105 disabled,
-verify that the updater works with the ELRS hardware attached, the module
+verify that model transfer works with the ELRS hardware attached, the module
 stays off during reset/update, and CRSF receives a valid module reply.
 For single-wire CRSF, also verify that the radio releases the data line
 after sending.
@@ -319,7 +321,8 @@ and https://github.com/mhils/flysky-updater/blob/aba2b4dae6e38e94053a5a3b2fc5e2e
 * https://github.com/qba667/FlySkyI6/wiki/Install[FlyPlus serial wiring and update entry]:
 mini-DIN update pins, separate PPM pins and recovery trim combination.
 
-== Backup and recovery gate
+[[i6-swd-backup]]
+== SWD backup and recovery
 
 Before any hardware execution, compare the actual PCB revision and readable
 MCU/EEPROM/RF markings with the source-supported board. Photographs of both
@@ -346,24 +349,142 @@ transmitter's bootloader or identity.
 confuse an internal-flash backup with an EEPROM backup.
 . Record original firmware version, model names, calibration, binding and
 channel behavior. Keep the original application/update file as well.
-. Establish how the existing serial updater and its original bootloader can
-be entered on the actual transmitter. The source-supported image contract is
-implemented below, but has not been tested on hardware by this port.
-A confirmed device-specific SWD recovery path is strongly recommended before
-the first diagnostic flash; there is no ROM USB DFU fallback.
+. Before replacing the bootloader, confirm how to enter the stock serial
+update mode on this transmitter using the linked FlyPlus installation guide.
+It is a way to check recovery *after* restoring the full dump, not a way to
+recover from a failed CoreTX flash. There is no ROM USB DFU fallback.
 
-This repository provides no automatic backup/flashing target. Debug-connector
-wiring and the read-protection state have not been verified. Store backups
-privately outside Git; they may contain transmitter-specific data.
+=== Read the original flash without erasing it
 
-== Original-bootloader diagnostic
+With the radio off, wire SWCLK (`PTA0`), SWDIO (`PTA3`), GND and the
+probe's 3.3 V VTref sense input. Connect RESET (`PTA20` / `RESET_b`) if needed.
+Verify the pads by continuity; do not infer their order from the MCU pin
+names. Power the radio normally, not through VTref.
+
+==== CMSIS-DAP with OpenOCD
+
+Example for OpenOCD with a CMSIS-DAP probe and its Kinetis KL-family
+`target/klx.cfg`. Run from a private directory outside the repository,
+using new output filenames. These commands halt the CPU and read internal
+flash; they do not issue an unlock, erase or program command. If the
+target cannot be identified, halted or read, stop; do not accept any
+tool's offer to unlock or mass erase it.
+
+[source,shell]
+----
+umask 077
+openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/klx.cfg \
+  -c "init; reset halt; dump_image fs-i6-original.bin 0x00000000 0x10000; shutdown"
+----
+
+Power-cycle the radio and run the same read again with a different filename:
+
+[source,shell]
+----
+openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/klx.cfg \
+  -c "init; reset halt; dump_image fs-i6-original-second.bin 0x00000000 0x10000; shutdown"
+----
+
+==== ST-LINK with OpenOCD
+
+Use an ST-LINK and firmware supported by OpenOCD's direct-DAP driver.
+Connect SWDIO, SWCLK and GND as above. If the probe has a target-voltage
+sense input, connect it to the radio's 3.3 V rail. Do not connect a probe's
+3.3 V *output* to the powered radio. Use the same `target/klx.cfg`: the
+ST-LINK is just the probe, and the MCU is a Kinetis, not an STM32.
+Do not use STM32CubeProgrammer or `st-flash` for this target.
+
+[source,shell]
+----
+umask 077
+openocd -f interface/stlink-dap.cfg -c "transport select dapdirect_swd" -f target/klx.cfg \
+  -c "init; reset halt; dump_image fs-i6-original.bin 0x00000000 0x10000; shutdown"
+----
+
+Power-cycle and repeat with `fs-i6-original-second.bin` as the output file.
+If the direct-DAP connection fails, stop and check probe support, firmware
+and wiring. Do not try an unlock or mass erase.
+
+==== SEGGER Ozone with J-Link
+
+Use a fresh project with no breakpoints or programming scripts. For this
+read-only backup, select the generic `Cortex-M0+` device, `SWD`, and an
+initial speed of `1000 kHz`. Do not load a CoreTX program file onto the radio.
+The generic CPU avoids selecting a Kinetis-specific unlock procedure. If
+Ozone or J-Link offers any unlock, unsecure or erase operation, cancel.
+Use OpenOCD for the backup if a read-only connection cannot be established.
+
+. In *Debug > Start Debugging*, choose *Attach & Halt Program*. Do not use
+  *Download & Reset Program*, the default startup mode.
+. In the *Memory* window, open the context menu and choose *Save Memory
+  Data*. Set *Address* to `0x00000000` and *Size* to `0x10000`
+  (65,536 bytes, not an end address). Save as `fs-i6-original.bin` in a
+  private directory outside the repository. Use *Save*, not *Load*.
+. End the session, power-cycle the radio, and attach and halt again. Save
+  the same range to `fs-i6-original-second.bin`.
+
+==== Verify both copies
+
+Both reads must complete without errors. From the directory containing the
+two dumps, check the byte count and compare them before saving a checksum:
+
+[source,shell]
+----
+test "$(wc -c < fs-i6-original.bin)" -eq 65536 &&
+  cmp fs-i6-original.bin fs-i6-original-second.bin &&
+  sha256sum fs-i6-original.bin > fs-i6-original.sha256
+----
+
+The comparison must succeed before proceeding. Keep two independent copies
+and the checksum. These files can contain
+transmitter-specific data. The *external* EEPROM is not in this dump.
+
+=== Flash CoreTX or restore the original
+
+WARNING: The following commands erase/write internal flash. Do not run them
+until the two matching original dumps and the separate EEPROM backup are
+safe. The build never flashes a device automatically. The procedure has not
+yet been exercised on an FS-i6 by this port.
+
+Build the RF-OFF diagnostic below for the first hardware test. From the
+repository root, write its addressed HEX and verify the programmed bytes:
+
+[source,shell]
+----
+openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/klx.cfg \
+  -c "init; reset halt; kinetis fcf_source write; flash write_image erase build-i6/coretx-i6-diagnostic.hex; verify_image build-i6/coretx-i6-diagnostic.hex; shutdown"
+----
+
+After verification succeeds, disconnect the probe and power-cycle. For the
+sender, use the same procedure with the sender HEX instead. Never flash the
+link-only core probe or a leftover `.updater.bin` from an older build.
+
+To restore, use only the verified 65,536-byte dump from this same radio, not
+a vendor serial updater file. Run from the backup directory. `kinetis
+fcf_source write` directs OpenOCD to write the flash configuration field from
+the image rather than substitute its own values.
+
+[source,shell]
+----
+sha256sum -c fs-i6-original.sha256 &&
+  test "$(wc -c < fs-i6-original.bin)" -eq 65536 &&
+  openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/klx.cfg \
+    -c "init; reset halt; kinetis fcf_source write; flash write_image erase fs-i6-original.bin 0x00000000 bin; dump_image fs-i6-restored.bin 0x00000000 0x10000; shutdown" &&
+  cmp fs-i6-original.bin fs-i6-restored.bin
+----
+
+Do not reset until the readback matches. After disconnecting the probe,
+power-cycle and check the stock firmware and its serial update mode. If
+CoreTX was allowed to write the external EEPROM, restore the separately
+verified EEPROM backup before booting the original firmware.
+
+== Standalone RF-OFF diagnostic
 
 [source,shell]
 ----
 cmake --preset i6
 cmake --build --preset i6
 ctest --test-dir build-i6 --output-on-failure
-python3 -B tools/i6_image.py check build-i6/coretx-i6-diagnostic.updater.bin
 ----
 
 This is a new, standalone CoreTX application. Building it requires the C++26
@@ -394,80 +515,43 @@ neutral or usable transmitter output. Trims are displayed as row bitmasks;
 they do not edit the temporary model. Battery voltage is shown as raw ADC,
 not an unverified voltage conversion.
 
-=== Boot image contract
+=== Direct-boot flash layout
 
 [cols="1,2",options="header"]
 |===
-|Address / field |Diagnostic layout
-|`0x0000..0x17FF` |Original bootloader, flash-security field and sender-specific
-data: excluded from ELF load regions and updater image.
-|`0x1800` |48-entry application vector table: initial MSP `0x20001800`,
-followed by the Thumb reset-handler address.
-|`0x2780` |Protocol magic words `0xC87251CC`, `0x92017EA0`.
-These are boot-format identifiers, not a cryptographic signature.
-|`0x2788` |Little-endian payload length `0xE7FD`.
-|`0x278C` |CoreTX firmware version.
-|`0x2800` onwards |Application code and flash initializers for RAM data.
-|`0xFFFD..0xFFFE` |Little-endian CRC-16/CCITT-FALSE of
-`0x1800..0xFFFC`: polynomial `0x1021`, initial value `0xFFFF`, no reflection
-or final XOR. Gaps and unused application bytes are padded with `0xFF`.
+|Address / field |Diagnostic and sender layout
+|`0x0000..0x00BF` |48-entry vector table: initial MSP `0x20001800`,
+followed by the Thumb reset-handler address and exception/IRQ entries.
+|`0x00C0..0x03FF` |Reset and fault startup code, followed by unused space.
+|`0x0400..0x040F` |KL16 flash configuration field: FSEC `0xFE` keeps
+debug unsecured and mass erase enabled. FOPT `0xFB` disables NMI so
+`PTA4` can drive LCD chip select after reset. Other bytes are `0xFF`.
+|`0x0410..0xFFFF` |Application code, constants and RAM data initializers.
 |===
 
-The reference bootloader sets MSP from `0x1800`, reads the reset entry from
-`0x1804` and sets VTOR to `0x1800` before application execution. The diagnostic
-sets its own VTOR/MSP again and does not rely on inherited peripheral state.
-The layout was checked against the pinned FlyPlus reference and both
-published 1.7.6 updater images; hardware/bootloader variants remain untested.
+The KL16 starts CoreTX directly from reset. There are no FlySky image
+metadata, padding to updater length or trailing CRC.
 
 Files in `build-i6/`:
 
-* `coretx-i6-diagnostic.updater.bin`: *59391-byte application-only update file*
-with padding and CRC, intended for the original serial updater.
-* `coretx-i6-diagnostic.application.bin`: intermediate application bytes,
-*not an upload file*: missing final padding/CRC.
-* `coretx-i6-diagnostic.elf` and `.map`: application debug/link artifacts;
-not a full-flash image and not a substitute for an original backup.
+* `coretx-i6-diagnostic.hex`: addressed image for SWD, including reset vectors
+and the flash configuration; not an original-flash backup.
+* `coretx-i6-diagnostic.elf` and `.map`: debug/link artifacts.
 * `coretx-i6-diagnostic-resource-report.txt`: section sizes and compiler stack
-frames. Flash section totals exclude address gaps and updater padding.
+frames. Flash section totals exclude startup, vectors, configuration and
+address gaps; use the linker memory summary for the occupied address span.
 
-The linker preserves the lower 6 KiB and a 2 KiB stack reservation, rejects
-flash-security/bootloader sections and runtime constructors, and checks RAM
-overlap. The packer rejects full-flash input, invalid vectors/metadata and
-oversized applications. The checker verifies the final application CRC.
-These checks do not prove electrical behavior or worst-case stack use.
+The linker enforces the full 64 KiB flash limit, the vector table, flash
+configuration placement and the 2 KiB stack reservation. It rejects runtime
+constructors and extra bootloader/security sections.
 
 === First hardware execution
 
-Complete the backup/board checks above first. Use a USB-UART adapter with
-verified 3.3 V TTL levels, crossed TX/RX and common GND, connected to the
-documented mini-DIN update pins, *not the PPM pins*. Do not use RS-232 voltage
-levels or connect an unverified adapter supply to the transmitter.
-
-Enter the original update mode from the stock firmware's System/Firmware
-Update menu. Alternatively, power on while holding the left stick's
-horizontal trim to the right and its vertical trim down. Check connector
-orientation and the trim combination against the linked installation guide.
-
-After confirming the actual serial port and image, an existing
-`flysky-updater` can send the application, for example:
-
-[source,shell]
-----
-flysky-updater --port /dev/ttyUSB0 --image build-i6/coretx-i6-diagnostic.updater.bin
-----
-
-This command writes firmware; the build never runs it automatically.
-Use only a known original-bootloader updater starting at `0x1800`, without
-force options, mass erase or full-chip programming. No bootloader or security
-bytes are present in the generated file. Do not upload the `.application.bin`,
-the core probe or another board's image.
-
+After backup, flash the diagnostic over SWD as above.
 Expect the CoreTX diagnostic title, RF-OFF/EEPROM-untouched banner and changing
 raw inputs. The channels are never sent. Do not connect this prototype to an
-operating model. If the application fails to start, power-cycle into the
-original trim-triggered update mode and restore a matching original/FlyPlus
-*application-only* image. SWD is the fallback if the original bootloader or
-its entry path is unavailable.
+operating model. If the application fails to start, use SWD to restore the
+verified full original dump, not a serial update image.
 
 Clock initialization failure blinks the backlight once per group. ADC
 calibration/conversion errors show a latched LCD error and blink twice/three
@@ -506,8 +590,9 @@ Outputs in `build-i6-core/`:
 * `coretx-i6-core-probe.map`: linked functions and storage.
 * `coretx-i6-core-probe-resource-report.txt`: flash, static RAM and stack frames.
 
-The budget model reserves the original 6 KiB bootloader and links against
-at most 58 KiB application flash, 8 KiB SRAM and a separate 2 KiB stack.
+The link-only probe retains its historical budget model for comparison:
+it reserves the original 6 KiB bootloader and links against at most
+58 KiB application flash, with 8 KiB SRAM including a 2 KiB stack reserve.
 Bootloader signature/CRC/container overhead is not implemented and can
 reduce usable application space further.
 
@@ -536,12 +621,249 @@ ctest --test-dir build-i6-core-host -R '^(coretx|coretx_controls|coretx_pipeline
 These existing suites check the unchanged calculations and EdgeTX reference
 behavior on the host. They do not execute KL16 peripheral code.
 
+== Sender application: link measurements
+
+The separate `i6-sender` preset instantiates the shared sender application
+with the KL16 controls, minimal LCD interface and 24C128 EEPROM adapter.
+The original `i6` diagnostic remains a separate RF-off build. The sender
+preset enables external full-duplex CRSF on UART0 by default. To include
+the internal AFHDS 2A radio, configure with `-DCORETX_A7105=ON`; add
+`-DCORETX_CRSF=OFF` for an internal-only build. Bluetooth, USB, MultiSwitch,
+tank mixing, extended inputs and the startup converter remain disabled.
+RF always starts off, and only one output can be active.
+
+[source,shell]
+----
+cmake --preset i6-sender
+cmake --build --preset i6-sender
+cmake --preset i6-sender -B build-i6-sender-lto -DCORETX_LTO=ON
+cmake --build build-i6-sender-lto
+cmake --preset i6-sender -B build-i6-afhds -DCORETX_A7105=ON -DCORETX_LTO=ON
+cmake --build build-i6-afhds
+----
+
+With A7105 support, select the RF output and the AFHDS 2A channel format
+(14 or 16 channels) in the web simulator's FS-i6 live model editor. Save
+the model on the transmitter with RF off. RF is then enabled locally
+from the transmitter menu, after calibration and model review. Select
+*Bind* in that menu with internal RF active. The transmitter must have
+been started with Bind held for the receiver ID to be written to the
+active model. After binding, RF switches off for the EEPROM write and
+can be enabled locally again once the save finishes. The settings use
+existing model fields; no EEPROM format change is required.
+
+The KL16 driver uses GPIO-driven three-wire SPI on the stock radio pins
+and polls the A7105 for TX/RX completion. RF timing, front-end switching
+and binding have not been verified on physical hardware.
+
+Historical measurements with ARM GCC 16.2.0 and the previous
+original-bootloader layout (not the current direct-boot budget):
+
+[cols="1,1,1,1",options="header"]
+|===
+|Build |Code/constant region (55,293 bytes) |Excess flash |Static RAM (6,144 bytes, excluding 2 KiB stack)
+|Initial `-Os` |70,732 bytes |15,439 bytes |6,112 bytes
+|Initial `-Os` with LTO |70,420 bytes |15,127 bytes |6,120 bytes
+|Reduced `-Os` |64,440 bytes |9,147 bytes |5,936 bytes
+|Reduced `-Os` with LTO |63,420 bytes |8,127 bytes |5,936 bytes
+|Compact UI `-Os` |63,264 bytes |7,971 bytes |5,936 bytes
+|Compact UI `-Os` with LTO |62,172 bytes |6,879 bytes |5,936 bytes
+|Single decoded model `-Os` |62,972 bytes |7,679 bytes |4,808 bytes
+|Single decoded model `-Os` with LTO |62,296 bytes |7,003 bytes |4,808 bytes
+|Minimal UI `-Os` |42,288 bytes |0 bytes |4,680 bytes
+|Minimal UI `-Os` with LTO |41,068 bytes |0 bytes |4,680 bytes
+|Minimal UI + UART2 `-Os` |46,608 bytes |0 bytes |4,896 bytes
+|Minimal UI + UART2 `-Os` with LTO |45,524 bytes |0 bytes |4,904 bytes
+|Minimal UI + UART2 live editor `-Os` |47,728 bytes |0 bytes |4,904 bytes
+|Minimal UI + UART2 live editor `-Os` with LTO |46,504 bytes |0 bytes |4,904 bytes
+|Live editor + zero-initialized framebuffer `-Os` |46,712 bytes |0 bytes |4,904 bytes
+|Live editor + zero-initialized framebuffer `-Os` with LTO |45,480 bytes |0 bytes |4,904 bytes
+|Live editor + UART0 full-duplex CRSF `-Os` |49,564 bytes |0 bytes |5,240 bytes
+|Live editor + UART0 full-duplex CRSF `-Os` with LTO |48,312 bytes |0 bytes |5,240 bytes
+|Full-duplex CRSF + web calibration `-Os` |50,404 bytes |0 bytes |5,240 bytes
+|Full-duplex CRSF + web calibration `-Os` with LTO |49,032 bytes |0 bytes |5,240 bytes
+|Web transmitter settings `-Os` |51,092 bytes |0 bytes |5,248 bytes
+|Web transmitter settings `-Os` with LTO |49,748 bytes |0 bytes |5,248 bytes
+|Web transmitter settings with fixed switches `-Os` |51,192 bytes |0 bytes |5,240 bytes
+|Web transmitter settings with fixed switches `-Os` with LTO |49,812 bytes |0 bytes |5,240 bytes
+|Web-only calibration `-Os` |49,632 bytes |0 bytes |5,240 bytes
+|Web-only calibration `-Os` with LTO |48,176 bytes |0 bytes |5,240 bytes
+|Single LCD page + packed large font `-Os` |49,272 bytes |0 bytes |4,344 bytes
+|Single LCD page + packed large font `-Os` with LTO |47,912 bytes |0 bytes |4,344 bytes
+|AFHDS 2A + CRSF `-Os` |54,260 bytes |0 bytes |4,536 bytes
+|AFHDS 2A + CRSF `-Os` with LTO |53,128 bytes |0 bytes |4,536 bytes
+|AFHDS 2A + CRSF + UART DMA `-Os` |55,040 bytes |0 bytes |4,680 bytes
+|AFHDS 2A + CRSF + UART DMA `-Os`, German |55,216 bytes |0 bytes |4,680 bytes
+|AFHDS 2A + CRSF + UART DMA `-Os` with LTO |53,944 bytes |0 bytes |4,680 bytes
+|===
+
+The flash region also holds the initial values copied to RAM. Do not
+raise either linker limit or flash a file produced by bypassing it.
+The reduced build omits the disabled MultiSwitch and RF menus and uses
+a single battery telemetry entry when there is no RF module. Explicit
+startup construction moves the application state into `.bss`; it reduces
+flash initialization data, not RAM. The sender renders and sends one
+128-byte LCD page per main-loop iteration after RF servicing, reusing the
+same pixel buffer in `.bss` for all eight pages. A confirmation can only
+be accepted after all eight pages have been sent. The large font uses
+six bytes per glyph instead of ten, with unchanged pixels.
+
+The FS-i6 LCD shows transmitter voltage, the active model and status or
+errors. Hold OK for model selection and UART2 transfer; the menu also
+offers input-settings recovery when needed. The physical trim buttons
+still work. The sender does not include editors for models, inputs,
+mixers, curves or logical switches, and the menu cannot create, copy,
+rename or delete models. The existing model evaluator still uses these
+settings from EEPROM. Other targets keep their full UI.
+
+With a valid EEPROM directory, startup checks only the active slot's
+two journal banks. Opening the model list checks the other slots on
+demand and then reloads the active model. Model selection remains
+available; output must be off for the on-demand scan or model switch.
+During either operation, channel evaluation waits until a verified
+model is available again. A failed switch reloads the previous model;
+if the reload also fails, it reports the storage failure and leaves
+model writes disabled. Blank or damaged directories still take the
+existing recovery path. Input-setup recovery also checks the remaining
+slots before allocating a hardware revision.
+
+The sender keeps one decoded model and the existing 768-byte encoded
+record buffer. The EEPROM format and A/B journal are unchanged. The
+AFHDS 2A + CRSF LTO build with UART DMA occupies flash through `0xD6C7`
+(10,552 bytes free above the image) and leaves 1,464 bytes of static RAM
+with the 2 KiB stack reserve intact.
+
+The LTO sender image is `build-i6-sender-lto/coretx-i6-sender.hex`; install it
+over SWD using the same procedure as for the diagnostic. It has not been run
+on hardware. CoreTX handles model transfer separately while the sender runs.
+
+The untested EEPROM adapter assumes address `0x50` and reads by default.
+Booting the sender application with Bind held explicitly arms CoreTX
+writes until reset, including saving calibration or changing the active
+model. The existing recovery UI still controls model
+initialization. Verify the address and back up the stock EEPROM before
+arming writes. The axes, switch polarity and battery scaling are
+provisional until verified on the board. The buzzer is not exercised by
+this first sender target.
+
+[[i6-uart2-model-transfer]]
+=== Model transfer via the updater socket
+
+CoreTX uses UART2 on the former firmware updater socket for model transfer
+only. In CoreTX, hold OK and
+select *Model transfer* to open UART2. Outside this mode the application
+leaves the UART2 pins as inputs. CRSF uses the independent UART0 pins and
+must be turned off before opening model transfer.
+
+Both UARTs use KL16 DMA in both directions. UART0 uses DMA channels 0
+and 1 (DMAMUX sources 2 and 3); UART2 uses channels 2 and 3 (sources 6
+and 7). The receive buffers are aligned 128- and 64-byte rings,
+respectively. The DMA controller wraps the destination address; a DMA
+completion interrupt reloads its finite byte count. Both transmitters
+use a whole-frame buffer. UART and DMA errors do not silently reuse
+received bytes, and the next transmission waits for UART transmission
+complete, not just for the DMA to finish.
+
+Use an external USB-to-UART adapter with *3.3 V logic* (not RS-232 or
+5 V TTL). Power the sender separately, verify the pinout on the board,
+and connect adapter RX to `PTE16` (sender TX), adapter TX to `PTE17`
+(sender RX), and GND to GND. Do not connect adapter power or leave its
+TX connected to an unpowered sender.
+
+In the `i6X` or `i6S` simulator profile, use a Web Serial-capable browser
+and choose *FS-i6 UART2 (115200 baud, 3.3 V adapter)* under Model transfer.
+The connection uses non-inverted 8N1 with no flow control. Match the
+simulator's *Active transmitter model* selector to the sender's active
+slot. The simulator's own active model is the other end of the transfer.
+
+Before overwriting a model, back up the EEPROM. Hold Bind when starting
+CoreTX to arm writes, then confirm the replacement on the sender.
+Without that opt-in models can still be exported. The import replaces
+only the active model through its existing A/B journal and preserves
+the sender's radio settings while forcing RF off. Back closes the
+waiting screen or cancels an uncommitted transfer; the waiting screen
+closes after one minute if no transfer is in progress. UART communication
+and the adapter wiring still need to be verified on actual hardware.
+
+==== Live editing
+
+With the same connection selected, open *Model transfer* on the radio
+and click *Edit live on FS-i6* in the simulator. The editor reads the
+radio's active slot automatically. Valid edits are applied in RAM over
+UART2 after a short pause, without changing the model in browser storage.
+RF remains off. The tables show the simulator's preview, not telemetry
+from the radio.
+
+*Save on transmitter* requires Bind at boot and confirmation on the radio.
+It writes the active slot's A/B journal and ends the session. *Discard live
+changes and disconnect*, Back on the radio, or eight seconds without
+communication restores the previously saved model. A write already
+confirmed on the radio is allowed to finish even if the cable is unplugged.
+
+=== Configure and calibrate the transmitter from the simulator
+
+Open *Model transfer* on the FS-i6 with RF off, select *FS-i6 UART2* in
+the simulator and click *Configure FS-i6*. The browser reads the radio's
+backlight timeout and VRA/VRB modes, and displays its six live analog
+samples and four switch positions. SWA, SWB and SWD are fixed two-position
+switches; the analog-sampled SWC is a fixed three-position switch.
+Hold Bind at power-on to enable writes; without Bind the values are read-only.
+
+*Save transmitter settings* requires confirmation on the FS-i6 and writes
+the existing input-settings journal. The firmware applies the new settings
+after the write is verified. Changing input modes requires a new model review;
+changing only the backlight timeout does not. If an older input record
+contains non-stock switch modes, save the fixed mapping from this panel
+and then review the model on the transmitter. RF remains off until both
+steps are complete. The EEPROM format is unchanged. CRSF UART and module
+power wiring are shown for reference, not changed by this panel.
+
+Center the sticks and detented knobs as prompted, then sweep the sticks
+and knobs through their full travel. Click *Save calibration* and confirm
+on the FS-i6. The firmware checks both endpoints and writes to the existing
+calibration and input-settings journals. Discard, Back or loss of the
+connection before confirmation leaves the previous calibration in place.
+Calibration is only available from the simulator. The LCD shows the
+calibration status and still asks for confirmation before writing.
+
+[[i6-uart0-crsf]]
+=== External CRSF module via UART0
+
+Use the two-wire, non-inverted CRSF interface at *400,000 baud, 8N1*
+with 3.3 V logic. From the rear of the FS-i6, with the mini-DIN key at
+the top, the upper right contact is `PTA2` (sender TX to module RX) and
+the upper left is `PTA1` (sender RX from module TX). Connect a common GND.
+Both trainer PPM lines are occupied; an inverted, single-wire module
+is not supported. Never use these pins as a power source.
+
+Feed the module from a supply rated for its voltage and peak current.
+`PTD2` is only an active-high enable for an external high-side load
+switch; add a pull-down so the switch defaults to off, including in the
+original bootloader. If the module is powered independently of the
+switch, disabling CRSF stops the UART but does not cut that supply.
+
+After confirming the wiring and calibrating the sticks, check the active
+model and use *Everything checked?* in the minimal menu to record the review if
+it is pending. This EEPROM write requires Bind at boot. Use *Enable
+CRSF* to activate the link explicitly after each power cycle or model
+switch. Use *Disable CRSF* or hold Back to turn it off. Model selection,
+calibration and UART2 model transfer require RF off.
+
+The sender targets a 4 ms channel-frame interval, omits frames when
+controls are invalid or stale, and disables the module on a UART TX
+stall. Returned telemetry drives the link quality indicator; `--` means
+no fresh link statistics. Configure binding, module options and receiver
+failsafe separately: the minimal UI does not implement a CRSF parameter
+menu. Verify both directions, signal levels, channel timing, model review
+and failsafe on the bench before connecting moving hardware.
+
 == Next hardware milestone
 
 Run the diagnostic on a source-matching board after backups and verify LCD
 orientation/contrast, the eight ADC sources, matrix rows and switch levels.
 Record physical stick directions and measured calibration/battery scaling.
-Only then integrate persistent settings, the sender menu and RF, with separate
-validation of memory budgets, timing and failsafe behavior. A changed storage
-format will need matching conversion support; neither current i6 target
-reads or writes stored models.
+Once the diagnostic has been verified, exercise the minimal sender and
+persistent settings on hardware.
+RF needs separate timing and failsafe validation. A changed storage format
+will need matching conversion support; the diagnostic and core probe do not
+read or write stored models.

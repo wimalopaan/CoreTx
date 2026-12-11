@@ -76,7 +76,7 @@ class Diagnostics {
     inline static constexpr std::uint16_t minimum_half_span = 128;
     inline static constexpr std::size_t overview_page = 0;
     inline static constexpr std::size_t system_page = 1;
-    inline static constexpr std::size_t page_count = 2;
+    inline static constexpr std::size_t page_count = features::minimal_sender_ui ? 1 : 2;
     inline static constexpr std::size_t calibration_rows = 6;
     struct CalibrationRow {
         std::string_view name{};
@@ -395,6 +395,14 @@ class Diagnostics {
         logical_commit_enabled_ = enabled;
     }
     constexpr void refresh_model() noexcept { refresh(); }
+    constexpr void set_model_available(const bool available) noexcept {
+        if constexpr (features::single_model_storage) {
+            if (model_suspended_ != !available) {
+                model_suspended_ = !available;
+                refresh();
+            }
+        }
+    }
     constexpr void defer_refresh() noexcept { refresh_deferred_ = true; }
     constexpr void flush_refresh() noexcept {
         refresh_deferred_ = false;
@@ -650,6 +658,11 @@ class Diagnostics {
         evaluate_controls(commit);
     }
     constexpr void evaluate_controls(const bool commit) noexcept {
+        if constexpr (features::single_model_storage) {
+            if (model_suspended_) {
+                return;
+            }
+        }
         if (!valid_ || !calibrated_ || (phase_ != CalibrationPhase::idle)) {
             return;
         }
@@ -750,6 +763,7 @@ class Diagnostics {
     std::uint32_t multiswitch_{};
     std::uint32_t multiswitch_available_{};
     bool logical_commit_enabled_{true};
+    bool model_suspended_{};
     std::array<SwitchPosition, physical_switch_count> candidate_{};
     std::array<TimestampUs, physical_switch_count> changed_{};
     std::size_t page_{};

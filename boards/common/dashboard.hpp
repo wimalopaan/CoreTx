@@ -184,7 +184,8 @@ constexpr void render_system(const SystemInfo& system, coretx::ui::Framebuffer& 
     display.compact(false);
 }
 
-constexpr void overview_voltage(const telemetry::Pool& pool, const telemetry::Key key,
+template <std::size_t Capacity>
+constexpr void overview_voltage(const telemetry::FixedPool<Capacity>& pool, const telemetry::Key key,
                                 coretx::ui::Framebuffer& display, const int right,
                                 const TimestampUs now) noexcept {
     using Layout = OverviewLayout;
@@ -313,8 +314,9 @@ enum class OverviewSection : std::uint8_t { all, header, channel, footer };
     return origin;
 }
 
+template <std::size_t Capacity>
 constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer& display,
-                               const telemetry::Pool& pool, const RadioOutput output,
+                               const telemetry::FixedPool<Capacity>& pool, const RadioOutput output,
                                const TimestampUs now, const std::string_view model_name,
                                const char* const model_error,
                                const OverviewSection section = OverviewSection::all,
@@ -447,18 +449,21 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
     }
     display.compact(false);
 }
+template <std::size_t Capacity = telemetry::Pool::capacity>
 constexpr void render_dashboard(const Diagnostics& state, const char* const adc_error,
                                 coretx::ui::Framebuffer& display, const SystemInfo& system = {},
-                                const telemetry::Pool& telemetry = {},
+                                const telemetry::FixedPool<Capacity>& telemetry = {},
                                 const RadioOutput output = RadioOutput::off,
                                 const char* const input_error = nullptr, const TimestampUs now = {},
                                 const std::string_view model_name = "DIAG",
                                 const char* const model_error = nullptr) noexcept {
     using Layout = CalibrationLayout;
     display.clear();
-    if ((state.phase() == CalibrationPhase::idle) && (state.page() == Diagnostics::system_page)) {
-        render_system(system, display);
-        return;
+    if constexpr (!features::minimal_sender_ui) {
+        if ((state.phase() == CalibrationPhase::idle) && (state.page() == Diagnostics::system_page)) {
+            render_system(system, display);
+            return;
+        }
     }
     if (input_error) {
         display.text(MessageLayout::input_x, MessageLayout::title_y, coretx::ui::tr::input_error);
@@ -470,7 +475,7 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
         display.text(MessageLayout::left, MessageLayout::detail_y, adc_error);
         return;
     }
-    if (state.phase() == CalibrationPhase::center) {
+    if (!features::minimal_sender_ui && state.phase() == CalibrationPhase::center) {
         display.text(Layout::left, Layout::title_y, coretx::ui::tr::cal_center);
         display.text(Layout::left, Layout::instructions_y, coretx::ui::tr::sticks_to_mid);
         display.text(Layout::left, Layout::throttle_y, coretx::ui::tr::gas_also_mid);
@@ -491,7 +496,7 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
         }
         return;
     }
-    if (state.phase() == CalibrationPhase::range) {
+    if (!features::minimal_sender_ui && state.phase() == CalibrationPhase::range) {
         display.compact();
         if (state.calibration_error() == CalibrationError::range) {
             display.text(Layout::range_label_x, Layout::title_y, coretx::ui::tr::bad_range);
@@ -524,7 +529,43 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
         display.compact(false);
         return;
     }
-    render_overview(state, display, telemetry, output, now, model_name, model_error);
+    if constexpr (features::minimal_sender_ui) {
+        namespace tr = coretx::ui::tr;
+        display.compact();
+        display.text(0, 0, "TX");
+        overview_voltage(telemetry, telemetry::transmitter_battery, display,
+                         OverviewLayout::tx_voltage_right, now);
+        if (output == RadioOutput::off) {
+            display.text(80, 0, "RF");
+            display.text(92, 0, tr::radio_off);
+        } else if (output == RadioOutput::external || features::a7105) {
+            const bool internal = output == RadioOutput::internal;
+            display.text(76, 0, internal ? "AFHDS2A" : "CRSF");
+            const auto* lq = telemetry.find(
+                internal ? telemetry::Key{telemetry::Source::afhds2a, telemetry::Quantity::receiver_error}
+                         : telemetry::Key{telemetry::Source::crsf, telemetry::Quantity::link_quality});
+            if (lq && lq->fresh(now)) {
+                display.number(123, 0, internal ? 100 - lq->value : lq->value);
+                display.text(124, 0, "%");
+            } else {
+                display.text(112, 0, "--");
+            }
+        }
+        display.text(0, 16, model_name);
+        const auto message =
+            model_error         ? model_error
+            : !state.calibrated() ? tr::need_cal
+            : !state.valid()      ? tr::wait_for_adc
+            : !state.prepared()   ? tr::control_error
+            : !state.output_valid() ? error_message(state.evaluation().status.code)
+                                    : system.calibration_label;
+        if (message) {
+            display.text(0, 32, message);
+        }
+        display.compact(false);
+    } else {
+        render_overview(state, display, telemetry, output, now, model_name, model_error);
+    }
 }
 
 } // namespace coretx::firmware

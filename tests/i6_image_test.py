@@ -1,69 +1,49 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-import binascii
-import importlib.util
 from pathlib import Path
 import struct
+import subprocess
+import sys
+import tempfile
 import unittest
 
 
-SPEC = importlib.util.spec_from_file_location(
-    "i6_image", Path(__file__).resolve().parents[1] / "tools" / "i6_image.py"
-)
-i6_image = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(i6_image)
-
-
-def application():
-    payload = bytearray(b"\xff" * 0x1100)
-    struct.pack_into("<48I", payload, 0, i6_image.STACK_TOP, *([0x2801] * 47))
-    struct.pack_into("<4I", payload, 0xF80, *i6_image.MAGIC, 0xE7FD, 14)
-    return payload
+OBJCOPY, NM, ELF, HEX = sys.argv[1:5]
+del sys.argv[1:5]
 
 
 class I6ImageTest(unittest.TestCase):
-    def test_application_only_image_matches_original_bootloader_contract(self):
-        payload = application()
-        image = i6_image.package(payload)
-        self.assertEqual(len(image), 59391)
-        self.assertEqual(image[:len(payload)], payload)
-        self.assertEqual(image[len(payload):-2], b"\xff" * (0xE7FD - len(payload)))
-        self.assertEqual(struct.unpack_from("<H", image, len(image) - 2)[0],
-                         binascii.crc_hqx(image[:-2], 0xFFFF))
-        i6_image.check_image(image)
+    def test_swd_image_matches_elf_and_can_boot_from_reset(self):
+        flash_size = 0x10000
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "flash.bin"
+            subprocess.run([OBJCOPY, "-I", "ihex", "-O", "binary", "--gap-fill=0xff",
+                            "--pad-to=0x10000", HEX, binary], check=True)
+            image = binary.read_bytes()
+            subprocess.run([OBJCOPY, "-O", "binary", "--gap-fill=0xff", ELF, binary], check=True)
+            firmware = binary.read_bytes()
 
-    def test_corruption_and_truncation_are_rejected(self):
-        image = bytearray(i6_image.package(application()))
-        image[0x1080] ^= 1
-        with self.assertRaisesRegex(ValueError, "CRC"):
-            i6_image.check_image(image)
-        with self.assertRaisesRegex(ValueError, "59391-byte"):
-            i6_image.check_image(image[:-1])
+        self.assertEqual(len(image), flash_size)
+        self.assertLessEqual(len(firmware), flash_size)
+        self.assertTrue(image == firmware.ljust(flash_size, b"\xff"), "HEX and ELF differ")
+        self.assertEqual(image[0x400:0x410], b"\xff" * 12 + b"\xfe\xfb\xff\xff")
 
-    def test_full_flash_and_oversized_input_are_rejected(self):
-        for payload in (b"\xff" * 65536, application() + b"\xff" * 59391):
-            with self.subTest(length=len(payload)):
-                with self.assertRaisesRegex(ValueError, "size"):
-                    i6_image.package(payload)
+        symbols = {}
+        for line in subprocess.check_output([NM, "--defined-only", ELF], text=True).splitlines():
+            fields = line.split()
+            if len(fields) == 3:
+                address, _, name = fields
+                symbols[name] = int(address, 16)
 
-    def test_metadata_magic_and_length_are_required(self):
-        for offset in (0xF80, 0xF84, 0xF88):
-            with self.subTest(offset=offset):
-                payload = application()
-                payload[offset] ^= 1
-                with self.assertRaisesRegex(ValueError, "metadata"):
-                    i6_image.package(payload)
-
-    def test_vectors_cannot_target_bootloader_ram_metadata_or_absent_code(self):
-        for vector in (0x101, 0x20000001, 0x2781, 0x27FF, 0xFFFF, 0x2800, 0):
-            with self.subTest(vector=hex(vector)):
-                payload = application()
-                struct.pack_into("<I", payload, 4, vector)
-                with self.assertRaisesRegex(ValueError, "vector"):
-                    i6_image.package(payload)
-        payload = application()
-        struct.pack_into("<I", payload, 0, 0x20000000)
-        with self.assertRaisesRegex(ValueError, "stack"):
-            i6_image.package(payload)
+        vectors = struct.unpack_from("<48I", image)
+        self.assertEqual(vectors[0], 0x20001800)
+        self.assertEqual(vectors[1], symbols["Reset_Handler"] | 1)
+        for slot, vector in enumerate(vectors[2:], start=2):
+            name = {16: "DMA0_IRQHandler", 18: "DMA2_IRQHandler"}.get(slot, "Default_Handler")
+            self.assertEqual(vector, symbols.get(name, symbols["Default_Handler"]) | 1)
+        for vector in vectors[1:]:
+            address = vector & ~1
+            self.assertTrue(0xc0 <= address < 0x400 or 0x410 <= address < len(firmware),
+                            f"vector targets invalid flash address {address:#x}")
 
 
 if __name__ == "__main__":
