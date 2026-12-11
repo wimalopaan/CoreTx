@@ -227,11 +227,13 @@ class Diagnostics {
             }
             return;
         }
-        if ((phase_ == CalibrationPhase::range) && ((key == Key::up) || (key == Key::down))) {
-            const auto pages = calibration_pages();
-            calibration_page_ = static_cast<std::uint8_t>(
-                (calibration_page_ + (key == Key::down ? 1U : pages - 1U)) % pages);
-            return;
+        if constexpr (!features::minimal_sender_ui) {
+            if ((phase_ == CalibrationPhase::range) && ((key == Key::up) || (key == Key::down))) {
+                const auto pages = calibration_pages();
+                calibration_page_ = static_cast<std::uint8_t>(
+                    (calibration_page_ + (key == Key::down ? 1U : pages - 1U)) % pages);
+                return;
+            }
         }
         if (key != Key::ok) {
             return;
@@ -277,7 +279,9 @@ class Diagnostics {
                 ((axis.maximum - axis.center) < minimum_half_span)) {
                 calibration_error_ = CalibrationError::range;
                 bad_axis_ = i;
-                show_calibration_axis(bad_axis_);
+                if constexpr (!features::minimal_sender_ui) {
+                    show_calibration_axis(bad_axis_);
+                }
                 return;
             }
         }
@@ -295,7 +299,9 @@ class Diagnostics {
                 ((axis.maximum - axis.center) < minimum_half_span)) {
                 calibration_error_ = CalibrationError::range;
                 bad_axis_ = auxiliary_analog_indices[i];
-                show_calibration_axis(bad_axis_);
+                if constexpr (!features::minimal_sender_ui) {
+                    show_calibration_axis(bad_axis_);
+                }
                 return;
             }
             if ((i == 4) || (i == 5)) {
@@ -418,7 +424,9 @@ class Diagnostics {
     constexpr void begin_calibration() noexcept {
         page_ = 0;
         phase_ = CalibrationPhase::center;
-        calibration_page_ = 0;
+        if constexpr (!features::minimal_sender_ui) {
+            calibration_page_ = 0;
+        }
         calibration_error_ = CalibrationError::none;
         output_valid_ = false;
     }

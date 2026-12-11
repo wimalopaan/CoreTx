@@ -605,6 +605,32 @@ void rf_off_menu_keeps_dashboard_logical_switches_and_backlight() {
     CHECK(press(Key::ok) == fw::MenuCommand::backlight_timeout);
 }
 
+void calibration_without_lcd_pages_retries_a_bad_range() {
+    namespace fw = coretx::firmware;
+    fw::Diagnostics diagnostics{};
+    fw::StockSamples samples{};
+    samples.fill(2048);
+    diagnostics.observe(samples, {});
+    diagnostics.begin_calibration();
+    diagnostics.handle(fw::Key::ok);
+    CHECK(diagnostics.phase() == fw::CalibrationPhase::range);
+
+    diagnostics.handle(fw::Key::ok);
+    CHECK(diagnostics.phase() == fw::CalibrationPhase::range);
+    CHECK(diagnostics.calibration_error() == fw::CalibrationError::range);
+    CHECK(diagnostics.bad_axis() == 0);
+
+    samples.fill(0);
+    diagnostics.observe(samples, coretx::TimestampUs{5'000});
+    samples.fill(4095);
+    diagnostics.observe(samples, coretx::TimestampUs{10'000});
+    diagnostics.handle(fw::Key::ok);
+    CHECK(diagnostics.phase() == fw::CalibrationPhase::idle && diagnostics.calibrated());
+    CHECK(diagnostics.calibration_error() == fw::CalibrationError::none);
+    CHECK(diagnostics.setup().calibration[0].minimum == 0);
+    CHECK(diagnostics.setup().calibration[0].maximum == 4095);
+}
+
 void minimal_dashboard_reports_model_and_calibration() {
     namespace fw = coretx::firmware;
     fw::Diagnostics diagnostics{};
@@ -741,6 +767,7 @@ int main() {
     sender_preserves_switch_c();
     swd_switches_use_i6x_sources_and_debounce();
     rf_off_menu_keeps_dashboard_logical_switches_and_backlight();
+    calibration_without_lcd_pages_retries_a_bad_range();
     minimal_dashboard_reports_model_and_calibration();
     minimal_menu_uses_uart_for_configuration_and_offers_recovery();
 }
