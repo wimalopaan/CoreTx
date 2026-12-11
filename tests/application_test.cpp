@@ -4706,22 +4706,31 @@ bool usb_model_session() {
     pump();
     UsbTestLink::online = true;
     const std::array<std::uint8_t, 2> live_info{0, 1};
-    if (!send(command(usb::Command::live_open),
-              frame(static_cast<std::uint8_t>(usb::Reply::device_info), live_info)) ||
-        !send(frame(static_cast<std::uint8_t>(usb::Command::live_put), header), ok)) {
-        return false;
-    }
-    for (std::size_t offset{0}; offset < record.size(); offset += 32) {
-        std::array<std::uint8_t, 34> data{};
-        usb::put_word(data.data(), static_cast<std::uint16_t>(offset));
-        std::copy_n(record.begin() + static_cast<std::ptrdiff_t>(offset), 32, data.begin() + 2);
-        if (!send(frame(static_cast<std::uint8_t>(usb::Command::data), data), ok)) {
+    const auto live_put = frame(static_cast<std::uint8_t>(usb::Command::live_put), header);
+    const auto preview = [&] {
+        if (!send(command(usb::Command::live_open),
+                  frame(static_cast<std::uint8_t>(usb::Reply::device_info), live_info)) ||
+            !send(live_put, ok)) {
             return false;
         }
-    }
-    if (!send(command(usb::Command::live_apply),
-              frame(static_cast<std::uint8_t>(usb::Reply::live_applied))) ||
-        !app.preview || !send(command(usb::Command::live_ping), ok)) {
+        for (std::size_t offset{}; offset < record.size(); offset += 32) {
+            std::array<std::uint8_t, 34> data{};
+            usb::put_word(data.data(), static_cast<std::uint16_t>(offset));
+            std::copy_n(record.begin() + static_cast<std::ptrdiff_t>(offset), 32, data.begin() + 2);
+            if (!send(frame(static_cast<std::uint8_t>(usb::Command::data), data), ok)) {
+                return false;
+            }
+        }
+        return send(command(usb::Command::live_apply),
+                    frame(static_cast<std::uint8_t>(usb::Reply::live_applied))) && app.preview;
+    };
+    const std::array<std::uint8_t, 1> data_error{static_cast<std::uint8_t>(usb::Error::data)};
+    const std::array<std::uint8_t, 3> wrong_offset{1, 0, 0};
+    if (!preview() || !send(live_put, ok) ||
+        !send(frame(static_cast<std::uint8_t>(usb::Command::data), wrong_offset),
+              frame(static_cast<std::uint8_t>(usb::Reply::error), data_error)) ||
+        app.preview || app.usb_transfer_state() != fw::UsbTransferState::idle ||
+        !preview() || !send(command(usb::Command::live_ping), ok)) {
         return false;
     }
     session.service(app, coretx::TimestampUs{c.now + 7'000'000U});

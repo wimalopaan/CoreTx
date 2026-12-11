@@ -296,41 +296,11 @@ template <typename Link, typename Device = void> class Session {
             return true;
         }
         switch (command) {
-        case Command::abort: {
-            const bool preview = live_.preview;
-            upload_.abort();
-            app.usb_end();
-            live_.discarding = end_live(app);
-            if (!live_.discarding) {
-                if (preview) {
-                    error(Error::storage);
-                } else {
-                    reply(Reply::ok);
-                }
-            }
-            return true;
-        }
+        case Command::abort:
         case Command::live_put:
-            if (state != UsbTransferState::idle || !app.usb_begin(request.slot)) {
-                error(Error::unavailable);
-            } else if (auto* const buffer = app.usb_buffer();
-                       !buffer || !upload_.begin(request, *buffer)) {
-                cancel(app, Error::put);
-            } else {
-                reply(Reply::ok);
-            }
-            return true;
         case Command::live_apply:
-            if (state != UsbTransferState::receiving || !upload_.finish() ||
-                !app.usb_live_apply(*upload_.record())) {
-                cancel(app, Error::import);
-            } else {
-                live_.preview = true;
-                upload_.abort();
-                app.usb_end();
-                reply(Reply::live_applied);
-            }
-            return true;
+        case Command::data:
+            return false;
         case Command::live_save:
             if (state != UsbTransferState::idle || !live_.preview || !app.usb_live_confirm_save()) {
                 error(Error::unavailable);
@@ -344,13 +314,6 @@ template <typename Link, typename Device = void> class Session {
                 return false;
             }
             error(Error::busy);
-            return true;
-        case Command::data:
-            if (state == UsbTransferState::receiving && upload_.append(request)) {
-                reply(Reply::ok);
-            } else {
-                cancel(app, Error::data);
-            }
             return true;
         default:
             cancel(app, Error::command);
@@ -369,17 +332,24 @@ template <typename Link, typename Device = void> class Session {
     }
     template <typename App> void handle(App& app, const Request& request) noexcept {
         const auto state = app.usb_transfer_state();
-        if ((state == UsbTransferState::saving) ||
-            (((state == UsbTransferState::confirm) || (state == UsbTransferState::approved)) &&
-             (request.command != Command::abort))) {
-            error(Error::busy);
-            return;
-        }
-        if (((state == UsbTransferState::dfu_confirm) ||
-             (state == UsbTransferState::dfu_approved)) &&
-            (request.command != Command::abort) && (request.command != Command::dfu_reset)) {
-            error(Error::busy);
-            return;
+        const bool live = supports_live<App> && live_.active;
+        if (!live) {
+            if ((state == UsbTransferState::saving) ||
+                (((state == UsbTransferState::confirm) || (state == UsbTransferState::approved)) &&
+                 (request.command != Command::abort))) {
+                error(Error::busy);
+                return;
+            }
+            if (((state == UsbTransferState::dfu_confirm) ||
+                 (state == UsbTransferState::dfu_approved)) &&
+                (request.command != Command::abort) && (request.command != Command::dfu_reset)) {
+                error(Error::busy);
+                return;
+            }
+            if (request.command == Command::live_put || request.command == Command::live_apply) {
+                reject_upload(app, Error::command);
+                return;
+            }
         }
         switch (request.command) {
         case Command::hello:
@@ -448,43 +418,73 @@ template <typename Link, typename Device = void> class Session {
             sending_ = true;
             break;
         }
+        case Command::live_put:
         case Command::put:
             if ((state != UsbTransferState::idle) || !app.usb_begin(request.slot)) {
                 error(Error::unavailable);
             } else if (auto* const buffer = app.usb_buffer();
                      !buffer || !upload_.begin(request, *buffer)) {
-                app.usb_end();
-                error(Error::put);
+                if (live) {
+                    cancel(app, Error::put);
+                } else {
+                    app.usb_end();
+                    error(Error::put);
+                }
             } else {
                 reply(Reply::ok);
             }
             break;
         case Command::data:
             if ((state != UsbTransferState::receiving) || !upload_.append(request)) {
-                upload_.abort();
-                app.usb_end();
-                error(Error::data);
+                if (live) {
+                    cancel(app, Error::data);
+                } else {
+                    reject_upload(app, Error::data);
+                }
             } else {
                 reply(Reply::ok);
             }
             break;
+        case Command::live_apply:
         case Command::commit:
-            if ((state != UsbTransferState::receiving) || !upload_.finish() || !app.usb_confirm()) {
-                upload_.abort();
-                app.usb_end();
-                error(Error::commit);
+            if ((state != UsbTransferState::receiving) || !upload_.finish()) {
+                if (live) {
+                    cancel(app, Error::import);
+                } else {
+                    reject_upload(app, Error::commit);
+                }
+            } else if (live) {
+                if constexpr (supports_live<App>) {
+                    if (app.usb_live_apply(*upload_.record())) {
+                        live_.preview = true;
+                        close_upload(app);
+                        reply(Reply::live_applied);
+                    } else {
+                        cancel(app, Error::import);
+                    }
+                }
+            } else if (!app.usb_confirm()) {
+                reject_upload(app, Error::commit);
             } else {
                 reply(Reply::wait);
             }
             break;
-        case Command::abort:
-            upload_.abort();
-            app.usb_end();
-            reply(Reply::ok);
+        case Command::abort: {
+            const bool had_preview = live && live_.preview;
+            close_upload(app);
+            if (live) {
+                live_.discarding = end_live(app);
+            }
+            if (!live || !live_.discarding) {
+                if (had_preview) {
+                    error(Error::storage);
+                } else {
+                    reply(Reply::ok);
+                }
+            }
             break;
+        }
         case Command::live_open:
-        case Command::live_put:
-        case Command::live_apply:
         case Command::live_save:
         case Command::live_ping:
         case Command::calibration_open:
@@ -495,13 +495,21 @@ template <typename Link, typename Device = void> class Session {
         case Command::input_settings:
         case Command::input_settings_save:
         case Command::invalid:
-            upload_.abort();
-            app.usb_end();
-            error(Error::command);
+            reject_upload(app, Error::command);
             break;
         case Command::none:
             break;
         }
+    }
+
+    template <typename App> void close_upload(App& app) noexcept {
+        upload_.abort();
+        app.usb_end();
+    }
+
+    template <typename App> void reject_upload(App& app, const Error cause) noexcept {
+        close_upload(app);
+        error(cause);
     }
 
     template <typename App> void next_data(App& app) noexcept {
