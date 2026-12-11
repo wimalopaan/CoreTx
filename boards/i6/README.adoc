@@ -172,14 +172,113 @@ The workbook records EEPROM pull-ups of 2.2 kOhm to 3.3 V. This is a source
 observation, not a verified measurement on the target board. MCU debug pins
 do not establish the order or voltage of any physical debug connector.
 
-The newer aerror2 fork repurposes PTA2 as UART0 TX for Crossfire and adds
-UART2 voice support on PTE16/PTE17. Its LoRa chip select on PTD2 is also an
-extension; the workbook calls PTD2 a spare/test pad. None of these additions
-proves that an original transmitter has that external hardware installed.
-
 For scheduling, erfly6 uses PIT for its 16 kHz/10 ms timebase, TPM0 for the
 radio protocol, TPM1 for audio and TPM2 for trainer PPM. These are useful
 driver references, not a requirement to retain er9x's scheduling architecture.
+
+[[i6-expansion-baseline]]
+==== Agreed expansion baseline: external ELRS with the original updater
+
+* *Bidirectional CRSF on UART0.* A single-wire `S.Port/Data` module uses
+`PTA2` for both directions. A module with separate RX/TX uses `PTA2` for
+radio TX and `PTA1` for radio RX. The choice depends on the module; no
+particular module has been validated.
+* *Original updater stays available.* Reserve UART2 (`PTE16`/`PTE17`)
+exclusively for the serial updater. Do not connect the ELRS module or
+permanently attach analog inputs to these pins in this configuration.
+* *Switch ELRS power with `PTD2`.* Reserve the unmarked `SwE` pad for the
+enable input of a high-side load switch. The module stays off by default
+at reset and during firmware updates. `PTD2` is not used as a user input.
+
+This is the hardware design baseline, not a feature of the current
+RF-OFF diagnostic. No KL16 CRSF transport or ELRS power control has been
+implemented or verified on a transmitter. See the
+link:i6-uart-pads.html[marked UART/ground photo] and
+link:i6-uart-pads.html#module-power[marked PTD2 photo].
+
+===== Connector and UART modes
+
+The table applies to the documented original FS-i6 `i6-M V2.0` board.
+Look at the rear mini-DIN socket from outside the transmitter, with its
+key at the top. TX and RX names are from the transmitter's perspective.
+
+[cols="1,1,1,2,2,2",options="header"]
+|===
+|Socket contact |Board pad |KL16 pin |UART0 single-wire |UART0 full duplex |UART2 full duplex
+|Upper left |`PPM-OUT` |`PTA1` (23) |PPM output remains available |Radio RX from module TX |PPM output remains available
+|Upper right |`PPM-IN` |`PTA2` (24) |Bidirectional module `S.Port/Data` |Radio TX to module RX |PPM input remains available
+|Lower left |`TX` near `J1` |`PTE16` (5) |Reserved for updater |Reserved for updater |Radio TX to module RX; shared with updater
+|Lower right |`RX` near `J1` |`PTE17` (6) |Reserved for updater |Reserved for updater |Radio RX from module TX; shared with updater
+|Metal shell |`GND` |-- |Module ground |Module ground |Module ground
+|===
+
+* *Single-wire module:* UART0 on `PTA2` is the documented erfly6 approach for
+older ExpressLRS modules. It uses inverted, bidirectional 400 kbaud 8N1
+and releases the line after transmitting so the module can reply. Check the
+selected module's polarity and baud rate; this is not a compatibility
+claim for current modules.
+* *Module with separate 3.3 V RX/TX:* UART0 can use `PTA2` (TX) and `PTA1`
+(RX), both ALT2. This uses both trainer PPM lines but does not touch the
+updater. The other UART0 RX choices (`PTE21`, `PTB16`, `PTD6`) are used by
+the LCD, key/trim matrix and a stick ADC respectively.
+* *UART2 reference only (not part of the baseline):* `PTE16` and `PTE17`
+are UART2 TX and RX in ALT3 and are used by the erfly6 voice extension.
+Repurposing them would share the updater lines. Do not repurpose UART1
+on `PTE0`/`PTE1`: those pins control the A7105 front end.
+
+The mini-DIN carries signals, not module power. Use a supply rated for the
+selected module with a common ground, and verify 3.3 V signal levels and
+wiring on the actual board.
+
+===== Power control, spare inputs and bench checks
+
+Leave `PTE16`/`PTE17` dedicated to the original firmware updater. The same
+pads can act as ADC inputs (`PTE16` = ADC0 `SE1`, `PTE17` = ADC0 `SE5a`),
+but are not spare ADC inputs when the updater must remain usable without
+disconnecting other circuitry. `PTC1` (`SE15`) is already occupied by
+switch B. No unused ADC pad is confirmed. An external ADC on `I2C0` is
+an option outside the baseline; check its address and bus loading first.
+
+[cols="2,2,2,2",options="header"]
+|===
+|Bidirectional CRSF link |`PTA2` / `PPM-IN` |`PTA1` / `PPM-OUT` |ELRS power enable
+|Single-wire half duplex |CRSF data in both directions |PPM output remains available; optionally free as GPIO if PPM output is dropped |`PTD2`
+|Two-wire full duplex |Radio TX |Radio RX |`PTD2`
+|===
+
+`PTD2` (KL16 pin 59) is the *unmarked round pad immediately to the right of
+`GIO1`*, between the radio module and the MCU. It is the only documented
+spare GPIO when both UART0 pins are used for full duplex and UART2 is kept
+for updates. It is not ADC-capable. FlyPlus uses it as the optional `SwE`
+input; erfly6 drives it as a LoRa chip select. Do not share it with either
+function when it controls module power.
+
+Use `PTD2` only as the enable signal to a high-side load switch rated for
+the module supply voltage and peak current, not to power the module
+directly. An active-high enable with an external pull-down keeps the
+module off while the GPIO is high-impedance at reset or during updates.
+Ensure the CRSF data lines cannot back-power the module when it is off.
+On the bench, with no model connected and the internal A7105 disabled,
+verify that the updater works with the ELRS hardware attached, the module
+stays off during reset/update, and CRSF receives a valid module reply.
+For single-wire CRSF, also verify that the radio releases the data line
+after sending.
+
+* link:i6-uart-pads.html[Annotated UART/ground and PTD2 board close-ups]:
+open the local HTML in a browser. It loads Thom's teardown photo and
+overlays the pad labels.
+* https://basejunction.wordpress.com/wp-content/uploads/2015/08/image-2-img_1220.jpg[Unmarked PCB photo (Thom / Basejunction)]:
+board revision, silkscreen and test pads.
+* https://raw.githubusercontent.com/wiki/qba667/FlySkyI6/swe-testpoint.jpg[FlyPlus photo marking the SwE / PTD2 pad],
+with its https://github.com/qba667/FlySkyI6/wiki/HW-Mod-SwE[modification notes].
+See the https://github.com/qba667/FlySkyI6/blob/863819f2f03ad0ef20566b279436af4f77e31406/source/source/alt.c#L1147-L1151[FlyPlus PTD2 input]
+and https://github.com/aerror2/erfly6/blob/84cca06b0d4e7add0639ac515f9384dc4359f50c/Sources/I6/BoardI6.cpp#L184-L188[erfly6 PTD2 output].
+* https://github.com/aerror2/erfly6/blob/84cca06b0d4e7add0639ac515f9384dc4359f50c/docimg/voice_mp3_module.jpg[Annotated mini-DIN photo (erfly6)]:
+trainer and UART contacts. See also the
+https://github.com/qba667/FlySkyI6/wiki/Install#connecting-it-together[FlyPlus updater connector photo].
+* https://www.nxp.com/docs/en/data-sheet/KL16P64M48SF5.pdf#page=46[KL16 pin mux, p. 46],
+https://github.com/aerror2/erfly6/blob/84cca06b0d4e7add0639ac515f9384dc4359f50c/Sources/I6/BoardI6.cpp#L1205-L1249[erfly6 single-wire UART setup],
+and https://github.com/tbs-fpv/tbs-crsf-spec/blob/main/crsf.md#hardware[CRSF electrical interface].
 
 === Sources
 
