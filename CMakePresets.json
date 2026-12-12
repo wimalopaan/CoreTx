@@ -73,42 +73,22 @@
       }
     },
     {
-      "name": "i6-core",
+      "name": "i6-sender",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build-i6-core",
+      "binaryDir": "${sourceDir}/build-i6-sender",
       "toolchainFile": "${sourceDir}/cmake/arm-none-eabi-gcc-m0plus.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "MinSizeRel",
-        "CORETX_I6_CORE": "ON",
+        "CORETX_I6_SENDER": "ON",
         "CORETX_MODUL_TANKMIX": "OFF",
         "CORETX_A7105": "OFF",
-        "CORETX_CRSF": "OFF",
-        "CORETX_MULTISWITCH": "OFF",
+        "CORETX_CRSF": "ON",
+        "CORETX_MULTISWITCH": "ON",
+        "CORETX_LTO": "ON",
         "CORETX_BLUETOOTH": "OFF",
         "CORETX_USB": "OFF",
         "CORETX_EXTENDED_INPUTS": "OFF",
         "CORETX_STORAGE_CONVERTER": "OFF"
-      }
-    },
-    {
-      "name": "i6",
-      "inherits": "i6-core",
-      "binaryDir": "${sourceDir}/build-i6",
-      "cacheVariables": {
-        "CORETX_I6_CORE": "OFF",
-        "CORETX_I6_DIAGNOSTIC": "ON"
-      }
-    },
-    {
-      "name": "i6-sender",
-      "inherits": "i6-core",
-      "binaryDir": "${sourceDir}/build-i6-sender",
-      "cacheVariables": {
-        "CORETX_I6_CORE": "OFF",
-        "CORETX_I6_SENDER": "ON",
-        "CORETX_CRSF": "ON",
-        "CORETX_MULTISWITCH": "ON",
-        "CORETX_LTO": "ON"
       }
     }
   ],
@@ -121,8 +101,6 @@
     { "name": "i6s-raw-serial", "configurePreset": "i6s-raw-serial" },
     { "name": "t12", "configurePreset": "t12" },
     { "name": "web-sim", "configurePreset": "web-sim" },
-    { "name": "i6-core", "configurePreset": "i6-core" },
-    { "name": "i6", "configurePreset": "i6" },
     { "name": "i6-sender", "configurePreset": "i6-sender" }
   ],
   "testPresets": [

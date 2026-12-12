@@ -29,7 +29,7 @@ inline constexpr Pin elrs_enable{Port::d, 2};
 }
 
 template <typename Io> struct Board {
-    using Hardware = Driver<Io, false>;
+    using Hardware = Driver<Io>;
     using Bus = kl16::GpioI2c<Io, Pin{Port::e, 24}, Pin{Port::e, 25}>;
 
     using Memory = fw::Eeprom24xx<Bus, 0x50, 16'384>;

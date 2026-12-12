@@ -1,14 +1,10 @@
-= Original FlySky FS-i6: hardware diagnostic, core probe and CRSF sender
+= Original FlySky FS-i6: CoreTX sender
 :toc:
 
-WARNING: This is not FS-i6X or FS-i6S firmware. The `i6` target is an
-*experimental RF-OFF diagnostic*, not operational transmitter firmware.
-The separate `i6-core` target remains a *non-bootable link-only resource probe*.
-The `i6-sender` target is an experimental application with RF off at boot.
-Both bootable targets replace the original firmware *and* bootloader. Back
-up the sender over SWD before programming the CoreTX HEX. Neither the FlySky
-serial updater nor STM32 DFU can install these images.
-No device has been read, programmed or electrically verified by this port.
+WARNING: This is not FS-i6X or FS-i6S firmware. The `i6-sender` target
+starts with RF off and replaces the original firmware *and* bootloader.
+Back up the sender over SWD before programming the CoreTX HEX. Neither
+the FlySky serial updater nor STM32 DFU can install this image.
 
 == Evidence and remaining hardware work
 
@@ -27,22 +23,21 @@ Source-supported wiring is not electrical validation of an individual transmitte
 |Source-supported; actual PCB unverified.
 |Clock |erfly6 supplies a KL16 clock configuration for an 8 MHz crystal and
 48 MHz core; crystal pins are PTA18/PTA19. |Source-supported configuration,
-not a measurement of stock firmware. Diagnostic initializes the 48 MHz PLL
+not a measurement of stock firmware. CoreTX initializes the 48 MHz PLL
 through external bypass, including a handoff from an already running PLL.
 |EEPROM |Teardown identifies a 24C128, 16 KiB; erfly6 maps I2C0 to
 PTE24/PTE25. |Device address and
-original data layout are unverified. No writes or CoreTX formatting.
+original data layout are unverified. Back up stock EEPROM before using CoreTX.
 |LCD |FlyPlus sends 8 pages of 128 bytes, columns 4 through 131, over an
 8-bit parallel bus; erfly6 agrees on the pins. |Source-supported wiring below; controller
-part number and actual board wiring remain unverified. Diagnostic implements
+part number and actual board wiring remain unverified. CoreTX implements
 the split parallel bus and a conservative polling-only refresh.
 |RF |erfly6 implements A7105 AFHDS/AFHDS2A with SPI0, bidirectional SDIO,
 front-end control and GIO1 interrupt. |Pins and source-defined switching states
-available below. No CoreTX RF driver or hardware timing validation.
+available below. The CoreTX driver has not been validated for RF timing on hardware.
 |Analog controls, keys, trims, buzzer, battery |erfly6 has board code and a
 64-pin MCU pinout workbook. |Source-supported mapping below; axis naming,
 polarity, calibration and actual switch positions need hardware checks.
-Diagnostic scans the source-mapped inputs without loading stored settings.
 |===
 
 === Source-supported original-I6 pin map
@@ -192,8 +187,7 @@ permanently attach analog inputs to these pins in this configuration.
 enable input of a high-side load switch. The module stays off by default
 at reset and during firmware updates. `PTD2` is not used as a user input.
 
-The `i6-sender` target implements the two-wire UART0 option only. The
-RF-OFF diagnostic does not drive the module interface. Neither UART0
+The `i6-sender` target implements the two-wire UART0 option only. Neither UART0
 nor the load-switch wiring has been verified on an actual transmitter. See the
 link:i6-uart-pads.html[marked UART/ground photo] and
 link:i6-uart-pads.html#module-power[marked PTD2 photo].
@@ -444,21 +438,19 @@ transmitter-specific data. The *external* EEPROM is not in this dump.
 
 WARNING: The following commands erase/write internal flash. Do not run them
 until the two matching original dumps and the separate EEPROM backup are
-safe. The build never flashes a device automatically. The procedure has not
-yet been exercised on an FS-i6 by this port.
+safe. The build never flashes a device automatically.
 
-Build the RF-OFF diagnostic below for the first hardware test. From the
-repository root, write its addressed HEX and verify the programmed bytes:
+Build with the `i6-sender` preset. From the repository root, write the
+addressed HEX and verify the programmed bytes:
 
 [source,shell]
 ----
 openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/klx.cfg \
-  -c "init; reset halt; kinetis fcf_source write; flash write_image erase build-i6/coretx-i6-diagnostic.hex; verify_image build-i6/coretx-i6-diagnostic.hex; shutdown"
+  -c "init; reset halt; kinetis fcf_source write; flash write_image erase build-i6-sender/coretx-i6-sender.hex; verify_image build-i6-sender/coretx-i6-sender.hex; shutdown"
 ----
 
-After verification succeeds, disconnect the probe and power-cycle. For the
-sender, use the same procedure with the sender HEX instead. Never flash the
-link-only core probe or a leftover `.updater.bin` from an older build.
+After verification succeeds, disconnect the probe and power-cycle. If SE/SF
+use the SWD pins, follow the connection requirements below.
 
 To restore, use only the verified 65,536-byte dump from this same radio, not
 a vendor serial updater file. Run from the backup directory. `kinetis
@@ -479,48 +471,11 @@ power-cycle and check the stock firmware and its serial update mode. If
 CoreTX was allowed to write the external EEPROM, restore the separately
 verified EEPROM backup before booting the original firmware.
 
-== Standalone RF-OFF diagnostic
-
-[source,shell]
-----
-cmake --preset i6
-cmake --build --preset i6
-ctest --test-dir build-i6 --output-on-failure
-----
-
-This is a new, standalone CoreTX application. Building it requires the C++26
-ARM GCC toolchain, CMake/Ninja and Python, but no original firmware, vendor
-SDK download or proprietary binary. It does not call original application
-functions or copy any original startup/driver implementation.
-
-The diagnostic:
-
-* Sets both source-defined RF-disable lines high, deasserts the A7105 chip
-select and disables RF SPI/timer activity before C++ data initialization.
-* Installs its own application vectors, initializes `.data`/`.bss`, disables
-the watchdog and establishes a 48 MHz clock from the documented 8 MHz crystal.
-* Uses a polled SysTick timebase, with interrupts disabled throughout.
-* Reads all eight 12-bit ADC inputs, including the two different channel-7
-banks, and scans the key/trim matrix, Bind and digital switches.
-* Displays raw inputs, key/trim/switch levels, six calculated channels and an
-LCD grid. Up/Down/OK changes pages; Cancel returns to the ADC page. Navigation
-requires two consecutive samples and does not repeat while held.
-* Does not access EEPROM, change calibration/models or generate RF, PPM,
-CRSF or USB output. The buzzer remains off.
-
-The arithmetic page uses a temporary six-channel passthrough model and
-nominal ADC endpoints 0/2048/4095. The first four channels follow pins
-PTD6/PTD5/PTD1/PTC2, followed by VrA/VrB. These are *uncalibrated diagnostic
-channels*, not a promise about stick orientation, channel order, servo
-neutral or usable transmitter output. Trims are displayed as row bitmasks;
-they do not edit the temporary model. Battery voltage is shown as raw ADC,
-not an unverified voltage conversion.
-
-=== Direct-boot flash layout
+== Direct-boot flash layout
 
 [cols="1,2",options="header"]
 |===
-|Address / field |Diagnostic and sender layout
+|Address / field |Sender layout
 |`0x0000..0x00BF` |48-entry vector table: initial MSP `0x20001800`,
 followed by the Thumb reset-handler address and exception/IRQ entries.
 |`0x00C0..0x03FF` |Reset and fault startup code, plus selected read-only
@@ -534,12 +489,12 @@ debug unsecured and mass erase enabled. FOPT `0xFB` disables NMI so
 The KL16 starts CoreTX directly from reset. There are no FlySky image
 metadata, padding to updater length or trailing CRC.
 
-Files in `build-i6/`:
+Files in `build-i6-sender/`:
 
-* `coretx-i6-diagnostic.hex`: addressed image for SWD, including reset vectors
+* `coretx-i6-sender.hex`: addressed image for SWD, including reset vectors
 and the flash configuration; not an original-flash backup.
-* `coretx-i6-diagnostic.elf` and `.map`: debug/link artifacts.
-* `coretx-i6-diagnostic-resource-report.txt`: section sizes and compiler stack
+* `coretx-i6-sender.elf` and `.map`: debug/link artifacts.
+* `coretx-i6-sender-resource-report.txt`: section sizes and compiler stack
 frames. Flash section totals exclude startup, vectors, configuration and
 address gaps; use the linker memory summary for the occupied address span.
 
@@ -547,88 +502,23 @@ The linker enforces the full 64 KiB flash limit, the vector table, flash
 configuration placement and the 2 KiB stack reservation. It rejects runtime
 constructors and extra bootloader/security sections.
 
-=== First hardware execution
-
-After backup, flash the diagnostic over SWD as above.
-Expect the CoreTX diagnostic title, RF-OFF/EEPROM-untouched banner and changing
-raw inputs. The channels are never sent. Do not connect this prototype to an
-operating model. If the application fails to start, use SWD to restore the
-verified full original dump, not a serial update image.
-
-Clock initialization failure blinks the backlight once per group. ADC
-calibration/conversion errors show a latched LCD error and blink twice/three
-times. Unexpected exceptions blink four times; control/evaluator failure
-shows an error and blinks five times. Power off and investigate rather than
-treating a frozen screen or an error as a valid transmitter.
-
-== Cortex-M0+ core build
-
-[source,shell]
-----
-cmake --preset i6-core
-cmake --build --preset i6-core
-ctest --test-dir build-i6-core --output-on-failure
-----
-
-Requires the same C++26 ARM GCC toolchain as the existing sender builds.
-No STM32 CMSIS headers, KL16 SDK, new peripheral driver or original FlySky
-binary is needed for this stage.
-
-The target compiles the existing `coretx/core/core.hpp` evaluator unchanged:
-input selection, trims, expo, curves, logical switches, mixer multiplexing,
-output limits and live activity flags. Existing capacities remain 8 logical
-inputs, 16 output channels, 16 input lines, 24 mixer lines, 8 logical switches
-and 4 curves. No model-storage format is changed.
-
-`boards/i6/core_probe.cpp` retains mutable model/control/state/result objects
-so the linker cannot substitute a constant evaluation. The model's existing
-optional fields still count towards RAM even when their features are disabled.
-The `i6-core` preset disables RF, CRSF, MultiSwitch, Bluetooth, USB, tank
-mixing, extended inputs and the startup converter.
-
-Outputs in `build-i6-core/`:
-
-* `coretx-i6-core-probe.elf`: link-only core resource probe.
-* `coretx-i6-core-probe.map`: linked functions and storage.
-* `coretx-i6-core-probe-resource-report.txt`: flash, static RAM and stack frames.
-
-The link-only probe retains its historical budget model for comparison:
-it reserves the original 6 KiB bootloader and links against at most
-58 KiB application flash, with 8 KiB SRAM including a 2 KiB stack reserve.
-Bootloader signature/CRC/container overhead is not implemented and can
-reduce usable application space further.
-
-There is deliberately no vector table, reset handler, flash-security field,
-clock/ADC initialization, LCD, EEPROM, RF or startup data initialization.
-The ELF entry is only a linker root; *the ELF cannot boot on a transmitter*.
-BIN/HEX files and flashing/release targets are not generated.
-The accompanying host-run linker checks reject flash overflow into the
-bootloader reservation, static RAM overlapping the reserved stack, vector
-tables and flash-security sections. They do not execute ARM instructions.
-
-The resource report covers one model, controls, logical state and evaluation,
-not a complete transmitter application, a framebuffer or model journal.
-Compiler stack frames and the reserved stack are not a measured worst-case
-interrupt/call-chain bound. Successful linking is not hardware validation.
-
-=== Native calculation checks
+== Native sender and calculation checks
 
 [source,shell]
 ----
 cmake -S . -B build-i6-core-host -G Ninja -DCORETX_MODUL_TANKMIX=OFF
-cmake --build build-i6-core-host --target coretx_tests coretx_controls_tests coretx_pipeline_tests
-ctest --test-dir build-i6-core-host -R '^(coretx|coretx_controls|coretx_pipeline)$' --output-on-failure
+cmake --build build-i6-core-host --target coretx_i6_sender_tests coretx_tests coretx_controls_tests coretx_pipeline_tests
+ctest --test-dir build-i6-core-host -R '^(coretx|coretx_controls|coretx_pipeline|coretx_i6_sender)$' --output-on-failure
 ----
 
-These existing suites check the unchanged calculations and EdgeTX reference
-behavior on the host. They do not execute KL16 peripheral code.
+These suites check the sender hardware interface with simulated registers,
+as well as the calculations and EdgeTX reference behavior, on the host.
 
 == Sender application: link measurements
 
-The separate `i6-sender` preset instantiates the shared sender application
-with the KL16 controls, minimal LCD interface and 24C128 EEPROM adapter.
-The original `i6` diagnostic remains a separate RF-off build. The sender
-preset enables LTO, external full-duplex CRSF on UART0 and MultiSwitch by default. To include
+The `i6-sender` preset instantiates the shared sender application with the
+KL16 controls, minimal LCD interface and 24C128 EEPROM adapter. It enables
+LTO, external full-duplex CRSF on UART0 and MultiSwitch by default. To include
 the internal AFHDS 2A radio, configure with `-DCORETX_A7105=ON`; add
 `-DCORETX_CRSF=OFF` for an internal-only build. `-DCORETX_MULTISWITCH=OFF`
 disables the MultiSwitch pages and SET4 without disabling CRSF configuration.
@@ -743,9 +633,7 @@ AFHDS 2A + CRSF + MultiSwitch build needs LTO with the tested toolchain and
 leaves very little flash space. Use the linker summary for the occupied
 address span, which includes the initializers and any remaining gaps.
 
-The default sender image is `build-i6-sender/coretx-i6-sender.hex`; install it
-over SWD using the same procedure as for the diagnostic. It has not been run
-on hardware. CoreTX handles model transfer separately while the sender runs.
+CoreTX handles model transfer separately while the sender runs.
 
 The untested EEPROM adapter assumes address `0x50`. Like on the i6X,
 normal EEPROM saves do not require a separate power-on unlock; the
@@ -925,13 +813,8 @@ selection. To send commands, enable CRSF and use a receiver/module chain
 that supports SET4. CRSF module parameter configuration remains available
 locally on the sender.
 
-== Next hardware milestone
+== Hardware checks
 
-Run the diagnostic on a source-matching board after backups and verify LCD
-orientation/contrast, the eight ADC sources, matrix rows and switch levels.
-Record physical stick directions and measured calibration/battery scaling.
-Once the diagnostic has been verified, exercise the minimal sender and
-persistent settings on hardware.
-RF needs separate timing and failsafe validation. A changed storage format
-will need matching conversion support; the diagnostic and core probe do not
-read or write stored models.
+With RF off, verify LCD orientation/contrast, stick directions, switch
+levels and persistent settings after backup. RF timing and failsafe still
+need separate hardware validation.

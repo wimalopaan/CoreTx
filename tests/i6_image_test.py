@@ -7,8 +7,8 @@ import tempfile
 import unittest
 
 
-OBJCOPY, NM, ELF, HEX, SENDER, CRSF = sys.argv[1:7]
-del sys.argv[1:7]
+OBJCOPY, NM, ELF, HEX, CRSF = sys.argv[1:6]
+del sys.argv[1:6]
 
 
 class I6ImageTest(unittest.TestCase):
@@ -38,9 +38,7 @@ class I6ImageTest(unittest.TestCase):
         self.assertIn("main", symbols, "Ozone requires a main symbol for its default startup point")
         self.assertEqual(vectors[0], 0x20001800)
         self.assertEqual(vectors[1], symbols["Reset_Handler"] | 1)
-        dma_handlers = {}
-        if SENDER == "1":
-            dma_handlers[18] = "DMA2_IRQHandler"
+        dma_handlers = {18: "DMA2_IRQHandler"}
         if CRSF == "1":
             dma_handlers[16] = "DMA0_IRQHandler"
         for slot, vector in enumerate(vectors[2:], start=2):

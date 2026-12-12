@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/i6/board.hpp"
-#include "boards/i6/diagnostic.hpp"
 #include "boards/i6/driver.hpp"
 #include "platform/kl16/uart2.hpp"
 
@@ -459,7 +458,6 @@ void inputs_preserve_adc_banks_and_scan_rows() {
     CHECK((FakeIo::values[adc + 0xCU] & 16U) != 0);
     CHECK(snapshot.pressed == FakeIo::matrix);
     CHECK(snapshot.switch_levels == 5);
-    CHECK(!snapshot.bind_pressed);
     CHECK((FakeIo::values[gpio(Port::b)] & 0xEU) == 0xEU);
     FakeIo::conversion_stuck = true;
     CHECK(!Board::sample(snapshot));
@@ -488,8 +486,8 @@ void sender_reaches_eeprom_without_bind_at_boot() {
     CHECK(Sender::Hardware::initialize_adc());
     FakeIo::values[gpio(Port::a) + 0x10U] = 0;
     coretx::i6::Snapshot snapshot{};
-    CHECK(Sender::Hardware::sample(snapshot) && !snapshot.bind_pressed);
-    CHECK(Board::sample(snapshot) && snapshot.bind_pressed);
+    CHECK(Sender::Hardware::sample(snapshot));
+    CHECK(!FakeIo::values.contains(pcr(coretx::i6::bind)));
 }
 
 void lcd_uses_split_bus_without_changing_rf_or_storage() {
@@ -525,49 +523,6 @@ void lcd_uses_split_bus_without_changing_rf_or_storage() {
         if (address == gpio(Port::e) + 8U)
             CHECK((value & 3U) == 0);
     }
-}
-
-void diagnostic_calculation_and_debounced_pages() {
-    coretx::i6::Diagnostic diagnostic{};
-    coretx::i6::Snapshot snapshot{};
-    snapshot.adc = {0, 2048, 4095, 2048, 2048, 2048, 3000, 2048};
-    CHECK(diagnostic.update(snapshot));
-    CHECK(diagnostic.evaluation().frame.channels[0] == -1024);
-    CHECK(diagnostic.evaluation().frame.channels[1] == 0);
-    CHECK(diagnostic.evaluation().frame.channels[2] == 1024);
-    snapshot.pressed[2] = 1;
-    CHECK(diagnostic.update(snapshot));
-    CHECK(diagnostic.page() == 0);
-    CHECK(diagnostic.update(snapshot));
-    CHECK(diagnostic.page() == 1);
-    CHECK(diagnostic.update(snapshot));
-    CHECK(diagnostic.page() == 1);
-    coretx::ui::Framebuffer display{};
-    for (unsigned page = 0; page < 4; ++page) {
-        snapshot.pressed[2] = 0;
-        CHECK(diagnostic.update(snapshot));
-        CHECK(diagnostic.update(snapshot));
-        snapshot.pressed[2] = 4;
-        CHECK(diagnostic.update(snapshot));
-        CHECK(diagnostic.update(snapshot));
-        diagnostic.render(display, snapshot);
-        bool ink{};
-        for (const auto byte : display.bytes())
-            ink |= byte != 0;
-        CHECK(ink);
-        if (diagnostic.page() == 3) {
-            CHECK(display.pixel_at(8, 25));
-            CHECK(!display.pixel_at(9, 25));
-            for (int x = 0; x < display.width; ++x) {
-                CHECK(display.pixel_at(x, 52));
-                CHECK(!display.pixel_at(x, 53));
-            }
-        }
-    }
-    snapshot.pressed[2] = 8;
-    CHECK(diagnostic.update(snapshot));
-    CHECK(diagnostic.update(snapshot));
-    CHECK(diagnostic.page() == 0);
 }
 
 void sender_preserves_switch_c() {
@@ -981,7 +936,6 @@ int main() {
     inputs_preserve_adc_banks_and_scan_rows();
     sender_reaches_eeprom_without_bind_at_boot();
     lcd_uses_split_bus_without_changing_rf_or_storage();
-    diagnostic_calculation_and_debounced_pages();
     sender_preserves_switch_c();
     sender_key_matrix_keeps_trim_and_long_ok_independent();
     swd_switches_use_i6x_sources_and_debounce();

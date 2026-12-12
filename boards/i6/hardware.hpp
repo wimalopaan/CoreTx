@@ -52,7 +52,6 @@ struct Snapshot {
     std::array<std::uint16_t, analogs.size()> adc{};
     std::array<std::uint8_t, matrix_drives.size()> pressed{};
     std::uint8_t switch_levels{};
-    bool bind_pressed{};
 };
 
 } // namespace coretx::i6
