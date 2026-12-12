@@ -227,10 +227,11 @@ template <typename Link, typename Device = void> class Session {
                 static_cast<std::uint8_t>(setup.modes[5]),
                 static_cast<std::uint8_t>((app.usb_input_settings_writable() ? 1U : 0U) |
                                           (features::crsf ? 2U : 0U) |
-                                          (app.fixed_switch_update_pending() ? 4U : 0U))};
+                                          (app.fixed_switch_update_pending() ? 4U : 0U) |
+                                          (features::crsf ? (setup.external_module_inverted ? 24U : 8U) : 0U))};
             reply(Reply::input_settings, data);
         } else if (command == Command::input_settings_save) {
-            if (app.usb_confirm_input_settings(std::span{request.data}.template first<3>())) {
+            if (app.usb_confirm_input_settings(std::span{request.data}.first(request.size))) {
                 reply(Reply::wait);
             } else {
                 error(Error::unavailable);

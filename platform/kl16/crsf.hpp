@@ -11,8 +11,20 @@ namespace coretx::kl16 {
 template <typename Io, Pin Power> struct CrsfUart0 {
     inline static constexpr Pin tx{Port::a, 2};
     inline static constexpr Pin rx{Port::a, 1};
-    inline static constexpr auto baud = firmware::crsf_baudrates[firmware::crsf_default_baudrate_index];
     using firmware_error = firmware::CrsfError;
+
+    static void set_power_inverted(const bool inverted) noexcept {
+        power_inverted_ = inverted;
+        output<Io>(Power, inverted);
+    }
+
+    [[nodiscard]] static bool set_baud(const std::size_t index) noexcept {
+        if (enabled_ || index >= baudrates.size()) {
+            return false;
+        }
+        baud_index_ = static_cast<std::uint8_t>(index);
+        return true;
+    }
 
     static void initialize(const TimestampUs now) noexcept {
         power_off();
@@ -22,10 +34,10 @@ template <typename Io, Pin Power> struct CrsfUart0 {
         Io::write32(registers::sopt5, Io::read32(registers::sopt5) & ~0x00010007U);
         Io::write8(c2, 0);
         Io::write8(bdh, 0);
-        Io::write8(bdl, static_cast<std::uint8_t>(48'000'000U / (10U * baud.rate)));
+        Io::write8(bdl, baudrates[baud_index_].divider);
         Io::write8(c1, 0);
         Io::write8(c3, 0);
-        Io::write8(c4, 9); // 10 samples per bit.
+        Io::write8(c4, baudrates[baud_index_].osr);
         Io::write8(c5, 0xA0); // Route RDRF and TDRE requests to DMA.
         Io::write8(s2, 0xC0); // Clear edge/break indicators, non-inverted RX.
         flush_rx();
@@ -38,11 +50,11 @@ template <typename Io, Pin Power> struct CrsfUart0 {
         sent_channels_ = false;
         last_aux_multiswitch_ = false;
         enabled_ = true;
-        drive<Io>(Power, true);
+        drive<Io>(Power, !power_inverted_);
     }
 
     static void power_off() noexcept {
-        drive<Io>(Power, false);
+        drive<Io>(Power, power_inverted_);
         if (Io::read32(registers::scgc4) & (1U << 10)) {
             Io::write8(c2, 0);
         }
@@ -97,7 +109,7 @@ template <typename Io, Pin Power> struct CrsfUart0 {
         if (!valid) {
             return firmware_error::none;
         }
-        if (elapsed >= baud.period_us) {
+        if (elapsed >= period()) {
             if (!fresh(now, sampled_at, crsf::ChannelsFrame{}.size())) {
                 return firmware_error::none;
             }
@@ -150,19 +162,24 @@ template <typename Io, Pin Power> struct CrsfUart0 {
         }
     }
 
-    [[nodiscard]] static constexpr auto wire_time(const std::size_t size) noexcept {
-        return DurationUs{static_cast<std::uint32_t>(size * 25U)}; // 400 kbaud, 8N1.
+    [[nodiscard]] static DurationUs period() noexcept {
+        return baud_index_ == 0 ? firmware::crsf_baudrates[0].period_us
+                                : firmware::crsf_baudrates[1].period_us;
     }
 
-    [[nodiscard]] static constexpr bool fresh(const TimestampUs now, const TimestampUs sample,
-                                               const std::size_t size) noexcept {
+    [[nodiscard]] static DurationUs wire_time(const std::size_t size) noexcept {
+        return DurationUs{static_cast<std::uint32_t>(size * baudrates[baud_index_].byte_us)};
+    }
+
+    [[nodiscard]] static bool fresh(const TimestampUs now, const TimestampUs sample,
+                                    const std::size_t size) noexcept {
         return (now - sample).count() < 10'000U - wire_time(size).count();
     }
 
-    [[nodiscard]] static constexpr bool fits(const TimestampUs now, const TimestampUs sample,
-                                             const std::size_t size) noexcept {
+    [[nodiscard]] static bool fits(const TimestampUs now, const TimestampUs sample,
+                                   const std::size_t size) noexcept {
         return fresh(now, sample, size) &&
-               (now - last_frame_) + wire_time(size) + DurationUs{100} < baud.period_us;
+               (now - last_frame_) + wire_time(size) + DurationUs{100} < period();
     }
 
     static void transmit(const TimestampUs now, const std::size_t size) noexcept {
@@ -186,6 +203,15 @@ template <typename Io, Pin Power> struct CrsfUart0 {
     using Tx = DmaChannel<Io, 1, 3>;
     static constexpr std::uint8_t errors = 0x0F, tx_complete = 1U << 6;
     static constexpr std::uint8_t uart_enable = 0xAC; // TIE, RIE, TE, RE
+    struct Baud {
+        std::uint8_t divider, osr, byte_us;
+    };
+    // At 48 MHz, round each 8N1 byte time up for channel/auxiliary scheduling.
+    inline static constexpr std::array<Baud, firmware::i6_crsf_baud_count> baudrates{{
+        {26, 15, 87}, {12, 9, 25}, {5, 22, 24}, {6, 18, 24}
+    }};
+    inline static std::uint8_t baud_index_{firmware::crsf_default_baudrate_index};
+    inline static bool power_inverted_{};
     inline static bool enabled_{};
     inline static bool sent_channels_{};
     inline static bool last_aux_multiswitch_{};

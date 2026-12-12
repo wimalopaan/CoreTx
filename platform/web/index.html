@@ -174,7 +174,7 @@
       <p id="model-editor-status" class="hint" role="status" data-en="Loading model.">Modell wird geladen.</p>
       <p id="model-editor-error" class="hint" role="alert" hidden></p>
       <fieldset id="i6-live-rf" hidden disabled>
-        <legend data-en="RF settings (FS-i6 with A7105 support)">HF-Einstellungen (FS-i6 mit A7105-Unterstuetzung)</legend>
+        <legend data-en="RF settings (FS-i6)">HF-Einstellungen (FS-i6)</legend>
         <label><span data-en="RF output">HF-Ausgang</span>
           <select id="i6-live-rf-output">
             <option value="0" data-en="Off">Aus</option>
@@ -188,7 +188,21 @@
             <option value="1" data-en="Extended (16 channels)">Erweitert (16 Kanaele)</option>
           </select>
         </label>
+        <label><span data-en="CRSF baud rate">CRSF-Baudrate</span>
+          <select id="i6-live-crsf-baud">
+            <option value="-1" disabled data-en="Unsupported rate">Nicht unterstuetzte Baudrate</option>
+            <option value="0">115200</option>
+            <option value="1">400000</option>
+            <option value="2">416666</option>
+            <option value="3">420000</option>
+          </select>
+        </label>
         <p class="hint" data-en="Select RF here, then enable it locally. Bind on the transmitter.">HF hier waehlen, dann am Sender einschalten. Binden erfolgt am Sender.</p>
+      </fieldset>
+      <fieldset id="i6-live-multiswitch" hidden disabled>
+        <legend>MultiSwitch</legend>
+        <p class="hint" data-en="Use -1 to disable a page or to use the page address for a button.">-1 deaktiviert eine Seite oder verwendet bei einer Taste die Seitenadresse.</p>
+        <div id="i6-live-multiswitch-pages"></div>
       </fieldset>
       <section class="model-review" aria-labelledby="model-review-heading">
         <h3 id="model-review-heading" data-en="Model review after input changes">Modellpruefung nach Geberumbau</h3>
@@ -345,7 +359,7 @@
         <fieldset id="i6-sender-settings">
           <legend data-en="Transmitter settings">Sender-Einstellungen</legend>
           <div class="actions" id="i6-sender-fields"></div>
-          <p id="i6-sender-rf" class="hint" hidden data-en="CRSF: UART0, 400 kbaud, non-inverted. PTD2 switches module power when CRSF is enabled locally. These settings are fixed in the firmware.">CRSF: UART0, 400 kBaud, nicht invertiert. PTD2 schaltet die Modulversorgung bei lokaler CRSF-Freigabe. Diese Einstellungen sind fest in der Firmware.</p>
+          <p id="i6-sender-rf" class="hint" hidden data-en="CRSF uses non-inverted UART0. Set the baud rate in the live model editor. PTD2 enables the external module when CRSF is active.">CRSF nutzt UART0, nicht invertiert. Die Baudrate steht im Live-Modell. PTD2 gibt das externe Modul bei aktivem CRSF frei.</p>
           <button id="i6-sender-save" type="button" class="primary" data-en="Save transmitter settings" disabled>Sender-Einstellungen speichern</button>
         </fieldset>
         <p id="i6-cal-status" class="hint" role="status"></p>

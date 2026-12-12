@@ -13,7 +13,7 @@ namespace coretx::t12 {
 class Navigation : public firmware::ButtonNavigation {
   public:
     [[nodiscard]] constexpr std::uint8_t trims() const noexcept {
-        return trim_buttons(ButtonNavigation::trims());
+        return trim_buttons(firmware::ButtonNavigation::trims());
     }
 };
 

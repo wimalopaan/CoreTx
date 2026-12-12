@@ -32,11 +32,14 @@ template <typename Io> struct Uart2 {
             disable();
             return;
         }
+#if CORETX_I6_UART2_DIAGNOSTICS
+        fault_snapshot_.source = FaultSource::none;
+#endif
         Io::write32(pcr(rx), 0x303);
         Io::write32(pcr(tx), 0x300);
         Rx::start();
         enabled_ = true;
-        Io::write8(c2, 0xAC); // TIE, RIE, TE, RE
+        Io::write8(c2, uart_enabled);
     }
 
     [[nodiscard]] static bool connected() noexcept { return enabled_; }
@@ -45,12 +48,21 @@ template <typename Io> struct Uart2 {
         if (!enabled_ || failed_) {
             return 0;
         }
-        if ((Io::read8(s1) & errors) != 0) {
+        const auto status = Io::read8(s1);
+        if ((status & errors) != 0) {
+#if CORETX_I6_UART2_DIAGNOSTICS
+            capture_fault(FaultSource::uart_read, status);
+#endif
             failed_ = true;
             return 0;
         }
         const auto count = Rx::read({bytes, size});
         failed_ = !count;
+#if CORETX_I6_UART2_DIAGNOSTICS
+        if (failed_) {
+            capture_fault(FaultSource::dma_read, Io::read8(s1));
+        }
+#endif
         return count.value_or(0);
     }
 
@@ -60,9 +72,18 @@ template <typename Io> struct Uart2 {
             return 0;
         }
         const auto count = std::min(size, output_.size());
-        std::copy_n(bytes, count, output_.begin());
-        Tx::start(reinterpret_cast<std::uintptr_t>(output_.data()), data,
-                  static_cast<std::uint32_t>(count), dma::src_increment);
+        Io::write8(c2, uart_enabled);
+        if (count > 1) {
+            std::copy_n(bytes + 1, count - 1, output_.begin());
+            Tx::start(reinterpret_cast<std::uintptr_t>(output_.data()), data,
+                      static_cast<std::uint32_t>(count - 1), dma::src_increment);
+        }
+        // Prime the UART before allowing a TDRE request to reach TX DMA.
+        (void)Io::read8(s1);
+        Io::write8(data, bytes[0]);
+        if (count > 1) {
+            Io::write8(c2, uart_enabled | tx_dma_enable);
+        }
         return count;
     }
 
@@ -71,6 +92,9 @@ template <typename Io> struct Uart2 {
                           (Io::read8(s1) & errors) == 0)) {
             return false;
         }
+#if CORETX_I6_UART2_DIAGNOSTICS
+        capture_fault(FaultSource::recovery, Io::read8(s1));
+#endif
         Rx::stop();
         Tx::stop();
         flush_rx();
@@ -100,12 +124,37 @@ template <typename Io> struct Uart2 {
     static constexpr std::uintptr_t base = 0x4006C000;
     static constexpr auto bdh = base, bdl = base + 1, c1 = base + 2, c2 = base + 3;
     static constexpr auto s1 = base + 4, s2 = base + 5, c3 = base + 6, data = base + 7, c4 = base + 8;
-    using Rx = UartDmaRx<Io, DmaChannel<Io, 2, 6>, data, 3>;
+    using RxChannel = DmaChannel<Io, 2, 6>;
+    using Rx = UartDmaRx<Io, RxChannel, data, 3>;
     using Tx = DmaChannel<Io, 3, 7>;
     static constexpr std::uint8_t errors = 0x0F, tx_complete = 1U << 6;
+    static constexpr std::uint8_t uart_enabled = 0x2C, tx_dma_enable = 0x80; // RIE/TE/RE, TIE
     inline static std::array<std::uint8_t, firmware::usb::frame_size> output_{};
     inline static bool failed_{};
     inline static bool enabled_{};
+
+#if CORETX_I6_UART2_DIAGNOSTICS
+    enum class FaultSource : std::uint32_t { none, uart_read, dma_read, recovery };
+    struct FaultSnapshot {
+        FaultSource source;
+        std::uint32_t uart_status;
+        std::uint32_t rx_state;
+        std::uint32_t rx_destination;
+        std::uint32_t tx_state;
+    };
+    inline static volatile FaultSnapshot fault_snapshot_{};
+
+    [[gnu::noinline]] static void capture_fault(const FaultSource source,
+                                              const std::uint8_t status) noexcept {
+        if (fault_snapshot_.source == FaultSource::none) {
+            fault_snapshot_.uart_status = status;
+            fault_snapshot_.rx_state = RxChannel::state();
+            fault_snapshot_.rx_destination = Io::read32(RxChannel::base + 4U);
+            fault_snapshot_.tx_state = Tx::state();
+            fault_snapshot_.source = source;
+        }
+    }
+#endif
 };
 
 } // namespace coretx::kl16

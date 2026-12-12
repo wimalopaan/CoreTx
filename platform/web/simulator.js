@@ -1261,6 +1261,11 @@ const ENGLISH = {
   "Gamepad-Zuordnung nur fuer diese Sitzung: Speichern fehlgeschlagen: {0}": "Gamepad mappings apply to this session only: saving failed: {0}",
   "Gamepad-Zuordnung nicht lesbar: {0}. Standardbelegung ist aktiv.": "Cannot read gamepad mappings: {0}. Default mappings are active.",
   "Taste": "Button",
+  "MultiSwitch-Seite": "MultiSwitch page",
+  "Seitenadresse": "Page address",
+  "Adresse": "Address",
+  "Ausgang": "Output",
+  "Momenttaster": "Momentary",
   "Aus": "Off",
   "Achse {0}": "Axis {0}",
   "Taste {0}": "Button {0}",
@@ -1472,7 +1477,11 @@ const ENGLISH = {
   "FS-i6 UART-Adapter auswaehlen (115200 Baud) ...": "Select FS-i6 UART adapter (115200 baud) ...",
   "Aenderungen werden an den Sender uebertragen ...": "Sending changes to the transmitter ...",
   "FS-i6-Liveverbindung beendet: {0}": "FS-i6 live session ended: {0}",
-  "Modelltransfer am Sender oeffnen und UART-Adapter auswaehlen.": "Open Model transfer on the transmitter and select the UART adapter.",
+  "Keine serielle Schnittstelle ausgewaehlt.": "No serial port selected.",
+  "Modul-Power": "Module power",
+  "Aktiv High": "Active high",
+  "Aktiv Low": "Active low",
+  "Simulatorverbindung am Sender oeffnen und UART-Adapter auswaehlen.": "Open Simulator link on the transmitter and select the UART adapter.",
   "Sendermodell zur Livebearbeitung geoeffnet.": "Transmitter model opened for live editing.",
   "Live-Aenderungen verworfen; gespeichertes Modell ist aktiv.": "Live changes discarded; the saved model is active.",
   "Am Sender das Speichern des Modells bestaetigen.": "Confirm saving the model on the transmitter.",
@@ -1677,6 +1686,7 @@ function startBrowser() {
   let serialMessage = "";
   let usbBusy = false;
   let liveI6 = null;
+  let liveI6FailureNotice = null;
   const serialSupported = Boolean(navigator.serial && window.isSecureContext);
   const firmwareDialog = $("firmware-dialog");
   let firmwareWriting = false;
@@ -3201,6 +3211,9 @@ function startBrowser() {
     $("model-live-hint").hidden = !liveEditing;
     $("i6-live-rf").hidden = !liveEditing || typeof module?._sim_editor_live_radio !== "function";
     $("i6-live-rf").disabled = !editing;
+    $("i6-live-multiswitch").hidden = !liveEditing ||
+      typeof module?._sim_editor_live_multiswitch !== "function";
+    $("i6-live-multiswitch").disabled = !editing;
     for (const id of ["i6-live-save", "i6-live-discard", "i6-live-status"])
       $(id).hidden = !liveEditing;
     $("i6-live-save").disabled = !liveEditing || !liveI6.canSave || !liveI6.preview ||
@@ -3386,6 +3399,86 @@ function startBrowser() {
     nativeCall(() => editorResult(module._sim_editor_action(editorState.token, section, row, action)));
   }
 
+  function renderLiveMultiswitch(pages = []) {
+    const root = $("i6-live-multiswitch-pages");
+    const opened = new Set([...root.children].filter(section => section.open).map(section => section.id));
+    const focused = root.contains(document.activeElement) ? document.activeElement.id : "";
+    const input = (id, value, min, max, caption) => {
+      const field = document.createElement("input");
+      field.id = id;
+      field.type = "number";
+      field.required = true;
+      field.min = min;
+      field.max = max;
+      field.value = value;
+      field.setAttribute("aria-label", caption);
+      return field;
+    };
+    const update = (page, button, address, output = 0, momentary = 0) => {
+      if (!liveI6?.ready || $("i6-live-multiswitch").disabled) return;
+      nativeCall(() => editorResult(module._sim_editor_live_multiswitch(
+        editorState.token, page, button, address, output, momentary)));
+    };
+    const valid = (field, initial) => {
+      if (field.checkValidity()) return true;
+      field.reportValidity();
+      field.value = initial;
+      return false;
+    };
+    root.replaceChildren(...pages.map((page, index) => {
+      const section = document.createElement("details");
+      section.id = `i6-live-ms-${index}`;
+      section.open = opened.has(section.id);
+      const summary = document.createElement("summary");
+      summary.textContent = `${t("MultiSwitch-Seite")} ${index + 1}`;
+      const pageLabel = document.createElement("label");
+      const address = input(`${section.id}-address`, page.address, -1, 255, t("Seitenadresse"));
+      pageLabel.append(`${t("Seitenadresse")} `, address);
+      address.addEventListener("change", () => {
+        if (valid(address, page.address)) update(index, -1, address.valueAsNumber);
+      });
+
+      const scroll = document.createElement("div");
+      scroll.className = "model-table-scroll";
+      const table = document.createElement("table");
+      table.className = "model-table";
+      const header = table.createTHead().insertRow();
+      for (const caption of ["Taste", "Adresse", "Ausgang", "Momenttaster"]) {
+        const cell = document.createElement("th");
+        cell.scope = "col";
+        cell.textContent = t(caption);
+        header.append(cell);
+      }
+      const body = table.createTBody();
+      page.buttons.forEach((button, n) => {
+        const row = body.insertRow();
+        const name = button.label.replace(/\0+$/, "") || `${t("Taste")} ${n + 1}`;
+        row.insertCell().textContent = name;
+        const id = `${section.id}-button-${n}`;
+        const target = input(`${id}-address`, button.address, -1, 255, `${name}: ${t("Adresse")}`);
+        const output = input(`${id}-output`, button.output, 1, 8, `${name}: ${t("Ausgang")}`);
+        const momentary = document.createElement("input");
+        momentary.id = `${id}-momentary`;
+        momentary.type = "checkbox";
+        momentary.checked = Boolean(button.momentary);
+        momentary.setAttribute("aria-label", `${name}: ${t("Momenttaster")}`);
+        const send = () => {
+          if (valid(target, button.address) && valid(output, button.output)) {
+            update(index, n, target.valueAsNumber, output.valueAsNumber, Number(momentary.checked));
+          }
+        };
+        for (const field of [target, output, momentary]) {
+          field.addEventListener("change", send);
+          row.insertCell().append(field);
+        }
+      });
+      scroll.append(table);
+      section.append(summary, pageLabel, scroll);
+      return section;
+    }));
+    if (focused) $(focused)?.focus({ preventScroll: true });
+  }
+
   function buildModelTables(snapshot) {
     const fragment = document.createDocumentFragment();
     snapshot.sections.forEach((section, sectionIndex) => {
@@ -3531,6 +3624,7 @@ function startBrowser() {
       (!state.active && state.stamp !== editorSnapshot.stamp)) {
       editorSnapshot = JSON.parse(module.UTF8ToString(module._sim_editor_snapshot()));
       buildModelTables(editorSnapshot);
+      renderLiveMultiswitch(editorSnapshot.multiswitch);
     }
     if (!state.reviewRequired || state.active || state.token !== editorState?.token ||
       state.stamp !== editorState?.stamp)
@@ -3539,6 +3633,10 @@ function startBrowser() {
     if (state.rfOutput !== undefined) {
       $("i6-live-rf-output").value = String(state.rfOutput);
       $("i6-live-afhds-mode").value = String(state.afhdsMode);
+      const baud = $("i6-live-crsf-baud");
+      baud.parentElement.hidden = state.rfBaudIndex === undefined;
+      baud.value = String(state.rfBaudIndex);
+      if (!baud.value) baud.value = "-1";
     }
     elements["model-review-status"].textContent = !state.loaded ? t("Modell noch nicht bereit.")
       : state.reviewRequired
@@ -4417,11 +4515,12 @@ function startBrowser() {
   elements["usb-transport"].addEventListener("change", updateEnabled);
   $("i6-live-connect").addEventListener("click", () => void startI6Live());
   $("i6-cal-connect").addEventListener("click", () => void i6Calibration());
-  for (const id of ["i6-live-rf-output", "i6-live-afhds-mode"]) {
+  for (const id of ["i6-live-rf-output", "i6-live-afhds-mode", "i6-live-crsf-baud"]) {
     $(id).addEventListener("change", () => {
       if (!liveI6?.ready || $("i6-live-rf").disabled) return;
       nativeCall(() => editorResult(module._sim_editor_live_radio(editorState.token,
-        Number($("i6-live-rf-output").value), Number($("i6-live-afhds-mode").value))));
+        Number($("i6-live-rf-output").value), Number($("i6-live-afhds-mode").value),
+        Number($("i6-live-crsf-baud").value))));
     });
   }
   $("i6-live-save").addEventListener("click", () => {
@@ -4461,11 +4560,15 @@ function startBrowser() {
     const loadSettings = data => {
       const modes = [t("Aus"), t("Poti"), t("Poti mit Rastung"), t("2 Stellungen"),
         t("3 Stellungen"), t("6 Stellungen")];
-      const knobModes = modes.map((_, i) => i);
       const backlight = [t("Immer an"), "10 s", "30 s", "60 s", "120 s"];
       const names = [t("Beleuchtung"), "VRA", "VRB"];
-      const definitions = [backlight.map((_, i) => i), knobModes, knobModes];
+      const choices = [backlight, modes, modes];
       initial = Array.from(data.slice(0, 3));
+      if (data[3] & 8) {
+        names.push(t("Modul-Power"));
+        choices.push([t("Aktiv High"), t("Aktiv Low")]);
+        initial.push(Number(Boolean(data[3] & 16)));
+      }
       draft = [...initial];
       writableSettings = Boolean(data[3] & 1);
       $("i6-sender-rf").hidden = !(data[3] & 2);
@@ -4474,10 +4577,9 @@ function startBrowser() {
         const label = document.createElement("label");
         const select = document.createElement("select");
         select.id = `i6-sender-field-${i}`;
-        if (!definitions[i].includes(initial[i]))
+        if (!choices[i][initial[i]])
           throw new Error(t("Ungueltige Sender-Einstellungen."));
-        for (const value of definitions[i])
-          select.add(new Option((i === 0 ? backlight : modes)[value], value));
+        choices[i].forEach((caption, value) => select.add(new Option(caption, value)));
         select.value = initial[i];
         select.addEventListener("change", () => {
           draft[i] = Number(select.value);
@@ -4581,7 +4683,7 @@ function startBrowser() {
     usbBusy = true;
     updateEnabled();
     try {
-      transferStatus.textContent = t("Modelltransfer am Sender oeffnen und UART-Adapter auswaehlen.");
+      transferStatus.textContent = t("Simulatorverbindung am Sender oeffnen und UART-Adapter auswaehlen.");
       port = await navigator.serial.requestPort();
       await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
       opened = true;
@@ -4616,8 +4718,12 @@ function startBrowser() {
     editorError = "";
     updateEnabled();
     if (initialized && !failed) renderModelEditor(true);
-    liveI6Status(error ? t`FS-i6-Liveverbindung beendet: ${error.message}` : message);
-    if (error) notice(elements["usb-model-status"].textContent, true);
+    const status = error ? t`FS-i6-Liveverbindung beendet: ${error.message}` : message;
+    liveI6Status(status);
+    if (error) {
+      liveI6FailureNotice = status;
+      notice(status, true);
+    }
   }
 
   async function startI6Live() {
@@ -4628,7 +4734,7 @@ function startBrowser() {
     releaseAll();
     updateEnabled();
     try {
-      liveI6Status(t("Modelltransfer am Sender oeffnen und UART-Adapter auswaehlen."));
+      liveI6Status(t("Simulatorverbindung am Sender oeffnen und UART-Adapter auswaehlen."));
       session.port = await navigator.serial.requestPort();
       await session.port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
       session.opened = true;
@@ -4649,10 +4755,16 @@ function startBrowser() {
       session.lastActivity = session.changedAt = performance.now();
       liveI6Status(session.canSave ? t("Sendermodell zur Livebearbeitung geoeffnet.")
         : t("Live uebernommen; die Sender-Firmware erlaubt kein Speichern."));
+      if (elements.notice.textContent === liveI6FailureNotice) notice("");
+      liveI6FailureNotice = null;
       session.timer = setInterval(() => void serviceI6Live(session), 100);
       updateEnabled();
     } catch (error) {
-      await closeI6Live(session, "", error);
+      if (!session.port && error.name === "NotFoundError") {
+        await closeI6Live(session, t("Keine serielle Schnittstelle ausgewaehlt."));
+      } else {
+        await closeI6Live(session, "", error);
+      }
     }
   }
 

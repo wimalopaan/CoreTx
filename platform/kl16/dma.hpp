@@ -75,7 +75,9 @@ template <typename Io, unsigned Number, unsigned Source> struct DmaChannel {
 template <typename Io, typename Channel, std::uintptr_t Data, unsigned Modulo> struct UartDmaRx {
     static_assert(Modulo >= 1 && Modulo <= 15);
     static constexpr auto capacity = 8U << Modulo;
-    static constexpr auto block = 1U << 23;
+    // Reload infrequently without approaching the KL16 byte-count limit.
+    static constexpr auto block = 4U * 1024U;
+    static_assert(block % capacity == 0);
     static constexpr auto flags = dma::dst_increment | dma::irq_on_done | (Modulo << 8U);
 
     static void start() noexcept {

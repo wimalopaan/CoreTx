@@ -31,7 +31,7 @@ extern "C" void DMA0_IRQHandler() noexcept { Board::ExternalRFModule::dma_rx_int
 extern "C" void coretx_i6_safe_pins() noexcept {
     Io::write32(coretx::kl16::registers::copc, 0);
     Board::Hardware::hold_rf_off();
-    coretx::kl16::output<Io>(coretx::i6::elrs_enable, false);
+    coretx::kl16::input<Io>(coretx::i6::elrs_enable);
     coretx::kl16::input<Io>({coretx::kl16::Port::a, 1});
     coretx::kl16::input<Io>({coretx::kl16::Port::a, 2});
     coretx::kl16::dma::stop_all<Io>();
@@ -47,7 +47,7 @@ extern "C" [[noreturn]] void coretx_i6_fault() noexcept {
     }
 }
 
-extern "C" [[noreturn]] void coretx_i6_main() noexcept {
+extern "C" [[noreturn]] int main() noexcept {
     *static_cast<volatile std::uint32_t*>(&__stack_limit) = Board::stack_marker;
     if (!Board::Hardware::initialize_clock())
         coretx_i6_fault();

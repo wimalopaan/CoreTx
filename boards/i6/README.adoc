@@ -257,8 +257,9 @@ function when it controls module power.
 
 Use `PTD2` only as the enable signal to a high-side load switch rated for
 the module supply voltage and peak current, not to power the module
-directly. An active-high enable with an external pull-down keeps the
-module off while the GPIO is high-impedance at reset or during updates.
+directly. Match the pull resistor to the enable polarity: use an external
+pull-down for active high or a pull-up for active low. This keeps the module
+off while the GPIO is high-impedance at reset or during updates.
 Ensure the CRSF data lines cannot back-power the module when it is off.
 On the bench, with no model connected and the internal A7105 disabled,
 verify that model transfer works with the ELRS hardware attached, the module
@@ -645,8 +646,9 @@ cmake --build build-i6-afhds
 With A7105 support, select the RF output and the AFHDS 2A channel format
 (14 or 16 channels) in the web simulator's FS-i6 live model editor. Save
 the model on the transmitter with RF off. RF is then enabled locally
-from the transmitter menu, after calibration and model review. Select
-*Bind* in that menu with internal RF active. The physical Bind button
+from the transmitter menu, after calibration and model review. The *Bind*
+row appears only when the model selects AFHDS 2A; start binding with internal
+RF active. The physical Bind button
 has no function in the sender application. After binding, RF switches
 off while the receiver ID is saved to the active model and
 can be enabled locally again once the save finishes. The settings use
@@ -708,10 +710,16 @@ same pixel buffer in `.bss` for all eight pages. A confirmation can only
 be accepted after all eight pages have been sent. The large font uses
 six bytes per glyph instead of ten, with unchanged pixels.
 
-The FS-i6 LCD shows transmitter voltage, the active model and status or
-errors. Hold OK for model selection and UART2 transfer; the menu also
-offers input-settings recovery when needed. The physical trim buttons
-still work. The sender does not include editors for models, inputs,
+The FS-i6 LCD uses the i6X overview layout: TX and RX voltage and link data
+at the top, up to eight numbered output bars with center lines and graphical
+trim marks, and SWA–SWD and LS1–LS8 at the bottom. Trim marks identify channels
+with a single unambiguous active trim source. The model selects the
+displayed channels, with channels 1–8 as the default. Physical positions are `^`, `-` and `v`;
+logical switches show `0`/`1`, `-` when disabled or `?` when unavailable.
+Hold OK for model selection and UART2 transfer; the menu also
+offers input-settings recovery when needed. Each physical trim step produces
+a short beep.
+The sender does not include editors for models, inputs,
 mixers, curves or logical switches, and the menu cannot create, copy,
 rename or delete models. The existing model evaluator still uses these
 settings from EEPROM. Other targets keep their full UI.
@@ -742,15 +750,14 @@ normal EEPROM saves do not require a separate power-on unlock; the
 recovery UI still controls model initialization. Verify the address and
 back up the stock EEPROM before booting the sender firmware.
 The axes, switch polarity and battery scaling are
-provisional until verified on the board. The buzzer is not exercised by
-this first sender target.
+provisional until verified on the board.
 
 [[i6-uart2-model-transfer]]
 === Model transfer via the updater socket
 
 CoreTX uses UART2 on the former firmware updater socket for model transfer
 only. In CoreTX, hold OK and
-select *Model transfer* to open UART2. Outside this mode the application
+select *Simulator link* (*Simulatorverbindung*) to open UART2. Outside this mode the application
 leaves the UART2 pins as inputs. CRSF uses the independent UART0 pins and
 must be turned off before opening model transfer.
 
@@ -758,8 +765,9 @@ Both UARTs use KL16 DMA in both directions. UART0 uses DMA channels 0
 and 1 (DMAMUX sources 2 and 3); UART2 uses channels 2 and 3 (sources 6
 and 7). The receive buffers are aligned 128- and 64-byte rings,
 respectively. The DMA controller wraps the destination address; a DMA
-completion interrupt reloads its finite byte count. Both transmitters
-use a whole-frame buffer. UART and DMA errors do not silently reuse
+completion interrupt reloads the 4 KiB byte count. UART2 writes the
+first byte directly before enabling TX DMA for the remaining bytes,
+to avoid losing the first byte at DMA startup. UART and DMA errors do not silently reuse
 received bytes, and the next transmission waits for UART transmission
 complete, not just for the DMA to finish.
 
@@ -785,7 +793,7 @@ and the adapter wiring still need to be verified on actual hardware.
 
 ==== Live editing
 
-With the same connection selected, open *Model transfer* on the radio
+With the same connection selected, open *Simulator link* on the radio
 and click *Edit live on FS-i6* in the simulator. The editor reads the
 radio's active slot automatically. Valid edits are applied in RAM over
 UART2 after a short pause, without changing the model in browser storage.
@@ -824,7 +832,7 @@ actual radio before relying on this setup.
 
 === Configure and calibrate the transmitter from the simulator
 
-Open *Model transfer* on the FS-i6 with RF off, select *FS-i6 UART2* in
+Open *Simulator link* on the FS-i6 with RF off, select *FS-i6 UART2* in
 the simulator and click *Configure FS-i6*. The browser reads the radio's
 backlight timeout and VRA/VRB modes, and displays its six live analog
 samples and four switch positions. SWA, SWB and SWD are fixed two-position
@@ -835,11 +843,12 @@ shows the live SE and SF positions. It does not configure or calibrate them.
 *Save transmitter settings* requires confirmation on the FS-i6 and writes
 the existing input-settings journal. The firmware applies the new settings
 after the write is verified. Changing input modes requires a new model review;
-changing only the backlight timeout does not. If an older input record
+changing only the backlight timeout or module power polarity does not. If an older input record
 contains non-stock switch modes, save the fixed mapping from this panel
 and then review the model on the transmitter. RF remains off until both
-steps are complete. The EEPROM format is unchanged. CRSF UART and module
-power wiring are shown for reference, not changed by this panel.
+steps are complete. The EEPROM format is unchanged. On CRSF builds,
+set the sender-wide *Module power* polarity here to match the external
+load switch; the baud rate is set separately in the live model editor.
 
 Center the sticks and detented knobs as prompted, then sweep the sticks
 and knobs through their full travel. Click *Save calibration* and confirm
@@ -852,25 +861,28 @@ calibration status and still asks for confirmation before writing.
 [[i6-uart0-crsf]]
 === External CRSF module via UART0
 
-Use the two-wire, non-inverted CRSF interface at *400,000 baud, 8N1*
-with 3.3 V logic. From the rear of the FS-i6, with the mini-DIN key at
+Use the two-wire, non-inverted CRSF interface at *8N1* with 3.3 V logic.
+Select 115200, 400000 (default), 416666 or 420000 baud in the live model editor
+and save on the transmitter. From the rear of the FS-i6, with the mini-DIN key at
 the top, the upper right contact is `PTA2` (sender TX to module RX) and
 the upper left is `PTA1` (sender RX from module TX). Connect a common GND.
 Both trainer PPM lines are occupied; an inverted, single-wire module
 is not supported. Never use these pins as a power source.
 
 Feed the module from a supply rated for its voltage and peak current.
-`PTD2` is only an active-high enable for an external high-side load
-switch; add a pull-down so the switch defaults to off, including in the
-original bootloader. If the module is powered independently of the
+`PTD2` is only an enable for an external high-side load switch. Configure
+the matching polarity and fit the appropriate external pull resistor so the
+switch defaults to off before the firmware applies the saved settings.
+If the module is powered independently of the
 switch, disabling CRSF stops the UART but does not cut that supply.
 
 After confirming the wiring and calibrating the sticks, check the active
 model and use *Everything checked?* in the minimal menu to record the review if
-it is pending. Use *Enable
-CRSF* to activate the link explicitly after each power cycle or model
-switch. Use *Disable CRSF* or hold Back to turn it off. Model selection,
-calibration and UART2 model transfer require RF off.
+it is pending. Select *CRSF* as the RF output in the live model editor and
+save it on the sender. Use *Enable RF* after each power cycle or model
+switch to activate the saved RF output. Only an active CRSF output asserts
+the module's `PTD2` enable pin. Use *Disable RF* or hold Back to turn it off.
+Model selection, calibration and UART2 model transfer require RF off.
 
 The sender targets a 4 ms channel-frame interval, omits frames when
 controls are invalid or stale, and disables the module on a UART TX
@@ -882,11 +894,9 @@ moving hardware.
 
 === Configure external CRSF locally
 
-With RF off, choose *Enable CRSF* explicitly after calibration and model
-review. On a dual-radio firmware, this menu item explicitly selects CRSF
-for this session without changing the model's saved RF selection. Hold OK
-to open the sender menu, then select *CRSF configuration*. Opening the
-configuration menu does not enable RF.
+With CRSF saved as the model's RF output, choose *Enable RF* after calibration
+and model review. Hold OK to open the sender menu, then select
+*CRSF configuration*. Opening the configuration menu does not enable RF.
 
 Use Up/Down to browse devices and parameters, OK to open or edit an item,
 and Back to leave a folder or cancel. The compact client fetches the
@@ -896,22 +906,22 @@ Commands such as Bind require a separate confirmation, in addition to
 any confirmation requested by the device. Only options the device
 publishes over CRSF are available.
 
-=== Set up and operate MultiSwitch locally
+=== Configure MultiSwitch in the simulator, operate it on the radio
 
-With RF off, hold OK to
-open the sender menu and choose *MultiSwitch*. Select a page, set its
-address, and configure each button's output number, toggle/momentary
-mode and optional address override (`-` uses the page address).
-Up/Down browse or change values, OK edits and saves, and Back cancels or
-goes up one level. The inactive address disables a page. An existing
-model's labels, button conditions and layout are preserved.
+With RF off, open *Simulator link* on the sender and select *Edit FS-i6 live*
+in the web simulator. Expand a *MultiSwitch* page to set its address
+and each button's output, momentary mode and optional address override.
+Use `-1` to disable a page or inherit its address for a button. Save the
+live model and confirm on the sender. Labels, button conditions and
+layout are preserved.
 
-After enabling CRSF, use Up/Down on the dashboard to reach an active
-MultiSwitch page. Press OK to select a button, Up/Down to move, then OK
+Use Up/Down on the dashboard to reach an active MultiSwitch page. It uses
+the i6X button grid and shows the page address, selected button and switch
+states. Press OK to select a button, Up/Down to move, then OK
 to toggle it or hold OK for a momentary button. Use Back to exit button
-selection. The receiver/module chain must support SET4. MultiSwitch
-and CRSF configuration require no browser; stick calibration remains
-in the web simulator.
+selection. To send commands, enable CRSF and use a receiver/module chain
+that supports SET4. CRSF module parameter configuration remains available
+locally on the sender.
 
 == Next hardware milestone
 

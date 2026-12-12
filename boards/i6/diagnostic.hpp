@@ -85,12 +85,13 @@ class Diagnostic {
             }
             display.text(0, 48, "UNCALIBRATED / NO RF OUTPUT");
         } else {
-            for (int x = 0; x < 128; x += 8)
-                display.rectangle(x, 20, 1, 34);
-            for (int y = 20; y < 54; y += 8)
-                display.rectangle(0, y, 128, 1);
-            display.rectangle(127, 20, 1, 34);
-            display.rectangle(0, 53, 128, 1);
+            constexpr int top = 20, bottom = 52, step = 8;
+            constexpr int height = bottom - top + 1;
+            for (int x = 0; x < display.width; x += step)
+                display.rectangle(x, top, 1, height);
+            for (int y = top; y <= bottom; y += step)
+                display.rectangle(0, y, display.width, 1);
+            display.rectangle(display.width - 1, top, 1, height);
         }
         display.text(0, 59, "UP/DN/OK PAGE  BACK=ADC");
     }

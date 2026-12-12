@@ -48,7 +48,7 @@ extern "C" void coretx_i6_safe_pins() noexcept {
 
 extern "C" [[noreturn]] void coretx_i6_fault() noexcept { fault(4); }
 
-extern "C" [[noreturn]] void coretx_i6_main() noexcept {
+extern "C" [[noreturn]] int main() noexcept {
     if (!Board::initialize_clock())
         fault(1);
     Io::initialize_timebase();

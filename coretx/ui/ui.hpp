@@ -198,7 +198,7 @@ template <bool SinglePage> class BasicFramebuffer {
     [[nodiscard]] constexpr bool pixel_at(int x, int y) const noexcept;
     constexpr void rectangle(int x, int y, int width, int height, bool ink = true) noexcept;
     constexpr void invert(int x, int y, int width, int height) noexcept;
-    constexpr void text(int x, int y, const std::string_view& value, bool ink = true) noexcept;
+    constexpr void text(int x, int y, std::string_view value, bool ink = true) noexcept;
     constexpr void number(int right, int y, std::int32_t value, bool ink = true) noexcept;
     constexpr void unsigned_number(int right, int y, std::uint32_t value, bool ink = true) noexcept;
     [[nodiscard]] constexpr const auto& bytes() const noexcept { return pixels_; }

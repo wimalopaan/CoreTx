@@ -200,7 +200,7 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
     constexpr bool preview_active(const models::Record& record) noexcept
         requires(single_model)
     {
-        if (!decode_import(record, false)) {
+        if (!decode_import(record, false, ImportRf::live_settings)) {
             return false;
         }
         in_place_.active = false;
@@ -421,6 +421,8 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
     }
 
   private:
+    enum class ImportRf : std::uint8_t { off, live_settings };
+
     enum class Stage : std::uint8_t {
         wait,
         migration_load,
@@ -677,7 +679,8 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
         return true;
     }
     constexpr bool decode_import(const models::Record& record,
-                                 const bool preserve_review) noexcept {
+                                 const bool preserve_review,
+                                 const ImportRf rf = ImportRf::off) noexcept {
         if (!available() || (record[4] != models::format_version) ||
             (record[5] >= models::count)) {
             return false;
@@ -686,7 +689,7 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
         header.position = 12;
         std::uint32_t source_transmitter{};
         header.word(source_transmitter);
-        const auto radio = data_.radio;
+        auto radio = data_.radio;
         const auto baud = data_.baud_index;
         const auto revision = preserve_review ? data_.hardware_revision : models::review_required;
         start_in_place();
@@ -699,9 +702,14 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
             }
             return false;
         }
+        if (rf == ImportRf::live_settings) {
+            radio.output = next.radio.output;
+            radio.channel_mode = next.radio.channel_mode;
+        } else {
+            radio.output = RadioOutput::off;
+            next.baud_index = baud;
+        }
         next.radio = radio;
-        next.radio.output = RadioOutput::off;
-        next.baud_index = baud;
         next.hardware_revision = revision;
         return true;
     }

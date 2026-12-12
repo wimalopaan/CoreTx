@@ -35,6 +35,7 @@ class I6ImageTest(unittest.TestCase):
                 symbols[name] = int(address, 16)
 
         vectors = struct.unpack_from("<48I", image)
+        self.assertIn("main", symbols, "Ozone requires a main symbol for its default startup point")
         self.assertEqual(vectors[0], 0x20001800)
         self.assertEqual(vectors[1], symbols["Reset_Handler"] | 1)
         for slot, vector in enumerate(vectors[2:], start=2):

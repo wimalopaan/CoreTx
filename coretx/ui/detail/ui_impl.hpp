@@ -455,7 +455,7 @@ constexpr void BasicFramebuffer<SinglePage>::pixel(const int x, const int y, con
     if ((x < 0) || (y < 0) || (x >= width) || (y >= height)) {
         return;
     }
-    if ((clipped_page_ != (height / 8)) && ((y / 8) != clipped_page_)) {
+    if ((SinglePage || (clipped_page_ != (height / 8))) && ((y / 8) != clipped_page_)) {
         return;
     }
     auto& byte = pixels_[offset(static_cast<std::size_t>(y / 8), static_cast<std::size_t>(x))];
@@ -495,8 +495,9 @@ constexpr void BasicFramebuffer<SinglePage>::fill(const int x, const int y, cons
         return;
     }
     const int left = std::max(x, 0);
-    const int clip_top = clipped_page_ == (height / 8) ? 0 : clipped_page_ * 8;
-    const int clip_bottom = clipped_page_ == (height / 8) ? height : clip_top + 8;
+    const bool whole_screen = !SinglePage && (clipped_page_ == (height / 8));
+    const int clip_top = whole_screen ? 0 : clipped_page_ * 8;
+    const int clip_bottom = whole_screen ? height : clip_top + 8;
     const int top = std::max(y, clip_top);
     const int right = x >= (width - w) ? width : x + w;
     const int bottom = std::min(y >= (height - h) ? height : y + h, clip_bottom);
@@ -513,59 +514,66 @@ constexpr void BasicFramebuffer<SinglePage>::fill(const int x, const int y, cons
                    : mode == Fill::clear ? static_cast<std::uint8_t>(byte & ~mask)
                                          : static_cast<std::uint8_t>(byte ^ mask);
         }
+        if constexpr (SinglePage) {
+            break;
+        }
     }
 }
 
 template <bool SinglePage>
 constexpr void BasicFramebuffer<SinglePage>::text(int x, const int y,
-                                                  const std::string_view& value,
+                                                  const std::string_view value,
                                                   const bool ink) noexcept {
-    if ((y <= -(compact_ ? 6 : 9)) || (y >= height)) {
+    const int glyph_top = SinglePage ? std::max(y, -9) - clipped_page_ * 8 : y;
+    if ((glyph_top <= -(compact_ ? 6 : 9)) || (glyph_top >= (SinglePage ? 8 : height))) {
         return;
     }
-    if ((clipped_page_ != (height / 8)) &&
-        ((y >= ((clipped_page_ + 1) * 8)) || (y <= (clipped_page_ * 8 - (compact_ ? 6 : 9))))) {
-        return;
+    if constexpr (!SinglePage) {
+        if ((clipped_page_ != (height / 8)) &&
+            ((y >= ((clipped_page_ + 1) * 8)) || (y <= (clipped_page_ * 8 - (compact_ ? 6 : 9))))) {
+            return;
+        }
     }
-    const auto page = static_cast<std::size_t>(std::max(y, 0) / 8);
-    const auto shift = static_cast<unsigned>(std::max(y, 0) % 8);
-    const auto clipped = static_cast<unsigned>(std::max(-y, 0));
-    const auto paint = [&](const auto& columns) constexpr noexcept {
-        for (int column{0}; column < static_cast<int>(columns.size()); ++column) {
+    const auto page = static_cast<std::size_t>(std::max(glyph_top, 0) / 8);
+    const auto shift = static_cast<unsigned>(std::max(glyph_top, 0) % 8);
+    const auto clipped = static_cast<unsigned>(std::max(-glyph_top, 0));
+    const int advance = character_width();
+    for (const char ch : value) {
+        if (x >= width) {
+            break;
+        }
+        const auto index =
+            static_cast<std::size_t>((ch >= ' ') && (ch <= '~') ? ch - ' ' : '?' - ' ');
+        const auto* glyph = compact_ ? detail::micro_font_columns[index].data()
+                                     : detail::font_columns[index].data();
+        const unsigned ninth_row = compact_ ? 0U : glyph[5];
+        for (int column{0}; column < advance - 1; ++column) {
             if (((x + column) < 0) || ((x + column) >= width)) {
                 continue;
             }
+            const auto glyph_bits = glyph[column] | ((ninth_row >> (4 - column) & 1U) << 8);
             const auto bits = static_cast<std::uint16_t>(
-                (columns[static_cast<std::size_t>(column)] >> clipped) << shift);
+                SinglePage ? (glyph_bits << 8) >> (8 - glyph_top)
+                           : (glyph_bits >> clipped) << shift);
             if (bits == 0) {
                 continue;
             }
             const auto screen_x = static_cast<std::size_t>(x + column);
             const auto low = static_cast<std::uint8_t>(bits);
-            if ((clipped_page_ == (height / 8)) || (page == clipped_page_)) {
+            if (SinglePage || (clipped_page_ == (height / 8)) || (page == clipped_page_)) {
                 auto& byte = pixels_[offset(page, screen_x)];
                 byte = ink ? static_cast<std::uint8_t>(byte | low)
                            : static_cast<std::uint8_t>(byte & ~low);
             }
             const auto high = static_cast<std::uint8_t>(bits >> 8);
-            if ((high != 0) && ((page + 1) < (height / 8)) &&
+            if (!SinglePage && (high != 0) && ((page + 1) < (height / 8)) &&
                 ((clipped_page_ == (height / 8)) || ((page + 1) == clipped_page_))) {
                 auto& byte = pixels_[offset(page + 1, screen_x)];
                 byte = ink ? static_cast<std::uint8_t>(byte | high)
                            : static_cast<std::uint8_t>(byte & ~high);
             }
         }
-    };
-    for (const char ch : value) {
-        if (x >= width) {
-            break;
-        }
-        if (compact_) {
-            paint(detail::micro_glyph(ch));
-        } else {
-            paint(detail::glyph_columns(ch));
-        }
-        x += character_width();
+        x += advance;
     }
 }
 

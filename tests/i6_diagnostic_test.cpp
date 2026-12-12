@@ -129,6 +129,10 @@ template <typename Rx, typename Channel> void dma_receive(const std::uint8_t byt
     constexpr auto channel = Channel::base;
     const auto remaining = FakeIo::values[channel + 8U];
     CHECK(remaining != 0 && (remaining & ~dma::count_mask) == 0);
+    if (remaining >= 0x100000U) {
+        FakeIo::values[channel + 8U] = remaining | dma::done | (1U << 30);
+        return;
+    }
     auto* const ring =
         reinterpret_cast<volatile std::uint8_t*>(FakeIo::dma_addresses[channel + 4U]);
     ring[(Rx::block - remaining) & (Rx::capacity - 1U)] = byte;
@@ -247,6 +251,21 @@ void uart0_sends_fresh_crsf_frames_and_receives_during_tx() {
     FakeIo::values[RxChannel::status] = dma::errors;
     Module::dma_rx_interrupt();
     CHECK(service(36000, true, 36000) == CrsfError::dma && !powered());
+
+    Module::set_power_inverted(true);
+    CHECK(powered()); // Pin high is now the inactive level.
+    CHECK(!Module::set_baud(coretx::firmware::i6_crsf_baud_count) && Module::set_baud(0));
+    Module::initialize(TimestampUs{40000});
+    CHECK(!powered());
+    CHECK(FakeIo::values[base + 1] == 26 && FakeIo::values[base + 0xA] == 15);
+    CHECK(!Module::set_baud(1));
+    FakeIo::values[status] = idle;
+    CHECK(service(55999, true, 55999) == CrsfError::none && Tx::state() == 0);
+    CHECK(service(56000, true, 56000) == CrsfError::none && Tx::state() == frame.size());
+    Module::power_off();
+    CHECK(powered());
+    Module::set_power_inverted(false);
+    CHECK(!powered() && Module::set_baud(1));
 }
 
 void uart0_keeps_channel_slots_with_multiswitch_and_configuration_pending() {
@@ -344,13 +363,22 @@ void uart2_keeps_frames_across_main_loop_delays_and_reports_errors() {
     CHECK(Uart::read(frame.data(), frame.size()) == 1 && frame[0] == 0xA5);
 
     FakeIo::values[status] = 0x40;
+    frame[1] = 0x5A;
+    FakeIo::writes.clear();
     CHECK(Uart::write(frame.data(), frame.size()) == frame.size());
     CHECK(FakeIo::values[dma::mux + 3] == 0x87 && FakeIo::dma_addresses[Tx::base + 4] == data);
-    frame[0] = 0;
-    CHECK(*reinterpret_cast<const std::uint8_t*>(FakeIo::dma_addresses[Tx::base]) == 0xA5);
+    CHECK((FakeIo::writes.front() == std::pair{base + 3, 0x2CU}));
+    CHECK((FakeIo::writes[FakeIo::writes.size() - 2] == std::pair{data, 0xA5U}));
+    CHECK((FakeIo::writes.back() == std::pair{base + 3, 0xACU}));
+    CHECK(Tx::state() == frame.size() - 1);
+    frame[1] = 0;
+    CHECK(*reinterpret_cast<const std::uint8_t*>(FakeIo::dma_addresses[Tx::base]) == 0x5A);
     CHECK(Uart::write(frame.data(), frame.size()) == 0);
     FakeIo::values[Tx::status] = dma::errors;
     CHECK(Uart::take_error() && Tx::state() == 0);
+    FakeIo::values[status] = 0x40;
+    CHECK(Uart::write(frame.data(), 1) == 1);
+    CHECK(FakeIo::values[data] == 0xA5 && Tx::state() == 0);
     Uart::set_enabled(false);
     CHECK(!Uart::connected());
     CHECK(FakeIo::values[base + 3] == 0);
@@ -376,6 +404,24 @@ void rf_off_precedes_output_enable() {
         if (address == pcr({Port::e, 1}))
             CHECK((latched & 2U) != 0);
     }
+}
+
+void buzzer_click_stops_after_25_ms() {
+    using Inputs = coretx::i6::Board<FakeIo>::Inputs;
+    using coretx::TimestampUs;
+    constexpr auto mux = pcr(coretx::i6::buzzer);
+    FakeIo::reset();
+    Board::hold_rf_off();
+    Inputs::initialize();
+    CHECK(FakeIo::values[mux] == 0x100);
+    Inputs::trim_click(TimestampUs{1000});
+    Inputs::service(TimestampUs{25999}, false);
+    CHECK(FakeIo::values[mux] == 0x300);
+    Inputs::service(TimestampUs{26000}, false);
+    CHECK(FakeIo::values[mux] == 0x100);
+    Inputs::trim_click(TimestampUs{26001});
+    Inputs::stop();
+    CHECK(FakeIo::values[mux] == 0x100);
 }
 
 void clock_and_adc_errors_are_reported() {
@@ -512,7 +558,10 @@ void diagnostic_calculation_and_debounced_pages() {
         if (diagnostic.page() == 3) {
             CHECK(display.pixel_at(8, 25));
             CHECK(!display.pixel_at(9, 25));
-            CHECK(display.pixel_at(127, 53));
+            for (int x = 0; x < display.width; ++x) {
+                CHECK(display.pixel_at(x, 52));
+                CHECK(!display.pixel_at(x, 53));
+            }
         }
     }
     snapshot.pressed[2] = 8;
@@ -528,6 +577,32 @@ void sender_preserves_switch_c() {
     const auto samples = coretx::i6::stock_samples(inputs);
     CHECK((samples == decltype(samples){111, 222, 333, 444, 4095, 0,
                                         555, 666, 888, 4095, 777}));
+}
+
+void sender_key_matrix_keeps_trim_and_long_ok_independent() {
+    using Board = coretx::i6::Board<FakeIo>;
+    using coretx::firmware::Key;
+    FakeIo::reset();
+    CHECK(Board::Adc::initialize() == coretx::firmware::AdcError::none);
+    Board::Keys::initialize();
+    const auto scan = [](std::uint32_t elapsed) {
+        const auto now = coretx::TimestampUs{1'000'000U + elapsed};
+        CHECK(Board::Adc::service(now) == coretx::firmware::ScanEvent::complete);
+        return Board::Keys::service(now);
+    };
+    FakeIo::matrix = {1, 0, 4};
+    CHECK(scan(0) == Key::none);
+    CHECK(!Board::Keys::ok_held() && Board::Keys::trim_buttons() == 0);
+    CHECK(scan(20'000) == Key::none);
+    CHECK(Board::Keys::ok_held() && Board::Keys::trim_buttons() == 1);
+    FakeIo::matrix[1] = 2;
+    CHECK(scan(795'000) == Key::none);
+    CHECK(scan(820'000) == Key::ok_long);
+    CHECK(Board::Keys::trim_buttons() == 0x21);
+    FakeIo::matrix[2] = 0;
+    CHECK(scan(825'000) == Key::none);
+    CHECK(!Board::Keys::ok_held());
+    CHECK(scan(845'000) == Key::none);
 }
 
 void swd_switches_use_i6x_sources_and_debounce() {
@@ -639,9 +714,10 @@ void minimal_dashboard_reports_model_and_calibration() {
                          fw::RadioOutput::off, nullptr, {}, "MODEL 2");
     coretx::ui::Framebuffer expected{};
     expected.compact();
-    expected.text(0, 16, "MODEL 2");
+    expected.text(0, 7, coretx::ui::tr::output_channels);
+    expected.text(100, 7, "MODEL 2");
     expected.text(0, 32, coretx::ui::tr::need_cal);
-    for (int y = 16; y < 48; ++y) {
+    for (int y = 7; y < 48; ++y) {
         for (int x = 0; x < coretx::ui::Framebuffer::width; ++x) {
             CHECK(actual.pixel_at(x, y) == expected.pixel_at(x, y));
         }
@@ -652,8 +728,46 @@ void minimal_dashboard_reports_model_and_calibration() {
     CHECK(diagnostics.restore_calibration(setup));
     std::array<std::uint16_t, fw::stock_inputs.size()> samples{};
     samples.fill(2048);
+    samples[0] = 0;
+    samples[1] = 4095;
+    samples[fw::switch_indices[0]] = 0;
+    samples[fw::switch_indices[1]] = 4095;
+    samples[fw::switch_indices[3]] = 0;
     diagnostics.observe(samples, {});
     CHECK(diagnostics.output_valid());
+    fw::render_dashboard(diagnostics, nullptr, actual,
+                         {.calibration_label = coretx::ui::tr::ok_cal},
+                         coretx::telemetry::Pool{}, fw::RadioOutput::off);
+    for (int channel = 0; channel < 8; ++channel) {
+        CHECK(actual.pixel_at(channel * 16 + 6, 30));
+        CHECK(!actual.pixel_at(channel * 16 + 15, 30));
+    }
+    CHECK(actual.pixel_at(6, 24) && !actual.pixel_at(6, 40));
+    CHECK(!actual.pixel_at(22, 24) && actual.pixel_at(22, 40));
+    coretx::Model trimmed{fw::diagnostic_model};
+    trimmed.trims[0] = coretx::TrimSteps::constant<-64>();
+    trimmed.mixes[1].carry_trim = false;
+    trimmed.logical_switches[0].function = coretx::LogicalFunction::greater;
+    trimmed.logical_switches[0].threshold = -1;
+    trimmed.logical_switches[1].function = coretx::LogicalFunction::less;
+    trimmed.logical_switches[1].threshold = -1;
+    trimmed.dashboard_channels[7] = 0;
+    diagnostics.use_model(trimmed);
+    fw::render_dashboard(diagnostics, nullptr, actual,
+                         {.calibration_label = coretx::ui::tr::ok_cal},
+                         coretx::telemetry::Pool{}, fw::RadioOutput::off);
+    expected.clear();
+    expected.text(0, 52, "A^ Bv C- D^");
+    expected.text(0, 58, "L11");
+    expected.text(16, 58, "L20");
+    for (int x = 0; x < 32; ++x) {
+        for (int y = 52; y < 64; ++y) {
+            CHECK(actual.pixel_at(x, y) == expected.pixel_at(x, y));
+        }
+    }
+    CHECK(actual.pixel_at(2, 36) && actual.pixel_at(12, 36));
+    CHECK(!actual.pixel_at(2, 30) && !actual.pixel_at(18, 30));
+    CHECK(!actual.pixel_at(118, 30));
     if constexpr (fw::features::single_model_storage) {
         diagnostics.set_model_available(false);
         diagnostics.observe(samples, coretx::TimestampUs{1});
@@ -690,6 +804,7 @@ void minimal_menu_uses_uart_for_configuration_and_offers_recovery() {
     } store;
     fw::Diagnostics diagnostics{};
     fw::MinimalMenu menu{};
+    store.model.radio.output = fw::RadioOutput::internal;
     const auto press = [&](const Key key, const fw::RadioOutput output = fw::RadioOutput::off) {
         return menu.handle(key, store, diagnostics, output);
     };
@@ -719,37 +834,139 @@ void minimal_menu_uses_uart_for_configuration_and_offers_recovery() {
         press(Key::down);
         CHECK(press(Key::ok, fw::RadioOutput::internal) == MenuCommand::bind);
     }
-    if constexpr (fw::features::multiswitch) {
-        press(Key::down);
-        CHECK(press(Key::ok, fw::RadioOutput::external) == MenuCommand::none);
-        CHECK(press(Key::ok) == MenuCommand::multiswitch_setup);
-        fw::CompactMultiSwitchMenu editor;
-        diagnostics.use_model(store.data().model);
-        CHECK(editor.handle(Key::ok, store, diagnostics)); // Page 1.
-        CHECK(editor.handle(Key::ok, store, diagnostics)); // Edit its address.
-        CHECK(editor.handle(Key::up, store, diagnostics));
-        store.save_allowed = false;
-        CHECK(editor.handle(Key::ok, store, diagnostics));
-        CHECK(store.data().model.multiswitch[0].address == -1 && store.writes == 0);
-        store.save_allowed = true;
-        CHECK(editor.handle(Key::ok, store, diagnostics));
-        CHECK(store.data().model.multiswitch[0].address == 0 && store.writes == 1);
-    }
     if constexpr (fw::features::crsf) {
         press(Key::down);
         CHECK(press(Key::ok, fw::RadioOutput::external) == MenuCommand::crsf_config);
-        if constexpr (fw::features::a7105) {
-            press(Key::down);
-            CHECK(press(Key::ok, fw::RadioOutput::internal) == MenuCommand::none);
-            CHECK(press(Key::ok) == MenuCommand::crsf_output);
-        }
     }
     menu.offer_input_recovery(true);
     press(Key::down);
     CHECK(press(Key::ok) == MenuCommand::input_setup);
     press(Key::cancel_long);
     CHECK(!menu.visible());
+    if constexpr (fw::features::a7105) {
+        for (const auto output : {fw::RadioOutput::off, fw::RadioOutput::external}) {
+            store.model.radio.output = output;
+            menu.open();
+            for (unsigned row = 0; row < 4; ++row) {
+                press(Key::down);
+            }
+            CHECK(press(Key::ok) == (fw::features::crsf ? MenuCommand::crsf_config
+                                                       : MenuCommand::input_setup));
+        }
+    }
 }
+
+#if CORETX_CRSF && CORETX_MULTISWITCH
+namespace fw = coretx::firmware;
+
+struct DashboardSender : coretx::i6::Board<FakeIo> {
+    struct Memory {
+        static constexpr std::size_t page_size = 64;
+        inline static std::array<std::uint8_t, fw::models::memory_size> bytes{};
+        static void select(std::uint8_t) {}
+        static void service(coretx::TimestampUs) {}
+        static bool busy() { return false; }
+        static fw::I2cError error() { return fw::I2cError::none; }
+        static bool read(std::uint16_t address, std::span<std::uint8_t> data) {
+            std::ranges::copy(std::span{bytes}.subspan(address, data.size()), data.begin());
+            return true;
+        }
+        static bool write(std::uint16_t address, std::span<const std::uint8_t> data) {
+            std::ranges::copy(data, std::span{bytes}.subspan(address, data.size()).begin());
+            return true;
+        }
+    };
+    struct Probe {
+        static void initialize() {}
+        static void service(coretx::TimestampUs) {}
+        static fw::StorageProbeState state() { return fw::StorageProbeState::found; }
+        static fw::I2cError error() { return fw::I2cError::none; }
+        static std::uint8_t acknowledged() { return 1; }
+        static fw::StorageProbeResult result() { return {state(), error(), acknowledged()}; }
+    };
+    struct Display {
+        inline static coretx::ui::Framebuffer frame{};
+        static fw::LcdError initialize() { return fw::LcdError::none; }
+        static fw::LcdError service() { return fw::LcdError::none; }
+        static coretx::ui::Framebuffer& framebuffer() { return frame; }
+        static void begin_frame() {}
+        static bool busy() { return false; }
+    };
+    static bool stack_intact() { return true; }
+};
+
+void minimal_dashboard_navigates_to_saved_multiswitch_pages() {
+    FakeIo::reset();
+    auto& eeprom = DashboardSender::Memory::bytes;
+    eeprom.fill(0xFF);
+    coretx::ControlSetup setup{};
+    setup.calibration.fill({0, 2048, 4095});
+    setup.mapping[0].reversed = setup.mapping[1].reversed = true;
+    const auto calibration = fw::calibration_storage::encode(setup, 0);
+    std::ranges::copy(calibration, eeprom.begin() + fw::calibration_storage::base_address);
+    fw::models::Data model{};
+    model.radio.transmitter = DashboardSender::transmitter_id();
+    auto& page = model.model.multiswitch[1];
+    page.address = 42;
+    page.layout = coretx::MultiSwitchLayout::rows2_columns2;
+    page.labels[0] = {'L', 'i', 'g', 'h', 't'};
+    page.momentary = 1U;
+    CHECK(page.controls[1].set_condition({true, 0, coretx::SwitchPosition::up}));
+    fw::models::Record record{};
+    CHECK(fw::models::encode(model, 0, true, 0, record));
+    std::ranges::copy(record, eeprom.begin() + fw::models::base);
+    auto directory = std::span{eeprom}.subspan(fw::models::directory_base,
+                                               DashboardSender::Memory::page_size);
+    coretx::storage::detail::Writer header{directory};
+    header.word(fw::models::directory_magic);
+    header.field(std::uint8_t{1});
+    header.field(std::uint8_t{0});
+    header.word(1);
+    coretx::storage::detail::Writer crc{directory.last(4)};
+    crc.word(coretx::storage::crc32(directory.first(directory.size() - 4)));
+
+    fw::Application<DashboardSender> sender{};
+    CHECK(sender.initialize() != fw::ApplicationState::fatal);
+    const auto tick = [&] { (void)sender.service(DashboardSender::now_us()); };
+    for (int i = 0; i < 300; ++i) {
+        tick();
+    }
+    CHECK(sender.models().editable());
+    CHECK(sender.diagnostics().output_valid());
+    CHECK(sender.diagnostics().dashboard_pages() == 2);
+    const auto press = [&](std::uint8_t mask) {
+        for (auto held : {mask, std::uint8_t{0}}) {
+            FakeIo::matrix[2] = held;
+            for (int i = 0; i < 30; ++i) {
+                tick();
+            }
+        }
+    };
+    const auto check_tiles = [&](std::optional<std::size_t> selected) {
+        coretx::ui::Framebuffer expected{};
+        const auto switches = sender.diagnostics().raw().switches[0] == coretx::SwitchPosition::up
+                                  ? std::uint8_t{2}
+                                  : std::uint8_t{0};
+        fw::render_multiswitch(page, 1, switches, selected, expected);
+        const auto& actual = DashboardSender::Display::framebuffer();
+        for (std::size_t row = 0; row < 6; ++row) {
+            CHECK(std::ranges::equal(actual.page_bytes(row), expected.page_bytes(row)));
+        }
+    };
+    CHECK(sender.diagnostics().page() == 0);
+    press(1); // Down from the overview opens the first configured page (slot 2).
+    CHECK(sender.diagnostics().page() == 1);
+    check_tiles(std::nullopt);
+    press(4); // OK selects a MultiSwitch button.
+    check_tiles(0);
+    press(2); // Up moves the selection, not the dashboard.
+    CHECK(sender.diagnostics().page() == 1);
+    check_tiles(3);
+    press(8); // Back exits button selection.
+    press(2); // Up now goes back to the overview.
+    CHECK(sender.diagnostics().page() == 0);
+}
+#endif
 
 } // namespace
 
@@ -759,15 +976,20 @@ int main() {
     uart0_keeps_channel_slots_with_multiswitch_and_configuration_pending();
     uart2_keeps_frames_across_main_loop_delays_and_reports_errors();
     rf_off_precedes_output_enable();
+    buzzer_click_stops_after_25_ms();
     clock_and_adc_errors_are_reported();
     inputs_preserve_adc_banks_and_scan_rows();
     sender_reaches_eeprom_without_bind_at_boot();
     lcd_uses_split_bus_without_changing_rf_or_storage();
     diagnostic_calculation_and_debounced_pages();
     sender_preserves_switch_c();
+    sender_key_matrix_keeps_trim_and_long_ok_independent();
     swd_switches_use_i6x_sources_and_debounce();
     rf_off_menu_keeps_dashboard_logical_switches_and_backlight();
     calibration_without_lcd_pages_retries_a_bad_range();
     minimal_dashboard_reports_model_and_calibration();
     minimal_menu_uses_uart_for_configuration_and_offers_recovery();
+#if CORETX_CRSF && CORETX_MULTISWITCH
+    minimal_dashboard_navigates_to_saved_multiswitch_pages();
+#endif
 }

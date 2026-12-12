@@ -1329,7 +1329,8 @@ try {
   await usbContext.addInitScript(({ model }) => {
     const mock = window.usbMock = { model, commands: [], closes: 0, signals: [], opens: [],
       calPhase: 0, calWritable: false, calError: 0, swdSwitchFlags: 0, waitingForCalConfirm: false,
-      senderSettings: [2, 1, 1], settingsDraft: null, switchUpdate: false };
+      senderSettings: [2, 1, 1], settingsDraft: null, switchUpdate: false, polarity: null,
+      cancelPortSelection: false, dropLiveOpen: false };
     const crc32 = bytes => {
       let crc = 0xffffffff;
       for (const byte of bytes) {
@@ -1358,7 +1359,8 @@ try {
     };
     mock.finishSettings = () => {
       if (!mock.settingsDraft) throw new Error("No settings awaiting confirmation");
-      mock.senderSettings = mock.settingsDraft;
+      mock.senderSettings = mock.settingsDraft.slice(0, 3);
+      if (mock.settingsDraft.length === 4) mock.polarity = mock.settingsDraft[3];
       mock.settingsDraft = null;
       mock.switchUpdate = false;
       respond(0x85);
@@ -1386,17 +1388,22 @@ try {
               respond(0x80);
             } else if (command === 3 || command === 6 || command === 14) respond(0x80);
             else if (command === 5) { respond(0x84); respond(0x85); }
-            else if (command === 10) respond(0x86, [0, 1]);
+            else if (command === 10) { if (!mock.dropLiveOpen) respond(0x86, [0, 1]); }
             else if (command === 11) { mock.preview = []; respond(0x80); }
             else if (command === 12) respond(0x87);
-            else if (command === 13) { respond(0x84); respond(0x85); }
+            else if (command === 13) {
+              mock.model = mock.preview.slice();
+              respond(0x84);
+              respond(0x85);
+            }
             else if (command === 15) { mock.calPhase = mock.calError = 0; calibration(); }
             else if (command === 16) calibration();
             else if (command === 17) { mock.calPhase = 1; calibration(); }
             else if (command === 18) { mock.calPhase = 2; calibration(); }
             else if (command === 19) { mock.waitingForCalConfirm = true; respond(0x84); }
             else if (command === 20) respond(0x89, [...mock.senderSettings,
-              Number(mock.calWritable) | 2 | (mock.switchUpdate ? 4 : 0)]);
+              Number(mock.calWritable) | 2 | (mock.switchUpdate ? 4 : 0) |
+              (mock.polarity === null ? 0 : 8 | mock.polarity << 4)]);
             else if (command === 21) { mock.settingsDraft = Array.from(bytes.slice(6, -4)); respond(0x84); }
           },
         });
@@ -1408,7 +1415,10 @@ try {
       },
     };
     const serial = new EventTarget();
-    serial.requestPort = async () => port;
+    serial.requestPort = async () => {
+      if (mock.cancelPortSelection) throw new DOMException("No port selected by the user.", "NotFoundError");
+      return port;
+    };
     Object.defineProperty(navigator, "serial", { value: serial });
   }, { model: Array.from(bytes.subarray(2304, 2304 + 768)) });
   const usbPage = await usbContext.newPage();
@@ -1441,24 +1451,62 @@ try {
   assert.equal(await usbPage.evaluate(() => usbMock.closes), 6);
   await usbPage.waitForFunction(() => document.querySelector("#storage-status").textContent === "Browser-Stand gesichert");
   const simulatorStorage = await usbPage.evaluate(() => JSON.stringify(localStorage));
+  const noticeBeforeCancel = await usbPage.locator("#notice").textContent();
+  await usbPage.evaluate(() => { usbMock.cancelPortSelection = true; });
+  await usbPage.locator("#i6-live-connect").click();
+  await usbPage.locator("#usb-model-status").filter({ hasText: "Keine serielle Schnittstelle ausgewaehlt." }).waitFor();
+  assert.equal(await usbPage.locator("#notice").textContent(), noticeBeforeCancel,
+    "Cancelling the port picker does not raise an error notice");
+  assert.equal(await usbPage.locator("#i6-live-connect").isEnabled(), true);
+  await usbPage.evaluate(() => { usbMock.cancelPortSelection = false; usbMock.dropLiveOpen = true; });
+  await usbPage.locator("#i6-live-connect").click();
+  await usbPage.locator("#notice").filter({ hasText: "FS-i6-Liveverbindung beendet: Transfer-Antwortzeit ueberschritten" })
+    .waitFor({ timeout: 10000 });
+  await usbPage.evaluate(() => { usbMock.dropLiveOpen = false; });
+  let liveCloses = await usbPage.evaluate(() => usbMock.closes);
   for (const [action, expected] of [["discard", 6], ["save", 13]]) {
     await usbPage.locator("#i6-live-connect").click();
+    await usbPage.locator("#i6-live-status").filter({ hasText: "Sendermodell zur Livebearbeitung geoeffnet." }).waitFor();
+    assert.equal(await usbPage.locator("#notice").isHidden(), true,
+      "A successful reconnect clears the timeout notice from the previous live session");
     await usbPage.locator("#i6-live-rf-output").selectOption("1");
     await usbPage.locator("#i6-live-afhds-mode").selectOption("1");
+    await usbPage.locator("#i6-live-crsf-baud").selectOption("3");
+    const address = usbPage.locator("#i6-live-ms-0-address");
+    await usbPage.locator("#i6-live-ms-0 summary").click();
+    assert.equal(await address.inputValue(), "-1", "Discarding restores the original MultiSwitch page");
+    await address.fill("201");
+    await address.press("Tab");
+    const target = usbPage.locator("#i6-live-ms-0-button-0-address");
+    await target.fill("202");
+    await target.press("Tab");
+    const output = usbPage.locator("#i6-live-ms-0-button-0-output");
+    await output.fill("8");
+    await output.press("Tab");
+    await usbPage.locator("#i6-live-ms-0-button-0-momentary").check();
     const weight = usbPage.locator("#model-field-0-0-1");
     const original = await weight.inputValue();
     await weight.fill(original === "55" ? "58" : "55");
     await weight.press("Tab");
     await usbPage.waitForFunction(() => document.querySelector("#i6-live-status").textContent.startsWith("Live uebernommen"));
     assert.equal(await usbPage.evaluate(() => usbMock.preview.length), 768);
-    assert.deepEqual(await usbPage.evaluate(() => [usbMock.preview[20] & 3, usbMock.preview[21] & 1]),
-      [1, 1], "RF output and channel format are encoded in the live sender draft");
+    assert.deepEqual(await usbPage.evaluate(() => [usbMock.preview[20] & 3, usbMock.preview[21] & 1,
+      usbMock.preview[7] & 7]), [1, 1, 3], "RF settings are encoded in the live sender draft");
     await usbPage.locator(`#i6-live-${action}`).click();
-    await usbPage.waitForFunction(count => usbMock.closes === count, action === "discard" ? 7 : 8);
+    await usbPage.waitForFunction(count => usbMock.closes === count, ++liveCloses);
     await usbPage.locator("#i6-live-connect").waitFor();
     assert.equal(await usbPage.evaluate(() => usbMock.commands.at(-1)), expected);
     assert.equal(await weight.inputValue(), original, "Live editor did not change the simulator model");
   }
+  await usbPage.locator("#i6-live-connect").click();
+  await usbPage.locator("#i6-live-status").filter({ hasText: "Sendermodell zur Livebearbeitung geoeffnet." }).waitFor();
+  await usbPage.locator("#i6-live-ms-0 summary").click();
+  assert.equal(await usbPage.locator("#i6-live-ms-0-address").inputValue(), "201");
+  assert.equal(await usbPage.locator("#i6-live-ms-0-button-0-address").inputValue(), "202");
+  assert.equal(await usbPage.locator("#i6-live-ms-0-button-0-output").inputValue(), "8");
+  assert.equal(await usbPage.locator("#i6-live-ms-0-button-0-momentary").isChecked(), true);
+  await usbPage.locator("#i6-live-discard").click();
+  await usbPage.waitForFunction(count => usbMock.closes === count, ++liveCloses);
   await usbPage.locator("#i6-cal-connect").click();
   await usbPage.locator("#i6-cal-panel").waitFor();
   assert.equal(await usbPage.locator("#i6-cal-next").isDisabled(), true);
@@ -1503,16 +1551,18 @@ try {
   await usbPage.locator("#i6-cal-close").click();
   await usbPage.locator("#i6-cal-panel").waitFor({ state: "hidden" });
   assert.equal(await usbPage.evaluate(() => usbMock.senderSettings[0]), 3);
-  await usbPage.evaluate(() => { usbMock.switchUpdate = true; });
+  await usbPage.evaluate(() => { usbMock.switchUpdate = true; usbMock.polarity = 0; });
   await usbPage.locator("#i6-cal-connect").click();
   await usbPage.locator("#i6-cal-panel").waitFor();
   assert.match(await usbPage.locator("#i6-cal-status").textContent(), /Modellpruefung/);
   assert.equal(await calNext.isDisabled(), true);
+  await usbPage.locator("#i6-sender-field-3").selectOption("1");
   await usbPage.locator("#i6-sender-save").click();
   await usbPage.waitForFunction(() => usbMock.settingsDraft !== null);
-  assert.deepEqual(await usbPage.evaluate(() => usbMock.settingsDraft), [3, 2, 1]);
+  assert.deepEqual(await usbPage.evaluate(() => usbMock.settingsDraft), [3, 2, 1, 1]);
   await usbPage.evaluate(() => usbMock.finishSettings());
   await usbPage.locator("#i6-cal-panel").waitFor({ state: "hidden" });
+  assert.equal(await usbPage.evaluate(() => usbMock.polarity), 1);
   assert.equal(await usbPage.evaluate(() => JSON.stringify(localStorage)), simulatorStorage);
   assert.equal(await usbPage.evaluate(() => usbMock.signals.length), 2);
   assert.deepEqual(errors, []);

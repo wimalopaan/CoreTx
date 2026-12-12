@@ -10,7 +10,76 @@ namespace coretx::firmware {
 
 using coretx::literals::operator""_us;
 
-class ButtonNavigation {
+enum class ButtonOrder { cancel_first, down_first };
+
+namespace button_detail {
+inline constexpr auto debounce = 20'000_us;
+
+// Scanners still own debouncing and ambiguity handling. This consumes a stable single key.
+template <ButtonOrder Order> class Press {
+  public:
+    [[nodiscard]] constexpr Key service(const TimestampUs now, const std::uint8_t key,
+                                        const bool allow_short = true) noexcept {
+        if (key != held_) {
+            const auto released = held_;
+            const bool short_press = allow_short && !long_sent_ && key == 0;
+            held_ = key;
+            pressed_ = repeated_ = now;
+            long_sent_ = false;
+            if (short_press && released == back) {
+                return Key::cancel;
+            }
+            if (short_press && released == ok) {
+                return Key::ok;
+            }
+            return direction();
+        }
+        if (!long_sent_ && (held_ == back || held_ == ok) && (now - pressed_) >= 800'000_us) {
+            long_sent_ = true;
+            return held_ == back ? Key::cancel_long : Key::ok_long;
+        }
+        if ((now - pressed_) >= 400'000_us && (now - repeated_) >= 100'000_us) {
+            repeated_ = now;
+            return direction();
+        }
+        return Key::none;
+    }
+
+    [[nodiscard]] constexpr std::uint8_t held() const noexcept { return held_; }
+    constexpr void clear_held() noexcept { held_ = 0; }
+    [[nodiscard]] constexpr bool ok_held(const std::uint8_t candidate) const noexcept {
+        return held_ == ok && candidate == ok;
+    }
+
+  private:
+    inline static constexpr bool down_first = Order == ButtonOrder::down_first;
+    inline static constexpr std::uint8_t back = down_first ? 8 : 1;
+    inline static constexpr std::uint8_t ok = down_first ? 4 : 2;
+
+    [[nodiscard]] constexpr Key direction() const noexcept {
+        if constexpr (down_first) {
+            return held_ == 1 ? Key::down : held_ == 2 ? Key::up : Key::none;
+        } else {
+            switch (held_) {
+            case 4:
+            case 16:
+                return Key::up;
+            case 8:
+            case 32:
+                return Key::down;
+            default:
+                return Key::none;
+            }
+        }
+    }
+
+    TimestampUs pressed_{}, repeated_{};
+    std::uint8_t held_{};
+    bool long_sent_{};
+};
+} // namespace button_detail
+
+template <ButtonOrder Order> class BasicButtonNavigation {
   public:
     [[nodiscard]] constexpr Key service(const TimestampUs now, const std::uint8_t buttons,
                                         const std::uint8_t trims) noexcept {
@@ -27,67 +96,36 @@ class ButtonNavigation {
                 trim_changed_ = now;
             }
         }
-        if ((now - trim_changed_) >= 20'000_us) {
+        if ((now - trim_changed_) >= button_detail::debounce) {
             trims_ = trim_candidate_;
         }
-        if ((now - changed_) < 20'000_us) {
+        if ((now - changed_) < button_detail::debounce) {
             return Key::none;
         }
         if (suppressed_) {
             if (buttons == 0) {
                 suppressed_ = false;
-                held_ = 0;
+                press_.clear_held();
             }
             return Key::none;
         }
-        if (buttons != held_) {
-            const auto released = held_;
-            const bool short_press = !long_sent_ && buttons == 0;
-            held_ = buttons;
-            pressed_ = repeated_ = now;
-            long_sent_ = false;
-            if (short_press && released == 1) {
-                return Key::cancel;
-            }
-            if (short_press && released == 2) {
-                return Key::ok;
-            }
-            return direction();
-        }
-        if (!long_sent_ && (held_ == 1 || held_ == 2) && (now - pressed_) >= 800'000_us) {
-            long_sent_ = true;
-            return held_ == 1 ? Key::cancel_long : Key::ok_long;
-        }
-        if ((now - pressed_) >= 400'000_us && (now - repeated_) >= 100'000_us) {
-            repeated_ = now;
-            return direction();
-        }
-        return Key::none;
+        return press_.service(now, buttons);
     }
 
     [[nodiscard]] constexpr bool ok_held() const noexcept {
-        return held_ == 2 && candidate_ == 2 && !suppressed_;
+        return press_.ok_held(candidate_) && !suppressed_;
     }
     [[nodiscard]] constexpr std::uint8_t trims() const noexcept {
         return static_cast<std::uint8_t>(trims_ & trim_candidate_);
     }
 
   private:
-    [[nodiscard]] constexpr Key direction() const noexcept {
-        switch (held_) {
-        case 4:
-        case 16:
-            return Key::up;
-        case 8:
-        case 32:
-            return Key::down;
-        default:
-            return Key::none;
-        }
-    }
-    TimestampUs changed_{}, trim_changed_{}, pressed_{}, repeated_{};
-    std::uint8_t candidate_{}, held_{}, trim_candidate_{}, trims_{};
-    bool long_sent_{}, suppressed_{};
+    button_detail::Press<Order> press_{};
+    TimestampUs changed_{}, trim_changed_{};
+    std::uint8_t candidate_{}, trim_candidate_{}, trims_{};
+    bool suppressed_{};
 };
+
+using ButtonNavigation = BasicButtonNavigation<ButtonOrder::cancel_first>;
 
 } // namespace coretx::firmware

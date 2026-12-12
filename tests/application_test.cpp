@@ -3356,16 +3356,26 @@ template <bool SingleModel = !fw::features::storage_converter> bool single_model
         }
         fw::models::Data from_simulator{};
         from_simulator.name = {'U', 'p', 'l', 'o', 'a', 'd'};
-        from_simulator.radio = {{0x87654321}, {}, fw::RadioOutput::external};
+        const auto local_radio = store.data().radio;
+        const auto local_baud = store.data().baud_index;
+        from_simulator.baud_index = 3;
+        from_simulator.radio = {{0x87654321}, {0x11223344}, fw::RadioOutput::internal,
+                               coretx::afhds2a::ChannelMode::extended16};
+        const fw::RadioSettings expected_live_radio{local_radio.transmitter, local_radio.receiver,
+                                                    from_simulator.radio.output,
+                                                    from_simulator.radio.channel_mode};
         from_simulator.model.mixes[0].weight_percent = coretx::MixWeight::constant<39>();
         const auto before_preview = c.eeprom;
         if (!fw::models::encode(from_simulator, 0, true, 0, *record) ||
             !store.preview_active(*record) || !store.take_changed() || !store.editable() ||
             (store.data().name != from_simulator.name) ||
             (store.data().model.mixes[0].weight_percent.value() != 39) ||
-            (store.data().radio.output != fw::RadioOutput::off) ||
+            (store.data().radio != expected_live_radio) ||
+            (store.data().baud_index != from_simulator.baud_index) ||
             (c.eeprom != before_preview) || !store.discard_preview() || store.loaded() ||
             !settle(store) || !store.take_changed() || (store.data().name != second) ||
+            (store.data().radio != local_radio) ||
+            (store.data().baud_index != local_baud) ||
             (c.eeprom != before_preview)) {
             return false;
         }
@@ -3381,6 +3391,8 @@ template <bool SingleModel = !fw::features::storage_converter> bool single_model
             (store.data().name != from_simulator.name) ||
             (store.data().radio.transmitter != tx) ||
             (store.data().radio.output != fw::RadioOutput::off) ||
+            (store.data().radio.channel_mode != local_radio.channel_mode) ||
+            (store.data().baud_index != local_baud) ||
             (store.data().hardware_revision != fw::models::review_required) ||
             (store.data().model.mixes[0].weight_percent.value() != 39) ||
             !std::ranges::equal(directory, directory_before)) {
@@ -3419,6 +3431,8 @@ template <bool SingleModel = !fw::features::storage_converter> bool single_model
         store.initialize(tx);
         return settle(store) && store.editable() && !store.catalog_loaded() &&
                (store.active() == 1) && (store.data().name == from_simulator.name) &&
+               (store.data().radio == expected_live_radio) &&
+               (store.data().baud_index == from_simulator.baud_index) &&
                (store.data().model.mixes[0].weight_percent.value() == 57);
     }
 }

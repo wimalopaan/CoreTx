@@ -625,8 +625,13 @@ EMSCRIPTEN_KEEPALIVE int sim_editor_live_export(const std::uint32_t token) {
 }
 EMSCRIPTEN_KEEPALIVE void sim_editor_live_end() { model_editor.reset(); }
 EMSCRIPTEN_KEEPALIVE int sim_editor_live_radio(const std::uint32_t token, const int output,
-                                              const int mode) {
-    return model_editor.set_live_radio(app, token, output, mode);
+                                              const int mode, const int baud) {
+    return model_editor.set_live_radio(app, token, output, mode, baud);
+}
+EMSCRIPTEN_KEEPALIVE int sim_editor_live_multiswitch(const std::uint32_t token, const int page,
+                                                   const int button, const int address,
+                                                   const int output, const int momentary) {
+    return model_editor.set_live_multiswitch(app, token, page, button, address, output, momentary);
 }
 int sim_model_review() { return app.model_review_required() ? 1 : 0; }
 int sim_editor_review(const std::uint32_t token, const std::uint32_t stamp) {

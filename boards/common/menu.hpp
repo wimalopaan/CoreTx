@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "boards/common/compact_multiswitch_menu.hpp"
 #include "boards/common/model_storage.hpp"
 #include "boards/common/multiswitch_ui.hpp"
 #include "boards/common/switch_names.hpp"
@@ -20,8 +19,6 @@ enum class MenuCommand : std::uint8_t {
     baud,
     calibrate,
     crsf_config,
-    crsf_output,
-    multiswitch_setup,
     input_setup,
     trim_beep,
     backlight_timeout,
@@ -1770,22 +1767,12 @@ class Menu {
     bool can_initialize_{};
 };
 
-template <bool MultiSwitch = features::i6_uart_transfer && features::multiswitch> class MinimalMenu {
+class MinimalMenu {
   public:
     [[nodiscard]] constexpr bool visible() const noexcept { return screen_ != MenuScreen::dashboard; }
     [[nodiscard]] constexpr MenuScreen screen() const noexcept { return screen_; }
-    [[nodiscard]] constexpr bool pending_model_edit() const noexcept { return editing(); }
-    [[nodiscard]] constexpr bool editing() const noexcept {
-        if constexpr (serial_multiswitch) {
-            return screen_ == MenuScreen::multiswitch && multiswitch_.editing();
-        }
-        return false;
-    }
-
-    constexpr void open_multiswitch() noexcept requires(MultiSwitch) {
-        multiswitch_ = {};
-        screen_ = MenuScreen::multiswitch;
-    }
+    [[nodiscard]] constexpr bool pending_model_edit() const noexcept { return false; }
+    [[nodiscard]] constexpr bool editing() const noexcept { return false; }
 
     constexpr void open() noexcept {
         screen_ = MenuScreen::root;
@@ -1802,29 +1789,17 @@ template <bool MultiSwitch = features::i6_uart_transfer && features::multiswitch
     }
 
     template <typename Store>
-    constexpr MenuCommand handle(const Key key, Store& store, Diagnostics& diagnostics,
+    constexpr MenuCommand handle(const Key key, Store& store, Diagnostics&,
                                  const RadioOutput output) noexcept {
         namespace tr = coretx::ui::tr;
-        if constexpr (serial_multiswitch) {
-            if (screen_ == MenuScreen::multiswitch) {
-                if (!multiswitch_.handle(key, store, diagnostics)) {
-                    if (key == Key::cancel_long) {
-                        screen_ = MenuScreen::dashboard;
-                    } else {
-                        open();
-                        selected_ = multiswitch_row;
-                    }
-                }
-                return {};
-            }
-        }
+        const RootRows rows{store.data()};
         if (key == Key::cancel_long || (key == Key::cancel && screen_ == MenuScreen::root)) {
             screen_ = MenuScreen::dashboard;
         } else if (key == Key::cancel && screen_ == MenuScreen::models) {
             open();
         } else if (visible()) {
             const bool listing = screen_ == MenuScreen::models;
-            const std::size_t count = listing ? models::count : input_recovery_row + recover_inputs_;
+            const std::size_t count = listing ? models::count : rows.input_recovery + recover_inputs_;
             if (key == Key::up && selected_ > 0) {
                 --selected_;
                 notice_ = nullptr;
@@ -1834,13 +1809,10 @@ template <bool MultiSwitch = features::i6_uart_transfer && features::multiswitch
             } else if (key == Key::ok) {
                 if (serial_rf && !listing && selected_ == rf_row) {
                     return MenuCommand::output;
-                } else if (serial_afhds && !listing && selected_ == bind_row) {
+                } else if (rows.bind && !listing && selected_ == bind_row) {
                     return MenuCommand::bind;
-                } else if (serial_crsf && !listing && selected_ == crsf_row) {
+                } else if (serial_crsf && !listing && selected_ == rows.crsf) {
                     return MenuCommand::crsf_config;
-                } else if (dual_radio && !listing && selected_ == crsf_rf_row &&
-                           output != RadioOutput::internal) {
-                    return MenuCommand::crsf_output;
                 } else if (output != RadioOutput::off) {
                     notice_ = tr::menu_rf_off;
                 } else if (store.busy()) {
@@ -1859,8 +1831,6 @@ template <bool MultiSwitch = features::i6_uart_transfer && features::multiswitch
                     return MenuCommand::serial_model_transfer;
                 } else if (serial_rf && selected_ == review_row) {
                     return MenuCommand::model_review;
-                } else if (serial_multiswitch && selected_ == multiswitch_row) {
-                    return MenuCommand::multiswitch_setup;
                 } else if (recover_inputs_) {
                     return MenuCommand::input_setup;
                 }
@@ -1875,12 +1845,6 @@ template <bool MultiSwitch = features::i6_uart_transfer && features::multiswitch
                           bool = false) const noexcept {
         namespace tr = coretx::ui::tr;
         using namespace menu_detail;
-        if constexpr (serial_multiswitch) {
-            if (screen_ == MenuScreen::multiswitch) {
-                multiswitch_.render(store.data().model, display);
-                return;
-            }
-        }
         display.clear();
         display.compact(false);
         if (screen_ == MenuScreen::models) {
@@ -1890,6 +1854,7 @@ template <bool MultiSwitch = features::i6_uart_transfer && features::multiswitch
                 model_rows(store, display, selected_, first);
             }
         } else {
+            const RootRows rows{store.data()};
             display.text(0, 0, tr::menu_title);
             const auto first = selected_ >= visible_rows ? selected_ - visible_rows + 1 : 0;
             row(display, 0, selected_, first, tr::menu_models);
@@ -1899,24 +1864,16 @@ template <bool MultiSwitch = features::i6_uart_transfer && features::multiswitch
             if constexpr (serial_rf) {
                 row(display, review_row, selected_, first, tr::model_review_question);
                 row(display, rf_row, selected_, first,
-                    serial_afhds ? (output == RadioOutput::off ? tr::uart_rf_on : tr::uart_rf_off)
-                                 : (output == RadioOutput::external ? tr::uart_crsf_off : tr::uart_crsf_on));
+                    output == RadioOutput::off ? tr::uart_rf_on : tr::uart_rf_off);
             }
-            if constexpr (serial_afhds) {
+            if (rows.bind) {
                 row(display, bind_row, selected_, first, binding ? tr::radio_binding : tr::menu_bind);
             }
-            if constexpr (serial_multiswitch) {
-                row(display, multiswitch_row, selected_, first, tr::menu_multiswitch);
-            }
             if constexpr (serial_crsf) {
-                row(display, crsf_row, selected_, first, tr::menu_crsf_config);
-            }
-            if constexpr (dual_radio) {
-                row(display, crsf_rf_row, selected_, first,
-                    output == RadioOutput::external ? tr::uart_crsf_off : tr::uart_crsf_on);
+                row(display, rows.crsf, selected_, first, tr::menu_crsf_config);
             }
             if (recover_inputs_) {
-                row(display, input_recovery_row, selected_, first, tr::inputs_reset);
+                row(display, rows.input_recovery, selected_, first, tr::inputs_reset);
             }
         }
         display.small_text(0, 58, notice_ ? notice_
@@ -1929,17 +1886,17 @@ template <bool MultiSwitch = features::i6_uart_transfer && features::multiswitch
   private:
     static constexpr bool serial_afhds = features::i6_uart_transfer && features::a7105;
     static constexpr bool serial_rf = features::i6_uart_transfer && (features::crsf || serial_afhds);
-    static constexpr bool serial_multiswitch = MultiSwitch;
     static constexpr bool serial_crsf = features::i6_uart_transfer && features::crsf;
-    static constexpr bool dual_radio = serial_crsf && serial_afhds;
     static constexpr std::size_t review_row = 2, rf_row = 3, bind_row = 4;
-    static constexpr std::size_t multiswitch_row =
-        serial_afhds ? 5U : serial_rf ? 4U : features::i6_uart_transfer ? 2U : 1U;
-    static constexpr std::size_t crsf_row = multiswitch_row + serial_multiswitch;
-    static constexpr std::size_t crsf_rf_row = crsf_row + serial_crsf;
-    static constexpr std::size_t input_recovery_row = crsf_rf_row + dual_radio;
-    [[no_unique_address]]
-    std::conditional_t<serial_multiswitch, CompactMultiSwitchMenu, DisabledFeature> multiswitch_{};
+    struct RootRows {
+        explicit constexpr RootRows(const models::Data& model) noexcept
+            : bind{serial_afhds && model.radio.output == RadioOutput::internal},
+              crsf{(serial_rf ? 4U : features::i6_uart_transfer ? 2U : 1U) + bind},
+              input_recovery{crsf + serial_crsf} {}
+
+        bool bind;
+        std::size_t crsf, input_recovery;
+    };
     MenuScreen screen_{};
     std::size_t selected_{};
     const char* notice_{};

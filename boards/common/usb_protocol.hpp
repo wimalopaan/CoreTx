@@ -159,9 +159,10 @@ class Parser {
         if ((command == Command::get) && (length == 1) && (payload[0] < models::count)) {
             return {command, {}, 0, 0, payload[0]};
         }
-        if (command == Command::input_settings_save && length == 3) {
+        if (command == Command::input_settings_save && (length == 3 || length == 4)) {
             Request result{command};
             std::copy_n(payload, length, result.data.begin());
+            result.size = static_cast<std::uint8_t>(length);
             return result;
         }
         if (((command == Command::put) || (command == Command::live_put)) &&

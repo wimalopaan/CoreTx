@@ -36,11 +36,13 @@ target_link_options(${i6_target} PRIVATE
 target_link_libraries(${i6_target} PRIVATE coretx
     -Wl,--start-group c gcc -Wl,--end-group)
 if(CORETX_I6_SENDER)
+    option(CORETX_I6_UART2_DIAGNOSTICS "Latch the first UART2 failure for SWD inspection" OFF)
     target_link_libraries(${i6_target} PRIVATE coretx_stm32f072_cmsis)
     target_compile_options(${i6_target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Oz>)
     target_compile_definitions(${i6_target} PRIVATE CORETX_MINIMAL_SENDER_UI=1
         CORETX_SINGLE_MODEL_STORAGE=1 CORETX_MODEL_TRANSFER=1 CORETX_I6_UART_TRANSFER=1
-        CORETX_I6_PAGE_LCD=1 CORETX_I6_SWD_SWITCHES=$<BOOL:${CORETX_I6_SWD_SWITCHES}>)
+        CORETX_I6_PAGE_LCD=1 CORETX_I6_SWD_SWITCHES=$<BOOL:${CORETX_I6_SWD_SWITCHES}>
+        CORETX_I6_UART2_DIAGNOSTICS=$<BOOL:${CORETX_I6_UART2_DIAGNOSTICS}>)
     if(CORETX_LTO)
         target_compile_options(${i6_target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-flto>)
         target_link_options(${i6_target} PRIVATE -Oz -flto -flto-partition=one

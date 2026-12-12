@@ -88,7 +88,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         bool armed{};
         bool calibration{};
         bool input_settings{};
-        std::array<std::uint8_t, 3> input_draft{};
+        std::array<std::uint8_t, 4> input_draft{};
     };
     struct WebInputState {
         std::uint32_t revision{};
@@ -341,10 +341,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         return false;
     }
-    constexpr bool usb_confirm_input_settings(const std::span<const std::uint8_t, 3> values) noexcept
+    constexpr bool usb_confirm_input_settings(const std::span<const std::uint8_t> values) noexcept
         requires(has_i6_uart)
     {
-        if (diagnostics_.phase() != CalibrationPhase::idle || !usb_input_settings_writable() ||
+        if ((values.size() != 3 && !(has_compact_crsf && values.size() == 4 && values[3] <= 1)) ||
+            diagnostics_.phase() != CalibrationPhase::idle || !usb_input_settings_writable() ||
             values[0] >= backlight_timeouts.size()) {
             return false;
         }
@@ -356,6 +357,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             return false;
         }
         std::copy(values.begin(), values.end(), uart_transfer_.input_draft.begin());
+        if (values.size() == 3) {
+            uart_transfer_.input_draft[3] = diagnostics_.input_setup().external_module_inverted;
+        }
         uart_transfer_.input_settings = true;
         return true;
     }
@@ -390,6 +394,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             setup.backlight_timeout = uart_transfer_.input_draft[0];
             setup.modes[4] = static_cast<InputMode>(uart_transfer_.input_draft[1]);
             setup.modes[5] = static_cast<InputMode>(uart_transfer_.input_draft[2]);
+            setup.external_module_inverted = uart_transfer_.input_draft[3] != 0;
             if (!storage_.input.save(setup)) {
                 return false;
             }
@@ -797,7 +802,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                      trim_keys_.update(storage_.models.data().model, diagnostics_.setup(), buttons,
                                        now)) {
                 diagnostics_.refresh_model();
-                Inputs::service(now, diagnostics_.input_setup().trim_beep);
+                if constexpr (requires { Inputs::trim_click(now); }) {
+                    Inputs::trim_click(now);
+                } else {
+                    Inputs::service(now, diagnostics_.input_setup().trim_beep);
+                }
                 if (!storage_.models.save_trims(now)) {
                     radio_message_ = storage_.models.message();
                 }
@@ -1085,6 +1094,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     constexpr void apply_inputs() noexcept {
         diagnostics_.set_hardware_revision(storage_.input.setup().hardware_revision);
+        if constexpr (has_compact_crsf) {
+            if (output_ == RadioOutput::off) {
+                ExternalRFModule::set_power_inverted(diagnostics_.input_setup().external_module_inverted);
+            }
+        }
         const bool extended = features::extended_inputs && diagnostics_.input_setup().extra_analog;
         if (extended != adc_extended_) {
             if (Adc::set_extended(extended) != AdcError::none) {
@@ -1152,6 +1166,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             ((output == RadioOutput::external) && !has_external_rf)) {
             radio_message_ = coretx::ui::tr::radio_not_built;
             return;
+        }
+        if constexpr (has_compact_crsf) {
+            if (output == RadioOutput::external &&
+                !ExternalRFModule::set_baud(storage_.models.data().baud_index)) {
+                radio_message_ = coretx::ui::tr::bad_request;
+                return;
+            }
         }
         output_ = output;
         if constexpr (has_external_rf) {
@@ -1251,6 +1272,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         if constexpr (!minimal_ui) {
             handle_calibration(key, now);
+        } else if constexpr (has_multiswitch) {
+            if (key == Key::up || key == Key::down) {
+                diagnostics_.handle(key);
+            }
         }
     }
     // Touch on the dashboard pages: plain taps on the ok/cancel areas flip pages, the CRSF
@@ -1347,32 +1372,22 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     return;
                 }
             }
-            if constexpr (minimal_ui && has_multiswitch) {
-                if (command == MenuCommand::multiswitch_setup) {
-                    menu_.open_multiswitch();
-                    return;
-                }
-            }
             if constexpr (has_internal_rf || has_external_rf) {
                 if (command == MenuCommand::model_review) {
                     radio_message_ = confirm_model_review();
                     return;
                 }
-                if (command == MenuCommand::output || command == MenuCommand::crsf_output) {
+                if (command == MenuCommand::output) {
                     menu_.handle(Key::cancel_long, storage_.models, diagnostics_, output_);
                     if (output_ != RadioOutput::off) {
                         select_output(RadioOutput::off, now);
                     } else if (!transfer_ready(storage_.models.active()) || !diagnostics_.calibrated() ||
                         !diagnostics_.output_valid()) {
                         radio_message_ = coretx::ui::tr::bad_request;
+                    } else if (settings_.output == RadioOutput::off) {
+                        radio_message_ = coretx::ui::tr::uart_select_rf;
                     } else {
-                        const auto selected = !has_internal_rf || command == MenuCommand::crsf_output
-                                                  ? RadioOutput::external : settings_.output;
-                        if (selected == RadioOutput::off) {
-                            radio_message_ = coretx::ui::tr::uart_select_rf;
-                        } else {
-                            select_output(selected, now);
-                        }
+                        select_output(settings_.output, now);
                     }
                     return;
                 }
@@ -1539,8 +1554,6 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         case MenuCommand::calibrate:
         case MenuCommand::input_setup:
         case MenuCommand::serial_model_transfer:
-        case MenuCommand::multiswitch_setup:
-        case MenuCommand::crsf_output:
         case MenuCommand::none:
             break;
         }
@@ -1899,21 +1912,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         const auto& state = crsf_.multiswitch;
         const bool operable = multiswitch_operable();
         framebuffer_.clear();
-        const auto switches = state.pages.switches(slot);
-        if constexpr (minimal_ui) {
-            framebuffer_.text(0, 0, coretx::ui::tr::menu_multiswitch);
-            framebuffer_.number(126, 0, static_cast<int>(slot) + 1);
-            for (std::size_t i{}; i < multiswitch_buttons(page.layout); ++i) {
-                const int x = i < 4U ? 0 : 64;
-                const int y = 12 + static_cast<int>(i % 4U) * 10;
-                MultiSwitchLabel fallback{};
-                framebuffer_.small_text(x, y, state.selection() == i ? ">" : " ");
-                framebuffer_.small_text(x + 6, y, multiswitch_label(page.labels[i], fallback, i));
-                framebuffer_.small_text(x + 52, y, (switches & (1U << i)) != 0 ? "+" : "-");
-            }
-        } else {
-            render_multiswitch(page, slot, switches, state.selection(), framebuffer_,
-                               Input::touch && operable);
+        render_multiswitch(page, slot, state.pages.switches(slot), state.selection(), framebuffer_,
+                           Input::touch && operable);
+        if constexpr (!minimal_ui) {
             if (const auto pressed = input_.pressed_switch(); pressed && operable) {
                 highlight_multiswitch(page.layout, *pressed, framebuffer_);
             }
@@ -1926,6 +1927,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                                 : message ? message
                                 : !diagnostics_.calibrated() ? coretx::ui::tr::need_cal
                                 : !operable ? coretx::ui::tr::control_error
+                                : state.select && page.controls[state.selected].condition().enabled()
+                                    ? coretx::ui::tr::multiswitch_bound_help
                                 : state.select ? coretx::ui::tr::multiswitch_select_help
                                                : coretx::ui::tr::multiswitch_help;
             framebuffer_.small_text(0, 58, notice);
@@ -2038,7 +2041,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     InputMenu input_menu_{};
     // Declared after storage_ so that it can refer to the model storage's active model.
     Diagnostics diagnostics_{Board::sb_three_position, storage_.models.data().model};
-    std::conditional_t<minimal_ui, MinimalMenu<has_multiswitch>, Menu> menu_{};
+    std::conditional_t<minimal_ui, MinimalMenu, Menu> menu_{};
     [[no_unique_address]]
     std::conditional_t<has_crsf_ui, CrsfUi<ExternalRFModule, has_multiswitch>,
                        std::conditional_t<has_multiswitch, application_detail::LocalMultiSwitch,

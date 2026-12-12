@@ -156,17 +156,59 @@ class ModelEditor {
     }
 
     template <typename App>
-    int set_live_radio(const App& app, const std::uint32_t token, const int output, const int mode) {
+    int set_live_radio(const App& app, const std::uint32_t token, const int output, const int mode,
+                       const int baud) {
         if (!live_source_ || !editable(app, token)) {
             return -1;
         }
         if (output < 0 || output > static_cast<int>(firmware::RadioOutput::external) ||
-            mode < 0 || mode > static_cast<int>(afhds2a::ChannelMode::extended16)) {
+            mode < 0 || mode > static_cast<int>(afhds2a::ChannelMode::extended16) ||
+            baud < -1 || baud >= static_cast<int>(firmware::i6_crsf_baud_count)) {
             return fail(translate("Ungueltige HF-Einstellung.", "Invalid RF setting."));
         }
         auto& radio = live_source_->radio;
         radio.output = static_cast<firmware::RadioOutput>(output);
         radio.channel_mode = static_cast<afhds2a::ChannelMode>(mode);
+        if (baud >= 0) {
+            live_source_->baud_index = static_cast<std::uint8_t>(baud);
+        }
+        changed();
+        service(app);
+        return 0;
+    }
+
+    template <typename App>
+    int set_live_multiswitch(const App& app, const std::uint32_t token, const int page_index,
+                             const int button_index, const int address, const int output,
+                             const int momentary) {
+        if (!live_source_ || !editable(app, token)) {
+            return -1;
+        }
+        const auto invalid = [this] {
+            return fail(translate("Ungueltige MultiSwitch-Einstellung.",
+                                  "Invalid MultiSwitch setting."));
+        };
+        if (page_index < 0 || static_cast<std::size_t>(page_index) >= draft_.multiswitch.size() ||
+            button_index < -1 || address < -1 || address > 255) {
+            return invalid();
+        }
+        auto& page = draft_.multiswitch[static_cast<std::size_t>(page_index)];
+        if (button_index == -1) {
+            page.address = static_cast<std::int16_t>(address);
+        } else {
+            const auto button = static_cast<std::size_t>(button_index);
+            if (button >= multiswitch_buttons(page.layout) || output < 1 ||
+                output > static_cast<int>(multiswitch_function_count) ||
+                momentary < 0 || momentary > 1) {
+                return invalid();
+            }
+            auto& control = page.controls[button];
+            (void)control.set_address(address);
+            (void)control.set_output(static_cast<std::uint8_t>(output - 1));
+            const auto mask = 1U << button;
+            page.momentary = static_cast<std::uint8_t>((page.momentary & ~mask) |
+                                                       (momentary ? mask : 0U));
+        }
         changed();
         service(app);
         return 0;
@@ -531,13 +573,43 @@ class ModelEditor {
             }
             json_ += "]}";
         }
-        json_ += "]}";
+        json_ += "]";
+        if (live_source_) {
+            append_live_multiswitch();
+        }
+        json_ += "}";
         return json_.c_str();
     }
 
     [[nodiscard]] const char* error() const { return error_.c_str(); }
 
   private:
+    void append_live_multiswitch() {
+        json_ += ",\"multiswitch\":[";
+        for (std::size_t i{0}; i < draft_.multiswitch.size(); ++i) {
+            if (i) {
+                json_ += ',';
+            }
+            const auto& page = draft_.multiswitch[i];
+            json_ += "{\"address\":" + std::to_string(page.address) + ",\"buttons\":[";
+            for (std::size_t button{0}; button < multiswitch_buttons(page.layout); ++button) {
+                if (button) {
+                    json_ += ',';
+                }
+                const auto& control = page.controls[button];
+                json_ += "{\"address\":" + std::to_string(control.address()) +
+                         ",\"output\":" + std::to_string(control.output() + 1) +
+                         ",\"momentary\":" + std::to_string((page.momentary >> button) & 1) +
+                         ",\"label\":";
+                const auto& label = page.labels[button];
+                editor_detail::quote(json_, {label.data(), label.size()});
+                json_ += '}';
+            }
+            json_ += "]}";
+        }
+        json_ += ']';
+    }
+
     static std::string template_availability(const firmware::Diagnostics& diagnostics,
                                              const Model& model) {
         const auto choices = editor_detail::model_switch_choices(diagnostics, model);
@@ -862,7 +934,8 @@ class ModelEditor {
         const auto& name = live_source_ ? live_source_->name : app.models().data().name;
         editor_detail::quote(json_, std::string_view{name.data(), name.size() - 1});
         if (live_source_) {
-            json_ += ",\"rfOutput\":" + std::to_string(static_cast<int>(live_source_->radio.output)) +
+            json_ += ",\"rfBaudIndex\":" + std::to_string(live_source_->baud_index) +
+                     ",\"rfOutput\":" + std::to_string(static_cast<int>(live_source_->radio.output)) +
                      ",\"afhdsMode\":" + std::to_string(static_cast<int>(live_source_->radio.channel_mode));
         }
         json_ += ",\"validation\":{\"section\":" +

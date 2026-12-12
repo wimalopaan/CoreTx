@@ -75,7 +75,7 @@ Reset_Handler:
     adds r1, #4
     b 3b
 4:
-    bl coretx_i6_main
+    bl main
     b Default_Handler
 .size Reset_Handler, . - Reset_Handler
 

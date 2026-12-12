@@ -92,11 +92,8 @@ template <typename Io> struct Board {
             if (Adc::error() != fw::AdcError::none)
                 return fw::Key::none;
             const auto& rows = snapshot_.pressed;
-            const auto buttons = static_cast<std::uint8_t>(
-                ((rows[2] & 1U) << 3U) | ((rows[2] & 2U) << 1U) |
-                ((rows[2] & 4U) >> 1U) | ((rows[2] & 8U) >> 3U));
             const auto trims = static_cast<std::uint8_t>(rows[0] | (rows[1] << 4U));
-            return navigation_.service(now, buttons, trims);
+            return navigation_.service(now, rows[2], trims);
         }
         static bool ok_held() noexcept { return navigation_.ok_held(); }
         static std::uint8_t trim_buttons() noexcept { return navigation_.trims(); }
@@ -105,6 +102,13 @@ template <typename Io> struct Board {
 
     struct Inputs {
         static void initialize() noexcept {
+            using namespace kl16::registers;
+            Io::write32(scgc6, Io::read32(scgc6) | (1U << 25));
+            Io::write32(sopt2, (Io::read32(sopt2) & ~(3U << 24)) | (1U << 24) | (1U << 16));
+            Io::write32(tpm1 + 8, 23'999); // 48 MHz, 2 kHz edge-aligned PWM.
+            Io::write32(tpm1 + 12, 0x28);
+            Io::write32(tpm1 + 16, 12'000);
+            Io::write32(tpm1, 8);
             if constexpr (fw::features::i6_swd_switches) {
                 kl16::input<Io>(se, true);
                 kl16::input<Io>(sf, true);
@@ -119,9 +123,26 @@ template <typename Io> struct Board {
             }
             return 0;
         }
-        static void service(TimestampUs, bool) noexcept {}
+        static void trim_click(const TimestampUs now) noexcept {
+            started_ = now;
+            sounding_ = true;
+            Io::write32(kl16::pcr(buzzer), 0x300);
+        }
+        static void service(const TimestampUs now, bool) noexcept {
+            if (sounding_ && (now - started_) >= 25'000_us) {
+                stop();
+            }
+        }
         static void play(TimestampUs, std::uint32_t, DurationUs) noexcept {}
-        static void stop() noexcept {}
+        static void stop() noexcept {
+            sounding_ = false;
+            Io::write32(kl16::pcr(buzzer), 0x100);
+        }
+
+      private:
+        static constexpr std::uintptr_t tpm1 = 0x40039000;
+        inline static TimestampUs started_{};
+        inline static bool sounding_{};
     };
 
     struct Display {
@@ -167,12 +188,12 @@ template <typename Io> struct Board {
         return *static_cast<volatile std::uint32_t*>(&__stack_limit) == stack_marker;
     }
     static void power_off() noexcept {
-        kl16::drive<Io>(elrs_enable, false);
+        kl16::input<Io>(elrs_enable);
     }
 
   private:
     inline static Snapshot snapshot_{};
-    inline static fw::ButtonNavigation navigation_{};
+    inline static fw::BasicButtonNavigation<fw::ButtonOrder::down_first> navigation_{};
 };
 
 } // namespace coretx::i6
