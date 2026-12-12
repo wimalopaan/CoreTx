@@ -174,7 +174,7 @@ template <bool SinglePage> class BasicFramebuffer {
     constexpr void clip_page(std::uint8_t page) noexcept;
     constexpr void reset_clip() noexcept {
         if constexpr (!SinglePage) {
-            clipped_page_ = height / 8;
+            clipped_page_ = 0;
         }
     }
     constexpr void compact(const bool enabled = true) noexcept { compact_ = enabled; }
@@ -209,6 +209,12 @@ template <bool SinglePage> class BasicFramebuffer {
 
   private:
     enum class Fill : std::uint8_t { clear, set, invert };
+    [[nodiscard]] constexpr bool page_visible(const std::size_t page) const noexcept {
+        if constexpr (SinglePage) {
+            return page == clipped_page_;
+        }
+        return clipped_page_ == 0 || page + 1 == clipped_page_;
+    }
     constexpr void fill(int x, int y, int w, int h, Fill mode) noexcept;
     constexpr void render_number(int right, int y, std::uint32_t magnitude, bool negative,
                                  bool ink) noexcept;
@@ -219,7 +225,8 @@ template <bool SinglePage> class BasicFramebuffer {
     // Single-page drawing preserves screen coordinates but stores only the clipped rows.
     std::array<std::uint8_t, std::size_t{width} * (SinglePage ? 1U : std::size_t{height / 8})> pixels_{};
     bool compact_{};
-    std::uint8_t clipped_page_{SinglePage ? 0 : height / 8};
+    // The full framebuffer uses zero for unclipped and stores clipped pages one-based.
+    std::uint8_t clipped_page_{};
 };
 
 using PageFramebuffer = BasicFramebuffer<true>;

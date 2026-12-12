@@ -348,6 +348,15 @@ bool clipped_frames_match_full_rendering() {
     if (staged.bytes() != full.bytes()) {
         return false;
     }
+    staged.clip_page(8);
+    staged.clear();
+    for (std::size_t i{0}; i < staged.bytes().size(); ++i) {
+        const auto expected = (i / 128) == 7 ? 0 : full.bytes()[i];
+        if (staged.bytes()[i] != expected) {
+            return false;
+        }
+    }
+    staged.reset_clip();
     staged.clear();
     for (const auto byte : staged.bytes()) {
         if (byte != 0) {
