@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "coretx/radio/a7105.hpp"
 #include "coretx/radio/afhds2a.hpp"
-#include "platform/stm32f072/a7105.hpp"
 
 namespace coretx::firmware {
+
+using literals::operator""_ms;
+using literals::operator""_us;
 
 enum class Afhds2aError : std::uint8_t {
     none,
@@ -153,6 +156,7 @@ inline constexpr std::array calibration_steps{
     A7105CalibrationStep{a7105::tx_test, afhds2a_config::tx_test_minimum_power.value}};
 } // namespace detail
 
+// The bus implements chip I/O and front-end control; the caller schedules service().
 template <typename Bus> class Afhds2a {
   public:
     constexpr void initialize(const afhds2a::TxId tx, const afhds2a::RxId rx,

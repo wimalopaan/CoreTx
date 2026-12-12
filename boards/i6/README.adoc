@@ -654,9 +654,11 @@ off while the receiver ID is saved to the active model and
 can be enabled locally again once the save finishes. The settings use
 existing model fields; no EEPROM format change is required.
 
-The KL16 driver uses GPIO-driven three-wire SPI on the stock radio pins
-and polls the A7105 for TX/RX completion. RF timing, front-end switching
-and binding have not been verified on physical hardware.
+The FS-i6 and i6X share the AFHDS 2A link state machine in
+`coretx/radio/afhds2a_link.hpp`. The KL16 driver uses GPIO-driven
+three-wire SPI on the stock radio pins and polls the A7105 for TX/RX
+completion; the i6X uses STM32 SPI and timer/GIO2 interrupts. RF timing,
+front-end switching and binding have not been verified on physical FS-i6 hardware.
 
 Historical measurements with ARM GCC 16.2.0 and the previous
 original-bootloader layout (not the current direct-boot budget):

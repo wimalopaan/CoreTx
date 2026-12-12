@@ -2,7 +2,7 @@
 #pragma once
 
 #include "boards/i6/hardware.hpp"
-#include "platform/stm32f072/afhds2a.hpp"
+#include "coretx/radio/a7105.hpp"
 
 namespace coretx::i6 {
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/radio_settings.hpp"
-#include "platform/stm32f072/afhds2a.hpp"
+#include "coretx/radio/afhds2a_link.hpp"
 
 #include "static_fixture.hpp"
 

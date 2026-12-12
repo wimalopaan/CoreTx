@@ -7,8 +7,8 @@
 
 #include "boards/i6s/setup_controls.hpp"
 #include "boards/i6s/touch_input.hpp"
+#include "coretx/radio/a7105.hpp"
 #include "coretx/version.hpp"
-#include "platform/stm32f072/a7105.hpp"
 #include "platform/web/input_help.hpp"
 
 #include <algorithm>

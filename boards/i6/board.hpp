@@ -6,6 +6,7 @@
 #include "boards/common/eeprom24xx.hpp"
 #include "boards/i6/a7105.hpp"
 #include "boards/i6/driver.hpp"
+#include "coretx/radio/afhds2a_link.hpp"
 #include "platform/kl16/crsf.hpp"
 #include "platform/kl16/i2c.hpp"
 

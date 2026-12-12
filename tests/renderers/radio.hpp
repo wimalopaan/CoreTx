@@ -7,7 +7,6 @@
 #include "boards/common/radio_settings.hpp"
 #include "boards/common/settings_storage.hpp"
 #include "coretx/ui/ui.hpp"
-#include "platform/stm32f072/afhds2a.hpp"
 #include "tests/translation.hpp"
 
 namespace coretx::firmware {
