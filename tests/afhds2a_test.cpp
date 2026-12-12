@@ -387,6 +387,42 @@ bool polling_bind_survives_missed_slot() {
            !radio.session().binding() && hardware.front == fw::A7105FrontEnd::off;
 }
 
+bool polling_bind_confirmation_uses_next_slot() {
+    struct TestScenario {};
+    using Test = coretx::test::FakeApplication<TestScenario, Hardware, PollingBus>;
+    using RadioBus = Test::Board;
+    Test::reset();
+    auto& hardware = Test::context;
+    fw::Afhds2a<RadioBus> radio{};
+    radio.initialize({0x12345678}, {}, {});
+    radio.activate();
+    const auto service = [&](const coretx::TimestampUs now) {
+        RadioBus::time = now;
+        radio.service(now, {}, false, {});
+    };
+    for (std::uint32_t t = 0; t < 2'000; t += 10) {
+        service(coretx::TimestampUs{t});
+    }
+    if (!radio.bind(coretx::TimestampUs{2'000})) {
+        return false;
+    }
+    hardware.auto_bind = true;
+    service(coretx::TimestampUs{2'000});
+    service(coretx::TimestampUs{2'010});
+    auto previous = RadioBus::tx_started;
+    for (unsigned i = 0; i < 4; ++i) {
+        service(previous + protocol::frame_period - coretx::DurationUs{400});
+        const auto interval = RadioBus::tx_started - previous;
+        if (hardware.tx_count != i + 2 || hardware.packet[9] != protocol::bind_confirm_stage ||
+            interval < protocol::frame_period ||
+            interval >= protocol::frame_period + coretx::DurationUs{10}) {
+            return false;
+        }
+        previous = RadioBus::tx_started;
+    }
+    return radio.take_receiver_changed() && radio.error() == fw::Afhds2aError::none;
+}
+
 bool polling_data_waits_for_next_slot() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Hardware, PollingBus>;
@@ -733,7 +769,7 @@ static_assert(paired_receiver_lqi());
 int main() {
     if (!packets_and_binding() || !standard_channel_packets() || !extended_channel_packets() ||
         !paired_receiver_lqi() || !polling_bind_survives_missed_slot() ||
-        !polling_data_waits_for_next_slot() ||
+        !polling_bind_confirmation_uses_next_slot() || !polling_data_waits_for_next_slot() ||
         !cooperative_radio() || !cooperative_radio(fw::a7105::mode_fec_fail) ||
         !crc_failed_bind_is_ignored() ||
         !receiver_voltage_crc_gate() || !radio_shutdown_and_deadlines() ||

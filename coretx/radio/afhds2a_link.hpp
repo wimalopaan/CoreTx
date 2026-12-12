@@ -306,7 +306,8 @@ template <typename Bus> class Afhds2a {
             }
             return;
         }
-        const bool paced_data = synchronous_bus && scheduled_ && !session_.binding();
+        bool paced_data = synchronous_bus && scheduled_ &&
+                          (!session_.binding() || session_.confirming_bind());
         auto polling_prepared_at = now;
         switch (stage_) {
         case Stage::waiting:
@@ -363,6 +364,8 @@ template <typename Bus> class Afhds2a {
                     if (error_ != Afhds2aError::none)
                         break;
                     now = Bus::now_us();
+                    // A reply read here can enter confirmation before the next TX slot.
+                    paced_data = paced_data || (scheduled_ && session_.confirming_bind());
                 }
             }
             if (paced_data || !scheduled_ || ((now - frame_at_) >= afhds2a::frame_period)) {
@@ -441,14 +444,12 @@ template <typename Bus> class Afhds2a {
             strobe(a7105::transmit, Stage::tx_poll, now);
             if (!synchronous_bus || error_ != Afhds2aError::none)
                 break;
-            if (!session_.binding()) {
-                // Keep the phase through small delays, but never catch up a missed slot.
-                frame_at_ = paced_data && (now - frame_at_) <=
-                                              afhds2a::frame_period +
-                                                  detail::afhds2a_config::polling_resync_lateness
-                                ? frame_at_ + afhds2a::frame_period
-                                : now;
-            }
+            // Keep the phase through small delays, but never catch up a missed slot.
+            frame_at_ = paced_data && (now - frame_at_) <=
+                                          afhds2a::frame_period +
+                                              detail::afhds2a_config::polling_resync_lateness
+                            ? frame_at_ + afhds2a::frame_period
+                            : now;
             transmitted_at_ = now;
             [[fallthrough]];
         }

@@ -310,6 +310,9 @@ class Session {
     [[nodiscard]] constexpr bool bind_expired(const TimestampUs now) const noexcept {
         return binding_ && ((now - bind_started_) >= bind_timeout);
     }
+    [[nodiscard]] constexpr bool confirming_bind() const noexcept {
+        return binding_ && phase_ == BindPhase::confirm;
+    }
     [[nodiscard]] constexpr Plan prepare(const Channels& channels) noexcept {
         ++attempts_;
         if (binding_) {
