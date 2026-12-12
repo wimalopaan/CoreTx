@@ -73,9 +73,9 @@
       }
     },
     {
-      "name": "i6-sender",
+      "name": "i6",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build-i6-sender",
+      "binaryDir": "${sourceDir}/build-i6",
       "toolchainFile": "${sourceDir}/cmake/arm-none-eabi-gcc-m0plus.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "MinSizeRel",
@@ -101,7 +101,7 @@
     { "name": "i6s-raw-serial", "configurePreset": "i6s-raw-serial" },
     { "name": "t12", "configurePreset": "t12" },
     { "name": "web-sim", "configurePreset": "web-sim" },
-    { "name": "i6-sender", "configurePreset": "i6-sender" }
+    { "name": "i6", "configurePreset": "i6" }
   ],
   "testPresets": [
     {

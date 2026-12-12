@@ -5,6 +5,7 @@ on:
     branches: ['i6', 'i6-main']
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -23,11 +24,11 @@ jobs:
           pacman -Syu --noconfirm --needed \
             arm-none-eabi-gcc arm-none-eabi-newlib gcc cmake git ninja python
       - uses: actions/checkout@v7
-      - name: Build and verify the dual-RF sender with SE/SF
+      - name: Build and verify German and English dual-RF firmware with SE/SF
         run: |
-          cmake --preset i6-sender -DCORETX_A7105=ON -DCORETX_I6_SWD_SWITCHES=ON -DTRANSLATION=DE
-          cmake --build --preset i6-sender --parallel 2
-          ctest --test-dir build-i6-sender --output-on-failure
+          cmake --preset i6 -DCORETX_A7105=ON -DCORETX_I6_SWD_SWITCHES=ON
+          cmake --build --preset i6 --parallel 2
+          ctest --test-dir build-i6 --output-on-failure
       - name: Check the sender hardware interface and native calculations
         run: |
           cmake -S . -B build-i6-core-host -G Ninja -DCORETX_MODUL_TANKMIX=OFF
@@ -38,10 +39,10 @@ jobs:
             -R '^(coretx|coretx_controls|coretx_pipeline|coretx_i6_sender)$' --output-on-failure
       - uses: actions/upload-artifact@v7
         with:
-          name: coretx-i6-sender-de-swd-switches
+          name: coretx-i6-de-en-swd-switches
           path: |
-            build-i6-sender/coretx-i6-sender.elf
-            build-i6-sender/coretx-i6-sender.hex
-            build-i6-sender/coretx-i6-sender.map
-            build-i6-sender/coretx-i6-sender-resource-report.txt
+            build-i6/coretx-i6-*.elf
+            build-i6/coretx-i6-*.hex
+            build-i6/coretx-i6-*.map
+            build-i6/coretx-i6-*-resource-report.txt
           if-no-files-found: error

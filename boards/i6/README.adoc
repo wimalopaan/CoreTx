@@ -1,7 +1,7 @@
 = Original FlySky FS-i6: CoreTX sender
 :toc:
 
-WARNING: This is not FS-i6X or FS-i6S firmware. The `i6-sender` target
+WARNING: This is not FS-i6X or FS-i6S firmware. The FS-i6 firmware
 starts with RF off and replaces the original firmware *and* bootloader.
 Back up the sender over SWD before programming the CoreTX HEX. Neither
 the FlySky serial updater nor STM32 DFU can install this image.
@@ -191,7 +191,7 @@ permanently attach analog inputs to these pins in this configuration.
 enable input of a high-side load switch. The module stays off by default
 at reset and during firmware updates. `PTD2` is not used as a user input.
 
-The `i6-sender` target implements the two-wire UART0 option only. Neither UART0
+The FS-i6 firmware implements the two-wire UART0 option only. Neither UART0
 nor the load-switch wiring has been verified on an actual transmitter. See the
 link:i6-uart-pads.html[marked UART/ground photo] and
 link:i6-uart-pads.html#module-power[marked PTD2 photo].
@@ -444,13 +444,14 @@ WARNING: The following commands erase/write internal flash. Do not run them
 until the two matching original dumps and the separate EEPROM backup are
 safe. The build never flashes a device automatically.
 
-Build with the `i6-sender` preset. From the repository root, write the
-addressed HEX and verify the programmed bytes:
+Build with the `i6` preset. From the repository root, write the addressed
+HEX and verify the programmed bytes. The example uses English (`-en`);
+use `-de` in both paths for German:
 
 [source,shell]
 ----
 openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/klx.cfg \
-  -c "init; reset halt; kinetis fcf_source write; flash write_image erase build-i6-sender/coretx-i6-sender.hex; verify_image build-i6-sender/coretx-i6-sender.hex; shutdown"
+  -c "init; reset halt; kinetis fcf_source write; flash write_image erase build-i6/coretx-i6-en.hex; verify_image build-i6/coretx-i6-en.hex; shutdown"
 ----
 
 After verification succeeds, disconnect the probe and power-cycle. If SE/SF
@@ -495,12 +496,13 @@ metadata, padding to updater length or trailing CRC. The field at `0x0400`
 is not available for application constants: its other bytes are the
 backdoor key and flash protection settings, not padding.
 
-Files in `build-i6-sender/`:
+Files in `build-i6/`:
 
-* `coretx-i6-sender.hex`: addressed image for SWD, including reset vectors
-and the flash configuration; not an original-flash backup.
-* `coretx-i6-sender.elf` and `.map`: debug/link artifacts.
-* `coretx-i6-sender-resource-report.txt`: section sizes and compiler stack
+* `coretx-i6-en.hex` and `coretx-i6-de.hex`: English and German addressed
+images for SWD, including reset vectors and the flash configuration;
+not original-flash backups.
+* Matching `.elf` and `.map` files: debug/link artifacts.
+* Matching `-resource-report.txt` files: section sizes and compiler stack
 frames. Flash section totals exclude startup, vectors, configuration and
 address gaps; use the linker memory summary for the occupied address span.
 
@@ -522,7 +524,7 @@ as well as the calculations and EdgeTX reference behavior, on the host.
 
 == Sender application: link measurements
 
-The `i6-sender` preset instantiates the shared sender application with the
+The `i6` preset instantiates the shared sender application with the
 KL16 controls, minimal LCD interface and 24C128 EEPROM adapter. It enables
 LTO, external full-duplex CRSF on UART0 and MultiSwitch by default. To include
 the internal AFHDS 2A radio, configure with `-DCORETX_A7105=ON`; add
@@ -533,9 +535,9 @@ RF always starts off, and only one output can be active.
 
 [source,shell]
 ----
-cmake --preset i6-sender
-cmake --build --preset i6-sender
-cmake --preset i6-sender -B build-i6-afhds -DCORETX_A7105=ON -DCORETX_LTO=ON
+cmake --preset i6
+cmake --build --preset i6
+cmake --preset i6 -B build-i6-afhds -DCORETX_A7105=ON -DCORETX_LTO=ON
 cmake --build build-i6-afhds
 ----
 
@@ -719,7 +721,7 @@ For example:
 
 [source,shell]
 ----
-cmake --preset i6-sender -B build-i6-swd-switches -DCORETX_I6_SWD_SWITCHES=ON
+cmake --preset i6 -B build-i6-swd-switches -DCORETX_I6_SWD_SWITCHES=ON
 cmake --build build-i6-swd-switches
 ----
 
