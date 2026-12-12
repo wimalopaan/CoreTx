@@ -9,17 +9,17 @@ if(((CORETX_A7105 OR CORETX_CRSF OR CORETX_MULTISWITCH) AND NOT CORETX_I6_SENDER
 endif()
 
 set(i6_target coretx-i6-diagnostic)
-set(i6_source main.cpp)
+set(i6_sources "${PROJECT_SOURCE_DIR}/boards/i6/main.cpp")
 set(i6_label "experimental RF-OFF hardware diagnostic")
 if(CORETX_I6_SENDER)
     include(cmake/cmsis.cmake)
     set(i6_target coretx-i6-sender)
-    set(i6_source sender_main.cpp)
+    set(i6_sources "${PROJECT_SOURCE_DIR}/platform/kl16/sender_runtime.cpp")
     set(i6_label "experimental sender application")
 endif()
 
 add_executable(${i6_target}
-    "${PROJECT_SOURCE_DIR}/boards/i6/${i6_source}"
+    ${i6_sources}
     "${PROJECT_SOURCE_DIR}/platform/kl16/startup.S")
 set(i6_stack_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${i6_target}.dir")
 set(i6_report_options)
@@ -74,5 +74,6 @@ if(BUILD_TESTING)
             "${CMAKE_CXX_COMPILER}" flash)
     add_test(NAME coretx_i6_built_image
         COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/i6_image_test.py"
-            "${CMAKE_OBJCOPY}" "${CMAKE_NM}" "$<TARGET_FILE:${i6_target}>" "${i6_hex}")
+            "${CMAKE_OBJCOPY}" "${CMAKE_NM}" "$<TARGET_FILE:${i6_target}>" "${i6_hex}"
+            "$<BOOL:${CORETX_I6_SENDER}>" "$<BOOL:${CORETX_CRSF}>")
 endif()

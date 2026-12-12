@@ -47,7 +47,7 @@ struct SenderRuntime {
         usb_session_.service(sender, Board::now_us());
 #endif
     }
-    static void after_service() noexcept {}
+    static void after_service(Sender&) noexcept {}
     [[noreturn]] static void powered_off() noexcept {
         for (;;) {
             asm volatile("wfi");

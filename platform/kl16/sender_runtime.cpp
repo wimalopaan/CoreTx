@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/i6/board.hpp"
+#include "boards/common/sender_loop.hpp"
 #include "boards/common/usb_session.hpp"
 #include "platform/kl16/dma.hpp"
 #include "platform/kl16/native_io.hpp"
@@ -47,21 +48,39 @@ extern "C" [[noreturn]] void coretx_i6_fault() noexcept {
     }
 }
 
-extern "C" [[noreturn]] int main() noexcept {
-    *static_cast<volatile std::uint32_t*>(&__stack_limit) = Board::stack_marker;
-    if (!Board::Hardware::initialize_clock())
+namespace {
+struct SenderRuntime {
+    using Board = coretx::i6::Board<Io>;
+
+    [[noreturn]] static void halt(fw::ApplicationFailure = fw::ApplicationFailure::none) noexcept {
         coretx_i6_fault();
-    Io::initialize_timebase();
-    auto& application = *::new (application_storage) Sender{};
-    if (application.initialize() == fw::ApplicationState::fatal)
-        coretx_i6_fault();
-    Uart::initialize();
-    asm volatile("cpsie i" ::: "memory");
-    for (;;) {
-        const auto state = application.service(Board::now_us());
-        if (state == fw::ApplicationState::fatal || state == fw::ApplicationState::powered_off)
-            coretx_i6_fault();
-        Uart::set_enabled(application.serial_model_transfer_enabled());
-        session.service(application, Board::now_us());
     }
+
+    // Inline the KL16 hooks to keep the dual-RF build within 64 KiB.
+    [[gnu::always_inline]] static void prepare() noexcept {
+        *static_cast<volatile std::uint32_t*>(&__stack_limit) = Board::stack_marker;
+        if (!Board::Hardware::initialize_clock()) {
+            halt();
+        }
+        Io::initialize_timebase();
+    }
+    [[gnu::always_inline]] static Sender& application() noexcept {
+        return *::new (application_storage) Sender{};
+    }
+
+    [[gnu::always_inline]] static void start() noexcept {
+        Uart::initialize();
+        asm volatile("cpsie i" ::: "memory");
+    }
+    static void before_service(Sender&) noexcept {}
+    [[gnu::always_inline]] static void after_service(Sender& sender) noexcept {
+        Uart::set_enabled(sender.serial_model_transfer_enabled());
+        session.service(sender, Board::now_us());
+    }
+    [[noreturn]] static void powered_off() noexcept { halt(); }
+};
+} // namespace
+
+extern "C" [[noreturn]] int main() noexcept {
+    fw::run_sender<SenderRuntime>();
 }
