@@ -46,6 +46,9 @@ template <typename Memory> class SlotTransfer {
   public:
     enum class Result : std::uint8_t { busy, done, failed, mismatch };
 
+#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD
+    [[gnu::noinline]]
+#endif
     constexpr void read(const std::uint16_t address,
                         const std::span<std::uint8_t> buffer) noexcept {
         start(Step::read, address, buffer);

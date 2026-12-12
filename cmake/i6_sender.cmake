@@ -48,9 +48,9 @@ foreach(language IN ITEMS en de)
         target_link_options(${i6_target} PRIVATE -Oz -flto -flto-partition=one
             -fstack-usage -dumpdir "${i6_stack_dir}/")
         if(CORETX_A7105 AND CORETX_CRSF)
-            # Measured with GCC: these passes grow the dual-RF image beyond 64 KiB.
+            # Measured with GCC: these passes increase the dual-RF image size.
             set(i6_size_options -fno-inline-small-functions -fno-tree-dominator-opts
-                -fno-tree-forwprop)
+                -fno-tree-forwprop -fno-bit-tests)
             target_compile_options(${i6_target} PRIVATE
                 "$<$<COMPILE_LANGUAGE:CXX>:${i6_size_options}>")
             target_link_options(${i6_target} PRIVATE ${i6_size_options})

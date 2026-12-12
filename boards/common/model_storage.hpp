@@ -500,6 +500,9 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
         return false;
     }
     // Handles a completed transfer; true when the next stage needs another transfer.
+#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD
+    [[gnu::noinline]]
+#endif
     [[nodiscard]] constexpr bool complete() noexcept {
         switch (stage_) {
         case Stage::migration_load:
