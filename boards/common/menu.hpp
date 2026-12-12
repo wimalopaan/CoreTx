@@ -27,7 +27,8 @@ enum class MenuCommand : std::uint8_t {
     bluetooth,
     bluetooth_baud,
     initialize_models,
-    model_review
+    model_review,
+    serial_model_transfer
 };
 enum class MenuScreen : std::uint8_t {
     dashboard,
@@ -55,13 +56,18 @@ enum class MenuScreen : std::uint8_t {
 namespace menu_detail {
 inline constexpr std::size_t trim_beep_row = features::crsf ? 3U : 2U;
 inline constexpr std::size_t external_module_row = trim_beep_row + 1;
-inline constexpr std::size_t external_module_polarity_row = external_module_row + 1;
+inline constexpr std::size_t external_module_polarity_row =
+    external_module_row + (features::crsf ? 1U : 0U);
 inline constexpr bool adjustable_module_polarity = features::crsf && !features::t12;
 inline constexpr std::size_t bluetooth_row =
     external_module_polarity_row + (adjustable_module_polarity ? 1U : 0U);
 inline constexpr std::size_t bluetooth_baud_row = bluetooth_row + 1;
 inline constexpr std::size_t backlight_row = bluetooth_row + (features::bluetooth ? 2U : 0U);
-inline constexpr std::size_t multiswitch_row = 6;
+inline constexpr bool rf_settings = features::a7105 || features::crsf;
+inline constexpr std::size_t rf_row = 3;
+inline constexpr std::size_t dashboard_row = rf_row + (rf_settings ? 1U : 0U);
+inline constexpr std::size_t logical_row = dashboard_row + 1;
+inline constexpr std::size_t multiswitch_row = logical_row + 1;
 inline constexpr std::size_t crsf_dashboard_row =
     multiswitch_row + (features::multiswitch ? 1U : 0U);
 inline constexpr std::size_t trim_row = crsf_dashboard_row + (features::crsf ? 1U : 0U);
@@ -116,6 +122,20 @@ constexpr void row(coretx::ui::Framebuffer& display, const std::size_t index,
         display.rectangle(0, y - 1, 128, row_height);
     }
     display.text(1, y, label, index != selected);
+}
+
+template <typename Store>
+constexpr void model_rows(const Store& store, coretx::ui::Framebuffer& display,
+                          const std::size_t selected, const std::size_t first) noexcept {
+    for (std::size_t i{first}; i < models::count && i < first + visible_rows; ++i) {
+        const auto& entry = store.entries()[i];
+        row(display, i, selected, first, "");
+        const int y = list_y + static_cast<int>(i - first) * row_height;
+        const bool ink = i != selected;
+        display.text(0, y, i == store.active() ? "*" : " ", ink);
+        display.number(18, y, static_cast<std::int32_t>(i + 1), ink);
+        display.text(26, y, entry.present ? entry.name.data() : tr::menu_empty, ink);
+    }
 }
 
 constexpr void percent(coretx::ui::Framebuffer& display, const int right, const int y,
@@ -266,10 +286,10 @@ class Menu {
             } else if (screen_ == MenuScreen::logical_editor) {
                 screen_ = MenuScreen::logical_switches;
                 selected_ = logical_slot_;
-            } else if (screen_ == MenuScreen::multiswitch_button) {
+            } else if (features::multiswitch && screen_ == MenuScreen::multiswitch_button) {
                 screen_ = MenuScreen::multiswitch_page;
                 selected_ = multiswitch_button_ + 1;
-            } else if (screen_ == MenuScreen::multiswitch_page) {
+            } else if (features::multiswitch && screen_ == MenuScreen::multiswitch_page) {
                 screen_ = MenuScreen::multiswitch;
                 selected_ = multiswitch_slot_;
             } else {
@@ -344,8 +364,9 @@ class Menu {
             }
             return {};
         }
-        if ((screen_ == MenuScreen::multiswitch) || (screen_ == MenuScreen::multiswitch_page) ||
-            (screen_ == MenuScreen::multiswitch_button)) {
+        if (features::multiswitch &&
+            (screen_ == MenuScreen::multiswitch || screen_ == MenuScreen::multiswitch_page ||
+             screen_ == MenuScreen::multiswitch_button)) {
             if (store.busy() || !store.editable()) {
                 notice_ = store.message();
                 return {};
@@ -645,7 +666,7 @@ class Menu {
                 if (draft_value_ > maximum) {
                     draft_value_ = minimum;
                 }
-                if ((screen_ == MenuScreen::rf) && (selected_ == 0)) {
+                if (menu_detail::rf_settings && screen_ == MenuScreen::rf && selected_ == 0) {
                     for (int i{0};
                          (i < 3) &&
                          (((draft_value_ == 1) && !features::a7105) ||
@@ -674,9 +695,11 @@ class Menu {
                     }
                     return {};
                 }
-                return rf_field(selected_) == 0   ? MenuCommand::output
-                       : rf_field(selected_) == 1 ? MenuCommand::format
-                                                  : MenuCommand::baud;
+                if constexpr (menu_detail::rf_settings) {
+                    return rf_field(selected_) == 0   ? MenuCommand::output
+                           : rf_field(selected_) == 1 ? MenuCommand::format
+                                                      : MenuCommand::baud;
+                }
             }
             return {};
         }
@@ -686,6 +709,12 @@ class Menu {
         } else if ((key == Key::down) && ((selected_ + 1) < size)) {
             ++selected_;
         } else if ((screen_ == MenuScreen::models) && ((key == Key::ok) || (key == Key::ok_long))) {
+            if constexpr (features::single_model_storage) {
+                if (!store.catalog_loaded()) {
+                    notice_ = store.message();
+                    return {};
+                }
+            }
             model_slot_ = selected_;
             screen_ = MenuScreen::model_actions;
             selected_ = 0;
@@ -693,6 +722,12 @@ class Menu {
             notice_ = nullptr;
             switch (screen_) {
             case MenuScreen::root:
+                if constexpr (features::single_model_storage) {
+                    if ((selected_ == 0) && (output != RadioOutput::off)) {
+                        notice_ = coretx::ui::tr::menu_rf_off;
+                        break;
+                    }
+                }
                 screen_ = selected_ == 0   ? MenuScreen::models
                           : selected_ == 1 ? MenuScreen::setup
                                            : MenuScreen::radio;
@@ -730,13 +765,19 @@ class Menu {
                     editor_.open(static_cast<coretx::ui::Page>(selected_ + 1));
                     screen_ = MenuScreen::editor;
                     details_ = false;
-                } else if (selected_ == 3) {
+                } else if (menu_detail::rf_settings && selected_ == menu_detail::rf_row) {
                     screen_ = MenuScreen::rf;
                     selected_ = 0;
-                } else {
-                    screen_ = selected_ == 4   ? MenuScreen::dashboard_channels
-                              : selected_ == 5 ? MenuScreen::logical_switches
-                                               : MenuScreen::multiswitch;
+                } else if (selected_ == menu_detail::dashboard_row) {
+                    screen_ = MenuScreen::dashboard_channels;
+                    selected_ = 0;
+                    editing_ = false;
+                } else if (selected_ == menu_detail::logical_row) {
+                    screen_ = MenuScreen::logical_switches;
+                    selected_ = 0;
+                    editing_ = false;
+                } else if (features::multiswitch && selected_ == menu_detail::multiswitch_row) {
+                    screen_ = MenuScreen::multiswitch;
                     selected_ = 0;
                     editing_ = false;
                 }
@@ -772,7 +813,7 @@ class Menu {
                     editing_ = true;
                     break;
                 }
-                if (selected_ == menu_detail::external_module_row) {
+                if (features::crsf && selected_ == menu_detail::external_module_row) {
                     if (output == RadioOutput::external) {
                         notice_ = coretx::ui::tr::menu_rf_off;
                         break;
@@ -800,6 +841,9 @@ class Menu {
                 }
                 break;
             case MenuScreen::rf:
+                if constexpr (!menu_detail::rf_settings) {
+                    break;
+                }
                 if (!store.editable() && (rf_field(selected_) == 0) &&
                     (output != RadioOutput::off)) {
                     draft_value_ = 0;
@@ -953,9 +997,9 @@ class Menu {
                     display.number(127, y, value, ink);
                 }
             }
-        } else if ((screen_ == MenuScreen::multiswitch) ||
-                   (screen_ == MenuScreen::multiswitch_page) ||
-                   (screen_ == MenuScreen::multiswitch_button)) {
+        } else if (features::multiswitch &&
+                   (screen_ == MenuScreen::multiswitch || screen_ == MenuScreen::multiswitch_page ||
+                    screen_ == MenuScreen::multiswitch_button)) {
             render_multiswitch_setup(store.data().model, display, first);
         } else if (screen_ == MenuScreen::editor) {
             render_editor(store.data().model, diagnostics, display);
@@ -999,17 +1043,13 @@ class Menu {
                 }
             }
         } else if (screen_ == MenuScreen::models) {
-            for (std::size_t i{first};
-                 (i < models::count) && (i < (first + menu_detail::visible_rows)); ++i) {
-                const auto& entry = store.entries()[i];
-                row(display, i, selected_, first, "");
-                const int y =
-                    menu_detail::list_y + static_cast<int>(i - first) * menu_detail::row_height;
-                const bool ink = i != selected_;
-                display.text(0, y, i == store.active() ? "*" : " ", ink);
-                display.number(18, y, static_cast<std::int32_t>(i + 1), ink);
-                display.text(26, y, entry.present ? entry.name.data() : tr::menu_empty, ink);
+            if constexpr (features::single_model_storage) {
+                if (!store.catalog_loaded()) {
+                    display.text(0, menu_detail::list_y, store.message());
+                    return;
+                }
             }
+            menu_detail::model_rows(store, display, selected_, first);
         } else if (screen_ == MenuScreen::rename) {
             display.text(0, 17, name_.data());
             display.rectangle(static_cast<int>(selected_) * 6, 27, 5, 1);
@@ -1022,16 +1062,19 @@ class Menu {
                                                 tr::menu_radio_setup};
                     label = labels[i];
                 } else if (screen_ == MenuScreen::setup) {
-                    constexpr std::array labels{tr::menu_inputs,      tr::menu_mixers,
-                                                tr::menu_outputs,     tr::menu_radio_config,
-                                                tr::menu_dashboard,   tr::menu_logical,
-                                                tr::menu_multiswitch, tr::menu_crsf_dashboard};
+                    constexpr std::array labels{tr::menu_inputs, tr::menu_mixers, tr::menu_outputs};
                     label = i == menu_detail::review_row                        ? tr::model_review
                             : features::tankmix && (i == menu_detail::tank_row) ? tr::menu_tank
                             : i == menu_detail::curves_row                      ? tr::menu_curves
                             : i == menu_detail::trim_row                        ? tr::menu_trims
                             : (i == menu_detail::crsf_dashboard_row) && features::crsf
                                 ? tr::menu_crsf_dashboard
+                            : menu_detail::rf_settings && i == menu_detail::rf_row
+                                ? tr::menu_radio_config
+                            : i == menu_detail::dashboard_row ? tr::menu_dashboard
+                            : i == menu_detail::logical_row   ? tr::menu_logical
+                            : features::multiswitch && i == menu_detail::multiswitch_row
+                                ? tr::menu_multiswitch
                                 : labels[i];
                 } else if (screen_ == MenuScreen::curves) {
                     label = tr::menu_curve;
@@ -1039,7 +1082,8 @@ class Menu {
                     label = i == 0                                  ? tr::menu_calibration
                             : i == 1                                ? tr::menu_input_setup
                             : i == menu_detail::trim_beep_row       ? tr::menu_trim_beep
-                            : i == menu_detail::external_module_row ? tr::menu_external_module
+                            : features::crsf && i == menu_detail::external_module_row
+                                ? tr::menu_external_module
                             : menu_detail::adjustable_module_polarity &&
                                   i == menu_detail::external_module_polarity_row
                                 ? tr::menu_external_module_polarity
@@ -1056,7 +1100,7 @@ class Menu {
                            (screen_ == MenuScreen::initialize_models) ||
                            (screen_ == MenuScreen::model_review)) {
                     label = i == 0 ? tr::menu_no : tr::menu_yes;
-                } else if (screen_ == MenuScreen::rf) {
+                } else if (menu_detail::rf_settings && screen_ == MenuScreen::rf) {
                     constexpr std::array labels{tr::radio_output, tr::menu_format, tr::menu_bind,
                                                 tr::menu_baud};
                     label = labels[rf_field(i)];
@@ -1080,7 +1124,8 @@ class Menu {
                     coretx::ui::detail::indexed_label(display, 110, y, "C", i, ink);
                 }
                 if ((screen_ == MenuScreen::radio) &&
-                    ((i == menu_detail::trim_beep_row) || (i == menu_detail::external_module_row) ||
+                    ((i == menu_detail::trim_beep_row) ||
+                     (features::crsf && i == menu_detail::external_module_row) ||
                      (features::bluetooth && (i == menu_detail::bluetooth_row)))) {
                     const std::string_view value =
                         (i == menu_detail::trim_beep_row ? diagnostics.input_setup().trim_beep
@@ -1133,7 +1178,7 @@ class Menu {
                             : tr::model_review_pending;
                     display.text(127 - static_cast<int>(status.size()) * 6, y, status, ink);
                 }
-                if (screen_ == MenuScreen::rf) {
+                if (menu_detail::rf_settings && screen_ == MenuScreen::rf) {
                     const auto field = rf_field(i);
                     const int value = editing_ && (selected_ == i) ? draft_value_
                                       : field == 0 ? static_cast<int>(store.data().radio.output)
@@ -1720,6 +1765,142 @@ class Menu {
     MenuScreen screen_{};
     bool details_{}, editing_{};
     bool can_initialize_{};
+};
+
+class MinimalMenu {
+  public:
+    [[nodiscard]] constexpr bool visible() const noexcept { return screen_ != MenuScreen::dashboard; }
+    [[nodiscard]] constexpr MenuScreen screen() const noexcept { return screen_; }
+    [[nodiscard]] constexpr bool pending_model_edit() const noexcept { return false; }
+    [[nodiscard]] constexpr bool editing() const noexcept { return false; }
+
+    constexpr void open() noexcept {
+        screen_ = MenuScreen::root;
+        selected_ = 0;
+        notice_ = nullptr;
+    }
+    constexpr void offer_input_recovery(const bool available) noexcept {
+        recover_inputs_ = available;
+    }
+    constexpr void model_changed(const std::size_t index) noexcept {
+        if (screen_ == MenuScreen::models) {
+            selected_ = index;
+        }
+    }
+
+    template <typename Store>
+    constexpr MenuCommand handle(const Key key, Store& store, Diagnostics&,
+                                 const RadioOutput output) noexcept {
+        namespace tr = coretx::ui::tr;
+        const RootRows rows{store.data()};
+        if (key == Key::cancel_long || (key == Key::cancel && screen_ == MenuScreen::root)) {
+            screen_ = MenuScreen::dashboard;
+        } else if (key == Key::cancel && screen_ == MenuScreen::models) {
+            open();
+        } else if (visible()) {
+            const bool listing = screen_ == MenuScreen::models;
+            const std::size_t count = listing ? models::count : rows.input_recovery + recover_inputs_;
+            if (key == Key::up && selected_ > 0) {
+                --selected_;
+                notice_ = nullptr;
+            } else if (key == Key::down && selected_ + 1 < count) {
+                ++selected_;
+                notice_ = nullptr;
+            } else if (key == Key::ok) {
+                if (serial_rf && !listing && selected_ == rf_row) {
+                    return MenuCommand::output;
+                } else if (rows.bind && !listing && selected_ == bind_row) {
+                    return MenuCommand::bind;
+                } else if (serial_crsf && !listing && selected_ == rows.crsf) {
+                    return MenuCommand::crsf_config;
+                } else if (output != RadioOutput::off) {
+                    notice_ = tr::menu_rf_off;
+                } else if (store.busy()) {
+                    notice_ = store.message();
+                } else if (listing) {
+                    if (!store.catalog_loaded() || !store.select(selected_)) {
+                        notice_ = store.message();
+                    } else {
+                        notice_ = nullptr;
+                    }
+                } else if (selected_ == 0) {
+                    screen_ = MenuScreen::models;
+                    selected_ = store.active();
+                    notice_ = nullptr;
+                } else if (features::i6_uart_transfer && selected_ == 1) {
+                    return MenuCommand::serial_model_transfer;
+                } else if (serial_rf && selected_ == review_row) {
+                    return MenuCommand::model_review;
+                } else if (recover_inputs_) {
+                    return MenuCommand::input_setup;
+                }
+            }
+        }
+        return {};
+    }
+
+    template <typename Store>
+    constexpr void render(const Store& store, const Diagnostics&, const RadioOutput output,
+                          coretx::ui::Framebuffer& display, bool binding = false,
+                          bool = false) const noexcept {
+        namespace tr = coretx::ui::tr;
+        using namespace menu_detail;
+        display.clear();
+        display.compact(false);
+        if (screen_ == MenuScreen::models) {
+            display.text(0, 0, tr::menu_models);
+            if (store.catalog_loaded()) {
+                const auto first = selected_ >= visible_rows ? selected_ - visible_rows + 1 : 0;
+                model_rows(store, display, selected_, first);
+            }
+        } else {
+            const RootRows rows{store.data()};
+            display.text(0, 0, tr::menu_title);
+            const auto first = selected_ >= visible_rows ? selected_ - visible_rows + 1 : 0;
+            row(display, 0, selected_, first, tr::menu_models);
+            if constexpr (features::i6_uart_transfer) {
+                row(display, 1, selected_, first, tr::uart_model_transfer);
+            }
+            if constexpr (serial_rf) {
+                row(display, review_row, selected_, first, tr::model_review_question);
+                row(display, rf_row, selected_, first,
+                    output == RadioOutput::off ? tr::uart_rf_on : tr::uart_rf_off);
+            }
+            if (rows.bind) {
+                row(display, bind_row, selected_, first, binding ? tr::radio_binding : tr::menu_bind);
+            }
+            if constexpr (serial_crsf) {
+                row(display, rows.crsf, selected_, first, tr::menu_crsf_config);
+            }
+            if (recover_inputs_) {
+                row(display, rows.input_recovery, selected_, first, tr::inputs_reset);
+            }
+        }
+        display.small_text(0, 58, notice_ ? notice_
+                                  : store.busy() || !store.editable() ||
+                                            (screen_ == MenuScreen::models && !store.catalog_loaded())
+                                      ? store.message()
+                                      : tr::menu_help);
+    }
+
+  private:
+    static constexpr bool serial_afhds = features::i6_uart_transfer && features::a7105;
+    static constexpr bool serial_rf = features::i6_uart_transfer && (features::crsf || serial_afhds);
+    static constexpr bool serial_crsf = features::i6_uart_transfer && features::crsf;
+    static constexpr std::size_t review_row = 2, rf_row = 3, bind_row = 4;
+    struct RootRows {
+        explicit constexpr RootRows(const models::Data& model) noexcept
+            : bind{serial_afhds && model.radio.output == RadioOutput::internal},
+              crsf{(serial_rf ? 4U : features::i6_uart_transfer ? 2U : 1U) + bind},
+              input_recovery{crsf + serial_crsf} {}
+
+        bool bind;
+        std::size_t crsf, input_recovery;
+    };
+    MenuScreen screen_{};
+    std::size_t selected_{};
+    const char* notice_{};
+    bool recover_inputs_{};
 };
 
 } // namespace coretx::firmware

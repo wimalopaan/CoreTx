@@ -8,6 +8,7 @@
 #include "platform/web/model_template.hpp"
 
 #include <cmath>
+#include <optional>
 #include <string>
 
 namespace coretx::web {
@@ -108,13 +109,109 @@ inline ui::detail::SwitchChoices model_switch_choices(const firmware::Diagnostic
 } // namespace editor_detail
 
 class ModelEditor {
+    using Record = firmware::models::Record;
+
   public:
     [[nodiscard]] bool active() const noexcept { return active_; }
     void reset() {
         active_ = false;
+        live_source_.reset();
         error_.clear();
         observed_ = {};
         advance_token();
+    }
+
+    template <typename App> int begin_live(const App& app, const Record& record) {
+        namespace models = firmware::models;
+        models::Data data{};
+        models::Info info{};
+        coretx::storage::detail::Reader header{record};
+        header.position = 12;
+        std::uint32_t transmitter{};
+        header.word(transmitter);
+        if (record[5] >= models::count ||
+            models::decode(record, record[5], afhds2a::TxId{transmitter}, data, info) != 1 ||
+            !info.present) {
+            return fail(translate("Sendermodell ungueltig.", "Invalid transmitter model."));
+        }
+        if (begin(app) != 0) {
+            return -1;
+        }
+        live_source_ = data;
+        live_slot_ = record[5];
+        draft_ = data.model;
+        changed();
+        service(app);
+        return 0;
+    }
+
+    template <typename App>
+    int export_live(const App& app, const std::uint32_t token, Record& record) {
+        if (!live_source_ || !editable(app, token) || !status_) {
+            return -1;
+        }
+        auto data = *live_source_;
+        data.model = draft_;
+        return firmware::models::encode(data, live_slot_, true, 0, record) ? 0 : -1;
+    }
+
+    template <typename App>
+    int set_live_radio(const App& app, const std::uint32_t token, const int output, const int mode,
+                       const int baud) {
+        if (!live_source_ || !editable(app, token)) {
+            return -1;
+        }
+        if (output < 0 || output > static_cast<int>(firmware::RadioOutput::external) ||
+            mode < 0 || mode > static_cast<int>(afhds2a::ChannelMode::extended16) ||
+            baud < -1 || baud >= static_cast<int>(firmware::i6_crsf_baud_count)) {
+            return fail(translate("Ungueltige HF-Einstellung.", "Invalid RF setting."));
+        }
+        auto& radio = live_source_->radio;
+        radio.output = static_cast<firmware::RadioOutput>(output);
+        radio.channel_mode = static_cast<afhds2a::ChannelMode>(mode);
+        if (baud >= 0) {
+            live_source_->baud_index = static_cast<std::uint8_t>(baud);
+        }
+        changed();
+        service(app);
+        return 0;
+    }
+
+    template <typename App>
+    int set_live_multiswitch(const App& app, const std::uint32_t token, const int page_index,
+                             const int button_index, const int address, const int output,
+                             const int momentary) {
+        if (!live_source_ || !editable(app, token)) {
+            return -1;
+        }
+        const auto invalid = [this] {
+            return fail(translate("Ungueltige MultiSwitch-Einstellung.",
+                                  "Invalid MultiSwitch setting."));
+        };
+        if (page_index < 0 || static_cast<std::size_t>(page_index) >= draft_.multiswitch.size() ||
+            button_index < -1 || address < -1 || address > 255) {
+            return invalid();
+        }
+        auto& page = draft_.multiswitch[static_cast<std::size_t>(page_index)];
+        if (button_index == -1) {
+            page.address = static_cast<std::int16_t>(address);
+        } else {
+            const auto button = static_cast<std::size_t>(button_index);
+            if (button >= multiswitch_buttons(page.layout) || output < 1 ||
+                output > static_cast<int>(multiswitch_function_count) ||
+                momentary < 0 || momentary > 1) {
+                return invalid();
+            }
+            auto& control = page.controls[button];
+            (void)control.set_address(address);
+            (void)control.set_output(static_cast<std::uint8_t>(output - 1));
+            const auto mask = 1U << button;
+            page.momentary = static_cast<std::uint8_t>((page.momentary & ~mask) |
+                                                       (momentary ? mask : 0U));
+        }
+        changed();
+        service(app);
+        return 0;
     }
 
     template <typename App> int begin(const App& app) {
@@ -158,6 +255,7 @@ class ModelEditor {
                 translate("Der Modell-Entwurf wurde gewechselt.", "The model draft changed."));
         }
         active_ = false;
+        live_source_.reset();
         advance_token();
         return 0;
     }
@@ -237,7 +335,7 @@ class ModelEditor {
 
     template <typename App> int apply(App& app, const std::uint32_t token) {
         error_.clear();
-        if (!editable(app, token)) {
+        if (live_source_ || !editable(app, token)) {
             return -1;
         }
         if (!status_) {
@@ -475,14 +573,42 @@ class ModelEditor {
             }
             json_ += "]}";
         }
-        json_ += "]}";
+        json_ += "]";
+        if (live_source_) {
+            append_live_multiswitch();
+        }
+        json_ += "}";
         return json_.c_str();
     }
 
     [[nodiscard]] const char* error() const { return error_.c_str(); }
 
   private:
-    using Record = firmware::models::Record;
+    void append_live_multiswitch() {
+        json_ += ",\"multiswitch\":[";
+        for (std::size_t i{0}; i < draft_.multiswitch.size(); ++i) {
+            if (i) {
+                json_ += ',';
+            }
+            const auto& page = draft_.multiswitch[i];
+            json_ += "{\"address\":" + std::to_string(page.address) + ",\"buttons\":[";
+            for (std::size_t button{0}; button < multiswitch_buttons(page.layout); ++button) {
+                if (button) {
+                    json_ += ',';
+                }
+                const auto& control = page.controls[button];
+                json_ += "{\"address\":" + std::to_string(control.address()) +
+                         ",\"output\":" + std::to_string(control.output() + 1) +
+                         ",\"momentary\":" + std::to_string((page.momentary >> button) & 1) +
+                         ",\"label\":";
+                const auto& label = page.labels[button];
+                editor_detail::quote(json_, {label.data(), label.size()});
+                json_ += '}';
+            }
+            json_ += "]}";
+        }
+        json_ += ']';
+    }
 
     static std::string template_availability(const firmware::Diagnostics& diagnostics,
                                              const Model& model) {
@@ -803,10 +929,15 @@ class ModelEditor {
                 ",\"reviewRequired\":" + std::to_string(app.model_review_required()) +
                 ",\"reviewReady\":" + std::to_string(!active_ && app.model_review_ready()) +
                 ",\"loaded\":" + std::to_string(loaded) +
-                ",\"slot\":" + std::to_string(app.models().active() + 1) +
+                ",\"slot\":" + std::to_string((live_source_ ? live_slot_ : app.models().active()) + 1) +
                 ",\"output\":" + std::to_string(static_cast<int>(app.output())) + ",\"name\":";
-        const auto& name = app.models().data().name;
+        const auto& name = live_source_ ? live_source_->name : app.models().data().name;
         editor_detail::quote(json_, std::string_view{name.data(), name.size() - 1});
+        if (live_source_) {
+            json_ += ",\"rfBaudIndex\":" + std::to_string(live_source_->baud_index) +
+                     ",\"rfOutput\":" + std::to_string(static_cast<int>(live_source_->radio.output)) +
+                     ",\"afhdsMode\":" + std::to_string(static_cast<int>(live_source_->radio.channel_mode));
+        }
         json_ += ",\"validation\":{\"section\":" +
                  std::to_string(status ? -1 : editor_detail::error_section(status)) +
                  ",\"row\":" + std::to_string(status.index) + ",\"message\":";
@@ -815,6 +946,8 @@ class ModelEditor {
     }
 
     Model draft_{};
+    std::optional<firmware::models::Data> live_source_{};
+    std::uint8_t live_slot_{};
     Record baseline_{}, observed_{};
     InputSetup input_setup_{}, observed_inputs_{};
     LogicalState logical_{};

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/common/button_navigation.hpp"
 #include "boards/i6x/hardware.hpp"
-#include "coretx/ui/input.hpp"
 #include "platform/stm32f072/gpio.hpp"
 
 namespace coretx::firmware::i6x {
@@ -87,75 +87,43 @@ template <typename Io, typename Assignment = Hardware> class KeysState {
             candidate_ = sample;
             changed_ = now;
         }
-        if ((now - changed_) < 20'000_us) {
+        if ((now - changed_) < button_detail::debounce) {
             return Key::none;
         }
-        if (!ambiguous && (sample == 0) && (held_ == 0)) {
+        if (!ambiguous && sample == 0 && held_trims_ == 0 && press_.held() == 0) {
             suppress_release_ = false;
         }
-        const auto previous = static_cast<std::uint16_t>(held_ & navigation_mask);
-        const auto current =
-            ambiguous ? std::uint16_t{} : static_cast<std::uint16_t>(sample & navigation_mask);
-        held_ = static_cast<std::uint16_t>((sample & trim_mask) | previous);
-        if (current == previous) {
-            if (!long_sent_ && ((previous == (1U << 10)) || (previous == (1U << 11))) &&
-                ((now - pressed_at_) >= 800'000_us)) {
-                long_sent_ = true;
-                return previous == (1U << 10) ? Key::ok_long : Key::cancel_long;
-            }
-            if (((previous == (1U << 8)) || (previous == (1U << 9))) &&
-                ((now - pressed_at_) >= 400'000_us) && ((now - repeated_at_) >= 100'000_us)) {
-                repeated_at_ = now;
-                return previous == (1U << 8) ? Key::down : Key::up;
-            }
-            return Key::none;
-        }
-        const auto released = previous;
-        const bool short_press = !long_sent_ && !suppress_release_;
-        const auto pressed = static_cast<std::uint16_t>(current & ~previous);
-        held_ = static_cast<std::uint16_t>((sample & trim_mask) | current);
-        pressed_at_ = repeated_at_ = now;
-        long_sent_ = false;
-        if ((current == 0) && !ambiguous) {
+        const auto current = ambiguous ? std::uint8_t{} : navigation_bits(sample);
+        const bool released = current == 0 && press_.held() != 0;
+        const auto event = press_.service(now, current, !suppress_release_);
+        held_trims_ = static_cast<std::uint8_t>(sample & trim_mask);
+        if (!ambiguous && released) {
             suppress_release_ = false;
         }
-        if ((current == 0) && short_press) {
-            if (released == (1U << 10)) {
-                return Key::ok;
-            }
-            if (released == (1U << 11)) {
-                return Key::cancel;
-            }
-        }
-        switch (pressed) {
-        case std::uint16_t{1} << 8:
-            return Key::down;
-        case std::uint16_t{1} << 9:
-            return Key::up;
-        default:
-            return Key::none;
-        }
+        return event;
     }
 
     [[nodiscard]] constexpr bool ok_held() const noexcept {
-        return ((held_ & navigation_mask) == (1U << 10)) &&
-               ((candidate_ & navigation_mask) == (1U << 10)) && !suppress_release_;
+        return press_.ok_held(navigation_bits(candidate_)) && !suppress_release_;
     }
     [[nodiscard]] constexpr std::uint8_t trim_buttons() const noexcept {
-        return static_cast<std::uint8_t>(held_ & candidate_ & trim_mask);
+        return static_cast<std::uint8_t>(held_trims_ & candidate_ & trim_mask);
     }
-    [[nodiscard]] constexpr bool active() const noexcept { return (held_ & candidate_) != 0; }
+    [[nodiscard]] constexpr bool active() const noexcept {
+        return (press_.held() & navigation_bits(candidate_)) != 0 || trim_buttons() != 0;
+    }
 
   private:
+    static constexpr std::uint8_t navigation_bits(const std::uint16_t sample) noexcept {
+        return static_cast<std::uint8_t>((sample & navigation_mask) >> 8);
+    }
+    button_detail::Press<ButtonOrder::down_first> press_{};
     TimestampUs selected_at_{};
     TimestampUs changed_{};
-    TimestampUs pressed_at_{};
-    TimestampUs repeated_at_{};
     std::uint16_t pending_{};
     std::uint16_t candidate_{};
-    std::uint16_t held_{};
+    std::uint8_t held_trims_{};
     std::uint8_t column_{};
-    bool long_sent_{};
     bool suppress_release_{};
 };
 

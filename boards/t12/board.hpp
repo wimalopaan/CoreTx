@@ -143,7 +143,7 @@ template <typename Io> struct Board {
         }
 
       private:
-        inline static ui::Framebuffer frame_{};
+        inline static constinit ui::Framebuffer frame_{};
         inline static std::size_t page_{8};
     };
     struct Watchdog {

@@ -25,11 +25,12 @@ struct MultiSwitchRect {
 
 [[nodiscard]] constexpr MultiSwitchRect multiswitch_rect(const MultiSwitchLayout layout,
                                                          const std::size_t i) noexcept {
-    const std::size_t columns = layout == MultiSwitchLayout::rows2_columns4 ? 4 : 2;
-    const int width = columns == 4 ? 30 : 62;
+    const unsigned column_shift = layout == MultiSwitchLayout::rows2_columns4 ? 5 : 6;
+    const auto offset = static_cast<unsigned>(i) << column_shift;
+    const int width = (1 << column_shift) - 2;
     const int height = layout == MultiSwitchLayout::rows1_columns2 ? 35 : 17;
-    return {1 + static_cast<int>(i % columns) * (width + 2),
-            14 + static_cast<int>(i / columns) * 18, width, height};
+    return {1 + static_cast<int>(offset % 128), 14 + static_cast<int>(offset / 128) * 18, width,
+            height};
 }
 
 [[nodiscard]] constexpr std::optional<std::size_t>
@@ -69,41 +70,85 @@ switch_condition_label(const Condition& condition,
     return coretx::ui::detail::condition_label(condition, buffer, switch_names);
 }
 
-constexpr void render_multiswitch(const MultiSwitchPage& page, const std::size_t slot,
-                                  const std::uint8_t switches,
-                                  const std::optional<std::size_t> selected,
-                                  coretx::ui::Framebuffer& display,
-                                  const bool direct_control = false) noexcept {
+// MultiSwitch controls encode physical switches and LS1 through LS8 only.
+#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD && CORETX_MULTISWITCH
+[[gnu::used, gnu::section(".kl16_early_rodata")]]
+#endif
+inline constexpr auto multiswitch_source_names = [] {
+    std::array<std::array<char, 3>, switch_count> names{};
+    for (std::size_t i{}; i < names.size(); ++i) {
+        std::ranges::copy(switch_names[i].substr(0, names[i].size()), names[i].begin());
+    }
+    return names;
+}();
+
+#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD && CORETX_MULTISWITCH
+[[gnu::used, gnu::section(".kl16_early_rodata")]]
+#endif
+inline constexpr char multiswitch_source_positions[] = "^-v123456";
+
+[[nodiscard]] constexpr std::string_view
+multiswitch_source_label(const Condition& condition,
+                         coretx::ui::detail::ConditionLabelBuffer& buffer) noexcept {
+    const auto index = condition.index();
+    const auto position = static_cast<unsigned>(static_cast<int>(condition.position()) + 1);
+    const bool logical = index >= switch_count;
+    auto* out = buffer.data();
+    *out = '!';
+    out += condition.inverted() != (logical && position == 0);
+    if (logical) {
+        *out++ = 'L';
+        *out++ = static_cast<char>('1' + index - switch_count);
+    } else {
+        const auto& name = multiswitch_source_names[index];
+        if (name[0] == '\0' || position >= sizeof(multiswitch_source_positions) - 1) {
+            *out++ = '?';
+        } else {
+            for (const auto letter : name) {
+                if (letter != '\0') {
+                    *out++ = letter;
+                }
+            }
+            *out++ = multiswitch_source_positions[position];
+        }
+    }
+    return {buffer.data(), out};
+}
+
+// Keep the tile renderer separate from the sender's render dispatch to save flash.
+[[gnu::noinline]] constexpr void
+render_multiswitch(const MultiSwitchPage& page, const std::size_t slot,
+                   const std::uint8_t switches, const std::optional<std::size_t> selected,
+                   coretx::ui::Framebuffer& display, const bool direct_control = false) noexcept {
     display.compact();
     const bool active = selected.has_value() || direct_control;
     if (active) {
         display.rectangle(0, 0, coretx::ui::Framebuffer::width, multiswitch_header_height);
     }
-    display.text(0, 0, "MultiSwitch", !active);
-    display.unsigned_number(51, 0, static_cast<std::uint32_t>(slot + 1), !active);
-    display.text(68, 0, coretx::ui::tr::multiswitch_address, !active);
+    display.text(0, 0, coretx::ui::tr::multiswitch_page_header, !active);
+    const char page_number = static_cast<char>('1' + slot);
+    display.text(47, 0, {&page_number, 1}, !active);
     display.number(127, 0, page.address, !active);
     for (std::size_t i{0}; i < multiswitch_buttons(page.layout); ++i) {
         const auto [left, top, width, height] = multiswitch_rect(page.layout, i);
         const bool on = (switches & (1U << i)) != 0;
-        display.rectangle(left, top, width, height);
-        if (!on) {
-            display.rectangle(left + 1, top + 1, width - 2, height - 2, false);
-        }
-        if ((page.momentary & (1U << i)) != 0) {
-            display.rectangle(left + 2, top + 2, width - 4, height - 4, !on);
-            display.rectangle(left + 3, top + 3, width - 6, height - 6, on);
+        const bool momentary = (page.momentary & (1U << i)) != 0;
+        const int layers = momentary ? 4 : 2;
+        for (int layer = 0; layer < layers; ++layer) {
+            const bool ink = layer == 0 || (on != (layer == 2));
+            display.rectangle(left + layer, top + layer, width - 2 * layer,
+                              height - 2 * layer, ink);
         }
         MultiSwitchLabel label_buffer{};
         const auto label = multiswitch_label(page.labels[i], label_buffer, i);
         const auto condition = page.controls[i].condition();
         const int offset = (height - 17) / 2;
-        display.text(left + (width - static_cast<int>(label.size()) * 4) / 2,
+        display.text(left + width / 2 - static_cast<int>(label.size()) * 2,
                      top + offset + (condition.enabled() ? 3 : 4), label, !on);
         if (condition.enabled()) {
             coretx::ui::detail::ConditionLabelBuffer condition_buffer{};
-            const auto source = switch_condition_label(condition, condition_buffer);
-            display.text(left + (width - static_cast<int>(source.size()) * 4) / 2, top + offset + 9,
+            const auto source = multiswitch_source_label(condition, condition_buffer);
+            display.text(left + width / 2 - static_cast<int>(source.size()) * 2, top + offset + 9,
                          source, !on);
         } else if (selected == i) {
             display.rectangle(left + 4, top + offset + 12, width - 8, 1, !on);

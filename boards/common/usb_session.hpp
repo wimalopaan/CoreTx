@@ -11,6 +11,7 @@ template <typename Link, typename Device = void> class Session {
   public:
     template <typename App> void service(App& app, const TimestampUs now) noexcept {
         if (!Link::connected()) {
+            end_live(app);
             parser_.reset();
             upload_.abort();
             export_record_ = nullptr;
@@ -18,10 +19,27 @@ template <typename Link, typename Device = void> class Session {
             pending_error_ = 0;
             sending_ = false;
             dfu_notified_ = false;
-            if ((app.usb_transfer_state() != UsbTransferState::saving) || !app.models().busy()) {
+            if ((app.usb_transfer_state() != UsbTransferState::saving) || !save_pending(app)) {
                 app.usb_end();
             }
             return;
+        }
+        if constexpr (supports_live<App>) {
+            if (live_.discarding) {
+                if (app.models().busy()) {
+                    return;
+                }
+                live_.discarding = false;
+                if (app.models().editable()) {
+                    reply(Reply::ok);
+                } else {
+                    error(Error::storage);
+                }
+            }
+            if (live_.active && app.usb_transfer_state() != UsbTransferState::saving &&
+                (now - last_activity_) >= 8'000'000_us) {
+                cancel(app, Error::timeout);
+            }
         }
         if constexpr (requires { Link::take_error(); }) {
             if (Link::take_error()) {
@@ -33,6 +51,13 @@ template <typename Link, typename Device = void> class Session {
         if (app.usb_transfer_state() == UsbTransferState::cancelled) {
             cancel(app, Error::cancelled);
         }
+        if constexpr (supports_calibration<App>) {
+            if (app.usb_calibration_active() &&
+                app.usb_transfer_state() == UsbTransferState::receiving &&
+                (now - last_activity_) >= 8'000'000_us) {
+                cancel(app, Error::timeout);
+            }
+        }
         if ((app.usb_transfer_state() == UsbTransferState::receiving ||
              app.usb_transfer_state() == UsbTransferState::confirm ||
              app.usb_transfer_state() == UsbTransferState::dfu_confirm ||
@@ -41,21 +66,50 @@ template <typename Link, typename Device = void> class Session {
             cancel(app, Error::timeout);
         }
         if ((app.usb_transfer_state() == UsbTransferState::approved) && (output_size_ == 0)) {
-            if (!upload_.record() || !app.usb_import(*upload_.record())) {
-                upload_.abort();
-                app.usb_end();
-                error(Error::import);
+            bool saved{};
+            if constexpr (supports_calibration<App>) {
+                if (app.usb_calibration_active()) {
+                    if (!app.usb_calibration_save()) {
+                        if (app.usb_transfer_state() == UsbTransferState::receiving) {
+                            last_activity_ = now;
+                            calibration_sample(app);
+                        } else {
+                            cancel(app, Error::storage);
+                        }
+                    }
+                    return;
+                }
+            }
+            if constexpr (supports_live<App>) {
+                if (live_.active) {
+                    saved = app.usb_live_save();
+                }
+            }
+            if (!live_.active) {
+                saved = upload_.record() && app.usb_import(*upload_.record());
+            }
+            if (!saved) {
+                cancel(app, Error::import);
             }
         }
-        if ((app.usb_transfer_state() == UsbTransferState::saving) && !app.models().busy() &&
+        if ((app.usb_transfer_state() == UsbTransferState::saving) && !save_pending(app) &&
             (output_size_ == 0)) {
-            if (app.models().editable()) {
+            bool saved = app.models().editable();
+            if constexpr (supports_calibration<App>) {
+                if (app.usb_calibration_active()) {
+                    saved = app.usb_calibration_saved();
+                }
+            }
+            if (saved) {
                 reply(Reply::saved);
             } else {
                 error(Error::storage);
             }
             upload_.abort();
             app.usb_end();
+            if constexpr (supports_live<App>) {
+                live_ = {};
+            }
         }
         if (output_size_ != 0) {
             output_sent_ += Link::write(output_.data() + output_sent_, output_size_ - output_sent_);
@@ -87,6 +141,16 @@ template <typename Link, typename Device = void> class Session {
             }
             if (const auto request = parser_.receive(byte); request.command != Command::none) {
                 last_activity_ = now;
+                if constexpr (supports_calibration<App>) {
+                    if (handle_calibration(app, request)) {
+                        return;
+                    }
+                }
+                if constexpr (supports_live<App>) {
+                    if (handle_live(app, request, now)) {
+                        return;
+                    }
+                }
                 handle(app, request);
                 return;
             }
@@ -94,7 +158,172 @@ template <typename Link, typename Device = void> class Session {
     }
 
   private:
+    template <typename App>
+    inline static constexpr bool supports_live = requires(App& app) { app.usb_live_discard(); };
+
+    template <typename App>
+    inline static constexpr bool supports_calibration =
+        requires(App& app) { app.usb_calibration_open(); };
+
+    template <typename App> static bool save_pending(const App& app) noexcept {
+        if constexpr (supports_calibration<App>) {
+            return app.usb_save_pending();
+        }
+        return app.models().busy();
+    }
+
+    template <typename App> void calibration_sample(const App& app) noexcept {
+        const auto& diagnostics = app.usb_calibration_diagnostics();
+        // Keep the write-capable flag for older FS-i6 browser clients; saves still require confirmation.
+        std::array<std::uint8_t, 20> data{
+            static_cast<std::uint8_t>((diagnostics.valid() ? 1U : 0U) |
+                                      (diagnostics.calibrated() ? 2U : 0U) | 4U),
+            static_cast<std::uint8_t>(diagnostics.phase()),
+            static_cast<std::uint8_t>(diagnostics.calibration_error()),
+            static_cast<std::uint8_t>(diagnostics.bad_axis())};
+        for (std::size_t i{}; i < 6; ++i) {
+            put_word(data.data() + 4 + 2 * i, diagnostics.raw().analogs[i]);
+        }
+        for (std::size_t i{}; i < 4; ++i) {
+            data[16 + i] = static_cast<std::uint8_t>(diagnostics.raw().switches[i]);
+        }
+        if constexpr (features::i6_swd_switches) {
+            // Presence, then the active-low SE/SF contacts as debounced down positions.
+            const auto& switches = diagnostics.raw().switches;
+            data[0] = static_cast<std::uint8_t>(
+                data[0] | 8U | (switches[auxiliary_count] == SwitchPosition::down ? 16U : 0U) |
+                (switches[auxiliary_count + 1] == SwitchPosition::down ? 32U : 0U));
+        }
+        reply(Reply::calibration, data);
+    }
+
+    template <typename App> bool handle_calibration(App& app, const Request& request) noexcept {
+        const auto command = request.command;
+        if (command == Command::calibration_open) {
+            if (live_.active || !app.usb_calibration_open()) {
+                error(Error::unavailable);
+            } else {
+                calibration_sample(app);
+            }
+            return true;
+        }
+        if (!app.usb_calibration_active()) {
+            return false;
+        }
+        const auto state = app.usb_transfer_state();
+        if (state == UsbTransferState::saving) {
+            error(Error::busy);
+        } else if (command == Command::abort) {
+            app.usb_end();
+            reply(Reply::ok);
+        } else if (state != UsbTransferState::receiving) {
+            error(Error::busy);
+        } else if (command == Command::calibration_poll) {
+            calibration_sample(app);
+        } else if (command == Command::input_settings) {
+            const auto& setup = app.usb_calibration_diagnostics().input_setup();
+            const std::array data{
+                setup.backlight_timeout, static_cast<std::uint8_t>(setup.modes[4]),
+                static_cast<std::uint8_t>(setup.modes[5]),
+                static_cast<std::uint8_t>((app.usb_input_settings_writable() ? 1U : 0U) |
+                                          (features::crsf ? 2U : 0U) |
+                                          (app.fixed_switch_update_pending() ? 4U : 0U) |
+                                          (features::crsf ? (setup.external_module_inverted ? 24U : 8U) : 0U))};
+            reply(Reply::input_settings, data);
+        } else if (command == Command::input_settings_save) {
+            if (app.usb_confirm_input_settings(std::span{request.data}.first(request.size))) {
+                reply(Reply::wait);
+            } else {
+                error(Error::unavailable);
+            }
+        } else {
+            auto phase = CalibrationPhase::idle;
+            switch (command) {
+            case Command::calibration_start: break;
+            case Command::calibration_center: phase = CalibrationPhase::center; break;
+            case Command::calibration_save: phase = CalibrationPhase::range; break;
+            default:
+                error(Error::command);
+                return true;
+            }
+            if (!app.usb_calibration_step(phase)) {
+                error(Error::unavailable);
+            } else if (phase == CalibrationPhase::range) {
+                reply(Reply::wait);
+            } else {
+                calibration_sample(app);
+            }
+        }
+        return true;
+    }
+
+    template <typename App> bool end_live(App& app) noexcept {
+        if constexpr (supports_live<App>) {
+            const bool restore = live_.preview && app.usb_transfer_state() != UsbTransferState::saving;
+            live_ = {};
+            return restore && app.usb_live_discard();
+        }
+        return false;
+    }
+
+    template <typename App>
+    bool handle_live(App& app, const Request& request, const TimestampUs now) noexcept {
+        const auto command = request.command;
+        const auto state = app.usb_transfer_state();
+        if (command == Command::live_open) {
+            const auto slot = app.models().active();
+            if (live_.active || state != UsbTransferState::idle || !app.transfer_ready(slot)) {
+                error(Error::unavailable);
+            } else {
+                live_.active = true;
+                app.usb_live_activity(now);
+                const std::array info{static_cast<std::uint8_t>(slot), std::uint8_t{1}};
+                reply(Reply::device_info, info);
+            }
+            return true;
+        }
+        if (!live_.active) {
+            return false;
+        }
+        app.usb_live_activity(now);
+        if (command == Command::live_ping) {
+            if (state == UsbTransferState::idle) {
+                reply(Reply::ok);
+            }
+            return true;
+        }
+        if (state == UsbTransferState::saving) {
+            error(Error::busy);
+            return true;
+        }
+        switch (command) {
+        case Command::abort:
+        case Command::live_put:
+        case Command::live_apply:
+        case Command::data:
+            return false;
+        case Command::live_save:
+            if (state != UsbTransferState::idle || !live_.preview || !app.usb_live_confirm_save()) {
+                error(Error::unavailable);
+            } else {
+                reply(Reply::wait);
+            }
+            return true;
+        case Command::hello:
+        case Command::get:
+            if (state == UsbTransferState::idle) {
+                return false;
+            }
+            error(Error::busy);
+            return true;
+        default:
+            cancel(app, Error::command);
+            return true;
+        }
+    }
+
     template <typename App> void cancel(App& app, const Error cause) noexcept {
+        end_live(app);
         upload_.abort();
         export_record_ = nullptr;
         sending_ = false;
@@ -104,17 +333,24 @@ template <typename Link, typename Device = void> class Session {
     }
     template <typename App> void handle(App& app, const Request& request) noexcept {
         const auto state = app.usb_transfer_state();
-        if ((state == UsbTransferState::saving) ||
-            (((state == UsbTransferState::confirm) || (state == UsbTransferState::approved)) &&
-             (request.command != Command::abort))) {
-            error(Error::busy);
-            return;
-        }
-        if (((state == UsbTransferState::dfu_confirm) ||
-             (state == UsbTransferState::dfu_approved)) &&
-            (request.command != Command::abort) && (request.command != Command::dfu_reset)) {
-            error(Error::busy);
-            return;
+        const bool live = supports_live<App> && live_.active;
+        if (!live) {
+            if ((state == UsbTransferState::saving) ||
+                (((state == UsbTransferState::confirm) || (state == UsbTransferState::approved)) &&
+                 (request.command != Command::abort))) {
+                error(Error::busy);
+                return;
+            }
+            if (((state == UsbTransferState::dfu_confirm) ||
+                 (state == UsbTransferState::dfu_approved)) &&
+                (request.command != Command::abort) && (request.command != Command::dfu_reset)) {
+                error(Error::busy);
+                return;
+            }
+            if (request.command == Command::live_put || request.command == Command::live_apply) {
+                reject_upload(app, Error::command);
+                return;
+            }
         }
         switch (request.command) {
         case Command::hello:
@@ -183,48 +419,98 @@ template <typename Link, typename Device = void> class Session {
             sending_ = true;
             break;
         }
+        case Command::live_put:
         case Command::put:
             if ((state != UsbTransferState::idle) || !app.usb_begin(request.slot)) {
                 error(Error::unavailable);
             } else if (auto* const buffer = app.usb_buffer();
                      !buffer || !upload_.begin(request, *buffer)) {
-                app.usb_end();
-                error(Error::put);
+                if (live) {
+                    cancel(app, Error::put);
+                } else {
+                    app.usb_end();
+                    error(Error::put);
+                }
             } else {
                 reply(Reply::ok);
             }
             break;
         case Command::data:
             if ((state != UsbTransferState::receiving) || !upload_.append(request)) {
-                upload_.abort();
-                app.usb_end();
-                error(Error::data);
+                if (live) {
+                    cancel(app, Error::data);
+                } else {
+                    reject_upload(app, Error::data);
+                }
             } else {
                 reply(Reply::ok);
             }
             break;
+        case Command::live_apply:
         case Command::commit:
-            if ((state != UsbTransferState::receiving) || !upload_.finish() || !app.usb_confirm()) {
-                upload_.abort();
-                app.usb_end();
-                error(Error::commit);
+            if ((state != UsbTransferState::receiving) || !upload_.finish()) {
+                if (live) {
+                    cancel(app, Error::import);
+                } else {
+                    reject_upload(app, Error::commit);
+                }
+            } else if (live) {
+                if constexpr (supports_live<App>) {
+                    if (app.usb_live_apply(*upload_.record())) {
+                        live_.preview = true;
+                        close_upload(app);
+                        reply(Reply::live_applied);
+                    } else {
+                        cancel(app, Error::import);
+                    }
+                }
+            } else if (!app.usb_confirm()) {
+                reject_upload(app, Error::commit);
             } else {
                 reply(Reply::wait);
             }
             break;
-        case Command::abort:
-            upload_.abort();
-            app.usb_end();
-            reply(Reply::ok);
+        case Command::abort: {
+            const bool had_preview = live && live_.preview;
+            close_upload(app);
+            if (live) {
+                live_.discarding = end_live(app);
+            }
+            if (!live || !live_.discarding) {
+                if (had_preview) {
+                    error(Error::storage);
+                } else {
+                    reply(Reply::ok);
+                }
+            }
             break;
+        }
+        case Command::live_open:
+        case Command::live_save:
+        case Command::live_ping:
+        case Command::calibration_open:
+        case Command::calibration_poll:
+        case Command::calibration_start:
+        case Command::calibration_center:
+        case Command::calibration_save:
+        case Command::input_settings:
+        case Command::input_settings_save:
         case Command::invalid:
-            upload_.abort();
-            app.usb_end();
-            error(Error::command);
+            reject_upload(app, Error::command);
             break;
         case Command::none:
             break;
         }
+    }
+
+    template <typename App> void close_upload(App& app) noexcept {
+        upload_.abort();
+        app.usb_end();
+    }
+
+    template <typename App> void reject_upload(App& app, const Error cause) noexcept {
+        close_upload(app);
+        error(cause);
     }
 
     template <typename App> void next_data(App& app) noexcept {
@@ -266,5 +552,8 @@ template <typename Link, typename Device = void> class Session {
     std::uint8_t pending_error_{};
     bool sending_{};
     bool dfu_notified_{};
+    struct {
+        bool active{}, preview{}, discarding{};
+    } live_{};
 };
 } // namespace coretx::firmware::usb

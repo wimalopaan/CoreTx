@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "platform/stm32f072/afhds2a.hpp"
+#include "coretx/radio/afhds2a_link.hpp"
 #include "platform/stm32f072/clock.hpp"
 
 namespace coretx::firmware {

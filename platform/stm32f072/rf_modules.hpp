@@ -3,6 +3,7 @@
 
 #include "boards/common/crsf_client.hpp"
 #include "coretx/features.hpp"
+#include "platform/stm32f072/a7105.hpp"
 #include "platform/stm32f072/crsf.hpp"
 #include "platform/stm32f072/radio_timer.hpp"
 

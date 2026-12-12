@@ -153,7 +153,7 @@ constexpr void put_id(Packet& packet, const std::size_t offset, const std::uint3
         packet[offset + i] = static_cast<std::uint8_t>(id >> (8 * i));
     }
 }
-[[nodiscard]] constexpr std::uint32_t read_id(const Received& packet,
+[[nodiscard]] constexpr std::uint32_t read_id(const std::span<const std::uint8_t, rx_size> packet,
                                               const std::size_t offset) noexcept {
     std::uint32_t id{};
     for (std::size_t i{0}; i < sizeof(id); ++i) {
@@ -351,7 +351,8 @@ class Session {
                                                    : BindPhase::first;
         }
     }
-    [[nodiscard]] constexpr bool receive(const Received& packet, const TimestampUs now) noexcept {
+    [[nodiscard]] constexpr bool receive(const std::span<const std::uint8_t, rx_size> packet,
+                                         const TimestampUs now) noexcept {
         if (read_id(packet, offset::tx_id) != tx_.value) {
             return false;
         }

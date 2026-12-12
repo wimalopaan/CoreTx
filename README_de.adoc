@@ -83,6 +83,14 @@ Kalibrierung, Modellspeicher im EEPROM (wahlweise SD-Karte) und externem CRSF.
 Die Firmware startet mit HF aus.
 Siehe link:boards/t12/README.adoc[T12-Portierungsstand und besondere Flashgrenzen].
 
+=== Experimentelle Diagnose für die originale FlySky FS-i6
+
+Das Preset `i6` baut eine Diagnose mit abgeschaltetem Funk für die
+ursprüngliche FS-i6 mit KL16. Sie erhält den seriellen Originalbootloader
+und greift nicht aufs EEPROM zu. Siehe link:boards/i6/README.adoc[Hardware
+und Hinweise zum Original-Updater (EN)]. Das ist keine betriebsbereite
+Senderfirmware; keine i6X-/i6S-Abbilder verwenden.
+
 == Sticks und Trimmungen
 
 Die Quellen `LV`, `LH`, `RV` und `RH` bezeichnen die physische linke beziehungsweise

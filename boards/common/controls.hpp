@@ -76,7 +76,7 @@ class Diagnostics {
     inline static constexpr std::uint16_t minimum_half_span = 128;
     inline static constexpr std::size_t overview_page = 0;
     inline static constexpr std::size_t system_page = 1;
-    inline static constexpr std::size_t page_count = 2;
+    inline static constexpr std::size_t page_count = features::minimal_sender_ui ? 1 : 2;
     inline static constexpr std::size_t calibration_rows = 6;
     struct CalibrationRow {
         std::string_view name{};
@@ -227,11 +227,13 @@ class Diagnostics {
             }
             return;
         }
-        if ((phase_ == CalibrationPhase::range) && ((key == Key::up) || (key == Key::down))) {
-            const auto pages = calibration_pages();
-            calibration_page_ = static_cast<std::uint8_t>(
-                (calibration_page_ + (key == Key::down ? 1U : pages - 1U)) % pages);
-            return;
+        if constexpr (!features::minimal_sender_ui) {
+            if ((phase_ == CalibrationPhase::range) && ((key == Key::up) || (key == Key::down))) {
+                const auto pages = calibration_pages();
+                calibration_page_ = static_cast<std::uint8_t>(
+                    (calibration_page_ + (key == Key::down ? 1U : pages - 1U)) % pages);
+                return;
+            }
         }
         if (key != Key::ok) {
             return;
@@ -277,7 +279,9 @@ class Diagnostics {
                 ((axis.maximum - axis.center) < minimum_half_span)) {
                 calibration_error_ = CalibrationError::range;
                 bad_axis_ = i;
-                show_calibration_axis(bad_axis_);
+                if constexpr (!features::minimal_sender_ui) {
+                    show_calibration_axis(bad_axis_);
+                }
                 return;
             }
         }
@@ -295,7 +299,9 @@ class Diagnostics {
                 ((axis.maximum - axis.center) < minimum_half_span)) {
                 calibration_error_ = CalibrationError::range;
                 bad_axis_ = auxiliary_analog_indices[i];
-                show_calibration_axis(bad_axis_);
+                if constexpr (!features::minimal_sender_ui) {
+                    show_calibration_axis(bad_axis_);
+                }
                 return;
             }
             if ((i == 4) || (i == 5)) {
@@ -328,7 +334,7 @@ class Diagnostics {
                 count += (page.address >= 0) && (page.address <= 255);
             }
         }
-        if constexpr (features::crsf) {
+        if constexpr (features::crsf && !features::minimal_sender_ui) {
             count += model_->crsf_dashboard;
         }
         return count;
@@ -395,6 +401,14 @@ class Diagnostics {
         logical_commit_enabled_ = enabled;
     }
     constexpr void refresh_model() noexcept { refresh(); }
+    constexpr void set_model_available(const bool available) noexcept {
+        if constexpr (features::single_model_storage) {
+            if (model_suspended_ != !available) {
+                model_suspended_ = !available;
+                refresh();
+            }
+        }
+    }
     constexpr void defer_refresh() noexcept { refresh_deferred_ = true; }
     constexpr void flush_refresh() noexcept {
         refresh_deferred_ = false;
@@ -410,7 +424,9 @@ class Diagnostics {
     constexpr void begin_calibration() noexcept {
         page_ = 0;
         phase_ = CalibrationPhase::center;
-        calibration_page_ = 0;
+        if constexpr (!features::minimal_sender_ui) {
+            calibration_page_ = 0;
+        }
         calibration_error_ = CalibrationError::none;
         output_valid_ = false;
     }
@@ -472,16 +488,25 @@ class Diagnostics {
         return digital_pin_mask() != 0;
     }
     [[nodiscard]] constexpr bool digital_enabled(const std::size_t index) const noexcept {
+        if constexpr (features::i6_swd_switches) {
+            return index < 2;
+        }
         return (features::extended_inputs || features::t12) && (index < board::digital_inputs) &&
                (input_setup_.digital_mode(index) != DigitalInputMode::off) &&
                !(board::external_module_input(index) && input_setup_.external_module);
+    }
+    [[nodiscard]] constexpr DigitalInputMode digital_mode(const std::size_t index) const noexcept {
+        if constexpr (features::i6_swd_switches) {
+            return index < 2 ? DigitalInputMode::two_position : DigitalInputMode::off;
+        }
+        return input_setup_.digital_mode(index);
     }
     [[nodiscard]] constexpr std::uint8_t digital_pin_mask() const noexcept {
         std::uint8_t result{};
         for (std::size_t i{0}; i < digital_input_count; ++i) {
             if (digital_enabled(i)) {
                 result |= static_cast<std::uint8_t>(
-                    (input_setup_.digital_mode(i) == DigitalInputMode::three_position ? 3U : 1U)
+                    (digital_mode(i) == DigitalInputMode::three_position ? 3U : 1U)
                     << i);
             }
         }
@@ -492,7 +517,7 @@ class Diagnostics {
                                           is_pot(input_setup_.modes[index]) ||
                                           input_setup_.modes[index] == InputMode::bluetooth)
                : index < physical_switch_count
-                   ? input_setup_.digital_mode(index - auxiliary_count) ==
+                   ? digital_mode(index - auxiliary_count) ==
                          DigitalInputMode::three_position
                    : false;
     }
@@ -520,7 +545,7 @@ class Diagnostics {
             const auto previous = raw_.switches[11 + i];
             auto position = SwitchPosition::middle;
             if (digital_enabled(i)) {
-                if (input_setup_.digital_mode(i) == DigitalInputMode::three_position) {
+                if (digital_mode(i) == DigitalInputMode::three_position) {
                     const auto contacts = (pressed >> i) & 3U;
                     // Contradictory contacts go through the normal control-error/RF inhibit path.
                     position = contacts == 0   ? SwitchPosition::middle
@@ -650,6 +675,11 @@ class Diagnostics {
         evaluate_controls(commit);
     }
     constexpr void evaluate_controls(const bool commit) noexcept {
+        if constexpr (features::single_model_storage) {
+            if (model_suspended_) {
+                return;
+            }
+        }
         if (!valid_ || !calibrated_ || (phase_ != CalibrationPhase::idle)) {
             return;
         }
@@ -750,6 +780,7 @@ class Diagnostics {
     std::uint32_t multiswitch_{};
     std::uint32_t multiswitch_available_{};
     bool logical_commit_enabled_{true};
+    bool model_suspended_{};
     std::array<SwitchPosition, physical_switch_count> candidate_{};
     std::array<TimestampUs, physical_switch_count> changed_{};
     std::size_t page_{};

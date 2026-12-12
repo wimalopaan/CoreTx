@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/radio_settings.hpp"
-#include "platform/stm32f072/afhds2a.hpp"
+#include "coretx/radio/afhds2a_link.hpp"
 
 #include "static_fixture.hpp"
 
@@ -312,6 +312,114 @@ template <typename Test> struct Bus {
     }
 };
 
+template <typename Test> struct PollingBus : Bus<Test> {
+    inline static coretx::TimestampUs time{};
+    inline static coretx::TimestampUs tx_started{};
+    inline static coretx::DurationUs command_time{40};
+    static constexpr std::array<std::uint8_t, 2> gio_functions{0x01, 0x3C};
+    static coretx::TimestampUs now_us() {
+        time = time + coretx::DurationUs{10};
+        return time;
+    }
+    static bool packet_completed_edge() {
+        return Test::context.transmitting && (time - tx_started) >= coretx::DurationUs{700};
+    }
+    static bool command(std::uint8_t cmd, std::span<const std::uint8_t> bytes,
+                        std::uint8_t reads, coretx::TimestampUs now) {
+        if (cmd == fw::a7105::transmit) {
+            tx_started = time;
+        }
+        const auto accepted = Bus<Test>::command(cmd, bytes, reads, now);
+        time = time + command_time;
+        Bus<Test>::service(time);
+        return accepted;
+    }
+};
+
+bool polling_bind_survives_missed_slot() {
+    struct TestScenario {};
+    using Test = coretx::test::FakeApplication<TestScenario, Hardware, PollingBus>;
+    Test::reset();
+    auto& hardware = Test::context;
+    using RadioBus = Test::Board;
+    fw::Afhds2a<RadioBus> radio{};
+    radio.initialize({0x12345678}, {}, coretx::TimestampUs{});
+    radio.activate();
+    const auto service = [&](std::uint32_t t) {
+        RadioBus::time = coretx::TimestampUs{t};
+        radio.service(RadioBus::time, {}, false, {});
+    };
+    for (std::uint32_t t{0}; t < 2'000; t += 10) {
+        service(t);
+    }
+    if (hardware.registers[fw::a7105::gpio1] != 0x01 ||
+        hardware.registers[fw::a7105::gpio2] != 0x3C || !radio.bind(coretx::TimestampUs{2'000})) {
+        return false;
+    }
+    service(2'000);
+    service(2'010);
+    if (hardware.tx_count != 1 || radio.session().frames() != 1 ||
+        hardware.front != fw::A7105FrontEnd::off) {
+        return false;
+    }
+    // The next service arrives more than two frame periods after the first packet.
+    hardware.auto_bind = true;
+    service(11'000);
+    if (hardware.tx_count != 2 || radio.error() != fw::Afhds2aError::none) {
+        return false;
+    }
+    // A reply arrived before the next service, but that service misses the next slot.
+    service(16'000);
+    if (hardware.tx_count != 3 || radio.session().receiver().value != 0xCAFEBABE) {
+        return false;
+    }
+    for (std::uint32_t t{16'050}; t < 40'000; t += 10) {
+        service(t);
+    }
+    if (radio.error() != fw::Afhds2aError::none || !radio.take_receiver_changed() ||
+        hardware.tx_count != 6 || !radio.bind(coretx::TimestampUs{40'000})) {
+        return false;
+    }
+    RadioBus::command_time = coretx::DurationUs{1'000};
+    service(40'000);
+    service(41'000);
+    return radio.error() == fw::Afhds2aError::preparation_timeout && hardware.tx_count == 6 &&
+           !radio.session().binding() && hardware.front == fw::A7105FrontEnd::off;
+}
+
+bool polling_data_waits_for_next_slot() {
+    struct TestScenario {};
+    using Test = coretx::test::FakeApplication<TestScenario, Hardware, PollingBus>;
+    using RadioBus = Test::Board;
+    Test::reset();
+    fw::Afhds2a<RadioBus> radio{};
+    radio.initialize({0x12345678}, {0xCAFEBABE}, coretx::TimestampUs{});
+    radio.activate();
+    for (std::uint32_t t{0}; t < 2'000; t += 10) {
+        RadioBus::time = coretx::TimestampUs{t};
+        radio.service(RadioBus::time, {}, false, {});
+    }
+    RadioBus::time = coretx::TimestampUs{2'000};
+    radio.service(RadioBus::time, {}, true, RadioBus::time);
+    const auto first = RadioBus::tx_started;
+    RadioBus::time = coretx::TimestampUs{3'000};
+    radio.service(RadioBus::time, {}, true, RadioBus::time);
+    const auto second = RadioBus::tx_started;
+    const auto gap = second - first;
+    if (gap < protocol::frame_period || gap >= protocol::frame_period + coretx::DurationUs{10})
+        return false;
+
+    RadioBus::time = second + coretx::DurationUs{3'900};
+    radio.service(RadioBus::time, {}, true, RadioBus::time);
+    if ((RadioBus::tx_started - second) <= protocol::frame_period)
+        return false;
+    radio.service(RadioBus::time, {}, true, RadioBus::time);
+    const auto two_slots = RadioBus::tx_started - second;
+    return Test::context.tx_count == 4 && two_slots >= 2 * protocol::frame_period &&
+           two_slots < 2 * protocol::frame_period + coretx::DurationUs{10} &&
+           radio.error() == fw::Afhds2aError::none;
+}
+
 bool cooperative_radio(const std::uint8_t rx_flags = 0) {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Hardware, Bus>;
@@ -514,7 +622,7 @@ bool expired_packet_is_not_transmitted() {
     }
     radio.service(coretx::TimestampUs{100'000}, channels, false, coretx::TimestampUs{});
     return (radio.error() == fw::Afhds2aError::preparation_timeout) && (hardware.tx_count == 0) &&
-           (hardware.front == fw::A7105FrontEnd::off);
+           (hardware.front == fw::A7105FrontEnd::off) && !radio.session().binding();
 }
 
 bool transmission_completion_window() {
@@ -624,8 +732,10 @@ static_assert(paired_receiver_lqi());
 
 int main() {
     if (!packets_and_binding() || !standard_channel_packets() || !extended_channel_packets() ||
-        !paired_receiver_lqi() || !cooperative_radio() ||
-        !cooperative_radio(fw::a7105::mode_fec_fail) || !crc_failed_bind_is_ignored() ||
+        !paired_receiver_lqi() || !polling_bind_survives_missed_slot() ||
+        !polling_data_waits_for_next_slot() ||
+        !cooperative_radio() || !cooperative_radio(fw::a7105::mode_fec_fail) ||
+        !crc_failed_bind_is_ignored() ||
         !receiver_voltage_crc_gate() || !radio_shutdown_and_deadlines() ||
         !expired_packet_is_not_transmitted() || !transmission_completion_window() ||
         !stale_idle_frame_resumes() || !gio2_completes_transmission(false) ||

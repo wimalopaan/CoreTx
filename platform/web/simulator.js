@@ -710,18 +710,26 @@ export async function receiveUSBModel(link, slot, size = MODEL_RECORD_SIZE) {
 }
 
 export async function sendUSBModel(link, slot, bytes, onConfirm = () => {}) {
+  await link.write(1);
+  await link.expect(0x80);
+  await sendModelChunks(link, 3, slot, bytes);
+  await link.write(5);
+  await link.expect(0x84);
+  onConfirm();
+  await link.expect(0x85, 65000);
+}
+
+async function sendModelChunks(link, command, slot, bytes) {
   if (!(bytes instanceof Uint8Array) ||
       (bytes.length !== MODEL_RECORD_SIZE && bytes.length !== T12_MODEL_RECORD_SIZE))
     throw new Error(t("Ungueltige Modellgroesse"));
   if (!Number.isInteger(slot) || slot < 0 || slot > 7) throw new Error(t("Ungueltiger Sender-Slot"));
-  await link.write(1);
-  await link.expect(0x80);
   const metadata = new Uint8Array(7);
   metadata[0] = slot;
   const header = new DataView(metadata.buffer);
   header.setUint16(1, bytes.length, true);
   header.setUint32(3, modelCRC32(bytes), true);
-  await link.write(3, metadata);
+  await link.write(command, metadata);
   await link.expect(0x80);
   for (let offset = 0; offset < bytes.length; offset += 32) {
     const payload = new Uint8Array(34);
@@ -730,10 +738,6 @@ export async function sendUSBModel(link, slot, bytes, onConfirm = () => {}) {
     await link.write(4, payload);
     await link.expect(0x80);
   }
-  await link.write(5);
-  await link.expect(0x84);
-  onConfirm();
-  await link.expect(0x85, 65000);
 }
 
 const AXES = [
@@ -1156,6 +1160,33 @@ const ENGLISH = {
   "Modellimport abgelehnt": "Model import rejected",
   "Befehl ungueltig": "Invalid command",
   "Transferfehler": "Transfer error",
+  "Ungueltige Kalibrierantwort.": "Invalid calibration reply.",
+  "Kalibrierung starten": "Start calibration",
+  "Mittelstellung erfassen": "Capture center positions",
+  "Kalibrierung speichern": "Save calibration",
+  "Nur lesen. Die Sender-Firmware erlaubt keine Kalibrierung in dieser Sitzung.": "Read only. The transmitter firmware does not allow calibration in this session.",
+  "Keine gueltigen Geberwerte.": "No valid control samples.",
+  "Geber {0}: Beide Endanschlaege vollstaendig bewegen.": "Control {0}: move it fully to both endpoints.",
+  "Sender ist kalibriert.": "Transmitter is calibrated.",
+  "Sender ist nicht kalibriert.": "Transmitter is not calibrated.",
+  "Knueppel und rastende Drehgeber mittig stellen, dann Mittelstellung erfassen.": "Center the sticks and detented knobs, then capture their center positions.",
+  "Alle Knueppel und Drehgeber bis zu beiden Endanschlaegen bewegen, dann speichern.": "Move all sticks and knobs fully to both endpoints, then save.",
+  "FS-i6-Konfiguration beendet: {0}": "FS-i6 configuration ended: {0}",
+  "Am Sender das Speichern der Kalibrierung bestaetigen.": "Confirm saving the calibration on the transmitter.",
+  "Kalibrierung auf dem Sender gespeichert; HF bleibt aus.": "Calibration saved on the transmitter; RF remains off.",
+  "Ungueltige Sender-Einstellungen.": "Invalid transmitter settings.",
+  "Beleuchtung": "Backlight",
+  "Immer an": "Always on",
+  "Poti mit Rastung": "Detented pot",
+  "2 Stellungen": "2 positions",
+  "3 Stellungen": "3 positions",
+  "6 Stellungen": "6 positions",
+  "Sender-Einstellungen zuerst speichern oder die Verbindung trennen.": "Save the transmitter settings first or disconnect.",
+  "Am Sender das Speichern der Einstellungen bestaetigen.": "Confirm saving the settings on the transmitter.",
+  "Sender-Einstellungen gespeichert; HF bleibt aus.": "Transmitter settings saved; RF remains off.",
+  "Aenderungen verworfen.": "Changes discarded.",
+  "Feste Schalterbelegung speichern. Danach ist eine Modellpruefung am Sender erforderlich.": "Save the fixed switch mapping. Then review the model on the transmitter.",
+  "Feste Schalterbelegung noch nicht gespeichert. Die Sender-Firmware erlaubt kein Speichern.": "Fixed switch mapping not saved. The transmitter firmware does not allow saving.",
   "Sender meldet Transferfehler {0}: {1}": "Transmitter reports transfer error {0}: {1}",
   "Transfer-Antwortzeit ueberschritten": "Transfer response timed out",
   "Transferverbindung beendet": "Transfer connection ended",
@@ -1230,6 +1261,11 @@ const ENGLISH = {
   "Gamepad-Zuordnung nur fuer diese Sitzung: Speichern fehlgeschlagen: {0}": "Gamepad mappings apply to this session only: saving failed: {0}",
   "Gamepad-Zuordnung nicht lesbar: {0}. Standardbelegung ist aktiv.": "Cannot read gamepad mappings: {0}. Default mappings are active.",
   "Taste": "Button",
+  "MultiSwitch-Seite": "MultiSwitch page",
+  "Seitenadresse": "Page address",
+  "Adresse": "Address",
+  "Ausgang": "Output",
+  "Momenttaster": "Momentary",
   "Aus": "Off",
   "Achse {0}": "Axis {0}",
   "Taste {0}": "Button {0}",
@@ -1438,6 +1474,20 @@ const ENGLISH = {
   "{0}?\n\nVorher das EEPROM sichern. HF muss ausgeschaltet sein. ": "{0}?\n\nBack up EEPROM first. RF must be off. ",
   "Sender und Simulator muessen jeweils das gewuenschte Modell aktiv haben.": "The intended model must be active on both transmitter and simulator.",
   "UART-Adapter auswaehlen (300 Baud) ...": "Select UART adapter (300 baud) ...",
+  "FS-i6 UART-Adapter auswaehlen (115200 Baud) ...": "Select FS-i6 UART adapter (115200 baud) ...",
+  "Aenderungen werden an den Sender uebertragen ...": "Sending changes to the transmitter ...",
+  "FS-i6-Liveverbindung beendet: {0}": "FS-i6 live session ended: {0}",
+  "Keine serielle Schnittstelle ausgewaehlt.": "No serial port selected.",
+  "Modul-Power": "Module power",
+  "Aktiv High": "Active high",
+  "Aktiv Low": "Active low",
+  "Simulatorverbindung am Sender oeffnen und UART-Adapter auswaehlen.": "Open Simulator link on the transmitter and select the UART adapter.",
+  "Sendermodell zur Livebearbeitung geoeffnet.": "Transmitter model opened for live editing.",
+  "Live-Aenderungen verworfen; gespeichertes Modell ist aktiv.": "Live changes discarded; the saved model is active.",
+  "Am Sender das Speichern des Modells bestaetigen.": "Confirm saving the model on the transmitter.",
+  "Live-Entwurf konnte nicht kodiert werden.": "Could not encode the live draft.",
+  "Live uebernommen; noch nicht gespeichert.": "Applied live; not yet saved.",
+  "Live uebernommen; die Sender-Firmware erlaubt kein Speichern.": "Applied live; the transmitter firmware does not allow saving.",
   "USB-Port auswaehlen ...": "Select USB port ...",
   "Modelltransfer mit 300 Baud; bitte etwa eine Minute warten ...": "Transferring model at 300 baud; please wait about one minute ...",
   "Modelltransfer ...": "Transferring model ...",
@@ -1635,6 +1685,8 @@ function startBrowser() {
   let packetClock = null;
   let serialMessage = "";
   let usbBusy = false;
+  let liveI6 = null;
+  let liveI6FailureNotice = null;
   const serialSupported = Boolean(navigator.serial && window.isSecureContext);
   const firmwareDialog = $("firmware-dialog");
   let firmwareWriting = false;
@@ -2073,6 +2125,12 @@ function startBrowser() {
       t("Datei → T12") : t("Simulator → Sender");
     elements["usb-slot"].disabled = usbUnavailable;
     elements["usb-transport"].disabled = usbUnavailable;
+    $("i6-live-connect").hidden = elements["usb-transport"].value !== "i6-uart";
+    $("i6-live-connect").disabled = usbUnavailable || staged || protectedStorage || hardwareDirty ||
+      busy() || module?._sim_output() !== 0 || Boolean(editorState?.active) || templateBusy ||
+      typeof module?._sim_editor_live_begin !== "function";
+    $("i6-cal-connect").hidden = $("i6-live-connect").hidden;
+    $("i6-cal-connect").disabled = usbUnavailable || usbBusy || Boolean(editorState?.active);
     $("t12-model-import").disabled = $("t12-model-export").disabled =
       !active || busy() || staged || protectedStorage;
     $("firmware-open").disabled = profile === "t12" || usbBusy || serialTransition || Boolean(serialLink);
@@ -2283,6 +2341,7 @@ function startBrowser() {
       $("t12-model-files").hidden = !t12;
       if (!languageChange) elements["usb-transport"].value = t12 ? "t12" : "usb";
       elements["usb-transport"].querySelector('[value="raw"]').disabled = t12;
+      elements["usb-transport"].querySelector('[value="i6-uart"]').disabled = t12;
       elements["usb-transport"].querySelector('[value="usb"]').disabled = t12;
       hardwareState = null;
       hardwareDirty = false;
@@ -3136,14 +3195,33 @@ function startBrowser() {
   }
 
   function updateModelEditorEnabled() {
+    const liveEditing = Boolean(liveI6?.ready);
     const available = initialized && !changing && !failed && !usbBusy && editorState?.loaded;
-    const editing = available && editorState.active && editorState.ready && !editorState.conflict && !templateBusy;
+    const editing = (available || (liveEditing && !liveI6.finishing)) && editorState?.active &&
+      editorState.ready && !editorState.conflict && !templateBusy;
     elements["model-view"].disabled = changing;
     elements["model-editor-fields"].disabled = !editing;
     elements["model-edit"].disabled = !available || !editorState.ready || Boolean(editorState.active) || templateBusy;
-    elements["model-apply"].disabled = !editing || !editorState.dirty ||
+    elements["model-apply"].disabled = !available || !editing || !editorState.dirty ||
       Boolean(editorState.validation.message || editorError);
     elements["model-discard"].disabled = !available || !editorState.active || templateBusy;
+    for (const id of ["model-edit", "model-apply", "model-discard"])
+      elements[id].hidden = liveEditing;
+    $("model-local-hint").hidden = liveEditing;
+    $("model-live-hint").hidden = !liveEditing;
+    $("i6-live-rf").hidden = !liveEditing || typeof module?._sim_editor_live_radio !== "function";
+    $("i6-live-rf").disabled = !editing;
+    $("i6-live-multiswitch").hidden = !liveEditing ||
+      typeof module?._sim_editor_live_multiswitch !== "function";
+    $("i6-live-multiswitch").disabled = !editing;
+    for (const id of ["i6-live-save", "i6-live-discard", "i6-live-status"])
+      $(id).hidden = !liveEditing;
+    $("i6-live-save").disabled = !liveEditing || !liveI6.canSave || !liveI6.preview ||
+      liveI6.pending || liveI6.finishing || liveI6.token !== editorState?.token ||
+      Boolean(editorError || editorState?.validation.message);
+    $("i6-live-discard").disabled = !liveEditing || liveI6.finishing;
+    if (!$("i6-live-connect").hidden && editorState?.active)
+      $("i6-live-connect").disabled = true;
     elements["model-review-check"].disabled = !available || !editorState.reviewReady || templateBusy;
     elements["model-review-confirm"].disabled = elements["model-review-check"].disabled ||
       !elements["model-review-check"].checked;
@@ -3301,7 +3379,13 @@ function startBrowser() {
 
   function editorResult(result, prefix = "") {
     editorError = result === 0 ? "" : prefix + module.UTF8ToString(module._sim_editor_error());
-    if (result === 0) renderModelEditor(true);
+    if (result === 0) {
+      if (liveI6?.ready) {
+        liveI6.changedAt = performance.now();
+        $("i6-live-status").textContent = t("Aenderungen werden an den Sender uebertragen ...");
+      }
+      renderModelEditor(true);
+    }
     else {
       elements["model-editor-error"].textContent = editorError;
       elements["model-editor-error"].hidden = false;
@@ -3313,6 +3397,86 @@ function startBrowser() {
     if (action === 2 && !window.confirm(t`${t(editorSections[section].name)}: Zeile ${row + 1} im Entwurf loeschen?`))
       return;
     nativeCall(() => editorResult(module._sim_editor_action(editorState.token, section, row, action)));
+  }
+
+  function renderLiveMultiswitch(pages = []) {
+    const root = $("i6-live-multiswitch-pages");
+    const opened = new Set([...root.children].filter(section => section.open).map(section => section.id));
+    const focused = root.contains(document.activeElement) ? document.activeElement.id : "";
+    const input = (id, value, min, max, caption) => {
+      const field = document.createElement("input");
+      field.id = id;
+      field.type = "number";
+      field.required = true;
+      field.min = min;
+      field.max = max;
+      field.value = value;
+      field.setAttribute("aria-label", caption);
+      return field;
+    };
+    const update = (page, button, address, output = 0, momentary = 0) => {
+      if (!liveI6?.ready || $("i6-live-multiswitch").disabled) return;
+      nativeCall(() => editorResult(module._sim_editor_live_multiswitch(
+        editorState.token, page, button, address, output, momentary)));
+    };
+    const valid = (field, initial) => {
+      if (field.checkValidity()) return true;
+      field.reportValidity();
+      field.value = initial;
+      return false;
+    };
+    root.replaceChildren(...pages.map((page, index) => {
+      const section = document.createElement("details");
+      section.id = `i6-live-ms-${index}`;
+      section.open = opened.has(section.id);
+      const summary = document.createElement("summary");
+      summary.textContent = `${t("MultiSwitch-Seite")} ${index + 1}`;
+      const pageLabel = document.createElement("label");
+      const address = input(`${section.id}-address`, page.address, -1, 255, t("Seitenadresse"));
+      pageLabel.append(`${t("Seitenadresse")} `, address);
+      address.addEventListener("change", () => {
+        if (valid(address, page.address)) update(index, -1, address.valueAsNumber);
+      });
+
+      const scroll = document.createElement("div");
+      scroll.className = "model-table-scroll";
+      const table = document.createElement("table");
+      table.className = "model-table";
+      const header = table.createTHead().insertRow();
+      for (const caption of ["Taste", "Adresse", "Ausgang", "Momenttaster"]) {
+        const cell = document.createElement("th");
+        cell.scope = "col";
+        cell.textContent = t(caption);
+        header.append(cell);
+      }
+      const body = table.createTBody();
+      page.buttons.forEach((button, n) => {
+        const row = body.insertRow();
+        const name = button.label.replace(/\0+$/, "") || `${t("Taste")} ${n + 1}`;
+        row.insertCell().textContent = name;
+        const id = `${section.id}-button-${n}`;
+        const target = input(`${id}-address`, button.address, -1, 255, `${name}: ${t("Adresse")}`);
+        const output = input(`${id}-output`, button.output, 1, 8, `${name}: ${t("Ausgang")}`);
+        const momentary = document.createElement("input");
+        momentary.id = `${id}-momentary`;
+        momentary.type = "checkbox";
+        momentary.checked = Boolean(button.momentary);
+        momentary.setAttribute("aria-label", `${name}: ${t("Momenttaster")}`);
+        const send = () => {
+          if (valid(target, button.address) && valid(output, button.output)) {
+            update(index, n, target.valueAsNumber, output.valueAsNumber, Number(momentary.checked));
+          }
+        };
+        for (const field of [target, output, momentary]) {
+          field.addEventListener("change", send);
+          row.insertCell().append(field);
+        }
+      });
+      scroll.append(table);
+      section.append(summary, pageLabel, scroll);
+      return section;
+    }));
+    if (focused) $(focused)?.focus({ preventScroll: true });
   }
 
   function buildModelTables(snapshot) {
@@ -3460,11 +3624,20 @@ function startBrowser() {
       (!state.active && state.stamp !== editorSnapshot.stamp)) {
       editorSnapshot = JSON.parse(module.UTF8ToString(module._sim_editor_snapshot()));
       buildModelTables(editorSnapshot);
+      renderLiveMultiswitch(editorSnapshot.multiswitch);
     }
     if (!state.reviewRequired || state.active || state.token !== editorState?.token ||
       state.stamp !== editorState?.stamp)
       elements["model-review-check"].checked = false;
     editorState = state;
+    if (state.rfOutput !== undefined) {
+      $("i6-live-rf-output").value = String(state.rfOutput);
+      $("i6-live-afhds-mode").value = String(state.afhdsMode);
+      const baud = $("i6-live-crsf-baud");
+      baud.parentElement.hidden = state.rfBaudIndex === undefined;
+      baud.value = String(state.rfBaudIndex);
+      if (!baud.value) baud.value = "-1";
+    }
     elements["model-review-status"].textContent = !state.loaded ? t("Modell noch nicht bereit.")
       : state.reviewRequired
       ? t("Pruefung erforderlich. HF bleibt gesperrt; Kanalanzeige und Bearbeitung bleiben verfuegbar.")
@@ -3472,7 +3645,8 @@ function startBrowser() {
     elements["model-review-label"].hidden = !state.reviewRequired;
     elements["model-review-confirm"].hidden = !state.reviewRequired;
     if (!state.active) templateMetadata = null;
-    elements["model-editor-name"].textContent = t`${profile.toUpperCase()} · Modell ${state.slot}: ${state.name.trimEnd()}`;
+    const modelBoard = liveI6?.ready ? "FS-i6" : profile.toUpperCase();
+    elements["model-editor-name"].textContent = t`${modelBoard} · Modell ${state.slot}: ${state.name.trimEnd()}`;
     elements["model-editor-status"].textContent = state.conflict
       ? t("Konflikt: Modell oder Eingangssetup wurde ausserhalb des Editors geaendert. Entwurf verwerfen und neu laden.")
       : !state.loaded ? t("Modell noch nicht bereit.")
@@ -4259,6 +4433,7 @@ function startBrowser() {
     const target = t12FileMode ? null : module._sim_model_slot();
     const senderSlot = Number(elements["usb-slot"].value);
     const rawSerial = transport === "raw";
+    const i6Uart = transport === "i6-uart";
     const activeModule = module;
     const activeProfile = profile;
     const source = t12FileMode ? null : module.HEAPU8.slice(module._sim_model_buffer(),
@@ -4283,12 +4458,14 @@ function startBrowser() {
         upload = new Uint8Array(await t12File.arrayBuffer());
       }
       elements["usb-model-status"].textContent = rawSerial
-        ? t("UART-Adapter auswaehlen (300 Baud) ...") : t("USB-Port auswaehlen ...");
+        ? t("UART-Adapter auswaehlen (300 Baud) ...")
+        : i6Uart ? t("FS-i6 UART-Adapter auswaehlen (115200 Baud) ...")
+          : t("USB-Port auswaehlen ...");
       port = await navigator.serial.requestPort();
       await port.open({ baudRate: rawSerial ? 300 : 115200,
         dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
       opened = true;
-      if (!rawSerial) await port.setSignals({ dataTerminalReady: true });
+      if (!rawSerial && !i6Uart) await port.setSignals({ dataTerminalReady: true });
       elements["usb-model-status"].textContent = rawSerial
         ? t("Modelltransfer mit 300 Baud; bitte etwa eine Minute warten ...") : t("Modelltransfer ...");
       link = new ModelSerial(port);
@@ -4336,6 +4513,318 @@ function startBrowser() {
   elements["usb-read-model"].addEventListener("click", () => void transferUSBModel(false));
   elements["usb-write-model"].addEventListener("click", () => void transferUSBModel(true));
   elements["usb-transport"].addEventListener("change", updateEnabled);
+  $("i6-live-connect").addEventListener("click", () => void startI6Live());
+  $("i6-cal-connect").addEventListener("click", () => void i6Calibration());
+  for (const id of ["i6-live-rf-output", "i6-live-afhds-mode", "i6-live-crsf-baud"]) {
+    $(id).addEventListener("change", () => {
+      if (!liveI6?.ready || $("i6-live-rf").disabled) return;
+      nativeCall(() => editorResult(module._sim_editor_live_radio(editorState.token,
+        Number($("i6-live-rf-output").value), Number($("i6-live-afhds-mode").value),
+        Number($("i6-live-crsf-baud").value))));
+    });
+  }
+  $("i6-live-save").addEventListener("click", () => {
+    if (!liveI6 || $("i6-live-save").disabled) return;
+    liveI6.finishing = "save";
+    void serviceI6Live(liveI6);
+  });
+  $("i6-live-discard").addEventListener("click", () => {
+    if (!liveI6 || $("i6-live-discard").disabled) return;
+    liveI6.finishing = "discard";
+    void serviceI6Live(liveI6);
+  });
+
+  function liveI6Status(message) {
+    $("i6-live-status").textContent = elements["usb-model-status"].textContent = message;
+  }
+
+  async function i6Calibration() {
+    const connect = $("i6-cal-connect");
+    if (connect.disabled || usbBusy) return;
+    const panel = $("i6-cal-panel"), status = $("i6-cal-status"), samples = $("i6-cal-samples");
+    const next = $("i6-cal-next"), close = $("i6-cal-close");
+    const settings = $("i6-sender-settings"), save = $("i6-sender-save");
+    const fields = $("i6-sender-fields");
+    const transferStatus = elements["usb-model-status"];
+    let port, link, opened = false, timer, pending = true, phase = 0;
+    let queued, finished = false, draft = [], initial = [], writableSettings = false;
+    let adcValid = false, calibrationWritable = false, switchUpdate = false;
+    const show = text => { status.textContent = text; };
+    const dirty = () => draft.some((value, i) => value !== initial[i]);
+    const updateButtons = () => {
+      settings.hidden = phase !== 0;
+      settings.disabled = !writableSettings;
+      save.disabled = !writableSettings || !(dirty() || switchUpdate);
+      next.disabled = !calibrationWritable || !adcValid || dirty() || switchUpdate;
+    };
+    const loadSettings = data => {
+      const modes = [t("Aus"), t("Poti"), t("Poti mit Rastung"), t("2 Stellungen"),
+        t("3 Stellungen"), t("6 Stellungen")];
+      const backlight = [t("Immer an"), "10 s", "30 s", "60 s", "120 s"];
+      const names = [t("Beleuchtung"), "VRA", "VRB"];
+      const choices = [backlight, modes, modes];
+      initial = Array.from(data.slice(0, 3));
+      if (data[3] & 8) {
+        names.push(t("Modul-Power"));
+        choices.push([t("Aktiv High"), t("Aktiv Low")]);
+        initial.push(Number(Boolean(data[3] & 16)));
+      }
+      draft = [...initial];
+      writableSettings = Boolean(data[3] & 1);
+      $("i6-sender-rf").hidden = !(data[3] & 2);
+      switchUpdate = Boolean(data[3] & 4);
+      fields.replaceChildren(...names.map((name, i) => {
+        const label = document.createElement("label");
+        const select = document.createElement("select");
+        select.id = `i6-sender-field-${i}`;
+        if (!choices[i][initial[i]])
+          throw new Error(t("Ungueltige Sender-Einstellungen."));
+        choices[i].forEach((caption, value) => select.add(new Option(caption, value)));
+        select.value = initial[i];
+        select.addEventListener("change", () => {
+          draft[i] = Number(select.value);
+          updateButtons();
+          if (dirty()) show(t("Sender-Einstellungen zuerst speichern oder die Verbindung trennen."));
+        });
+        label.append(`${name} `, select);
+        return label;
+      }));
+      updateButtons();
+      if (switchUpdate) show(writableSettings ?
+        t("Feste Schalterbelegung speichern. Danach ist eine Modellpruefung am Sender erforderlich.") :
+        t("Feste Schalterbelegung noch nicht gespeichert. Die Sender-Firmware erlaubt kein Speichern."));
+    };
+    const render = ({ type, payload }) => {
+      if (type !== 0x88 || payload.length !== 20 || payload[1] > 2 || payload[2] > 2)
+        throw new Error(t("Ungueltige Kalibrierantwort."));
+      const [flags, step, error, axis] = payload;
+      const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+      const analog = Array.from({ length: 6 }, (_, index) => view.getUint16(4 + 2 * index, true));
+      const switches = Array.from({ length: 4 }, (_, index) => view.getInt8(16 + index));
+      const valid = Boolean(flags & 1);
+      const writable = Boolean(flags & 4);
+      adcValid = valid;
+      calibrationWritable = writable;
+      phase = step;
+      samples.textContent = valid ?
+        `ADC: ${analog.join(" / ")}  |  SW A-D: ${switches.join(" / ")}` : "ADC: --";
+      if (valid && (flags & 8))
+        samples.textContent += `  |  SE: ${flags & 16 ? 1 : -1}  SF: ${flags & 32 ? 1 : -1}`;
+      next.textContent = [t("Kalibrierung starten"), t("Mittelstellung erfassen"),
+        t("Kalibrierung speichern")][phase];
+      updateButtons();
+      if (dirty() || switchUpdate) return;
+      if (!writable) show(t("Nur lesen. Die Sender-Firmware erlaubt keine Kalibrierung in dieser Sitzung."));
+      else if (!valid || error === 1) show(t("Keine gueltigen Geberwerte."));
+      else if (error === 2) show(t`Geber ${axis + 1}: Beide Endanschlaege vollstaendig bewegen.`);
+      else show([flags & 2 ? t("Sender ist kalibriert.") : t("Sender ist nicht kalibriert."),
+        t("Knueppel und rastende Drehgeber mittig stellen, dann Mittelstellung erfassen."),
+        t("Alle Knueppel und Drehgeber bis zu beiden Endanschlaegen bewegen, dann speichern.")][phase]);
+    };
+    async function finish(text, error) {
+      if (finished) return;
+      finished = true;
+      clearInterval(timer);
+      next.onclick = close.onclick = save.onclick = null;
+      let failure = error;
+      try {
+        if (link) await link.close();
+        else if (opened) await port.close();
+      } catch (caught) {
+        failure = error ? new AggregateError([error, caught], `${error.message}; ${caught.message}`) : caught;
+      } finally {
+        panel.hidden = true;
+        usbBusy = false;
+        updateEnabled();
+        transferStatus.textContent = failure ? t`FS-i6-Konfiguration beendet: ${failure.message}` : text;
+        if (failure) notice(transferStatus.textContent, true);
+      }
+    }
+    async function request(command) {
+      if (finished) return;
+      if (pending) {
+        if (command !== 16) queued = command;
+        return;
+      }
+      pending = true;
+      if (command !== 16) next.disabled = close.disabled = settings.disabled = true;
+      try {
+        await link.write(command, command === 21 ? Uint8Array.from(draft) : undefined);
+        if (command === 6) {
+          await link.expect(0x80);
+          await finish(t("Aenderungen verworfen."));
+        } else if (command === 21) {
+          await link.expect(0x84);
+          show(t("Am Sender das Speichern der Einstellungen bestaetigen."));
+          await link.expect(0x85, 65000);
+          await finish(t("Sender-Einstellungen gespeichert; HF bleibt aus."));
+        } else if (command === 19) {
+          await link.expect(0x84);
+          show(t("Am Sender das Speichern der Kalibrierung bestaetigen."));
+          const result = await link.frame(65000);
+          if (result.type === 0x85 && result.payload.length === 0)
+            await finish(t("Kalibrierung auf dem Sender gespeichert; HF bleibt aus."));
+          else render(result);
+        } else {
+          render(await link.frame());
+        }
+      } catch (error) {
+        await finish("", error);
+      } finally {
+        pending = false;
+        if (!finished) close.disabled = false;
+        if (queued !== undefined && !finished) {
+          const command = queued;
+          queued = undefined;
+          void request(command);
+        }
+      }
+    }
+    usbBusy = true;
+    updateEnabled();
+    try {
+      transferStatus.textContent = t("Simulatorverbindung am Sender oeffnen und UART-Adapter auswaehlen.");
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
+      opened = true;
+      link = new ModelSerial(port);
+      await link.write(15);
+      render(await link.frame());
+      await link.write(20);
+      loadSettings(await link.expect(0x89, undefined, 4));
+      next.onclick = () => void request([17, 18, 19][phase]);
+      close.onclick = () => void request(6);
+      save.onclick = () => void request(21);
+      close.disabled = false;
+      panel.hidden = false;
+      pending = false;
+      timer = setInterval(() => void request(16), 250);
+    } catch (error) {
+      await finish("", error);
+    }
+  }
+
+  async function closeI6Live(session, message, error = null) {
+    clearInterval(session.timer);
+    try {
+      if (session.link) await session.link.close();
+      else if (session.opened) await session.port.close();
+    } catch (caught) {
+      error = error ? new AggregateError([error, caught], `${error.message}; ${caught.message}`) : caught;
+    }
+    if (session.ready) module._sim_editor_live_end();
+    liveI6 = null;
+    usbBusy = false;
+    editorError = "";
+    updateEnabled();
+    if (initialized && !failed) renderModelEditor(true);
+    const status = error ? t`FS-i6-Liveverbindung beendet: ${error.message}` : message;
+    liveI6Status(status);
+    if (error) {
+      liveI6FailureNotice = status;
+      notice(status, true);
+    }
+  }
+
+  async function startI6Live() {
+    if ($("i6-live-connect").disabled || usbBusy) return;
+    const session = { ready: false, pending: false, finishing: "", preview: false };
+    liveI6 = session;
+    usbBusy = true;
+    releaseAll();
+    updateEnabled();
+    try {
+      liveI6Status(t("Simulatorverbindung am Sender oeffnen und UART-Adapter auswaehlen."));
+      session.port = await navigator.serial.requestPort();
+      await session.port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
+      session.opened = true;
+      const link = session.link = new ModelSerial(session.port);
+      await link.write(10);
+      const [slot, writable] = await link.expect(0x86, undefined, 2);
+      session.slot = slot;
+      session.canSave = writable === 1;
+      const record = await receiveUSBModel(link, slot);
+      module.HEAPU8.set(record, module._sim_model_buffer());
+      if (module._sim_editor_live_begin() !== 0)
+        throw new Error(module.UTF8ToString(module._sim_editor_error()));
+      session.ready = true;
+      editorError = "";
+      elements["model-view"].value = "both";
+      elements["model-view"].dispatchEvent(new Event("change"));
+      session.token = editorState.token;
+      session.lastActivity = session.changedAt = performance.now();
+      liveI6Status(session.canSave ? t("Sendermodell zur Livebearbeitung geoeffnet.")
+        : t("Live uebernommen; die Sender-Firmware erlaubt kein Speichern."));
+      if (elements.notice.textContent === liveI6FailureNotice) notice("");
+      liveI6FailureNotice = null;
+      session.timer = setInterval(() => void serviceI6Live(session), 100);
+      updateEnabled();
+    } catch (error) {
+      if (!session.port && error.name === "NotFoundError") {
+        await closeI6Live(session, t("Keine serielle Schnittstelle ausgewaehlt."));
+      } else {
+        await closeI6Live(session, "", error);
+      }
+    }
+  }
+
+  async function serviceI6Live(session) {
+    if (session !== liveI6 || session.pending || !session.ready) return;
+    const { link } = session;
+    const now = performance.now();
+    const token = editorState?.token;
+    const send = editorState?.ready && !editorState.conflict && !editorError &&
+      !editorState.validation.message && session.token !== token && now - session.changedAt >= 250;
+    if (!session.finishing && !send && now - session.lastActivity < 1500) return;
+    session.pending = true;
+    updateModelEditorEnabled();
+    try {
+      if (session.finishing === "discard") {
+        await link.write(6);
+        await link.expect(0x80);
+        await closeI6Live(session, t("Live-Aenderungen verworfen; gespeichertes Modell ist aktiv."));
+        return;
+      }
+      if (session.finishing === "save") {
+        await link.write(13);
+        await link.expect(0x84);
+        liveI6Status(t("Am Sender das Speichern des Modells bestaetigen."));
+        let heartbeat;
+        try {
+          await Promise.race([link.expect(0x85, 65000), new Promise((_, reject) => {
+            heartbeat = setInterval(() => link.write(14).catch(reject), 1500);
+          })]);
+        } finally {
+          clearInterval(heartbeat);
+        }
+        await closeI6Live(session, t("Modell auf dem Sender gespeichert; HF bleibt aus."));
+        return;
+      }
+      if (send) {
+        if (module._sim_editor_live_export(token) !== 0)
+          throw new Error(t("Live-Entwurf konnte nicht kodiert werden."));
+        const start = module._sim_model_buffer();
+        const bytes = module.HEAPU8.slice(start, start + MODEL_RECORD_SIZE);
+        await sendModelChunks(link, 11, session.slot, bytes);
+        await link.write(12);
+        await link.expect(0x87);
+        session.preview = true;
+        session.token = token;
+        if (editorState.token === token)
+          liveI6Status(session.canSave ? t("Live uebernommen; noch nicht gespeichert.")
+            : t("Live uebernommen; die Sender-Firmware erlaubt kein Speichern."));
+      } else {
+        await link.write(14);
+        await link.expect(0x80);
+      }
+      session.lastActivity = performance.now();
+    } catch (error) {
+      await closeI6Live(session, "", error);
+    } finally {
+      session.pending = false;
+      updateModelEditorEnabled();
+    }
+  }
   $("usb-model-file").addEventListener("change", updateEnabled);
   elements.download.addEventListener("click", () => {
     try {

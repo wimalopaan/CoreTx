@@ -436,55 +436,68 @@ constexpr void draw_trim(Framebuffer& display, const int y, const TrimSource& so
 
 } // namespace detail
 
-constexpr void Framebuffer::clip_page(const std::uint8_t page) noexcept {
-    clipped_page_ = std::min<std::uint8_t>(page, height / 8 - 1);
+template <bool SinglePage>
+constexpr void BasicFramebuffer<SinglePage>::clip_page(const std::uint8_t page) noexcept {
+    clipped_page_ = static_cast<std::uint8_t>(std::min<int>(page, height / 8 - 1) + !SinglePage);
 }
 
-constexpr void Framebuffer::clear() noexcept {
-    if (clipped_page_ == (height / 8)) {
+template <bool SinglePage>
+constexpr void BasicFramebuffer<SinglePage>::clear() noexcept {
+    if (SinglePage || clipped_page_ == 0) {
         pixels_.fill(0);
     } else {
-        std::fill_n(pixels_.begin() + static_cast<std::ptrdiff_t>(clipped_page_) * width, width, 0);
+        std::fill_n(pixels_.begin() + (clipped_page_ - 1) * width, width, 0);
     }
 }
 
-constexpr void Framebuffer::pixel(const int x, const int y, const bool ink) noexcept {
+template <bool SinglePage>
+constexpr void BasicFramebuffer<SinglePage>::pixel(const int x, const int y, const bool ink) noexcept {
     if ((x < 0) || (y < 0) || (x >= width) || (y >= height)) {
         return;
     }
-    if ((clipped_page_ != (height / 8)) && ((y / 8) != clipped_page_)) {
+    if (!page_visible(static_cast<std::size_t>(y / 8))) {
         return;
     }
-    auto& byte = pixels_[static_cast<std::size_t>(x + (y / 8) * width)];
+    auto& byte = pixels_[offset(static_cast<std::size_t>(y / 8), static_cast<std::size_t>(x))];
     const auto mask = static_cast<std::uint8_t>(1U << (y % 8));
     byte = ink ? static_cast<std::uint8_t>(byte | mask)
                : static_cast<std::uint8_t>(byte & static_cast<std::uint8_t>(~mask));
 }
 
-constexpr bool Framebuffer::pixel_at(const int x, const int y) const noexcept {
+template <bool SinglePage>
+constexpr bool BasicFramebuffer<SinglePage>::pixel_at(const int x, const int y) const noexcept {
     if ((x < 0) || (y < 0) || (x >= width) || (y >= height)) {
         return false;
     }
-    return (pixels_[static_cast<std::size_t>(x + (y / 8) * width)] & (1U << (y % 8))) != 0;
+    if (SinglePage && y / 8 != clipped_page_) {
+        return false;
+    }
+    return (pixels_[offset(static_cast<std::size_t>(y / 8), static_cast<std::size_t>(x))] &
+            (1U << (y % 8))) != 0;
 }
 
-constexpr void Framebuffer::rectangle(const int x, const int y, const int w, const int h,
-                                      const bool ink) noexcept {
+template <bool SinglePage>
+constexpr void BasicFramebuffer<SinglePage>::rectangle(const int x, const int y, const int w,
+                                                       const int h, const bool ink) noexcept {
     fill(x, y, w, h, ink ? Fill::set : Fill::clear);
 }
 
-constexpr void Framebuffer::invert(const int x, const int y, const int w, const int h) noexcept {
+template <bool SinglePage>
+constexpr void BasicFramebuffer<SinglePage>::invert(const int x, const int y, const int w,
+                                                    const int h) noexcept {
     fill(x, y, w, h, Fill::invert);
 }
 
-constexpr void Framebuffer::fill(const int x, const int y, const int w, const int h,
-                                 const Fill mode) noexcept {
+template <bool SinglePage>
+constexpr void BasicFramebuffer<SinglePage>::fill(const int x, const int y, const int w,
+                                                  const int h, const Fill mode) noexcept {
     if ((w <= 0) || (h <= 0) || (x >= width) || (y >= height)) {
         return;
     }
     const int left = std::max(x, 0);
-    const int clip_top = clipped_page_ == (height / 8) ? 0 : clipped_page_ * 8;
-    const int clip_bottom = clipped_page_ == (height / 8) ? height : clip_top + 8;
+    const bool whole_screen = !SinglePage && (clipped_page_ == 0);
+    const int clip_top = whole_screen ? 0 : (clipped_page_ - !SinglePage) * 8;
+    const int clip_bottom = whole_screen ? height : clip_top + 8;
     const int top = std::max(y, clip_top);
     const int right = x >= (width - w) ? width : x + w;
     const int bottom = std::min(y >= (height - h) ? height : y + h, clip_bottom);
@@ -496,78 +509,94 @@ constexpr void Framebuffer::fill(const int x, const int y, const int w, const in
         const auto last = static_cast<unsigned>(std::min(bottom - page * 8, 8));
         const auto mask = static_cast<std::uint8_t>((0xFFU << first) & (0xFFU >> (8U - last)));
         for (int column{left}; column < right; ++column) {
-            auto& byte = pixels_[static_cast<std::size_t>(page * width + column)];
+            auto& byte = pixels_[offset(static_cast<std::size_t>(page), static_cast<std::size_t>(column))];
             byte = mode == Fill::set     ? static_cast<std::uint8_t>(byte | mask)
                    : mode == Fill::clear ? static_cast<std::uint8_t>(byte & ~mask)
                                          : static_cast<std::uint8_t>(byte ^ mask);
         }
+        if constexpr (SinglePage) {
+            break;
+        }
     }
 }
 
-constexpr void Framebuffer::text(int x, const int y, const std::string_view& value,
-                                 const bool ink) noexcept {
-    if ((y <= -(compact_ ? 6 : 9)) || (y >= height)) {
+template <bool SinglePage>
+constexpr void BasicFramebuffer<SinglePage>::text(int x, const int y,
+                                                  const std::string_view value,
+                                                  const bool ink) noexcept {
+    const int glyph_top = SinglePage ? std::max(y, -9) - clipped_page_ * 8 : y;
+    if ((glyph_top <= -(compact_ ? 6 : 9)) || (glyph_top >= (SinglePage ? 8 : height))) {
         return;
     }
-    if ((clipped_page_ != (height / 8)) &&
-        ((y >= ((clipped_page_ + 1) * 8)) || (y <= (clipped_page_ * 8 - (compact_ ? 6 : 9))))) {
-        return;
-    }
-    const auto page = static_cast<std::size_t>(std::max(y, 0) / 8);
-    const auto shift = static_cast<unsigned>(std::max(y, 0) % 8);
-    const auto clipped = static_cast<unsigned>(std::max(-y, 0));
-    const auto paint = [&](const auto& columns) constexpr noexcept {
-        for (int column{0}; column < static_cast<int>(columns.size()); ++column) {
-            if (((x + column) < 0) || ((x + column) >= width)) {
-                continue;
-            }
-            const auto bits = static_cast<std::uint16_t>(
-                (columns[static_cast<std::size_t>(column)] >> clipped) << shift);
-            if (bits == 0) {
-                continue;
-            }
-            const auto offset = page * width + static_cast<std::size_t>(x + column);
-            const auto low = static_cast<std::uint8_t>(bits);
-            if ((clipped_page_ == (height / 8)) || (page == clipped_page_)) {
-                pixels_[offset] = ink ? static_cast<std::uint8_t>(pixels_[offset] | low)
-                                      : static_cast<std::uint8_t>(pixels_[offset] & ~low);
-            }
-            const auto high = static_cast<std::uint8_t>(bits >> 8);
-            if ((high != 0) && ((page + 1) < (height / 8)) &&
-                ((clipped_page_ == (height / 8)) || ((page + 1) == clipped_page_))) {
-                pixels_[offset + width] =
-                    ink ? static_cast<std::uint8_t>(pixels_[offset + width] | high)
-                        : static_cast<std::uint8_t>(pixels_[offset + width] & ~high);
-            }
+    if constexpr (!SinglePage) {
+        if ((clipped_page_ != 0) &&
+            ((y >= (clipped_page_ * 8)) || (y <= ((clipped_page_ - 1) * 8 - (compact_ ? 6 : 9))))) {
+            return;
         }
-    };
+    }
+    const auto page = static_cast<std::size_t>(std::max(glyph_top, 0) / 8);
+    const auto shift = static_cast<unsigned>(std::max(glyph_top, 0) % 8);
+    const auto clipped = static_cast<unsigned>(std::max(-glyph_top, 0));
+    const int advance = character_width();
     for (const char ch : value) {
         if (x >= width) {
             break;
         }
-        if (compact_) {
-            paint(detail::micro_glyph(ch));
-        } else {
-            paint(detail::glyph_columns(ch));
+        const auto index =
+            static_cast<std::size_t>((ch >= ' ') && (ch <= '~') ? ch - ' ' : '?' - ' ');
+        const auto* glyph = compact_ ? detail::micro_font_columns[index].data()
+                                     : detail::font_columns[index].data();
+        const unsigned ninth_row = compact_ ? 0U : glyph[5];
+        for (int column{0}; column < advance - 1; ++column) {
+            if (((x + column) < 0) || ((x + column) >= width)) {
+                continue;
+            }
+            const auto glyph_bits = glyph[column] | ((ninth_row >> (4 - column) & 1U) << 8);
+            const auto bits = static_cast<std::uint16_t>(
+                SinglePage ? (glyph_bits << 8) >> (8 - glyph_top)
+                           : (glyph_bits >> clipped) << shift);
+            if (bits == 0) {
+                continue;
+            }
+            const auto screen_x = static_cast<std::size_t>(x + column);
+            const auto low = static_cast<std::uint8_t>(bits);
+            if (SinglePage || page_visible(page)) {
+                auto& byte = pixels_[offset(page, screen_x)];
+                byte = ink ? static_cast<std::uint8_t>(byte | low)
+                           : static_cast<std::uint8_t>(byte & ~low);
+            }
+            const auto high = static_cast<std::uint8_t>(bits >> 8);
+            if (!SinglePage && (high != 0) && ((page + 1) < (height / 8)) &&
+                page_visible(page + 1)) {
+                auto& byte = pixels_[offset(page + 1, screen_x)];
+                byte = ink ? static_cast<std::uint8_t>(byte | high)
+                           : static_cast<std::uint8_t>(byte & ~high);
+            }
         }
-        x += character_width();
+        x += advance;
     }
 }
 
-constexpr void Framebuffer::number(const int right, const int y, const std::int32_t value,
-                                   const bool ink) noexcept {
+template <bool SinglePage>
+constexpr void BasicFramebuffer<SinglePage>::number(const int right, const int y,
+                                                    const std::int32_t value,
+                                                    const bool ink) noexcept {
     const auto magnitude =
         value < 0 ? 0U - static_cast<std::uint32_t>(value) : static_cast<std::uint32_t>(value);
     render_number(right, y, magnitude, value < 0, ink);
 }
 
-constexpr void Framebuffer::unsigned_number(const int right, const int y, const std::uint32_t value,
-                                            const bool ink) noexcept {
+template <bool SinglePage>
+constexpr void BasicFramebuffer<SinglePage>::unsigned_number(const int right, const int y,
+                                                             const std::uint32_t value,
+                                                             const bool ink) noexcept {
     render_number(right, y, value, false, ink);
 }
 
-constexpr void Framebuffer::render_number(const int right, const int y, std::uint32_t magnitude,
-                                          const bool negative, const bool ink) noexcept {
+template <bool SinglePage>
+constexpr void BasicFramebuffer<SinglePage>::render_number(const int right, const int y,
+                                                           std::uint32_t magnitude,
+                                                           const bool negative, const bool ink) noexcept {
     char buffer[12]{};
     std::size_t start = sizeof(buffer);
     do {

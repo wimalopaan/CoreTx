@@ -40,6 +40,16 @@ inline constexpr bool extended_inputs = CORETX_EXTENDED_INPUTS != 0;
 inline constexpr bool secure_ui = CORETX_SECURE_UI != 0;
 inline constexpr bool i2c_fast_mode = CORETX_I2C_FAST_MODE != 0;
 inline constexpr bool full_model_scan_on_startup = CORETX_FULL_MODEL_SCAN_ON_STARTUP != 0;
+#if defined(CORETX_MINIMAL_SENDER_UI) && CORETX_MINIMAL_SENDER_UI
+inline constexpr bool minimal_sender_ui = true;
+#else
+inline constexpr bool minimal_sender_ui = false;
+#endif
+#if defined(CORETX_SINGLE_MODEL_STORAGE) && CORETX_SINGLE_MODEL_STORAGE
+inline constexpr bool single_model_storage = true;
+#else
+inline constexpr bool single_model_storage = false;
+#endif
 #if defined(CORETX_I6S_TOUCH_TRACE) && CORETX_I6S_TOUCH_TRACE
 inline constexpr bool i6s_touch_trace = true;
 #else
@@ -49,6 +59,16 @@ inline constexpr bool i6s_touch_trace = false;
 inline constexpr bool model_transfer = true;
 #else
 inline constexpr bool model_transfer = false;
+#endif
+#if defined(CORETX_I6_UART_TRANSFER) && CORETX_I6_UART_TRANSFER
+inline constexpr bool i6_uart_transfer = model_transfer;
+#else
+inline constexpr bool i6_uart_transfer = false;
+#endif
+#if defined(CORETX_I6_SWD_SWITCHES) && CORETX_I6_SWD_SWITCHES
+inline constexpr bool i6_swd_switches = true;
+#else
+inline constexpr bool i6_swd_switches = false;
 #endif
 #if defined(CORETX_RAW_SERIAL) && CORETX_RAW_SERIAL
 inline constexpr bool raw_serial = true;

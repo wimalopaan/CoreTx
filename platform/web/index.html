@@ -159,16 +159,51 @@
         <h2 id="model-editor-heading" data-en="Model editor">Modell-Editor</h2>
         <span id="model-editor-name" class="badge"></span>
       </div>
-      <p class="hint" data-en="Editing requires RF OFF. Changes remain a draft until explicitly applied. Live values in the tables show the native draft preview; the channel bars alongside still show the saved model. No model data is uploaded.">Bearbeiten nur bei HF AUS. Aenderungen bleiben ein Entwurf, bis sie bewusst uebernommen werden.
+      <p id="model-local-hint" class="hint" data-en="Editing requires RF OFF. Changes remain a draft until explicitly applied. Live values in the tables show the native draft preview; the channel bars alongside still show the saved model. No model data is uploaded.">Bearbeiten nur bei HF AUS. Aenderungen bleiben ein Entwurf, bis sie bewusst uebernommen werden.
         Live-Anzeigen in den Tabellen zeigen die native Entwurfsvorschau; die Kanalbalken daneben
         zeigen weiterhin das gespeicherte Modell. Es werden keine Modelldaten hochgeladen.</p>
+      <p id="model-live-hint" class="hint" hidden data-en="Valid edits are applied to the FS-i6 in RAM with RF off. The simulator model is not changed. The displayed channels are a simulator preview, not telemetry from the FS-i6.">Gueltige Aenderungen gelten live im RAM der FS-i6 bei ausgeschaltetem HF. Das Simulator-Modell bleibt unveraendert. Die Kanalwerte sind eine Simulator-Vorschau, keine Rueckmeldung der FS-i6.</p>
       <div class="storage-actions">
         <button id="model-edit" type="button" data-en="Edit model">Modell bearbeiten</button>
         <button id="model-apply" type="button" class="primary" data-en="Apply draft" disabled>Entwurf uebernehmen</button>
         <button id="model-discard" type="button" data-en="Discard draft" disabled>Entwurf verwerfen</button>
+        <button id="i6-live-save" type="button" class="primary" data-en="Save on transmitter" hidden disabled>Auf Sender speichern</button>
+        <button id="i6-live-discard" type="button" data-en="Discard live changes and disconnect" hidden disabled>Live-Aenderungen verwerfen und trennen</button>
+        <span id="i6-live-status" role="status" hidden></span>
       </div>
       <p id="model-editor-status" class="hint" role="status" data-en="Loading model.">Modell wird geladen.</p>
       <p id="model-editor-error" class="hint" role="alert" hidden></p>
+      <fieldset id="i6-live-rf" hidden disabled>
+        <legend data-en="RF settings (FS-i6)">HF-Einstellungen (FS-i6)</legend>
+        <label><span data-en="RF output">HF-Ausgang</span>
+          <select id="i6-live-rf-output">
+            <option value="0" data-en="Off">Aus</option>
+            <option value="1">AFHDS 2A</option>
+            <option value="2">CRSF</option>
+          </select>
+        </label>
+        <label><span data-en="AFHDS 2A channel format">AFHDS-2A-Kanalformat</span>
+          <select id="i6-live-afhds-mode">
+            <option value="0" data-en="Standard (14 channels)">Standard (14 Kanaele)</option>
+            <option value="1" data-en="Extended (16 channels)">Erweitert (16 Kanaele)</option>
+          </select>
+        </label>
+        <label><span data-en="CRSF baud rate">CRSF-Baudrate</span>
+          <select id="i6-live-crsf-baud">
+            <option value="-1" disabled data-en="Unsupported rate">Nicht unterstuetzte Baudrate</option>
+            <option value="0">115200</option>
+            <option value="1">400000</option>
+            <option value="2">416666</option>
+            <option value="3">420000</option>
+          </select>
+        </label>
+        <p class="hint" data-en="Select RF here, then enable it locally. Bind on the transmitter.">HF hier waehlen, dann am Sender einschalten. Binden erfolgt am Sender.</p>
+      </fieldset>
+      <fieldset id="i6-live-multiswitch" hidden disabled>
+        <legend>MultiSwitch</legend>
+        <p class="hint" data-en="Use -1 to disable a page or to use the page address for a button.">-1 deaktiviert eine Seite oder verwendet bei einer Taste die Seitenadresse.</p>
+        <div id="i6-live-multiswitch-pages"></div>
+      </fieldset>
       <section class="model-review" aria-labelledby="model-review-heading">
         <h3 id="model-review-heading" data-en="Model review after input changes">Modellpruefung nach Geberumbau</h3>
         <p id="model-review-status" class="hint" role="status"></p>
@@ -302,6 +337,7 @@
           <option value="usb">USB CDC</option>
           <option value="t12" data-en="Jumper T12 USB (model file)">Jumper T12 USB (Modelldatei)</option>
           <option value="raw" data-en="Raw Serial (300 baud, special cable)">Raw Serial (300 Baud, Spezialkabel)</option>
+          <option value="i6-uart" data-en="FS-i6 UART2 (115200 baud, 3.3 V adapter)">FS-i6 UART2 (115200 Baud, 3,3-V-Adapter)</option>
         </select>
         <label for="usb-slot" data-en="Active transmitter model">Aktives Sender-Modell</label>
         <select id="usb-slot">
@@ -311,12 +347,26 @@
         </select>
         <button id="usb-read-model" type="button" data-en="Transmitter &rarr; Simulator" disabled>Sender &rarr; Simulator</button>
         <button id="usb-write-model" type="button" data-en="Simulator &rarr; Transmitter" disabled>Simulator &rarr; Sender</button>
+        <button id="i6-live-connect" type="button" data-en="Edit live on FS-i6" hidden disabled>FS-i6 live bearbeiten</button>
+        <button id="i6-cal-connect" type="button" data-en="Configure FS-i6" hidden disabled>FS-i6 konfigurieren</button>
         <input id="usb-model-file" type="file" accept=".bin" aria-label="T12 model file" hidden>
       </div>
       <p class="hint" data-en="Raw Serial requires compatible firmware and a 3.3 V UART adapter: TX to D-/PA11, RX to D+/PA12, common ground; leave VBUS disconnected. Not a normal USB cable to the PC! A transfer takes about one minute.">Raw Serial braucht passende Firmware und einen 3,3-V-UART-Adapter:
         TX an D-/PA11, RX an D+/PA12, gemeinsame Masse; VBUS bleibt frei.
         Kein normales USB-Kabel zum PC! Ein Transfer dauert etwa eine Minute.</p>
       <p id="usb-model-status" class="hint" aria-live="polite" data-en="Model transfer not connected.">Modelltransfer nicht verbunden.</p>
+      <div id="i6-cal-panel" hidden>
+        <fieldset id="i6-sender-settings">
+          <legend data-en="Transmitter settings">Sender-Einstellungen</legend>
+          <div class="actions" id="i6-sender-fields"></div>
+          <p id="i6-sender-rf" class="hint" hidden data-en="CRSF uses non-inverted UART0. Set the baud rate in the live model editor. PTD2 enables the external module when CRSF is active.">CRSF nutzt UART0, nicht invertiert. Die Baudrate steht im Live-Modell. PTD2 gibt das externe Modul bei aktivem CRSF frei.</p>
+          <button id="i6-sender-save" type="button" class="primary" data-en="Save transmitter settings" disabled>Sender-Einstellungen speichern</button>
+        </fieldset>
+        <p id="i6-cal-status" class="hint" role="status"></p>
+        <p id="i6-cal-samples"></p>
+        <button id="i6-cal-next" type="button" class="primary" disabled></button>
+        <button id="i6-cal-close" type="button" data-en="Discard and disconnect">Verwerfen und trennen</button>
+      </div>
       <p id="save-detail" class="hint" aria-live="polite" data-en="Not started yet.">Noch nicht gestartet.</p>
       <p class="hint" data-en="Browser storage is not a backup. Private windows, cleared website data or insufficient storage can cause data loss. Save important models to a file.">Browser-Speicher ist kein Backup. Private Fenster, geloeschte Websitedaten oder
         Speichermangel koennen ihn verlieren lassen. Sichere wichtige Modelle als Datei.</p>

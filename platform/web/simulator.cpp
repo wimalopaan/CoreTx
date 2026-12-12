@@ -7,8 +7,8 @@
 
 #include "boards/i6s/setup_controls.hpp"
 #include "boards/i6s/touch_input.hpp"
+#include "coretx/radio/a7105.hpp"
 #include "coretx/version.hpp"
-#include "platform/stm32f072/a7105.hpp"
 #include "platform/web/input_help.hpp"
 
 #include <algorithm>
@@ -617,6 +617,22 @@ const char* sim_editor_state() { return model_editor.state(app); }
 const char* sim_editor_snapshot() { return model_editor.snapshot(app); }
 const char* sim_editor_error() { return model_editor.error(); }
 int sim_editor_begin() { return model_editor.begin(app); }
+EMSCRIPTEN_KEEPALIVE int sim_editor_live_begin() {
+    return model_editor.begin_live(app, io.model_transfer);
+}
+EMSCRIPTEN_KEEPALIVE int sim_editor_live_export(const std::uint32_t token) {
+    return model_editor.export_live(app, token, io.model_transfer);
+}
+EMSCRIPTEN_KEEPALIVE void sim_editor_live_end() { model_editor.reset(); }
+EMSCRIPTEN_KEEPALIVE int sim_editor_live_radio(const std::uint32_t token, const int output,
+                                              const int mode, const int baud) {
+    return model_editor.set_live_radio(app, token, output, mode, baud);
+}
+EMSCRIPTEN_KEEPALIVE int sim_editor_live_multiswitch(const std::uint32_t token, const int page,
+                                                   const int button, const int address,
+                                                   const int output, const int momentary) {
+    return model_editor.set_live_multiswitch(app, token, page, button, address, output, momentary);
+}
 int sim_model_review() { return app.model_review_required() ? 1 : 0; }
 int sim_editor_review(const std::uint32_t token, const std::uint32_t stamp) {
     return model_editor.confirm_review(app, token, stamp);

@@ -1,0 +1,47 @@
+name: FS-i6 sender
+
+on:
+  push:
+    branches: ['i6', 'i6-main']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sender:
+    runs-on: ubuntu-24.04
+    container: archlinux:base
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install C++26 host and ARM toolchains
+        run: |
+          pacman -Syu --noconfirm --needed \
+            arm-none-eabi-gcc arm-none-eabi-newlib gcc cmake git ninja python
+      - uses: actions/checkout@v7
+      - name: Build and verify the dual-RF sender with SE/SF
+        run: |
+          cmake --preset i6-sender -DCORETX_A7105=ON -DCORETX_I6_SWD_SWITCHES=ON -DTRANSLATION=DE
+          cmake --build --preset i6-sender --parallel 2
+          ctest --test-dir build-i6-sender --output-on-failure
+      - name: Check the sender hardware interface and native calculations
+        run: |
+          cmake -S . -B build-i6-core-host -G Ninja -DCORETX_MODUL_TANKMIX=OFF
+          cmake --build build-i6-core-host \
+            --target coretx_tests coretx_controls_tests coretx_pipeline_tests \
+              coretx_i6_sender_tests --parallel 2
+          ctest --test-dir build-i6-core-host \
+            -R '^(coretx|coretx_controls|coretx_pipeline|coretx_i6_sender)$' --output-on-failure
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coretx-i6-sender-de-swd-switches
+          path: |
+            build-i6-sender/coretx-i6-sender.elf
+            build-i6-sender/coretx-i6-sender.hex
+            build-i6-sender/coretx-i6-sender.map
+            build-i6-sender/coretx-i6-sender-resource-report.txt
+          if-no-files-found: error

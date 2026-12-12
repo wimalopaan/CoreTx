@@ -55,7 +55,7 @@ struct SenderRuntime {
             model_session<Link>.service(application, Board::now_us());
         }
     }
-    static void after_service() noexcept {
+    static void after_service(Sender&) noexcept {
         if (!Board::stack_intact()) {
             halt(ApplicationFailure::stack);
         }

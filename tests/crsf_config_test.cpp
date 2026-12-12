@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/crsf_client.hpp"
+#include "boards/common/crsf_compact_menu.hpp"
 #include "boards/common/crsf_menu.hpp"
 #include "platform/web/crsf_input_help.hpp"
 
@@ -44,8 +45,8 @@ Bytes command(const std::uint8_t status) {
     string(bytes, "Status");
     return bytes;
 }
-struct Link {
-    coretx::firmware::CrsfClient client{};
+template <typename Client> struct ClientLink {
+    Client client{};
     c::Telemetry telemetry{};
     cfg::Frame outbound{};
     std::uint32_t clock{};
@@ -99,6 +100,96 @@ struct Link {
         request(0);
     }
 };
+using Link = ClientLink<coretx::firmware::CrsfClient>;
+
+void compact_folders_and_command() {
+    using coretx::firmware::Key;
+    ClientLink<cfg::CompactClient> link{};
+    coretx::firmware::CompactCrsfMenu menu{};
+    const auto key = [&](Key value) {
+        menu.handle(value, link.client, coretx::TimestampUs{link.clock});
+    };
+    const auto action = [&](std::uint8_t value) {
+        require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 8 &&
+                    link.outbound[2] == c::CRSF_FRAMETYPE_PARAMETER_WRITE &&
+                    link.outbound[5] == 254 && link.outbound[6] == value,
+                "compact client sends the requested command action");
+    };
+    menu.open(link.client, coretx::TimestampUs{link.clock});
+    require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 6 &&
+                link.outbound[2] == c::CRSF_FRAMETYPE_DEVICE_PING && link.outbound[3] == 0,
+            "compact client broadcasts device discovery");
+    Bytes info{};
+    string(info, "Module");
+    info.resize(info.size() + 14);
+    info[info.size() - 2] = 255;
+    link.reply(c::CRSF_FRAMETYPE_DEVICE_INFO, info);
+    require(link.client.device_count() == 1 && link.client.device_name(0) == "Module",
+            "compact client discovers device via telemetry");
+    key(Key::ok);
+    link.request(0);
+    link.entry(0, folder(0, {}));
+    link.request(255);
+    link.entry(255, folder(0, {254}));
+    key(Key::ok);
+    link.request(255);
+    link.entry(255, folder(0, {254}));
+    link.request(254);
+    auto cmd = command(0);
+    cmd[0] = 255;
+    link.entry(254, cmd);
+    key(Key::ok);
+    require(link.client.next_frame_size() == 0, "opening local command confirmation does not send");
+    key(Key::cancel);
+    require(link.client.next_frame_size() == 0, "cancelling local confirmation does not send");
+    key(Key::ok);
+    key(Key::ok);
+    action(1);
+    cmd = command(3);
+    cmd[0] = 255;
+    cmd.pop_back();
+    cmd.insert(cmd.end(), 90, 'X');
+    cmd.push_back(0);
+    link.entry(254, cmd);
+    require(link.client.parameter()->text.size() == 96 &&
+                link.client.command() == cfg::Command::confirmation &&
+                link.client.next_frame_size() == 0,
+            "chunked command status waits for a second, protocol-level confirmation");
+    key(Key::ok);
+    action(4);
+    cmd = command(0);
+    cmd[0] = 255;
+    link.entry(254, cmd);
+    require(link.client.command() == cfg::Command::idle, "device reply completes command");
+    key(Key::cancel);
+    link.request(0);
+}
+
+void compact_lost_write_verification() {
+    ClientLink<cfg::CompactClient> link{};
+    link.start(1);
+    link.entry(0, folder(0, {1}));
+    link.request(1);
+    link.entry(1, number(0));
+    require(link.client.write(13), "compact client can edit a numeric parameter");
+    const auto write = [&] {
+        require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 8 &&
+                    link.outbound[2] == c::CRSF_FRAMETYPE_PARAMETER_WRITE &&
+                    link.outbound[5] == 1 && link.outbound[6] == 13,
+                "compact client sends a prepared write");
+    };
+    write();
+    link.client.defer_frame();
+    write();
+    link.client.reset_stream();
+    require(link.client.next_frame_size() == 0, "resetting the stream cannot repeat a write");
+    link.clock += 500'000;
+    link.client.service(coretx::TimestampUs{link.clock});
+    link.request(1);
+    link.entry(1, number(0, 12));
+    require(!link.client.pending_write() && link.client.error() == cfg::Error::verification,
+            "a lost acknowledgement triggers read-back, not a retry or false success");
+}
 
 void dashboard_discovery() {
     Link link{};
@@ -1046,6 +1137,8 @@ void dashboard_header_and_help() {
 } // namespace
 
 int main() {
+    compact_folders_and_command();
+    compact_lost_write_verification();
     dashboard_touch_rows_and_transactions();
     dashboard_header_and_help();
     dashboard_discovery();
@@ -1064,6 +1157,7 @@ int main() {
     root_uses_selected_device_name();
     menu_titles_and_value_details();
     progressive_menu_and_editing();
-    std::printf("CRSF configuration tests passed (client %zu bytes)\n",
-                sizeof(coretx::firmware::CrsfClient));
+    std::printf("CRSF configuration tests passed (client %zu bytes, compact %zu + %zu bytes)\n",
+                sizeof(coretx::firmware::CrsfClient), sizeof(cfg::CompactClient),
+                sizeof(coretx::firmware::CompactCrsfMenu));
 }

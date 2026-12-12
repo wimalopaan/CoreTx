@@ -4,6 +4,7 @@
 #include "coretx/core/controls.hpp"
 
 #include <array>
+#include <span>
 #include <string_view>
 
 namespace coretx::ui {
@@ -163,7 +164,7 @@ using ConditionLabelBuffer = std::array<char, 1 + condition_switch_name_max_char
 
 } // namespace detail
 
-class Framebuffer {
+template <bool SinglePage> class BasicFramebuffer {
   public:
     static constexpr int width = 128;
     static constexpr int height = 64;
@@ -171,7 +172,11 @@ class Framebuffer {
     constexpr void clear() noexcept;
     // Limit drawing, including clear(), to one eight-row LCD page.
     constexpr void clip_page(std::uint8_t page) noexcept;
-    constexpr void reset_clip() noexcept { clipped_page_ = height / 8; }
+    constexpr void reset_clip() noexcept {
+        if constexpr (!SinglePage) {
+            clipped_page_ = 0;
+        }
+    }
     constexpr void compact(const bool enabled = true) noexcept { compact_ = enabled; }
     [[nodiscard]] constexpr int character_width() const noexcept { return compact_ ? 4 : 6; }
     [[nodiscard]] constexpr int character_height() const noexcept { return compact_ ? 6 : 10; }
@@ -193,21 +198,43 @@ class Framebuffer {
     [[nodiscard]] constexpr bool pixel_at(int x, int y) const noexcept;
     constexpr void rectangle(int x, int y, int width, int height, bool ink = true) noexcept;
     constexpr void invert(int x, int y, int width, int height) noexcept;
-    constexpr void text(int x, int y, const std::string_view& value, bool ink = true) noexcept;
+    constexpr void text(int x, int y, std::string_view value, bool ink = true) noexcept;
     constexpr void number(int right, int y, std::int32_t value, bool ink = true) noexcept;
     constexpr void unsigned_number(int right, int y, std::uint32_t value, bool ink = true) noexcept;
     [[nodiscard]] constexpr const auto& bytes() const noexcept { return pixels_; }
+    [[nodiscard]] constexpr std::span<const std::uint8_t, width>
+    page_bytes(const std::size_t page) const noexcept {
+        return std::span<const std::uint8_t, width>{pixels_.data() + offset(page, 0), width};
+    }
 
   private:
     enum class Fill : std::uint8_t { clear, set, invert };
+    [[nodiscard]] constexpr bool page_visible(const std::size_t page) const noexcept {
+        if constexpr (SinglePage) {
+            return page == clipped_page_;
+        }
+        return clipped_page_ == 0 || page + 1 == clipped_page_;
+    }
     constexpr void fill(int x, int y, int w, int h, Fill mode) noexcept;
     constexpr void render_number(int right, int y, std::uint32_t magnitude, bool negative,
                                  bool ink) noexcept;
-    // Display page order: byte x + (y / 8) * 128, bit y % 8.
-    std::array<std::uint8_t, width * height / 8> pixels_{};
+    [[nodiscard]] static constexpr std::size_t offset(const std::size_t page,
+                                                       const std::size_t x) noexcept {
+        return SinglePage ? x : page * width + x;
+    }
+    // Single-page drawing preserves screen coordinates but stores only the clipped rows.
+    std::array<std::uint8_t, std::size_t{width} * (SinglePage ? 1U : std::size_t{height / 8})> pixels_{};
     bool compact_{};
-    std::uint8_t clipped_page_{height / 8};
+    // The full framebuffer uses zero for unclipped and stores clipped pages one-based.
+    std::uint8_t clipped_page_{};
 };
+
+using PageFramebuffer = BasicFramebuffer<true>;
+#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD
+using Framebuffer = PageFramebuffer;
+#else
+using Framebuffer = BasicFramebuffer<false>;
+#endif
 
 enum class Page : std::uint8_t { controls, inputs, mixes, outputs, monitor, curves, tank };
 inline constexpr std::size_t page_count = 6 + firmware::features::tankmix;

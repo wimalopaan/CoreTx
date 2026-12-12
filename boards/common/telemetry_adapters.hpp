@@ -7,7 +7,8 @@
 
 namespace coretx::firmware {
 
-constexpr void publish_telemetry(const crsf::Telemetry& decoder, telemetry::Pool& pool,
+template <std::size_t Capacity>
+constexpr void publish_telemetry(const crsf::Telemetry& decoder, telemetry::FixedPool<Capacity>& pool,
                                  const TimestampUs now) noexcept {
     using enum telemetry::Quantity;
     using telemetry::Source;
@@ -33,8 +34,9 @@ constexpr void publish_telemetry(const crsf::Telemetry& decoder, telemetry::Pool
     pool.publish({Source::crsf, link_quality}, link.quality, sampled_at);
 }
 
+template <std::size_t Capacity>
 constexpr void publish_telemetry(const afhds2a::ReceiverTelemetry& reading,
-                                 telemetry::Pool& pool) noexcept {
+                                 telemetry::FixedPool<Capacity>& pool) noexcept {
     if (reading.received) {
         pool.publish({telemetry::Source::afhds2a, telemetry::Quantity::receiver_error},
                      reading.error_percent, reading.updated_at);

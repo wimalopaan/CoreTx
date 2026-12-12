@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/dashboard.hpp"
 #include "boards/common/radio_board.hpp"
+#include "platform/stm32f072/a7105.hpp"
 #include "platform/stm32f072/radio_timer.hpp"
 #include "static_fixture.hpp"
 #include "tests/renderers/radio.hpp"
