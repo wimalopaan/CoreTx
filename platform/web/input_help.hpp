@@ -302,7 +302,8 @@ template <typename Store>
             return {};
         }
     } else if (screen_ == MenuScreen::rf) {
-        const auto index = rf_field(selected_);
+        const auto index =
+            rf_field(selected_, menu_detail::bind_available(store.data().radio.output));
         if (index == 2 || (index != 0 && features::secure_ui && output != RadioOutput::off)) {
             return {};
         }
