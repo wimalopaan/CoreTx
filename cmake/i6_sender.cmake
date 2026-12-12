@@ -27,8 +27,9 @@ target_link_options(${i6_target} PRIVATE
     -nostdlib "-T${PROJECT_SOURCE_DIR}/platform/kl16/flash.ld"
     -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,noexecstack -Wl,--fatal-warnings
     "-Wl,-Map=${PROJECT_BINARY_DIR}/${i6_target}.map" -Wl,--print-memory-usage)
+# The freestanding sender only needs newlib's memory/string routines.
 target_link_libraries(${i6_target} PRIVATE coretx
-    -Wl,--start-group c gcc -Wl,--end-group)
+    -Wl,--start-group c_nano gcc -Wl,--end-group)
 target_link_libraries(${i6_target} PRIVATE coretx_stm32f072_cmsis)
 target_compile_definitions(${i6_target} PRIVATE CORETX_MINIMAL_SENDER_UI=1
     CORETX_SINGLE_MODEL_STORAGE=1 CORETX_MODEL_TRANSFER=1 CORETX_I6_UART_TRANSFER=1

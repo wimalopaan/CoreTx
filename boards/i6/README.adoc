@@ -142,8 +142,12 @@ endpoints, centers and battery scaling are not established by this table.
 |RX-SW |PTE1, front-end control bit 1
 |===
 
-SPI0 uses mode 0, MSB first, with bidirectional mode and explicit data-line
-direction changes. It is not a conventional separate-MOSI/MISO connection.
+CoreTX drives SPI0 in mode 0, MSB first, at 6 MHz. It waits for the last
+transmit byte to leave the shift register before releasing the shared SDIO
+line for reads. This is not a separate-MOSI/MISO connection. SPI0 is polled
+and does not take DMA channels from the UARTs. The sender reads a chained
+1 MHz PIT timebase for its AFHDS 2A frame deadlines; the foreground loop
+still issues each TX strobe.
 `TX_RX_PutVal()` writes PTE1:PTE0; `iface_a7105.h` defines TX as `0b10`,
 RX as `0b01`, and *both off as `0b11`, not zero*. These source-defined
 states must be checked against the actual front end before RF operation.
@@ -487,7 +491,9 @@ debug unsecured and mass erase enabled. FOPT `0xFB` disables NMI so
 |===
 
 The KL16 starts CoreTX directly from reset. There are no FlySky image
-metadata, padding to updater length or trailing CRC.
+metadata, padding to updater length or trailing CRC. The field at `0x0400`
+is not available for application constants: its other bytes are the
+backdoor key and flash protection settings, not padding.
 
 Files in `build-i6-sender/`:
 
@@ -546,8 +552,9 @@ existing model fields; no EEPROM format change is required.
 
 The FS-i6 and i6X share the AFHDS 2A link state machine in
 `coretx/radio/afhds2a_link.hpp`. The KL16 driver uses GPIO-driven
-three-wire SPI on the stock radio pins and polls the A7105 for TX/RX
-completion; the i6X uses STM32 SPI and timer/GIO2 interrupts. RF timing,
+three-wire SPI on the stock radio pins and polls the latched GIO1 edge
+on PTD3 for fast TX-to-RX turnaround. The i6X uses STM32 SPI and timer/GIO2
+interrupts. RF timing,
 front-end switching and binding have not been verified on physical FS-i6 hardware.
 
 Historical measurements with ARM GCC 16.2.0 and the previous
@@ -593,6 +600,9 @@ original-bootloader layout (not the current direct-boot budget):
 
 The flash region also holds the initial values copied to RAM. Do not
 raise either linker limit or flash a file produced by bypassing it.
+The freestanding sender links the size-optimized `libc_nano` supplied
+by ARM newlib for its memory and string routines. This is specific to
+the FS-i6 build; other sender profiles keep their current runtime.
 The reduced build omits the full model editor and uses a single battery
 telemetry entry when there is no RF module. Explicit
 startup construction moves the application state into `.bss`; it reduces

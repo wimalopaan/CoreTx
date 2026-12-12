@@ -59,10 +59,9 @@ struct SenderRuntime {
     // Inline the KL16 hooks to keep the dual-RF build within 64 KiB.
     [[gnu::always_inline]] static void prepare() noexcept {
         *static_cast<volatile std::uint32_t*>(&__stack_limit) = Board::stack_marker;
-        if (!Board::Hardware::initialize_clock()) {
+        if (!Board::Hardware::initialize_clock() || !Io::initialize_timebase()) {
             halt();
         }
-        Io::initialize_timebase();
     }
     [[gnu::always_inline]] static Sender& application() noexcept {
         return *::new (application_storage) Sender{};

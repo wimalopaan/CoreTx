@@ -73,14 +73,16 @@ template <typename Io> struct Driver {
                 sum += Io::read32(adc + base + offset);
             Io::write32(adc + (base == 0x38 ? 0x2CU : 0x30U), (sum / 2U) | 0x8000U);
         }
-        Io::write32(adc + 0x24U, 7);
+        Io::write32(adc + 8U, 0x34); // 12-bit, long sample, 24 MHz bus clock / 2.
+        Io::write32(adc + 0x24U, 5); // Average eight samples during normal operation.
         return true;
     }
 
     [[nodiscard]] static bool sample(Snapshot &snapshot) noexcept {
         using namespace kl16::registers;
         for (std::size_t i = 0; i < analogs.size(); ++i) {
-            Io::write32(adc + 0xCU, analogs[i].bank_b ? 0x19U : 0x09U);
+            // Use the longest sample time with high-speed conversions on either mux bank.
+            Io::write32(adc + 0xCU, analogs[i].bank_b ? 0x14U : 0x04U);
             Io::write32(adc, analogs[i].channel);
             if (!adc_status(adc, 0x80, 0x80))
                 return false;
@@ -89,7 +91,7 @@ template <typename Io> struct Driver {
                 return false;
             snapshot.adc[i] = static_cast<std::uint16_t>(value);
         }
-        Io::write32(adc + 0xCU, 0x19);
+        Io::write32(adc + 0xCU, 0x14);
         for (std::size_t row = 0; row < matrix_drives.size(); ++row) {
             kl16::drive<Io>(matrix_drives[row], false);
             Io::delay_us(10);
@@ -118,25 +120,29 @@ template <typename Io> struct Driver {
         Io::delay_us(100'000);
         drive<Io>(lcd::reset, true);
         Io::delay_us(1'000);
-        lcd_byte(0xE2, false);
+        lcd_command(0xE2);
         Io::delay_us(10'000);
         constexpr std::array<std::uint8_t, 11> commands{0xAE, 0xA1, 0xA6, 0xA4, 0xA2, 0xC0,
                                                         0x2F, 0x24, 0x81, 0x28, 0x40};
         for (const auto command : commands)
-            lcd_byte(command, false);
+            lcd_command(command);
         Io::delay_us(20'000);
     }
 
     template <bool SinglePage>
     static void lcd_page(const ui::BasicFramebuffer<SinglePage>& display,
                          const std::size_t page) noexcept {
-        lcd_byte(static_cast<std::uint8_t>(0xB0U | page), false);
-        lcd_byte(4, false);
-        lcd_byte(0x10, false);
+        using namespace kl16;
+        lcd_command(static_cast<std::uint8_t>(0xB0U | page));
+        lcd_command(4);
+        lcd_command(0x10);
+        drive<Io>(lcd::rs, true);
+        drive<Io>(lcd::select, false);
         for (const auto byte : display.page_bytes(page))
-            lcd_byte(byte, true);
+            lcd_strobe_byte(byte);
+        drive<Io>(lcd::select, true);
         if (page == 7)
-            lcd_byte(0xAF, false);
+            lcd_command(0xAF);
     }
 
   private:
@@ -161,20 +167,23 @@ template <typename Io> struct Driver {
         return false;
     }
 
-    static void lcd_byte(const std::uint8_t byte, const bool data) noexcept {
+    static void lcd_command(const std::uint8_t byte) noexcept {
         using namespace kl16;
-        drive<Io>(lcd::rs, data);
+        drive<Io>(lcd::rs, false);
         drive<Io>(lcd::select, false);
+        lcd_strobe_byte(byte);
+        drive<Io>(lcd::select, true);
+    }
+
+    static void lcd_strobe_byte(const std::uint8_t byte) noexcept {
+        using namespace kl16;
         Io::write32(gpio(Port::e) + 8U, 0x003C0000);
         Io::write32(gpio(Port::e) + 4U, (std::uint32_t{byte} & 0xFU) << 18);
         Io::write32(gpio(Port::c) + 8U, 0xF00);
         Io::write32(gpio(Port::c) + 4U, (std::uint32_t{byte} >> 4) << 8);
-        Io::delay_us(2);
         drive<Io>(lcd::strobe, true);
-        Io::delay_us(2);
+        Io::delay_us(1);
         drive<Io>(lcd::strobe, false);
-        Io::delay_us(2);
-        drive<Io>(lcd::select, true);
     }
 };
 

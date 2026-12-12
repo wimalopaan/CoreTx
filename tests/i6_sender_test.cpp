@@ -46,6 +46,7 @@ struct FakeIo {
         clock_stuck = calibration_stuck = calibration_failed = conversion_stuck = invalid_sample =
             false;
         eeprom_ack_after.reset();
+        values[spi0] = 0xA0; // SPTEF and SPRF for serialized byte transfers.
         for (std::uintptr_t offset = 0; offset < 24; offset += 4) {
             values[adc + 0x38U + offset] = 10;
             values[adc + 0x58U + offset] = 20;
@@ -99,6 +100,8 @@ struct FakeIo {
     }
 
     static std::uint8_t read8(const std::uintptr_t address) {
+        if (address == spi0 && (values[spi0 + 2U] & 8U) != 0)
+            return static_cast<std::uint8_t>(values[address] & ~0x80U);
         if (address == 0x4006C007) {
             values[0x4006C004] &= ~0x2FU;
         }
@@ -143,7 +146,7 @@ void a7105_releases_sdio_and_leaves_rf_off_on_missing_chip() {
     using coretx::TimestampUs;
     namespace fw = coretx::firmware;
     constexpr auto port = gpio(Port::c);
-    constexpr std::uint32_t cs = 1U << 4, clock = 1U << 5, sdio = 1U << 6;
+    constexpr std::uint32_t cs = 1U << 4;
 
     FakeIo::reset();
     Board::hold_rf_off();
@@ -158,33 +161,29 @@ void a7105_releases_sdio_and_leaves_rf_off_on_missing_chip() {
     CHECK((FakeIo::values[gpio(Port::e)] & 3U) == 3U);
     CHECK((FakeIo::values[port] & cs) != 0);
 
-    std::uint32_t output{}, direction{};
-    unsigned command{}, written{}, received{};
+    bool driving{};
     bool selected{};
+    std::vector<std::pair<bool, std::uint32_t>> bytes;
     for (const auto& [address, value] : FakeIo::writes) {
-        if (address == port + 0x14U) {
-            direction = value;
-        } else if (address == port + 4U) {
-            output |= value;
-            if (value == cs) {
-                selected = false;
-            } else if (selected && value == clock) {
-                if ((direction & sdio) != 0) {
-                    command = (command << 1U) | static_cast<unsigned>((output & sdio) != 0);
-                    ++written;
-                } else {
-                    ++received;
-                }
-            }
-        } else if (address == port + 8U) {
-            output &= ~value;
-            if (value == cs) {
-                selected = true;
-            }
+        if (address == spi0 + 2U) {
+            driving = (value & 8U) != 0;
+        } else if (address == port + 4U && value == cs) {
+            selected = false;
+        } else if (address == port + 8U && value == cs) {
+            selected = true;
+        } else if (address == spi0 + 6U) {
+            CHECK(selected);
+            bytes.emplace_back(driving, value);
         }
     }
-    CHECK(written == 8 && received == 8);
-    CHECK(command == (fw::a7105::read | fw::a7105::pll_ii));
+    CHECK(bytes.size() == 2);
+    CHECK(bytes[0] == std::pair(true, std::uint32_t{fw::a7105::read | fw::a7105::pll_ii}));
+    CHECK(bytes[1] == std::pair(false, 0U));
+
+    FakeIo::values[spi0] = 0;
+    Radio::initialize(TimestampUs{});
+    CHECK(Radio::info().error == fw::A7105Error::spi);
+    CHECK((FakeIo::values[port] & cs) != 0 && (FakeIo::values[gpio(Port::e)] & 3U) == 3U);
 }
 
 void uart0_sends_fresh_crsf_frames_and_receives_during_tx() {

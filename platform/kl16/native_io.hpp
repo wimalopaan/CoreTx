@@ -22,36 +22,35 @@ struct NativeIo {
         *reinterpret_cast<volatile std::uint8_t *>(address) = value;
     }
 
-    static void initialize_timebase() noexcept {
-        write32(registers::systick, 0);
-        write32(registers::systick + 4U, 0xFFFFFF);
-        write32(registers::systick + 8U, 0);
-        write32(registers::systick, 5); // CPU clock, polling only; no interrupt.
-        previous_ticks_ = read32(registers::systick + 8U);
-        micros_ = 0;
-        remainder_ = 0;
+    [[nodiscard]] static bool initialize_timebase() noexcept {
+        write32(registers::scgc6, read32(registers::scgc6) | (1U << 23));
+        write32(registers::pit, 1); // Run normally, freeze while halted.
+        write32(pit0 + 8U, 0);
+        write32(pit1 + 8U, 0);
+        write32(pit0, 23); // Divide the 24 MHz bus clock down to 1 MHz.
+        write32(pit1, 0xFFFFFFFFU);
+        write32(pit1 + 8U, 5); // Enable channel 1, chained to channel 0.
+        write32(pit0 + 8U, 1);
+        for (unsigned attempt{}; attempt < 256; ++attempt) {
+            if (read32(pit1 + 4U) != 0)
+                return true;
+        }
+        return false;
     }
 
-    // Poll at least once per 349 ms SysTick period at 48 MHz.
     [[nodiscard]] static std::uint32_t now_us() noexcept {
-        const auto current = read32(registers::systick + 8U);
-        const auto elapsed = ((previous_ticks_ - current) & 0xFFFFFFU) + remainder_;
-        previous_ticks_ = current;
-        micros_ += elapsed / 48U;
-        remainder_ = elapsed % 48U;
-        return micros_;
+        return ~read32(pit1 + 4U);
     }
 
     static void delay_us(const std::uint32_t delay) noexcept {
         const auto started = now_us();
-        while ((now_us() - started) < delay) {
+        while (now_us() - started <= delay) {
         }
     }
 
   private:
-    inline static std::uint32_t previous_ticks_{};
-    inline static std::uint32_t micros_{};
-    inline static std::uint32_t remainder_{};
+    static constexpr auto pit0 = registers::pit + 0x100U;
+    static constexpr auto pit1 = pit0 + 0x10U;
 };
 
 } // namespace coretx::kl16
