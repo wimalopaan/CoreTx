@@ -163,15 +163,76 @@ Schalter nicht. Die Einstellung gilt für alle Modelle eines Senders.
 Ältere Firmware kann neu geschriebene Sendereinstellungen (INP1 Version 8)
 nicht lesen; das Modellformat bleibt unverändert.
 
-== Experimenteller Modelltransfer: USB oder Raw Serial
+[[i6-sender]]
+== Originale FlySky FS-i6 (KL16)
 
-Die originale FS-i6 (KL16) nutzt weder USB CDC noch Raw Serial mit 300 Baud.
-Die CoreTX-Firmware startet direkt ab `0x0000` und wird per SWD installiert;
-der serielle FlySky-Updater funktioniert damit nicht. Vor der Installation
+[source,shell]
+----
+cmake --preset i6-sender -DCORETX_A7105=ON -DTRANSLATION=DE
+cmake --build --preset i6-sender
+ctest --test-dir build-i6-sender --output-on-failure
+----
+
+Dieser Build enthält internes AFHDS 2A, externes CRSF und MultiSwitch.
+Für die optionalen Schalter SE/SF beim Konfigurieren
+`-DCORETX_I6_SWD_SWITCHES=ON` ergänzen. Beide Schalterkontakte vor einem
+SWD-Zugriff trennen. CoreTX startet mit HF aus.
+
+`build-i6-sender/coretx-i6-sender.hex` startet direkt ab `0x0000` und wird
+per SWD installiert. Der serielle FlySky-Updater kann dieses Abbild nicht
+installieren. Vorher
 link:boards/i6/README.adoc#i6-swd-backup[Originalfirmware inklusive Bootloader per SWD sichern]
-und den externen EEPROM separat sichern.
-Siehe link:boards/i6/README.adoc#i6-uart2-model-transfer[FS-i6-Modelltransfer über die Updater-Buchse]
-für den Anschluss eines externen 3,3-V-USB-UART-Adapters.
+und das externe EEPROM separat sichern. Abbilder für i6X, i6S und T12
+sind nicht mit der originalen FS-i6 kompatibel.
+
+[[i6-uart2]]
+=== PC-Anschluss und Bedienung im Web-Simulator
+
+Für den PC-Anschluss UART2 an der rückseitigen Mini-DIN-Buchse verwenden,
+nicht USB CDC oder Raw Serial mit 300 Baud. Von außen auf die Buchse gesehen
+(Kodierung oben): unten links ist Sender-TX (zum Adapter-RX), unten rechts ist
+Sender-RX (vom Adapter-TX), der Metallkragen ist GND. Der USB-UART-Adapter
+benötigt 3,3-V-Logik. Die FS-i6 separat versorgen; VCC am Adapter offen lassen.
+
+image::images/fsi6-usb-uart.svg[FS-i6 über die unteren Mini-DIN-Kontakte und einen 3,3-V-USB-UART-Adapter mit dem PC verbunden]
+
+Bei ausgeschalteter HF am Sender OK halten und *Simulatorverbindung* wählen.
+Im Web-Simulator mit Chromium unter HTTPS oder `localhost` im Profil `i6X`
+oder `i6S` unter *Modelltransfer* den Eintrag *FS-i6 UART2* auswählen
+(`115200 Baud`, `8N1`). Mit *FS-i6 live bearbeiten* lässt sich das aktive
+Modell einschließlich HF- und MultiSwitch-Einstellungen ändern.
+*FS-i6 konfigurieren* öffnet Geberkalibrierung und Sendereinstellungen.
+Damit ist der größte Teil der Modellbearbeitung und Senderkonfiguration
+im Browser verfügbar. Die Kanalwerte sind eine Simulatorvorschau, keine
+Live-Telemetrie des Senders. Binden, HF einschalten und Schreibvorgänge
+bestätigen bleiben am Sender.
+
+[[i6-uart0-crsf]]
+=== Full-Duplex-CRSF-Modul anschließen
+
+Das Modul benötigt zwei getrennte, nicht invertierte UART-Leitungen mit
+3,3-V-Logik. Bei beiden Anschlussvarianten TX mit RX kreuzen und die Masse
+verbinden:
+
+* *Außen an der Rundbuchse:* Von außen gesehen (Kodierung oben) liegt
+  Sender-TX `PTA2` oben rechts, Sender-RX `PTA1` oben links und GND am
+  Metallkragen. Die unteren Kontakte bleiben für UART2 frei.
+* *Innen auf der Platine:* `PPM-IN` (`PTA2`) ist Sender-TX, `PPM-OUT`
+  (`PTA1`) ist Sender-RX. Dazu Platinenmasse verbinden; siehe
+  link:boards/i6/i6-uart-pads.html[markierte Lötpads]. Auch bei internem
+  Einbau in CoreTX *CRSF* als externen HF-Ausgang wählen.
+
+image::images/fsi6-crsf-full-duplex-de.svg[Full-Duplex-CRSF an der rückseitigen Rundbuchse oder den internen Platinenpads der FS-i6; die Modulversorgung erfolgt separat]
+
+Nur eine Anschlussvariante verwenden. Die beiden PPM-Leitungen stehen dann
+nicht mehr als Traineranschluss zur Verfügung. Das Modul aus einer für seine
+Spannung und Spitzenstromaufnahme geeigneten Versorgung speisen, nie aus der
+Rundbuchse oder einem GPIO. Die Antenne vor dem Einschalten anschließen.
+Optional steuert `PTD2` nur den Freigabeeingang eines externen High-Side-
+Lastschalters; Polarität passend einstellen und den Schalter in Hardware
+auf *aus* voreinstellen. Die Standardbaudrate für CRSF ist `400000` (`8N1`).
+
+== Experimenteller Modelltransfer für FS-i6X und FS-i6S: USB oder Raw Serial
 
 Für den jeweiligen Sender mit `cmake --preset i6x` beziehungsweise
 `cmake --preset i6s` konfigurieren und wie oben bauen. `CORETX_USB` ist bei neuen
@@ -626,6 +687,8 @@ in link:SPEICHEROPTIMIERUNG_de.adoc[Speicheroptimierung].
 |`sanitize` |`build-sanitize/` |Nativ Debug, Simulator ON, Sanitizer ON.
 |`i6x` |`build-i6x/` |ARM GCC, MinSizeRel, STM32-Firmware, FS-i6X.
 |`i6s` |`build-i6s/` |ARM GCC, MinSizeRel, STM32-Firmware, FS-i6S.
+|`i6-sender` |`build-i6-sender/` |ARM GCC, KL16-Firmware, originale FS-i6.
+|`t12` |`build-t12/` |ARM GCC, STM32F205-Anwendung, ursprüngliche Jumper T12.
 |===
 
 Configure- und Build-Presets heißen jeweils gleich.

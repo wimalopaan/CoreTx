@@ -769,14 +769,26 @@ calibration status and still asks for confirmation before writing.
 
 Use the two-wire, non-inverted CRSF interface at *8N1* with 3.3 V logic.
 Select 115200, 400000 (default), 416666 or 420000 baud in the live model editor
-and save on the transmitter. From the rear of the FS-i6, with the mini-DIN key at
-the top, the upper right contact is `PTA2` (sender TX to module RX) and
-the upper left is `PTA1` (sender RX from module TX). Connect a common GND.
-Both trainer PPM lines are occupied; an inverted, single-wire module
-is not supported. Never use these pins as a power source.
+and save on the transmitter. Choose one connection for the module:
+
+* *Rear mini-DIN:* looking into the socket from outside with the key up,
+  upper right is `PTA2` (sender TX to module RX), upper left is `PTA1`
+  (sender RX from module TX), and the metal shell is GND. Leave the lower
+  UART2 contacts available for the PC.
+* *Internal installation:* use the same signals at the `PPM-IN` (`PTA2`,
+  sender TX) and `PPM-OUT` (`PTA1`, sender RX) board pads and connect board
+  GND. See the link:i6-uart-pads.html[marked board photo]. A physically
+  internal module still uses the *external CRSF* RF output in CoreTX.
+
+image::../../images/fsi6-crsf-full-duplex.svg[Full-duplex CRSF wiring on the original FS-i6 through the upper mini-DIN contacts or via the corresponding board pads, with separate module power]
+
+Both trainer PPM lines are occupied. An inverted single-wire module is not
+supported. Do not connect a second module to the other wiring location.
 
 Feed the module from a supply rated for its voltage and peak current.
-`PTD2` is only an enable for an external high-side load switch. Configure
+Share ground with the transmitter; neither the mini-DIN nor any GPIO
+supplies module power. Fit the module's antenna before powering it.
+The internal `PTD2` pad is only an enable for an optional high-side load switch. Configure
 the matching polarity and fit the appropriate external pull resistor so the
 switch defaults to off before the firmware applies the saved settings.
 If the module is powered independently of the

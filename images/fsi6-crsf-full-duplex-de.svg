@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="title description">
+  <title id="title">FlySky FS-i6 mit einem Full-Duplex-CRSF-Modul verbinden</title>
+  <desc id="description">UART0 über die rückseitige Mini-DIN-Buchse oder die internen Lötpads anschließen. Bei Ansicht von außen mit der Kodierung oben geht der obere rechte Kontakt PTA2 (Sender-TX) zum Modul-RX. Der obere linke Kontakt PTA1 (Sender-RX) verbindet sich mit Modul-TX. Gemeinsame Masse, nicht invertierte 3,3-V-Logik und eine zum Modul passende Stromversorgung verwenden. PTD2 ist nur als Freigabe für einen optionalen Lastschalter vorgesehen.</desc>
+  <defs>
+    <linearGradient id="header" x2="1" y2="1">
+      <stop stop-color="#132538"/>
+      <stop offset="1" stop-color="#174b60"/>
+    </linearGradient>
+    <marker id="to-module" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 7 3.5 0 7Z" fill="#0369a1"/>
+    </marker>
+    <marker id="to-radio" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 7 3.5 0 7Z" fill="#7e22ce"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="1118" height="628" rx="23" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="2"/>
+  <path d="M24 1H1096Q1119 1 1119 24V91H1V24Q1 1 24 1Z" fill="url(#header)"/>
+  <g font-family="system-ui, sans-serif" fill="#0f172a">
+    <text x="32" y="43" fill="#f8fafc" font-size="32" font-weight="700">FlySky FS-i6 &#8596; CRSF-Modul</text>
+    <text x="33" y="70" fill="#bae6fd" font-size="17">UART0 &#183; getrennte TX- und RX-Leitungen &#183; 3,3 V, nicht invertiert</text>
+    <text x="1088" y="57" text-anchor="end" fill="#e0f2fe" font-size="18" font-weight="600">Full Duplex &#183; 400 kBaud Standard &#183; 8N1</text>
+
+    <g fill="#fff" stroke="#cbd5e1" stroke-width="2">
+      <rect x="24" y="113" width="374" height="279" rx="17"/>
+      <rect x="425" y="113" width="315" height="279" rx="17"/>
+      <rect x="766" y="113" width="330" height="279" rx="17"/>
+    </g>
+    <g font-size="21" font-weight="700">
+      <text x="48" y="147">A. Mini-DIN-Buchse hinten</text>
+      <text x="449" y="147">B. Interne Lötpads</text>
+      <text x="790" y="147">UART-Anschluss (A oder B)</text>
+    </g>
+    <g fill="#475569" font-size="15">
+      <text x="48" y="171">Blick von außen &#183; Kodierung oben</text>
+      <text x="449" y="171">Originale FS-i6, Platine i6-M V2.0</text>
+      <text x="790" y="171">Nur eine Variante anschließen</text>
+    </g>
+
+    <circle cx="211" cy="266" r="77" fill="#cbd5e1" stroke="#475569" stroke-width="3"/>
+    <circle cx="211" cy="266" r="66" fill="#1e293b"/>
+    <path d="M197 190h28v18h-28Z" fill="#f8fafc" stroke="#475569" stroke-width="2"/>
+    <circle cx="183" cy="247" r="9" fill="#d8b4fe"/>
+    <circle cx="239" cy="247" r="9" fill="#7dd3fc"/>
+    <g fill="#94a3b8">
+      <circle cx="183" cy="291" r="8"/>
+      <circle cx="239" cy="291" r="8"/>
+    </g>
+    <g font-size="16" font-weight="700">
+      <text x="108" y="244" text-anchor="end" fill="#7e22ce">RX</text>
+      <text x="313" y="244" fill="#0369a1">TX</text>
+    </g>
+    <g font-size="15" fill="#475569">
+      <text x="108" y="266" text-anchor="end">PTA1</text>
+      <text x="313" y="266">PTA2</text>
+      <text x="211" y="365" text-anchor="middle">Metallkragen = GND; unten bleibt UART2</text>
+    </g>
+    <path d="M116 247h21m148 0h21" stroke="#64748b" stroke-width="1.5"/>
+
+    <g fill="#f1f5f9">
+      <rect x="449" y="201" width="267" height="41" rx="7"/>
+      <rect x="449" y="253" width="267" height="41" rx="7"/>
+      <rect x="449" y="305" width="267" height="41" rx="7"/>
+    </g>
+    <g font-size="16" font-weight="700">
+      <text x="464" y="227" fill="#0369a1">PTA2 / PPM-IN</text>
+      <text x="700" y="227" text-anchor="end" fill="#0369a1">TX</text>
+      <text x="464" y="279" fill="#7e22ce">PTA1 / PPM-OUT</text>
+      <text x="700" y="279" text-anchor="end" fill="#7e22ce">RX</text>
+      <text x="464" y="331" fill="#475569">Platinenmasse</text>
+      <text x="700" y="331" text-anchor="end" fill="#475569">GND</text>
+    </g>
+    <text x="449" y="372" font-size="15" fill="#475569">Dieselben Signale wie an der Buchse</text>
+
+    <g font-size="15" fill="#475569" font-weight="600">
+      <text x="790" y="209">FS-i6</text>
+      <text x="1072" y="209" text-anchor="end">Modul</text>
+    </g>
+    <g fill="none" stroke-width="3" stroke-linecap="round">
+      <path d="M849 240h163" stroke="#0369a1" marker-end="url(#to-module)"/>
+      <path d="M1013 283H851" stroke="#7e22ce" marker-end="url(#to-radio)"/>
+      <path d="M849 326h164" stroke="#475569"/>
+    </g>
+    <g font-size="17" font-weight="700">
+      <text x="790" y="246" fill="#0369a1">TX</text>
+      <text x="1072" y="246" text-anchor="end" fill="#0369a1">RX</text>
+      <text x="790" y="289" fill="#7e22ce">RX</text>
+      <text x="1072" y="289" text-anchor="end" fill="#7e22ce">TX</text>
+      <text x="790" y="332" fill="#475569">GND</text>
+      <text x="1072" y="332" text-anchor="end" fill="#475569">GND</text>
+    </g>
+    <text x="790" y="372" font-size="15" fill="#475569">Der Traineranschluss (PPM) entfällt.</text>
+
+    <rect x="24" y="414" width="1072" height="192" rx="17" fill="#fff7ed" stroke="#fdba74"/>
+    <text x="48" y="447" font-size="22" font-weight="700" fill="#9a3412">Modul separat versorgen &#183; nicht aus der Buchse oder einem GPIO</text>
+    <text x="48" y="475" font-size="16" fill="#7c2d12">Spannung und Spitzenstrom des Moduls beachten. Masse von Versorgung, Modul und FS-i6 verbinden.</text>
+    <g fill="#fff" stroke="#fdba74" stroke-width="1.5">
+      <rect x="48" y="501" width="201" height="42" rx="8"/>
+      <rect x="393" y="501" width="294" height="42" rx="8"/>
+      <rect x="829" y="501" width="243" height="42" rx="8"/>
+    </g>
+    <g fill="#9a3412" font-size="17" text-anchor="middle" font-weight="700">
+      <text x="148" y="528">Modulversorgung</text>
+      <text x="540" y="528">Optionaler High-Side-Schalter</text>
+      <text x="951" y="528">Modul V+</text>
+    </g>
+    <path d="M249 522h144m294 0h142" fill="none" stroke="#9a3412" stroke-width="3"/>
+    <path d="M540 564v-21" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="4 3"/>
+    <text x="540" y="585" text-anchor="middle" font-size="16" font-weight="600" fill="#475569">PTD2 intern: nur Freigabe &#183; Polarität einstellen &#183; Schalter in Hardware auf AUS voreinstellen</text>
+  </g>
+</svg>

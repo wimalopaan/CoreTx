@@ -133,6 +133,10 @@ under *Model transfer* in the browser. The FS-i6 runs on its own battery;
 do not connect adapter power. See the
 link:boards/i6/README.adoc#i6-uart2-model-transfer[pinout and connection instructions].
 
+For a full-duplex CRSF module, use the separate UART0 connection. The
+link:boards/i6/README.adoc#i6-uart0-crsf[CRSF wiring diagram] shows the rear
+mini-DIN and internal pad options, with separate module power.
+
 === ELRS RX-as-TX via USB/serial
 
 A supported ExpressLRS receiver running *RX-as-TX firmware* can serve as the
