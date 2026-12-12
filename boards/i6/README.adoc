@@ -600,9 +600,8 @@ original-bootloader layout (not the current direct-boot budget):
 
 The flash region also holds the initial values copied to RAM. Do not
 raise either linker limit or flash a file produced by bypassing it.
-The freestanding sender links the size-optimized `libc_nano` supplied
-by ARM newlib for its memory and string routines. This is specific to
-the FS-i6 build; other sender profiles keep their current runtime.
+Like the other ARM senders, the FS-i6 links the size-optimized `libc_nano`
+supplied by ARM newlib.
 The reduced build omits the full model editor and uses a single battery
 telemetry entry when there is no RF module. Explicit
 startup construction moves the application state into `.bss`; it reduces

@@ -92,8 +92,7 @@ foreach(firmware IN LISTS firmware_targets)
         "-Wl,-Map=${PROJECT_BINARY_DIR}/${firmware}.map"
         -Wl,--print-memory-usage
     )
-    target_link_libraries(${firmware} PRIVATE coretx coretx_stm32f072_cmsis
-        -Wl,--start-group c gcc -Wl,--end-group)
+    target_link_libraries(${firmware} PRIVATE coretx coretx_stm32f072_cmsis coretx_arm_runtime)
 
     add_custom_command(TARGET ${firmware} POST_BUILD
         BYPRODUCTS "${PROJECT_BINARY_DIR}/${firmware}.bin"

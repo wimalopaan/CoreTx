@@ -150,6 +150,12 @@ endif()
 
 include(cmake/memory_report.cmake)
 
+if(CORETX_I6_SENDER OR CORETX_STM32F072 OR CORETX_T12)
+    add_library(coretx_arm_runtime INTERFACE)
+    target_link_libraries(coretx_arm_runtime INTERFACE
+        -Wl,--start-group c_nano gcc -Wl,--end-group)
+endif()
+
 if(CORETX_T12)
     if(CORETX_WEB OR CORETX_STM32F072 OR CORETX_SANITIZERS)
         message(FATAL_ERROR "T12 requires a separate build directory")

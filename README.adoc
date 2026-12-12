@@ -6,9 +6,27 @@ WARNING: Experimental firmware: disconnect motors/remove propellers before testi
 Back up the original firmware and external EEPROM separately.
 Neutral channel output is not a guaranteed motor-off failsafe.
 
-Experimental firmware for the *Flysky FS-i6X and FS-i6S*, based on the STM32F072
-with 128 KiB flash and 16 KiB RAM. The latest firmware is available on the
-https://github.com/wimalopaan/CoreTx/releases[releases page].
+Experimental RC transmitter firmware for the FlySky FS-i6X, FS-i6S and original
+FS-i6, plus the original Jumper T12.
+
+== Transmitter targets
+
+[cols="1,1,2,2",options="header"]
+|===
+|Transmitter |MCU |RF |Build and installation
+|FlySky FS-i6X |STM32F072 |Internal AFHDS 2A or external CRSF
+|`i6x` preset; STM32 ROM DFU
+|FlySky FS-i6S |STM32F072 |Internal AFHDS 2A or external CRSF
+|`i6s` preset; STM32 ROM DFU
+|Original FlySky FS-i6 |Kinetis KL16 |Internal AFHDS 2A or external CRSF
+|`i6-sender` preset; link:boards/i6/README.adoc[direct-boot HEX via SWD]
+|Original Jumper T12 |STM32F205 |External CRSF only
+|`t12` preset; link:boards/t12/README.adoc[experimental, application-only flash]
+|===
+
+The ARM firmware targets share the compact `libc_nano` runtime. See
+link:BUILDING.adoc[build instructions] and
+https://github.com/wimalopaan/CoreTx/releases[available release images].
 
 == Goals
 
@@ -18,9 +36,9 @@ https://github.com/wimalopaan/CoreTx/releases[releases page].
   including its rounding and limiting behavior.
 * Run a deterministic, cooperative main loop without an RTOS, heap allocation,
   floating point, exceptions or RTTI.
-* Use CRC-protected binary records in the transmitter's external I2C EEPROM,
-  not YAML or an SD card. Keep model and mixer capacities deliberately small.
-* Provide a compact, familiar 128x64 user interface: keys on the i6X, touch on the i6S.
+* Use CRC-protected binary records in external I2C EEPROM, with optional SD
+  storage on the T12. Keep model and mixer capacities deliberately small.
+* Provide a compact, familiar 128x64 user interface: physical keys or i6S touch.
 * Support internal A7105/AFHDS 2A or an external UART CRSF module; omit unrelated
   protocols and helicopter-specific functionality.
 
@@ -51,7 +69,7 @@ See link:COMPATIBILITY.adoc[the reference revision and detailed differences].
 
 == Firmware updates
 
-=== Flash with the CoreTX browser simulator
+=== Flash an FS-i6X or FS-i6S with the CoreTX browser simulator
 
 To update a transmitter, open the https://wimalopaan.github.io/CoreTx/[CoreTX browser simulator]
 in a WebUSB-capable Chromium browser and choose *Flash firmware ...* in the header.
@@ -70,7 +88,7 @@ link:BUILDING.adoc#coretx-flasher[the CoreTX flasher guide].
 If you need a `.bin` file, download the board-specific image from
 https://github.com/wimalopaan/CoreTx/releases[GitHub Releases].
 For custom images and CMake options, see link:BUILDING.adoc[the build guide].
-Never flash an i6X image on an i6S or vice versa.
+Never flash an image built for a different transmitter.
 
 === Experimental Jumper T12 port
 
@@ -79,18 +97,19 @@ calibration, EEPROM model storage (optionally SD card) and external CRSF.
 The firmware starts with RF off.
 See link:boards/t12/README.adoc[T12 status and application-only flashing precautions].
 
-=== Experimental original FlySky FS-i6 diagnostic
+=== Original FlySky FS-i6 sender
 
-The `i6` preset builds an RF-OFF diagnostic for the original KL16-based
-FS-i6. It retains the serial bootloader and does not access EEPROM.
-See link:boards/i6/README.adoc[hardware notes and original updater precautions].
-This is not operational transmitter firmware; FS-i6X and FS-i6S images do not apply.
+The `i6-sender` preset builds the KL16 transmitter firmware with AFHDS 2A,
+external CRSF, MultiSwitch and optional SE/SF (`CORETX_I6_SWD_SWITCHES=ON`).
+RF starts off. UART2 supports model transfer and transmitter setup, not
+firmware updates. Back up stock flash and external EEPROM before installing the
+link:boards/i6/README.adoc[SWD image], which replaces the stock flash bootloader.
 
 == Browser simulator with USB hardware
 
 https://wimalopaan.github.io/CoreTx/[Open the browser simulator]
 (after deployment to GitHub Pages).
-With i6X/i6S profiles, physical controls, the real LCD,
+With i6X, i6S and T12 profiles, transmitter controls, the native LCD,
 16 output bars and local EEPROM file import/export:
 link:BUILDING.adoc#web-simulator[building and GitHub Pages].
 Simulation runs locally in the browser; model data is not uploaded.

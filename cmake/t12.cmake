@@ -35,7 +35,7 @@ foreach(target IN ITEMS coretx-t12 coretx-t12-converter)
         -nostdlib "-T${PROJECT_SOURCE_DIR}/platform/stm32f2/stm32f205xe.ld"
         -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,noexecstack -Wl,--fatal-warnings
         "-Wl,-Map=${PROJECT_BINARY_DIR}/${target}.map" -Wl,--print-memory-usage)
-    target_link_libraries(${target} PRIVATE coretx coretx_stm32f072_cmsis)
+    target_link_libraries(${target} PRIVATE coretx coretx_stm32f072_cmsis coretx_arm_runtime)
     target_compile_definitions(${target} PRIVATE CORETX_T12=1)
 
     add_custom_command(TARGET ${target} POST_BUILD
@@ -54,7 +54,6 @@ foreach(target IN ITEMS coretx-t12 coretx-t12-converter)
             "--target=Jumper T12 / STM32F205xE / ${target} (${image_label}; bootloader reserved)"
         VERBATIM)
 endforeach()
-target_link_libraries(coretx-t12-converter PRIVATE -Wl,--start-group c gcc -Wl,--end-group)
 set(CORETX_T12_BATTERY_OFFSET_MV "0" CACHE STRING "T12 battery display correction in mV (-1000..1000)")
 if(NOT CORETX_T12_BATTERY_OFFSET_MV MATCHES "^(0|-?[1-9][0-9]*)$"
     OR CORETX_T12_BATTERY_OFFSET_MV LESS -1000 OR CORETX_T12_BATTERY_OFFSET_MV GREATER 1000)
@@ -76,7 +75,6 @@ if(CORETX_T12_SD_STORAGE)
     target_compile_definitions(coretx-t12 PRIVATE CORETX_T12_SD_STORAGE=1)
     target_link_libraries(coretx-t12 PRIVATE coretx_t12_fatfs)
 endif()
-target_link_libraries(coretx-t12 PRIVATE -Wl,--start-group c gcc -Wl,--end-group)
 include(CTest)
 if(BUILD_TESTING)
     add_test(NAME coretx_t12_application_image

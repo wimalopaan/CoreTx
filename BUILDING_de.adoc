@@ -19,6 +19,10 @@ Für Host und Firmware getrennte Build-Verzeichnisse verwenden.
 
 == Firmware bauen und Ausgabedateien
 
+Die ARM-Sender- und Konverter-Builds benötigen die ARM-GNU-Toolchain mit
+newlib-nano (`libc_nano.a`). Host und WebAssembly verwenden ihre eigenen
+Laufzeitbibliotheken.
+
 [source,shell]
 ----
 cmake --workflow --preset i6x

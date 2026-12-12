@@ -18,6 +18,10 @@ Use separate host and firmware build directories.
 
 == Firmware builds and artifacts
 
+The bare-metal ARM sender and converter builds require ARM GNU Toolchain
+with newlib-nano (`libc_nano.a`). Host and WebAssembly builds use their
+own runtimes.
+
 [source,shell]
 ----
 cmake --workflow --preset i6x

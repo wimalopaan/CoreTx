@@ -6,9 +6,27 @@ WARNING: Experimentelle Firmware: Vor Versuchen Motoren abklemmen/Propeller entf
 Originalfirmware und externes EEPROM getrennt sichern.
 Neutrale Kanalausgabe ist kein garantierter Motor-Aus-Failsafe.
 
-Experimentelle Firmware für *Flysky FS-i6X und FS-i6S* mit STM32F072,
-128 KiB Flash und 16 KiB RAM. Die aktuelle Firmware ist auf der
-https://github.com/wimalopaan/CoreTx/releases[Releases-Seite] verfuegbar.
+Experimentelle RC-Senderfirmware für FlySky FS-i6X, FS-i6S und originale FS-i6
+sowie die ursprüngliche Jumper T12.
+
+== Sender und Zielplattformen
+
+[cols="1,1,2,2",options="header"]
+|===
+|Sender |MCU |HF |Build und Installation
+|FlySky FS-i6X |STM32F072 |Internes AFHDS 2A oder externes CRSF
+|Preset `i6x`; STM32-ROM-DFU
+|FlySky FS-i6S |STM32F072 |Internes AFHDS 2A oder externes CRSF
+|Preset `i6s`; STM32-ROM-DFU
+|Originale FlySky FS-i6 |Kinetis KL16 |Internes AFHDS 2A oder externes CRSF
+|Preset `i6-sender`; link:boards/i6/README.adoc[Direktstart-HEX per SWD]
+|Ursprüngliche Jumper T12 |STM32F205 |Nur externes CRSF
+|Preset `t12`; link:boards/t12/README.adoc[experimentell, nur Anwendungsbereich flashen]
+|===
+
+Die ARM-Sender verwenden gemeinsam die kompakte Laufzeitbibliothek `libc_nano`.
+Siehe link:BUILDING_de.adoc[Build-Anleitung] und
+https://github.com/wimalopaan/CoreTx/releases[verfügbare Release-Abbilder].
 
 == Ziele
 
@@ -18,9 +36,9 @@ https://github.com/wimalopaan/CoreTx/releases[Releases-Seite] verfuegbar.
   einschließlich Rundung und Begrenzung erhalten.
 * Deterministische, kooperative Main-Loop ohne RTOS, dynamische Speicherverwaltung,
   Gleitkomma, Exceptions oder RTTI.
-* CRC-geschützte Binärdaten im externen I2C-EEPROM des Senders statt YAML und
+* CRC-geschützte Binärdaten im externen I2C-EEPROM, bei der T12 optional auf
   SD-Karte. Modell- und Mischerkapazitäten bleiben bewusst begrenzt.
-* Kompakte, vertraute 128x64-Oberfläche: Tasten beim i6X, Touch beim i6S.
+* Kompakte, vertraute 128x64-Oberfläche: Tasten beziehungsweise Touch beim i6S.
 * Internes A7105/AFHDS 2A oder externes UART-CRSF-Modul; andere Protokolle und
   heli-spezifische Funktionen entfallen.
 
@@ -53,7 +71,7 @@ Details stehen unter link:COMPATIBILITY.adoc[Referenzrevision und dokumentierte 
 
 == Firmware aktualisieren
 
-=== Mit dem CoreTX-Browser-Simulator flashen
+=== FS-i6X oder FS-i6S mit dem CoreTX-Browser-Simulator flashen
 
 Für ein Sender-Update den https://wimalopaan.github.io/CoreTx/[CoreTX-Browser-Simulator]
 in einem WebUSB-fähigen Chromium-Browser öffnen und in der Kopfzeile
@@ -74,7 +92,7 @@ Wer eine `.bin`-Datei benötigt, findet die senderspezifischen Abbilder auf
 https://github.com/wimalopaan/CoreTx/releases[GitHub Releases].
 Eigene Abbilder und CMake-Optionen sind in der
 link:BUILDING_de.adoc[Build-Anleitung] beschrieben.
-Niemals eine i6X-Firmware auf einen i6S übertragen oder umgekehrt.
+Niemals ein Abbild für ein anderes Sendermodell flashen.
 
 === Experimenteller Port für die Jumper T12
 
@@ -83,13 +101,13 @@ Kalibrierung, Modellspeicher im EEPROM (wahlweise SD-Karte) und externem CRSF.
 Die Firmware startet mit HF aus.
 Siehe link:boards/t12/README.adoc[T12-Portierungsstand und besondere Flashgrenzen].
 
-=== Experimentelle Diagnose für die originale FlySky FS-i6
+=== Originale FlySky FS-i6
 
-Das Preset `i6` baut eine Diagnose mit abgeschaltetem Funk für die
-ursprüngliche FS-i6 mit KL16. Sie erhält den seriellen Originalbootloader
-und greift nicht aufs EEPROM zu. Siehe link:boards/i6/README.adoc[Hardware
-und Hinweise zum Original-Updater (EN)]. Das ist keine betriebsbereite
-Senderfirmware; keine i6X-/i6S-Abbilder verwenden.
+Das Preset `i6-sender` baut die KL16-Senderfirmware mit AFHDS 2A, externem CRSF,
+MultiSwitch und optionalen SE/SF (`CORETX_I6_SWD_SWITCHES=ON`). HF startet aus.
+UART2 dient zum Modelltransfer und zur Senderkonfiguration, nicht zum
+Firmwareupdate. Originalflash und externes EEPROM getrennt sichern: Das
+link:boards/i6/README.adoc[SWD-Abbild] ersetzt den Originalbootloader im Flash.
 
 == Sticks und Trimmungen
 
@@ -102,7 +120,7 @@ eine dieser vier Trimmungen einstellbar; im Mischer lässt sich die Übernahme a
 
 https://wimalopaan.github.io/CoreTx/[Browser-Simulator online öffnen]
 (nach Veröffentlichung über GitHub Pages).
-Mit i6X-/i6S-Profilen, Geberpanel, echtem LCD, 16 Kanalbalken
+Mit i6X-, i6S- und T12-Profilen, Geberpanel, nativem LCD, 16 Kanalbalken
 und lokalem EEPROM-Dateiimport/-export:
 link:BUILDING_de.adoc#web-simulator[Bauen und GitHub Pages].
 Die Berechnung erfolgt lokal im Browser; Modelldaten werden nicht hochgeladen.
