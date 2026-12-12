@@ -849,7 +849,7 @@ struct DashboardSender : coretx::i6::Board<FakeIo> {
     static bool stack_intact() { return true; }
 };
 
-void minimal_dashboard_navigates_to_saved_multiswitch_pages() {
+void seed_sender(const fw::models::Data& model) {
     FakeIo::reset();
     auto& eeprom = DashboardSender::Memory::bytes;
     eeprom.fill(0xFF);
@@ -858,14 +858,6 @@ void minimal_dashboard_navigates_to_saved_multiswitch_pages() {
     setup.mapping[0].reversed = setup.mapping[1].reversed = true;
     const auto calibration = fw::calibration_storage::encode(setup, 0);
     std::ranges::copy(calibration, eeprom.begin() + fw::calibration_storage::base_address);
-    fw::models::Data model{};
-    model.radio.transmitter = DashboardSender::transmitter_id();
-    auto& page = model.model.multiswitch[1];
-    page.address = 42;
-    page.layout = coretx::MultiSwitchLayout::rows2_columns2;
-    page.labels[0] = {'L', 'i', 'g', 'h', 't'};
-    page.momentary = 1U;
-    CHECK(page.controls[1].set_condition({true, 0, coretx::SwitchPosition::up}));
     fw::models::Record record{};
     CHECK(fw::models::encode(model, 0, true, 0, record));
     std::ranges::copy(record, eeprom.begin() + fw::models::base);
@@ -878,6 +870,87 @@ void minimal_dashboard_navigates_to_saved_multiswitch_pages() {
     header.word(1);
     coretx::storage::detail::Writer crc{directory.last(4)};
     crc.word(coretx::storage::crc32(directory.first(directory.size() - 4)));
+}
+
+#if CORETX_A7105
+struct BindingSender : DashboardSender {
+    struct Keys : DashboardSender::Keys {
+        inline static fw::Key next{};
+        static fw::Key service(coretx::TimestampUs) { return std::exchange(next, fw::Key::none); }
+    };
+    struct InternalRFModule : DashboardSender::InternalRFModule {
+        inline static constexpr coretx::afhds2a::RxId receiver{0x10203040};
+        inline static bool active{}, complete{};
+        coretx::afhds2a::Session link{};
+        bool changed{};
+
+        void initialize(coretx::afhds2a::TxId tx, coretx::afhds2a::RxId rx, coretx::TimestampUs) {
+            CHECK(link.initialize(tx, rx));
+        }
+        void activate() { active = true; }
+        void deactivate() { active = false; }
+        bool bind(coretx::TimestampUs now) {
+            CHECK(active);
+            link.start_bind(now);
+            return true;
+        }
+        const auto& session() const { return link; }
+        void service(coretx::TimestampUs, const coretx::afhds2a::Channels&, bool, coretx::TimestampUs) {
+            if (link.binding() && std::exchange(complete, false)) {
+                CHECK(link.initialize(DashboardSender::transmitter_id(), receiver));
+                changed = true;
+            }
+        }
+        bool take_receiver_changed() { return std::exchange(changed, false); }
+    };
+};
+
+void successful_bind_keeps_rf_on_and_saves_receiver() {
+    using Key = fw::Key;
+    fw::models::Data model{};
+    model.radio.transmitter = BindingSender::transmitter_id();
+    model.radio.output = fw::RadioOutput::internal;
+    seed_sender(model);
+
+    fw::Application<BindingSender> sender{};
+    CHECK(sender.initialize() != fw::ApplicationState::fatal);
+    const auto tick = [&] { (void)sender.service(BindingSender::now_us()); };
+    for (int i = 0; i < 300; ++i) {
+        tick();
+    }
+    for (const auto key : {Key::ok_long, Key::down, Key::down, Key::down, Key::ok,
+                           Key::ok_long, Key::down, Key::down, Key::down, Key::down, Key::ok}) {
+        BindingSender::Keys::next = key;
+        tick();
+    }
+    CHECK(sender.output() == fw::RadioOutput::internal);
+    BindingSender::InternalRFModule::complete = true;
+    for (int i = 0; i < 300; ++i) {
+        tick();
+        CHECK(sender.output() == fw::RadioOutput::internal &&
+              BindingSender::InternalRFModule::active);
+    }
+    fw::ModelStorage<BindingSender::Memory> restored{};
+    restored.initialize(BindingSender::transmitter_id());
+    for (int i = 0; i < 300; ++i) {
+        restored.service(BindingSender::now_us(), BindingSender::Probe::result(), model.model,
+                         model.radio);
+    }
+    CHECK(restored.loaded() &&
+          restored.data().radio.receiver == BindingSender::InternalRFModule::receiver);
+}
+#endif
+
+void minimal_dashboard_navigates_to_saved_multiswitch_pages() {
+    fw::models::Data model{};
+    model.radio.transmitter = DashboardSender::transmitter_id();
+    auto& page = model.model.multiswitch[1];
+    page.address = 42;
+    page.layout = coretx::MultiSwitchLayout::rows2_columns2;
+    page.labels[0] = {'L', 'i', 'g', 'h', 't'};
+    page.momentary = 1U;
+    CHECK(page.controls[1].set_condition({true, 0, coretx::SwitchPosition::up}));
+    seed_sender(model);
 
     fw::Application<DashboardSender> sender{};
     CHECK(sender.initialize() != fw::ApplicationState::fatal);
@@ -943,6 +1016,9 @@ int main() {
     minimal_dashboard_reports_model_and_calibration();
     minimal_menu_uses_uart_for_configuration_and_offers_recovery();
 #if CORETX_CRSF && CORETX_MULTISWITCH
+#if CORETX_A7105
+    successful_bind_keeps_rf_on_and_saves_receiver();
+#endif
     minimal_dashboard_navigates_to_saved_multiswitch_pages();
 #endif
 }

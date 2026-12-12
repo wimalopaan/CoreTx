@@ -54,22 +54,24 @@ foreach(language IN ITEMS en de)
         list(APPEND i6_report_options --lto)
     endif()
 
+    set(i6_bin "${PROJECT_BINARY_DIR}/${i6_target}.bin")
     set(i6_hex "${PROJECT_BINARY_DIR}/${i6_target}.hex")
     add_custom_command(TARGET ${i6_target} POST_BUILD
-        BYPRODUCTS "${i6_hex}" "${PROJECT_BINARY_DIR}/${i6_target}-resource-report.txt"
+        BYPRODUCTS "${i6_bin}" "${i6_hex}" "${PROJECT_BINARY_DIR}/${i6_target}-resource-report.txt"
         COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/report_firmware.py"
             "--elf=$<TARGET_FILE:${i6_target}>"
             "--size=${CMAKE_SIZE}" "--nm=${CMAKE_NM}"
             "--stack-dir=${i6_stack_dir}" ${i6_report_options}
             "--output=${PROJECT_BINARY_DIR}/${i6_target}-resource-report.txt"
             "--target=FS-i6 / KL16 / ${language} / experimental sender application, direct boot / SWD"
+        COMMAND "${CMAKE_OBJCOPY}" -O binary --gap-fill=0xff "$<TARGET_FILE:${i6_target}>" "${i6_bin}"
         COMMAND "${CMAKE_OBJCOPY}" -O ihex "$<TARGET_FILE:${i6_target}>" "${i6_hex}"
         VERBATIM)
 
     if(BUILD_TESTING)
         add_test(NAME coretx_i6_built_image_${language}
             COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/i6_image_test.py"
-                "${CMAKE_OBJCOPY}" "${CMAKE_NM}" "$<TARGET_FILE:${i6_target}>" "${i6_hex}"
+                "${CMAKE_OBJCOPY}" "${CMAKE_NM}" "$<TARGET_FILE:${i6_target}>" "${i6_hex}" "${i6_bin}"
                 "$<BOOL:${CORETX_CRSF}>")
     endif()
 endforeach()

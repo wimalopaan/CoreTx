@@ -889,10 +889,6 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 if (internal_.take_receiver_changed()) {
                     telemetry_.clear(telemetry::Source::afhds2a);
                     settings_.receiver = internal_.session().receiver();
-                    if constexpr (has_i6_uart) {
-                        // The GPIO EEPROM bus can delay the next RF frame.
-                        select_output(RadioOutput::off, Board::now_us());
-                    }
                     save_radio();
                 }
                 if (output_ == RadioOutput::internal) {

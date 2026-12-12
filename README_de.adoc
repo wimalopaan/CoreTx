@@ -105,8 +105,9 @@ Siehe link:boards/t12/README.adoc[T12-Portierungsstand und besondere Flashgrenze
 
 Das Preset `i6` baut die KL16-Senderfirmware mit AFHDS 2A, externem CRSF,
 MultiSwitch und optionalen SE/SF (`CORETX_I6_SWD_SWITCHES=ON`).
-GitHub Releases enthalten `coretx-i6-de.hex` und `coretx-i6-en.hex` mit
-aktivierten SE/SF-Eingängen; diese Abbilder nur per SWD installieren.
+Der Release-Workflow veröffentlicht `coretx-i6-de` und `coretx-i6-en` im
+BIN- und HEX-Format mit aktivierten SE/SF-Eingängen. Diese Abbilder nur per
+SWD installieren.
 HF startet aus.
 UART2 dient zum Modelltransfer und zur Senderkonfiguration, nicht zum
 Firmwareupdate. Originalflash und externes EEPROM getrennt sichern: Das

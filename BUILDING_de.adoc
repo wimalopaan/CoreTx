@@ -178,9 +178,10 @@ Für die optionalen Schalter SE/SF beim Konfigurieren
 `-DCORETX_I6_SWD_SWITCHES=ON` ergänzen. Beide Schalterkontakte vor einem
 SWD-Zugriff trennen. CoreTX startet mit HF aus.
 
-Der Build erzeugt `build-i6/coretx-i6-de.hex` (Deutsch) und
-`build-i6/coretx-i6-en.hex` (Englisch). Beide starten direkt ab `0x0000`
-und werden per SWD installiert. Der serielle FlySky-Updater kann diese
+Der Build erzeugt `coretx-i6-de` (Deutsch) und `coretx-i6-en` (Englisch)
+jeweils als `.hex` und `.bin` in `build-i6/`. Die Abbilder starten direkt
+ab `0x0000` und werden per SWD installiert. Bei `.bin` die Startadresse
+`0x0000` im Flash-Werkzeug angeben. Der serielle FlySky-Updater kann diese
 Abbilder nicht installieren. Vorher
 link:boards/i6/README.adoc#i6-swd-backup[Originalfirmware inklusive Bootloader per SWD sichern]
 und das externe EEPROM separat sichern. Abbilder für i6X, i6S und T12

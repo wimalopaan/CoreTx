@@ -1761,6 +1761,22 @@ bool rf_ui_interlocks() {
             }
         }
     }
+    if constexpr (fw::features::a7105) {
+        for (const auto configured :
+             {RadioOutput::internal, RadioOutput::external, RadioOutput::off}) {
+            store.data().radio.output = configured;
+            fw::Menu menu{};
+            menu.open();
+            for (const auto key : {Key::down, Key::ok, Key::down, Key::down, Key::down,
+                                   Key::ok, Key::down, Key::down}) {
+                (void)menu.handle(key, store, diagnostics, RadioOutput::off);
+            }
+            const auto command = menu.handle(Key::ok, store, diagnostics, RadioOutput::off);
+            if ((command == fw::MenuCommand::bind) != (configured == RadioOutput::internal)) {
+                return false;
+            }
+        }
+    }
     fw::Menu menu{};
     menu.open();
     for (const auto key : {Key::ok, Key::ok, Key::down}) {

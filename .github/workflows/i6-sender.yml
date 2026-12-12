@@ -42,6 +42,7 @@ jobs:
           name: coretx-i6-de-en-swd-switches
           path: |
             build-i6/coretx-i6-*.elf
+            build-i6/coretx-i6-*.bin
             build-i6/coretx-i6-*.hex
             build-i6/coretx-i6-*.map
             build-i6/coretx-i6-*-resource-report.txt

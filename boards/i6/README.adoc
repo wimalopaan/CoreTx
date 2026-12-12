@@ -501,6 +501,9 @@ Files in `build-i6/`:
 * `coretx-i6-en.hex` and `coretx-i6-de.hex`: English and German addressed
 images for SWD, including reset vectors and the flash configuration;
 not original-flash backups.
+* `coretx-i6-en.bin` and `coretx-i6-de.bin`: the same firmware as raw
+images without an embedded address. If using BIN instead of HEX, set the
+SWD programmer's flash address to `0x0000`. These are not serial updater images.
 * Matching `.elf` and `.map` files: debug/link artifacts.
 * Matching `-resource-report.txt` files: section sizes and compiler stack
 frames. Flash section totals exclude startup, vectors, configuration and
@@ -547,9 +550,8 @@ the model on the transmitter with RF off. RF is then enabled locally
 from the transmitter menu, after calibration and model review. The *Bind*
 row appears only when the model selects AFHDS 2A; start binding with internal
 RF active. The physical Bind button
-has no function in the sender application. After binding, RF switches
-off while the receiver ID is saved to the active model and
-can be enabled locally again once the save finishes. The settings use
+has no function in the sender application. After successful binding,
+the receiver ID is saved to the active model while RF stays enabled. The settings use
 existing model fields; no EEPROM format change is required.
 
 The FS-i6 and i6X share the AFHDS 2A link state machine in

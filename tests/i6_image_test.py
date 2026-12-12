@@ -7,8 +7,8 @@ import tempfile
 import unittest
 
 
-OBJCOPY, NM, ELF, HEX, CRSF = sys.argv[1:6]
-del sys.argv[1:6]
+OBJCOPY, NM, ELF, HEX, BIN, CRSF = sys.argv[1:7]
+del sys.argv[1:7]
 
 
 class I6ImageTest(unittest.TestCase):
@@ -24,6 +24,7 @@ class I6ImageTest(unittest.TestCase):
 
         self.assertEqual(len(image), flash_size)
         self.assertLessEqual(len(firmware), flash_size)
+        self.assertEqual(Path(BIN).read_bytes(), firmware, "BIN and ELF differ")
         self.assertTrue(image == firmware.ljust(flash_size, b"\xff"), "HEX and ELF differ")
         self.assertEqual(image[0x400:0x410], b"\xff" * 12 + b"\xfe\xfb\xff\xff")
 

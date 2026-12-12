@@ -101,8 +101,8 @@ See link:boards/t12/README.adoc[T12 status and application-only flashing precaut
 
 The `i6` preset builds the KL16 transmitter firmware with AFHDS 2A,
 external CRSF, MultiSwitch and optional SE/SF (`CORETX_I6_SWD_SWITCHES=ON`).
-GitHub Releases include `coretx-i6-de.hex` and `coretx-i6-en.hex` with
-SE/SF enabled; install these images via SWD only.
+The release workflow publishes `coretx-i6-de` and `coretx-i6-en` in BIN
+and HEX format with SE/SF enabled; install these images via SWD only.
 RF starts off. UART2 supports model transfer and transmitter setup, not
 firmware updates. Back up stock flash and external EEPROM before installing the
 link:boards/i6/README.adoc[SWD image], which replaces the stock flash bootloader.
