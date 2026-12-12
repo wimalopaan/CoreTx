@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/common/crsf_link.hpp"
 #include "boards/common/hardware.hpp"
 #include "boards/common/settings_storage.hpp"
 #include "coretx/core/input_setup.hpp"
@@ -12,7 +13,7 @@ namespace input_storage {
 
 inline constexpr std::uint16_t base_address = 14784;
 inline constexpr std::size_t record_size = 128;
-inline constexpr std::uint8_t format_version = 8;
+inline constexpr std::uint8_t format_version = 9;
 inline constexpr std::uint32_t magic = 0x31504E49; // Little-endian "INP1".
 using Record = std::array<std::uint8_t, record_size>;
 static_assert((base_address >= 14720) && ((base_address + (2 * record_size)) <= 16384));
@@ -29,7 +30,7 @@ struct Decoded {
     bytes.fill(0xFF);
     coretx::storage::detail::Writer writer{bytes};
     writer.word(magic);
-    writer.field(format_version);
+    writer.field(setup.crsf_baud == unset_crsf_baud ? std::uint8_t{8} : format_version);
     writer.field(setup.extra_analog);
     writer.field(static_cast<std::uint8_t>(setup.digital_modes & 0xFFU));
     writer.field(
@@ -50,6 +51,7 @@ struct Decoded {
     writer.field(static_cast<std::uint8_t>(setup.external_module_inverted));
     writer.word(setup.hardware_revision);
     writer.field(setup.backlight_timeout);
+    writer.field(setup.crsf_baud);
     coretx::storage::detail::Writer checksum{std::span{bytes}.last(4)};
     checksum.word(coretx::storage::crc32(std::span{bytes}.first(record_size - 4)));
     return bytes;
@@ -121,6 +123,9 @@ struct Decoded {
     if (version >= 8) {
         reader.field(decoded.setup.backlight_timeout);
     }
+    if (version >= 9) {
+        reader.field(decoded.setup.crsf_baud);
+    }
     if ((version < 5) &&
         std::any_of(decoded.setup.modes.begin(), decoded.setup.modes.end(),
                     [](const auto mode) { return mode > InputMode::six_position; })) {
@@ -146,6 +151,8 @@ struct Decoded {
                   : version == 2 ? 1U
                                  : 15U)) ||
         !valid_input_setup(decoded.setup) ||
+        (decoded.setup.crsf_baud != unset_crsf_baud &&
+         decoded.setup.crsf_baud >= crsf_baudrates.size()) ||
         !std::all_of(bytes.begin() + static_cast<std::ptrdiff_t>(reader.position), bytes.end() - 4,
                      [](const auto value) { return value == 0xFF; })) {
         return decoded;
@@ -170,7 +177,8 @@ struct Codec {
         return decoded.setup;
     }
     static constexpr bool valid(const InputSetup& setup) noexcept {
-        return valid_input_setup(setup);
+        return valid_input_setup(setup) &&
+               (setup.crsf_baud == unset_crsf_baud || setup.crsf_baud < crsf_baudrates.size());
     }
 };
 } // namespace input_storage

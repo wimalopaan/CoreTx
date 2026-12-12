@@ -288,6 +288,17 @@ template <typename Store>
             choices(std::array<std::string_view, 2>{"NEG", "POS"});
             field.value = Hardware::external_module_active_high !=
                           diagnostics.input_setup().external_module_inverted;
+        } else if (features::crsf && selected_ == menu_detail::crsf_baud_row) {
+            if (output != RadioOutput::off) {
+                return {};
+            }
+            field.label = tr::menu_baud;
+            field.kind = ui::InputKind::choice;
+            field.value = supported_crsf_baud(diagnostics.input_setup().crsf_baud);
+            for (std::size_t i{0}; i < crsf_selectable_baudrates; ++i) {
+                field.options.push_back(
+                    {static_cast<std::int64_t>(i), std::to_string(crsf_baudrates[i].rate)});
+            }
         } else if (features::bluetooth && selected_ == menu_detail::bluetooth_row) {
             toggle(tr::menu_bluetooth, diagnostics.input_setup().bluetooth);
         } else if (features::bluetooth && selected_ == menu_detail::bluetooth_baud_row) {
@@ -302,8 +313,7 @@ template <typename Store>
             return {};
         }
     } else if (screen_ == MenuScreen::rf) {
-        const auto index =
-            rf_field(selected_, menu_detail::bind_available(store.data().radio.output));
+        const auto index = selected_;
         if (index == 2 || (index != 0 && features::secure_ui && output != RadioOutput::off)) {
             return {};
         }
@@ -318,17 +328,10 @@ template <typename Store>
             if (features::crsf && diagnostics.input_setup().external_module) {
                 field.options.push_back({2, "CRSF"});
             }
-        } else if (index == 1) {
+        } else {
             field.label = tr::menu_format;
             choices(std::array<std::string_view, 2>{"14 RC", "16 RC"});
             field.value = static_cast<int>(store.data().radio.channel_mode);
-        } else {
-            field.label = tr::menu_baud;
-            field.value = store.data().baud_index;
-            for (std::size_t i{0}; i < crsf_baudrates.size(); ++i) {
-                field.options.push_back(
-                    {static_cast<std::int64_t>(i), std::to_string(crsf_baudrates[i].rate)});
-            }
         }
     } else {
         return {};

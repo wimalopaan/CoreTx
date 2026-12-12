@@ -18,6 +18,7 @@ function t(text, ...values) {
 export const EEPROM_SIZE = 16384;
 const PROFILE_EEPROM = { i6x: EEPROM_SIZE, i6s: EEPROM_SIZE, t12: 32768 };
 const BOARD_LABELS = { i6x: "FlySky FS-i6X", i6s: "FlySky FS-i6S", t12: "Jumper T12" };
+const crsfBaudChoices = ["115200", "400000", "416666", "420000", "921600", "1870000", "3750000", "5250000"];
 export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 export function inputRawValue(value, decimals) {
@@ -317,7 +318,7 @@ export class ModelSerial {
   }
   async expect(expected, timeout, length = 0) {
     const result = await this.frame(timeout);
-    if (result.type !== expected || result.payload.length !== length)
+    if (result.type !== expected || !(Array.isArray(length) ? length : [length]).includes(result.payload.length))
       throw new Error(t`Unerwartetes Transferpaket ${result.type}`);
     return result.payload;
   }
@@ -1307,6 +1308,7 @@ const ENGLISH = {
   "Fuer die Portwahl deaktiviert. Danach Gamepad wieder aktivieren.": "Disabled for port selection. Activate the gamepad again afterwards.",
   "Port bietet keinen Full-Duplex-Datenstrom.": "Port does not provide a full-duplex stream.",
   "Ungueltige CRSF-Baudrate.": "Invalid CRSF baudrate.",
+  "CRSF-Baudrate": "CRSF baud rate",
   "Portfehler: {0}; Schliessen fehlgeschlagen: {1}": "Port error: {0}; closing failed: {1}",
   "Verbindung fehlgeschlagen: {0}": "Connection failed: {0}",
   "Simulator angehalten; Gamepad deaktiviert.": "Simulator stopped; gamepad disabled.",
@@ -1574,7 +1576,7 @@ function startBrowser() {
     "trims-left", "trims-right", "axes", "lcd", "lcd-frame", "lcd-controls", "lcd-hint",
     "navigation", "control-hint", "pots",
     "extension-controls", "hardware-panel", "hardware-form", "hardware-fields",
-    "hardware-extra", "hardware-external", "hardware-analogs", "hardware-digitals",
+    "hardware-extra", "hardware-external", "hardware-crsf-baud", "hardware-analogs", "hardware-digitals",
     "hardware-apply", "hardware-reload", "hardware-status", "hardware-error",
     "channels", "output-state", "run-status", "storage-status", "rf-status", "notice",
     "storage-warning", "fatal", "download", "import-file", "commit-import", "restore",
@@ -2539,6 +2541,11 @@ function startBrowser() {
     elements["hardware-extra"].checked = Boolean(hardwareState.extra);
     elements["hardware-extra"].disabled = !hardwareState.extended;
     elements["hardware-external"].checked = Boolean(hardwareState.external);
+    const baud = elements["hardware-crsf-baud"];
+    $("hardware-crsf-baud-field").hidden = hardwareState.crsfBaudCount === undefined;
+    baud.replaceChildren(...crsfBaudChoices.slice(0, hardwareState.crsfBaudCount ?? 0)
+      .map((rate, index) => new Option(rate, index)));
+    baud.value = String(hardwareState.crsfBaud);
     elements["hardware-analogs"].replaceChildren();
     elements["hardware-digitals"].replaceChildren();
     const modes = ["Aus", "Poti", "Poti mit Mittelrastung", "2-Stufen-Schalter",
@@ -2612,7 +2619,8 @@ function startBrowser() {
     nativeCall(() => {
       const values = [Number(elements["hardware-extra"].checked), Number(elements["hardware-external"].checked),
         ...hardwareState.aux.map((_, index) => Number($(`hardware-aux-${index}`).value)),
-        ...hardwareState.digital.map((input, index) => Number($(`hardware-digital-${index}`)?.value ?? input.mode))];
+        ...hardwareState.digital.map((input, index) => Number($(`hardware-digital-${index}`)?.value ?? input.mode)),
+        Number(elements["hardware-crsf-baud"].value)];
       new Int32Array(module.HEAPU8.buffer, module._sim_hardware_buffer(), values.length).set(values);
       if (module._sim_hardware_apply(hardwareFormToken, values.length) !== 0) {
         hardwareError(module.UTF8ToString(module._sim_hardware_error()));
@@ -3636,10 +3644,6 @@ function startBrowser() {
     if (state.rfOutput !== undefined) {
       $("i6-live-rf-output").value = String(state.rfOutput);
       $("i6-live-afhds-mode").value = String(state.afhdsMode);
-      const baud = $("i6-live-crsf-baud");
-      baud.parentElement.hidden = state.rfBaudIndex === undefined;
-      baud.value = String(state.rfBaudIndex);
-      if (!baud.value) baud.value = "-1";
     }
     elements["model-review-status"].textContent = !state.loaded ? t("Modell noch nicht bereit.")
       : state.reviewRequired
@@ -4518,12 +4522,11 @@ function startBrowser() {
   elements["usb-transport"].addEventListener("change", updateEnabled);
   $("i6-live-connect").addEventListener("click", () => void startI6Live());
   $("i6-cal-connect").addEventListener("click", () => void i6Calibration());
-  for (const id of ["i6-live-rf-output", "i6-live-afhds-mode", "i6-live-crsf-baud"]) {
+  for (const id of ["i6-live-rf-output", "i6-live-afhds-mode"]) {
     $(id).addEventListener("change", () => {
       if (!liveI6?.ready || $("i6-live-rf").disabled) return;
       nativeCall(() => editorResult(module._sim_editor_live_radio(editorState.token,
-        Number($("i6-live-rf-output").value), Number($("i6-live-afhds-mode").value),
-        Number($("i6-live-crsf-baud").value))));
+        Number($("i6-live-rf-output").value), Number($("i6-live-afhds-mode").value))));
     });
   }
   $("i6-live-save").addEventListener("click", () => {
@@ -4571,6 +4574,11 @@ function startBrowser() {
         names.push(t("Modul-Power"));
         choices.push([t("Aktiv High"), t("Aktiv Low")]);
         initial.push(Number(Boolean(data[3] & 16)));
+      }
+      if (data.length === 5) {
+        names.push(t("CRSF-Baudrate"));
+        choices.push(crsfBaudChoices);
+        initial.push(data[4]);
       }
       draft = [...initial];
       writableSettings = Boolean(data[3] & 1);
@@ -4703,7 +4711,7 @@ function startBrowser() {
       await link.write(15);
       render(await link.frame());
       await link.write(20);
-      loadSettings(await link.expect(0x89, undefined, 4));
+      loadSettings(await link.expect(0x89, undefined, [4, 5]));
       next.onclick = () => void request([17, 18, 19][phase]);
       close.onclick = () => void request(6);
       save.onclick = () => void request(21);

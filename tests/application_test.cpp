@@ -1087,6 +1087,57 @@ bool startup_errors() {
            !sender.tx_valid && (sender.tx_calls == 0) && (sender_app.diagnostics().page() == 1);
 }
 
+bool sender_baud_migrates_once() {
+    if constexpr (!fw::features::crsf) {
+        return true;
+    }
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
+    using App = fw::Application<typename Test::Board>;
+    Test::reset();
+    auto& c = Test::context;
+    c.probe_state = fw::StorageProbeState::found;
+    c.adc_event = fw::ScanEvent::complete;
+    c.eeprom.fill(0xFF);
+    c.samples.fill(2048);
+    const auto legacy_inputs = fw::input_storage::encode(coretx::InputSetup{}, 0);
+    std::copy(legacy_inputs.begin(), legacy_inputs.end(),
+              c.eeprom.begin() + fw::input_storage::base_address);
+    fw::models::Data data{};
+    data.radio.transmitter = {0x12345678};
+    for (std::size_t slot{0}; slot < 2; ++slot) {
+        data.baud_index = static_cast<std::uint8_t>(slot + 2);
+        fw::models::default_name(data.name, slot);
+        fw::models::Record record{};
+        if (!fw::models::encode(data, slot, true, 0, record)) {
+            return false;
+        }
+        std::copy(record.begin(), record.end(),
+                  c.eeprom.begin() + fw::models::bank_address(slot, 0));
+    }
+    App app{};
+    (void)app.initialize();
+    settle_menu(app, c);
+    if (app.diagnostics().input_setup().crsf_baud != 2) {
+        return false;
+    }
+    for (const auto key : {Key::ok_long, Key::ok, Key::down, Key::ok, Key::ok}) {
+        press_key(app, c, key);
+    }
+    settle_menu(app, c);
+    if (app.models().active() != 1 || app.models().data().baud_index != 3) {
+        return false;
+    }
+    App reboot{};
+    (void)reboot.initialize();
+    settle_menu(reboot, c);
+    if (reboot.models().active() != 1 || reboot.diagnostics().input_setup().crsf_baud != 2) {
+        return false;
+    }
+    set_output(reboot, c, fw::RadioOutput::external);
+    return c.powered && c.baud_index == 2;
+}
+
 bool sender_lifecycle() {
     struct TestScenario {};
     using Test = coretx::test::FakeApplication<TestScenario, Context, SenderBoard>;
@@ -1147,8 +1198,8 @@ bool sender_lifecycle() {
     }
     if constexpr (coretx::firmware::features::crsf) {
         set_output(app, c, coretx::firmware::RadioOutput::off);
-        open_rf_setup(app, c);
-        for (unsigned i{0}; i < (coretx::firmware::features::a7105 ? 3U : 1U); ++i) {
+        open_sender_setup(app, c);
+        for (std::size_t i{0}; i < fw::menu_detail::crsf_baud_row; ++i) {
             press_key(app, c, Key::down);
         }
         press_key(app, c, Key::ok);
@@ -2321,6 +2372,9 @@ template <template <typename> typename BoardPolicy> bool stored_adc_extension_st
     coretx::InputSetup setup{};
     setup.extra_analog = true;
     setup.modes[6] = coretx::InputMode::pot;
+    if constexpr (fw::features::crsf) {
+        setup.crsf_baud = static_cast<std::uint8_t>(fw::crsf_default_baudrate_index);
+    }
     const auto record = coretx::firmware::input_storage::encode(setup, 3);
     std::copy(record.begin(), record.end(),
               c.eeprom.begin() + coretx::firmware::input_storage::base_address);
@@ -2347,6 +2401,9 @@ bool expanded_input_reboot() {
     setup.set_digital_mode(0, coretx::DigitalInputMode::two_position);
     setup.set_digital_mode(1, coretx::DigitalInputMode::two_position);
     setup.modes[6] = coretx::InputMode::six_position;
+    if constexpr (fw::features::crsf) {
+        setup.crsf_baud = static_cast<std::uint8_t>(fw::crsf_default_baudrate_index);
+    }
     const auto record = fw::input_storage::encode(setup, 3);
     std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::input_storage::base_address);
     fw::Application<typename Test::Board> app{};
@@ -3659,6 +3716,9 @@ bool trim_application() {
                   c.eeprom.begin() + coretx::firmware::calibration_storage::base_address);
         coretx::InputSetup inputs{};
         inputs.trim_beep = trim_sound;
+        if constexpr (fw::features::crsf) {
+            inputs.crsf_baud = static_cast<std::uint8_t>(fw::crsf_default_baudrate_index);
+        }
         const auto input_record = fw::input_storage::encode(inputs, 0);
         std::copy(input_record.begin(), input_record.end(),
                   c.eeprom.begin() + fw::input_storage::base_address);
@@ -4792,6 +4852,7 @@ int main() {
     RUN(calibration_reboot<SenderBoard>());
     RUN(calibration_reboot<TouchSenderBoard>());
     RUN(startup_errors());
+    RUN(sender_baud_migrates_once());
     RUN(sender_lifecycle());
     RUN(sender_fatal_priority<SenderBoard>());
     RUN(sender_fatal_priority<TouchSenderBoard>());

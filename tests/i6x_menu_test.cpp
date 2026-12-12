@@ -1731,8 +1731,22 @@ bool rf_ui_interlocks() {
                     return false;
                 }
             }
+            for (auto row = fw::menu_detail::external_module_polarity_row;
+                 row < fw::menu_detail::crsf_baud_row; ++row) {
+                (void)press(Key::down);
+            }
+            (void)press(Key::ok);
+            if (menu.editing() != (output == RadioOutput::off)) {
+                return false;
+            }
+            if (menu.editing()) {
+                (void)press(Key::up);
+                if (press(Key::ok) != fw::MenuCommand::baud || menu.requested_baud() != 2) {
+                    return false;
+                }
+            }
         }
-        if constexpr (coretx::firmware::features::a7105 || coretx::firmware::features::crsf) {
+        if constexpr (fw::features::a7105) {
             fw::Menu menu{};
             menu.open();
             const auto press = [&](const Key key) {
@@ -1746,18 +1760,8 @@ bool rf_ui_interlocks() {
             (void)press(Key::ok);
             (void)press(Key::down);
             (void)press(Key::ok);
-            const auto command =
-                coretx::firmware::features::a7105 ? fw::MenuCommand::format : fw::MenuCommand::baud;
-            if (press(Key::ok) != (allowed ? command : fw::MenuCommand::none)) {
+            if (press(Key::ok) != (allowed ? fw::MenuCommand::format : fw::MenuCommand::none)) {
                 return false;
-            }
-            if constexpr (coretx::firmware::features::a7105 && coretx::firmware::features::crsf) {
-                (void)press(Key::down);
-                (void)press(Key::down);
-                (void)press(Key::ok);
-                if (press(Key::ok) != (allowed ? fw::MenuCommand::baud : fw::MenuCommand::none)) {
-                    return false;
-                }
             }
         }
     }

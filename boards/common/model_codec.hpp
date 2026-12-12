@@ -34,6 +34,7 @@ struct Data {
     Model model{diagnostic_model};
     RadioSettings radio{};
     Name name{'M', 'o', 'd', 'e', 'l', ' ', '0', '1'};
+    // Retained in native records for compatibility and one-time sender settings migration.
     std::uint8_t baud_index{static_cast<std::uint8_t>(crsf_default_baudrate_index)};
     std::uint32_t hardware_revision{};
 };

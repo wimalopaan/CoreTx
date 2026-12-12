@@ -409,7 +409,7 @@ TextBridge text{};
 
 struct HardwareBridge {
     coretx::InputSetup observed{};
-    std::array<std::int32_t, 2 + coretx::auxiliary_count + coretx::digital_input_count> buffer{};
+    std::array<std::int32_t, 3 + coretx::auxiliary_count + coretx::digital_input_count> buffer{};
     std::string json{};
     const char* error{};
     std::uint32_t token{};
@@ -479,7 +479,11 @@ bool defaults() {
         return false;
     }
     std::copy(model.begin(), model.end(), io.eeprom.begin() + fw::models::bank_address(0, 0));
-    const auto inputs = fw::input_storage::encode(Board::input_defaults(), 0);
+    auto sender = Board::input_defaults();
+    if constexpr (fw::features::crsf) {
+        sender.crsf_baud = static_cast<std::uint8_t>(fw::crsf_default_baudrate_index);
+    }
+    const auto inputs = fw::input_storage::encode(sender, 0);
     std::copy(inputs.begin(), inputs.end(), io.eeprom.begin() + fw::input_storage::base_address);
     ++io.revision;
     return true;
@@ -512,7 +516,12 @@ const char* sim_hardware_state() {
            ",\"extended\":" + std::to_string(fw::features::extended_inputs) +
            ",\"external\":" + std::to_string(setup.external_module) +
            ",\"swd\":" + std::to_string(fw::board::swd_digital_mask) +
-           ",\"module\":" + std::to_string(fw::board::external_module_digital_mask) + ",\"aux\":[";
+           ",\"module\":" + std::to_string(fw::board::external_module_digital_mask);
+    if constexpr (fw::features::crsf) {
+        json += ",\"crsfBaud\":" + std::to_string(fw::supported_crsf_baud(setup.crsf_baud)) +
+                ",\"crsfBaudCount\":" + std::to_string(fw::crsf_selectable_baudrates);
+    }
+    json += ",\"aux\":[";
     for (std::size_t i{0}; i < coretx::auxiliary_count; ++i) {
         if (i != 0) {
             json += ',';
@@ -577,6 +586,12 @@ int sim_hardware_apply(const std::uint32_t token, const int length) {
     }
     setup.extra_analog = values[0] != 0;
     setup.external_module = values[1] != 0;
+    if constexpr (fw::features::crsf) {
+        if (values.back() < 0 || values.back() >= static_cast<int>(fw::crsf_selectable_baudrates)) {
+            return hardware.fail(coretx::ui::tr::bad_request);
+        }
+        setup.crsf_baud = static_cast<std::uint8_t>(values.back());
+    }
     for (std::size_t i{0}; i < coretx::auxiliary_count; ++i) {
         const auto mode = values[2 + i];
         if (mode < 0 || mode > static_cast<int>(coretx::InputMode::bluetooth) ||
@@ -625,8 +640,8 @@ EMSCRIPTEN_KEEPALIVE int sim_editor_live_export(const std::uint32_t token) {
 }
 EMSCRIPTEN_KEEPALIVE void sim_editor_live_end() { model_editor.reset(); }
 EMSCRIPTEN_KEEPALIVE int sim_editor_live_radio(const std::uint32_t token, const int output,
-                                              const int mode, const int baud) {
-    return model_editor.set_live_radio(app, token, output, mode, baud);
+                                              const int mode) {
+    return model_editor.set_live_radio(app, token, output, mode);
 }
 EMSCRIPTEN_KEEPALIVE int sim_editor_live_multiswitch(const std::uint32_t token, const int page,
                                                    const int button, const int address,

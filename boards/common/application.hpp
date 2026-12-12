@@ -88,7 +88,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         bool armed{};
         bool calibration{};
         bool input_settings{};
-        std::array<std::uint8_t, 4> input_draft{};
+        std::array<std::uint8_t, 5> input_draft{};
     };
     struct WebInputState {
         std::uint32_t revision{};
@@ -340,7 +340,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     constexpr bool usb_confirm_input_settings(const std::span<const std::uint8_t> values) noexcept
         requires(has_i6_uart)
     {
-        if ((values.size() != 3 && !(has_compact_crsf && values.size() == 4 && values[3] <= 1)) ||
+        if ((values.size() != 3 &&
+             !(has_compact_crsf && (values.size() == 4 || values.size() == 5) &&
+               values[3] <= 1 && (values.size() == 4 || values[4] < crsf_selectable_baudrates))) ||
             diagnostics_.phase() != CalibrationPhase::idle || !usb_input_settings_writable() ||
             values[0] >= backlight_timeouts.size()) {
             return false;
@@ -355,6 +357,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         std::copy(values.begin(), values.end(), uart_transfer_.input_draft.begin());
         if (values.size() == 3) {
             uart_transfer_.input_draft[3] = diagnostics_.input_setup().external_module_inverted;
+        }
+        if (values.size() < 5) {
+            uart_transfer_.input_draft[4] = diagnostics_.input_setup().crsf_baud;
         }
         uart_transfer_.input_settings = true;
         return true;
@@ -391,6 +396,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             setup.modes[4] = static_cast<InputMode>(uart_transfer_.input_draft[1]);
             setup.modes[5] = static_cast<InputMode>(uart_transfer_.input_draft[2]);
             setup.external_module_inverted = uart_transfer_.input_draft[3] != 0;
+            setup.crsf_baud = uart_transfer_.input_draft[4];
             if (!storage_.input.save(setup)) {
                 return false;
             }
@@ -638,6 +644,16 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         diagnostics_.set_model_available(!storage_.models.replacing_model());
         if (storage_.models.take_changed()) {
+            if constexpr (has_external_rf) {
+                if (!model_applied_ && storage_.input.writable() &&
+                    diagnostics_.input_setup().crsf_baud == unset_crsf_baud) {
+                    auto setup = diagnostics_.input_setup();
+                    setup.crsf_baud = supported_crsf_baud(storage_.models.data().baud_index);
+                    if (storage_.input.save(setup)) {
+                        diagnostics_.set_crsf_baud(setup.crsf_baud);
+                    }
+                }
+            }
             if constexpr (has_bluetooth) {
                 bluetooth_.model_changed(now);
             }
@@ -1165,7 +1181,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         if constexpr (has_compact_crsf) {
             if (output == RadioOutput::external &&
-                !ExternalRFModule::set_baud(storage_.models.data().baud_index)) {
+                !ExternalRFModule::set_baud(supported_crsf_baud(diagnostics_.input_setup().crsf_baud))) {
                 radio_message_ = coretx::ui::tr::bad_request;
                 return;
             }
@@ -1177,7 +1193,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
             if constexpr (!minimal_ui) {
                 if ((output == RadioOutput::external) && storage_.models.loaded() &&
-                    !ExternalRFModule::set_baud(storage_.models.data().baud_index, now)) {
+                    !ExternalRFModule::set_baud(
+                        supported_crsf_baud(diagnostics_.input_setup().crsf_baud), now)) {
                     radio_message_ = coretx::ui::tr::bad_request;
                 }
             }
@@ -1459,16 +1476,19 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         case MenuCommand::bind:
             bind_internal(now);
             break;
-        case MenuCommand::baud:
-            storage_.models.data().baud_index = menu_.requested_baud();
-            if constexpr (has_external_rf) {
-                if ((output_ == RadioOutput::external) &&
-                    !ExternalRFModule::set_baud(storage_.models.data().baud_index, now)) {
-                    radio_message_ = coretx::ui::tr::bad_request;
-                }
+        case MenuCommand::baud: {
+            auto setup = diagnostics_.input_setup();
+            setup.crsf_baud = menu_.requested_baud();
+            if (output_ != RadioOutput::off) {
+                radio_message_ = coretx::ui::tr::menu_rf_off;
+            } else if (storage_.input.save(setup)) {
+                diagnostics_.set_crsf_baud(setup.crsf_baud);
+            } else {
+                radio_message_ = storage_.input.message() ? storage_.input.message()
+                                                          : coretx::ui::tr::bad_request;
             }
-            (void)storage_.models.save();
             break;
+        }
         case MenuCommand::model_review:
             radio_message_ = confirm_model_review();
             break;

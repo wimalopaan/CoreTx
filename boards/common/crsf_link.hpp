@@ -21,6 +21,10 @@ inline constexpr std::size_t crsf_default_baudrate_index = 1; // 400 kbaud RC-to
 inline constexpr auto i6_crsf_baud_count = crsf_baudrates.size();
 inline constexpr auto crsf_selectable_baudrates = features::t12 ? 4U : crsf_baudrates.size();
 
+[[nodiscard]] constexpr std::uint8_t supported_crsf_baud(const std::uint8_t index) noexcept {
+    return index < crsf_selectable_baudrates ? index : crsf_default_baudrate_index;
+}
+
 enum class CrsfError : std::uint8_t { none, not_initialized, ready, dma, timeout, sequence };
 
 template <typename Client> struct CrsfLink {

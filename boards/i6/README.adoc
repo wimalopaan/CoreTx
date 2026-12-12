@@ -755,12 +755,14 @@ shows the live SE and SF positions. It does not configure or calibrate them.
 *Save transmitter settings* requires confirmation on the FS-i6 and writes
 the existing input-settings journal. The firmware applies the new settings
 after the write is verified. Changing input modes requires a new model review;
-changing only the backlight timeout or module power polarity does not. If an older input record
+changing only the backlight timeout, module power polarity or CRSF baud rate does not. If an older input record
 contains non-stock switch modes, save the fixed mapping from this panel
 and then review the model on the transmitter. RF remains off until both
-steps are complete. The EEPROM format is unchanged. On CRSF builds,
-set the sender-wide *Module power* polarity here to match the external
-load switch; the baud rate is set separately in the live model editor.
+steps are complete. On CRSF builds, set the sender-wide *Module power* polarity
+and *CRSF baud rate* here with RF off. The firmware initializes the sender-wide
+baud rate once from the active model's previous setting (400000 baud if unavailable
+or unsupported). Model changes and imports no longer change the baud rate. Native
+model records remain compatible.
 
 Center the sticks and detented knobs as prompted, then sweep the sticks
 and knobs through their full travel. Click *Save calibration* and confirm

@@ -38,6 +38,7 @@ inline constexpr std::array<std::string_view, virtual_analog_count> virtual_anal
 
 inline constexpr std::array<std::uint8_t, 5> backlight_timeouts{0, 10, 30, 60, 120};
 inline constexpr std::uint8_t default_backlight_timeout = 2;
+inline constexpr std::uint8_t unset_crsf_baud = 0xFF;
 
 struct InputSetup {
     bool extra_analog{};
@@ -51,6 +52,7 @@ struct InputSetup {
         InputMode::two_position, InputMode::pot,          InputMode::pot};
     bool trim_beep{true};
     std::uint8_t backlight_timeout{default_backlight_timeout};
+    std::uint8_t crsf_baud{unset_crsf_baud};
     // Two bits per GPIO keep the sender-wide setup copies small on the F072.
     std::uint16_t digital_modes{};
     std::uint32_t hardware_revision{};

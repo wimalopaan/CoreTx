@@ -230,8 +230,9 @@ template <typename Link, typename Device = void> class Session {
                 static_cast<std::uint8_t>((app.usb_input_settings_writable() ? 1U : 0U) |
                                           (features::crsf ? 2U : 0U) |
                                           (app.fixed_switch_update_pending() ? 4U : 0U) |
-                                          (features::crsf ? (setup.external_module_inverted ? 24U : 8U) : 0U))};
-            reply(Reply::input_settings, data);
+                                          (features::crsf ? (setup.external_module_inverted ? 24U : 8U) : 0U)),
+                supported_crsf_baud(setup.crsf_baud)};
+            reply(Reply::input_settings, std::span{data}.first(features::crsf ? 5 : 4));
         } else if (command == Command::input_settings_save) {
             if (app.usb_confirm_input_settings(std::span{request.data}.first(request.size))) {
                 reply(Reply::wait);

@@ -295,6 +295,9 @@ int main() {
         coretx::InputSetup setup{fw::Hardware::sb_three_position};
         setup.extra_analog = true;
         setup.modes[auxiliary] = coretx::InputMode::pot;
+        if constexpr (fw::features::crsf) {
+            setup.crsf_baud = static_cast<std::uint8_t>(fw::crsf_default_baudrate_index);
+        }
         const auto inputs = fw::input_storage::encode(setup, 1);
         std::copy(inputs.begin(), inputs.end(), memory.begin() + fw::input_storage::base_address);
         data.model.mixes[6].source = {

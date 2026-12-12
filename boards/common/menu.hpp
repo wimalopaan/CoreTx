@@ -59,8 +59,9 @@ inline constexpr std::size_t external_module_row = trim_beep_row + 1;
 inline constexpr std::size_t external_module_polarity_row =
     external_module_row + (features::crsf ? 1U : 0U);
 inline constexpr bool adjustable_module_polarity = features::crsf && !features::t12;
-inline constexpr std::size_t bluetooth_row =
+inline constexpr std::size_t crsf_baud_row =
     external_module_polarity_row + (adjustable_module_polarity ? 1U : 0U);
+inline constexpr std::size_t bluetooth_row = crsf_baud_row + (features::crsf ? 1U : 0U);
 inline constexpr std::size_t bluetooth_baud_row = bluetooth_row + 1;
 inline constexpr std::size_t backlight_row = bluetooth_row + (features::bluetooth ? 2U : 0U);
 inline constexpr bool rf_settings = features::a7105 || features::crsf;
@@ -653,16 +654,16 @@ class Menu {
             if ((key == Key::up) || (key == Key::down)) {
                 const bool bluetooth_baud = features::bluetooth && (screen_ == MenuScreen::radio) &&
                                             (selected_ == menu_detail::bluetooth_baud_row);
-                const auto field = rf_field(selected_, show_rf_bind);
                 const auto maximum = bluetooth_baud
                                          ? static_cast<int>(bluetooth_baudrates.size() - 1)
                                      : screen_ == MenuScreen::radio &&
                                                selected_ == menu_detail::backlight_row
                                          ? static_cast<int>(backlight_timeouts.size() - 1)
-                                     : screen_ == MenuScreen::radio ? 1
-                                     : field == 0                  ? 2
-                                     : field == 1                  ? 1
-                                         : static_cast<int>(crsf_selectable_baudrates - 1U);
+                                     : features::crsf && screen_ == MenuScreen::radio &&
+                                               selected_ == menu_detail::crsf_baud_row
+                                         ? static_cast<int>(crsf_selectable_baudrates - 1U)
+                                     : screen_ == MenuScreen::rf && selected_ == 0 ? 2
+                                                                                   : 1;
                 const int minimum = 0;
                 draft_value_ += key == Key::up ? 1 : -1;
                 if (draft_value_ < minimum) {
@@ -690,6 +691,9 @@ class Menu {
                     if (features::bluetooth && (selected_ == menu_detail::bluetooth_baud_row)) {
                         return MenuCommand::bluetooth_baud;
                     }
+                    if (features::crsf && selected_ == menu_detail::crsf_baud_row) {
+                        return MenuCommand::baud;
+                    }
                     if (menu_detail::adjustable_module_polarity &&
                         (selected_ == menu_detail::external_module_polarity_row)) {
                         if (output != RadioOutput::off) {
@@ -701,10 +705,7 @@ class Menu {
                     return {};
                 }
                 if constexpr (menu_detail::rf_settings) {
-                    const auto field = rf_field(selected_, show_rf_bind);
-                    return field == 0   ? MenuCommand::output
-                           : field == 1 ? MenuCommand::format
-                                        : MenuCommand::baud;
+                    return selected_ == 0 ? MenuCommand::output : MenuCommand::format;
                 }
             }
             return {};
@@ -837,6 +838,15 @@ class Menu {
                     editing_ = true;
                     break;
                 }
+                if (features::crsf && selected_ == menu_detail::crsf_baud_row) {
+                    if (output != RadioOutput::off) {
+                        notice_ = coretx::ui::tr::menu_rf_off;
+                        break;
+                    }
+                    draft_value_ = supported_crsf_baud(diagnostics.input_setup().crsf_baud);
+                    editing_ = true;
+                    break;
+                }
                 if (features::bluetooth && (selected_ == menu_detail::bluetooth_row)) {
                     return MenuCommand::bluetooth;
                 }
@@ -850,7 +860,7 @@ class Menu {
                 if constexpr (!menu_detail::rf_settings) {
                     break;
                 }
-                const auto field = rf_field(selected_, show_rf_bind);
+                const auto field = selected_;
                 if (!store.editable() && (field == 0) && (output != RadioOutput::off)) {
                     draft_value_ = 0;
                     return MenuCommand::output;
@@ -867,10 +877,9 @@ class Menu {
                 if (field == 2) {
                     return MenuCommand::bind;
                 }
-                draft_value_ =
-                    field == 0   ? static_cast<int>(features::t12 ? output : store.data().radio.output)
-                    : field == 1 ? static_cast<int>(store.data().radio.channel_mode)
-                                 : store.data().baud_index;
+                draft_value_ = field == 0
+                                   ? static_cast<int>(features::t12 ? output : store.data().radio.output)
+                                   : static_cast<int>(store.data().radio.channel_mode);
                 editing_ = true;
                 break;
             }
@@ -1093,6 +1102,8 @@ class Menu {
                             : menu_detail::adjustable_module_polarity &&
                                   i == menu_detail::external_module_polarity_row
                                 ? tr::menu_external_module_polarity
+                            : features::crsf && i == menu_detail::crsf_baud_row
+                                ? tr::menu_baud
                             : i == menu_detail::backlight_row      ? tr::menu_backlight_timeout
                             : i == menu_detail::bluetooth_row      ? tr::menu_bluetooth
                             : i == menu_detail::bluetooth_baud_row ? tr::menu_bluetooth_baud
@@ -1107,9 +1118,8 @@ class Menu {
                            (screen_ == MenuScreen::model_review)) {
                     label = i == 0 ? tr::menu_no : tr::menu_yes;
                 } else if (menu_detail::rf_settings && screen_ == MenuScreen::rf) {
-                    constexpr std::array labels{tr::radio_output, tr::menu_format, tr::menu_bind,
-                                                tr::menu_baud};
-                    label = labels[rf_field(i, show_rf_bind)];
+                    constexpr std::array labels{tr::radio_output, tr::menu_format, tr::menu_bind};
+                    label = labels[i];
                 }
                 if (screen_ == MenuScreen::initialize_models) {
                     display.small_text(0, 36, tr::menu_erase_models);
@@ -1149,6 +1159,12 @@ class Menu {
                                            : diagnostics.input_setup().bluetooth_baud;
                     display.unsigned_number(127, y, bluetooth_baudrates[index], ink);
                 }
+                if (features::crsf && screen_ == MenuScreen::radio && i == menu_detail::crsf_baud_row) {
+                    const auto index = editing_ && selected_ == i
+                                           ? static_cast<std::size_t>(draft_value_)
+                                           : supported_crsf_baud(diagnostics.input_setup().crsf_baud);
+                    display.unsigned_number(127, y, crsf_baudrates[index].rate, ink);
+                }
                 if ((screen_ == MenuScreen::radio) && (i == menu_detail::backlight_row)) {
                     const auto index = editing_ && selected_ == i
                                            ? static_cast<std::size_t>(draft_value_)
@@ -1185,12 +1201,10 @@ class Menu {
                     display.text(127 - static_cast<int>(status.size()) * 6, y, status, ink);
                 }
                 if (menu_detail::rf_settings && screen_ == MenuScreen::rf) {
-                    const auto field = rf_field(i, show_rf_bind);
+                    const auto field = i;
                     const int value = editing_ && (selected_ == i) ? draft_value_
                                       : field == 0 ? static_cast<int>(store.data().radio.output)
-                                      : field == 1
-                                          ? static_cast<int>(store.data().radio.channel_mode)
-                                          : store.data().baud_index;
+                                                   : static_cast<int>(store.data().radio.channel_mode);
                     if (field == 0) {
                         const std::string_view backend =
                             value == 0   ? tr::radio_off
@@ -1201,9 +1215,6 @@ class Menu {
                         display.text(98, y, value == 0 ? "14 RC" : "16 RC", ink);
                     } else if ((field == 2) && binding) {
                         display.small_text(96, y + 2, tr::radio_binding, ink);
-                    } else if (field == 3) {
-                        display.unsigned_number(
-                            127, y, crsf_baudrates[static_cast<std::size_t>(value)].rate, ink);
                     }
                 }
             }
@@ -1494,10 +1505,6 @@ class Menu {
             display.number(127, y, value, ink);
         }
     }
-    [[nodiscard]] static constexpr std::size_t rf_field(
-        const std::size_t row, const bool show_rf_bind) noexcept {
-        return row == 0 || (features::a7105 && row == 1) || (show_rf_bind && row == 2) ? row : 3;
-    }
     [[nodiscard]] constexpr std::size_t row_count(const bool show_rf_bind = false) const noexcept {
         return screen_ == MenuScreen::root ? 3
                : screen_ == MenuScreen::radio
@@ -1513,7 +1520,7 @@ class Menu {
                : screen_ == MenuScreen::logical_switches   ? logical_switch_count
                : screen_ == MenuScreen::logical_editor ? menu_detail::logical_fields.size()
                : screen_ == MenuScreen::rf
-                   ? 1U + features::a7105 + show_rf_bind + features::crsf
+                   ? 1U + features::a7105 + show_rf_bind
                : screen_ == MenuScreen::model_actions ? (can_initialize_ ? 6U : 5U)
                                                       : 2;
     }

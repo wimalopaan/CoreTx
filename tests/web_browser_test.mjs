@@ -699,7 +699,8 @@ try {
     for (const width of [1440, 1024, 390]) {
       await hardwarePage.setViewportSize({ width, height: 900 });
       const layout = await hardwarePage.locator("#hardware-panel").evaluate(panel => {
-        const selects = [...panel.querySelectorAll("select")].map(select => select.getBoundingClientRect());
+        const selects = [...panel.querySelectorAll(".hardware-grid select")]
+          .map(select => select.getBoundingClientRect());
         const available = panel.querySelector("#hardware-fields").clientWidth;
         return {
           overflow: panel.scrollWidth > panel.clientWidth,
@@ -715,6 +716,8 @@ try {
       assert.equal(layout.checkboxes, true, `${profile}: hardware checkboxes do not shrink`);
     }
     await hardwarePage.setViewportSize({ width: 1280, height: 720 });
+    const baud = hardwarePage.locator("#hardware-crsf-baud");
+    await baud.selectOption("5");
     await hardwarePage.locator("#hardware-aux-0").selectOption("1");
     await hardwarePage.locator("#hardware-aux-2").selectOption("5");
     await hardwarePage.locator("#hardware-aux-4").selectOption("4");
@@ -731,6 +734,7 @@ try {
     await hardwarePage.locator("#hardware-apply").click();
     const sa = hardwarePage.getByRole("slider", { name: "SA Drehpoti", exact: true });
     await sa.waitFor();
+    assert.equal(await baud.inputValue(), "5");
     assert.equal(await hardwarePage.getByRole("button", { name: "Schalter SA", exact: true }).count(), 0);
     assert.equal(await hardwarePage.getByRole("slider", { name: "SC 6-Stufen-Schalter", exact: true }).count(), 1);
     assert.equal(await hardwarePage.getByRole("button", { name: "Schalter VRA", exact: true }).count(), 1);
@@ -1332,7 +1336,7 @@ try {
   await usbContext.addInitScript(({ model }) => {
     const mock = window.usbMock = { model, commands: [], closes: 0, signals: [], opens: [],
       calPhase: 0, calWritable: false, calError: 0, swdSwitchFlags: 0, waitingForCalConfirm: false,
-      senderSettings: [2, 1, 1], settingsDraft: null, switchUpdate: false, polarity: null,
+      senderSettings: [2, 1, 1], settingsDraft: null, switchUpdate: false, polarity: null, crsfBaud: null,
       cancelPortSelection: false, dropLiveOpen: false, legacyInfo: false };
     const crc32 = bytes => {
       let crc = 0xffffffff;
@@ -1363,7 +1367,8 @@ try {
     mock.finishSettings = () => {
       if (!mock.settingsDraft) throw new Error("No settings awaiting confirmation");
       mock.senderSettings = mock.settingsDraft.slice(0, 3);
-      if (mock.settingsDraft.length === 4) mock.polarity = mock.settingsDraft[3];
+      if (mock.settingsDraft.length >= 4) mock.polarity = mock.settingsDraft[3];
+      if (mock.settingsDraft.length === 5) mock.crsfBaud = mock.settingsDraft[4];
       mock.settingsDraft = null;
       mock.switchUpdate = false;
       respond(0x85);
@@ -1410,7 +1415,8 @@ try {
             else if (command === 19) { mock.waitingForCalConfirm = true; respond(0x84); }
             else if (command === 20) respond(0x89, [...mock.senderSettings,
               Number(mock.calWritable) | 2 | (mock.switchUpdate ? 4 : 0) |
-              (mock.polarity === null ? 0 : 8 | mock.polarity << 4)]);
+              (mock.polarity === null ? 0 : 8 | mock.polarity << 4),
+              ...(mock.crsfBaud === null ? [] : [mock.crsfBaud])]);
             else if (command === 21) { mock.settingsDraft = Array.from(bytes.slice(6, -4)); respond(0x84); }
           },
         });
@@ -1478,7 +1484,7 @@ try {
       "A successful reconnect clears the timeout notice from the previous live session");
     await usbPage.locator("#i6-live-rf-output").selectOption("1");
     await usbPage.locator("#i6-live-afhds-mode").selectOption("1");
-    await usbPage.locator("#i6-live-crsf-baud").selectOption("5");
+    assert.equal(await usbPage.locator("#i6-live-crsf-baud").count(), 0);
     const address = usbPage.locator("#i6-live-ms-0-address");
     await usbPage.locator("#i6-live-ms-0 summary").click();
     assert.equal(await address.inputValue(), "-1", "Discarding restores the original MultiSwitch page");
@@ -1498,7 +1504,7 @@ try {
     await usbPage.waitForFunction(() => document.querySelector("#i6-live-status").textContent.startsWith("Live uebernommen"));
     assert.equal(await usbPage.evaluate(() => usbMock.preview.length), 768);
     assert.deepEqual(await usbPage.evaluate(() => [usbMock.preview[20] & 3, usbMock.preview[21] & 1,
-      usbMock.preview[7] & 7]), [1, 1, 5], "RF settings are encoded in the live sender draft");
+      usbMock.preview[7] & 7]), [1, 1, 1], "Model RF changes preserve the legacy baud field");
     await usbPage.locator(`#i6-live-${action}`).click();
     await usbPage.waitForFunction(count => usbMock.closes === count, ++liveCloses);
     await usbPage.locator("#i6-live-connect").waitFor();
@@ -1593,6 +1599,18 @@ try {
   await usbPage.evaluate(() => usbMock.finishSettings());
   await usbPage.locator("#i6-cal-panel").waitFor({ state: "hidden" });
   assert.equal(await usbPage.evaluate(() => usbMock.polarity), 1);
+  await usbPage.evaluate(() => { usbMock.crsfBaud = 1; });
+  await usbPage.locator("#i6-cal-connect").click();
+  await usbPage.locator("#i6-sender-field-4").selectOption("5");
+  await usbPage.locator("#i6-sender-save").click();
+  await usbPage.waitForFunction(() => usbMock.settingsDraft !== null);
+  assert.deepEqual(await usbPage.evaluate(() => usbMock.settingsDraft), [3, 2, 1, 1, 5]);
+  await usbPage.evaluate(() => usbMock.finishSettings());
+  await usbPage.locator("#i6-cal-panel").waitFor({ state: "hidden" });
+  await usbPage.locator("#i6-cal-connect").click();
+  assert.equal(await usbPage.locator("#i6-sender-field-4").inputValue(), "5");
+  await usbPage.locator("#i6-cal-close").click();
+  await usbPage.locator("#i6-cal-panel").waitFor({ state: "hidden" });
   assert.equal(await usbPage.evaluate(() => JSON.stringify(localStorage)), simulatorStorage);
   assert.equal(await usbPage.evaluate(() => usbMock.signals.length), 2);
   assert.deepEqual(errors, []);

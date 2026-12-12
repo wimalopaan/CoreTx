@@ -123,6 +123,9 @@
             <div class="hardware-options">
               <label class="expert-toggle"><input id="hardware-extra" type="checkbox"><span data-en="Enable additional analog inputs">Zusaetzliche Analogeingaenge aktivieren</span></label>
               <label class="expert-toggle"><input id="hardware-external" type="checkbox"><span data-en="External RF module (reserves its pins)">Externes HF-Modul (reserviert seine Pins)</span></label>
+              <label id="hardware-crsf-baud-field" hidden><span data-en="CRSF baud rate">CRSF-Baudrate</span>
+                <select id="hardware-crsf-baud"></select>
+              </label>
             </div>
             <h3 data-en="Analog controls">Analoge Geber</h3>
             <p class="hint" data-en="Existing model sources follow the configured control type without reselection. Potentiometer switch conditions use three virtual positions at -33% / +33%, with 5 percentage points of hysteresis.">Bestehende Modellquellen folgen dem eingestellten Gebertyp ohne erneute Auswahl. Poti-Schaltbedingungen verwenden drei virtuelle Positionen bei -33 % / +33 %, mit 5 Prozentpunkten Hysterese.</p>
@@ -186,19 +189,6 @@
           <select id="i6-live-afhds-mode">
             <option value="0" data-en="Standard (14 channels)">Standard (14 Kanaele)</option>
             <option value="1" data-en="Extended (16 channels)">Erweitert (16 Kanaele)</option>
-          </select>
-        </label>
-        <label><span data-en="CRSF baud rate">CRSF-Baudrate</span>
-          <select id="i6-live-crsf-baud">
-            <option value="-1" disabled data-en="Unsupported rate">Nicht unterstuetzte Baudrate</option>
-            <option value="0">115200</option>
-            <option value="1">400000</option>
-            <option value="2">416666</option>
-            <option value="3">420000</option>
-            <option value="4">921600</option>
-            <option value="5">1870000</option>
-            <option value="6">3750000</option>
-            <option value="7">5250000</option>
           </select>
         </label>
         <p class="hint" data-en="Select RF here, then enable it locally. Bind on the transmitter.">HF hier waehlen, dann am Sender einschalten. Binden erfolgt am Sender.</p>
@@ -364,7 +354,7 @@
           <legend data-en="Transmitter settings">Sender-Einstellungen</legend>
           <p class="hint"><strong id="i6-sender-firmware"></strong></p>
           <div class="hardware-grid" id="i6-sender-fields"></div>
-          <p id="i6-sender-rf" class="hint" hidden data-en="CRSF uses non-inverted UART0. Set the baud rate in the live model editor. PTD2 enables the external module when CRSF is active.">CRSF nutzt UART0, nicht invertiert. Die Baudrate steht im Live-Modell. PTD2 gibt das externe Modul bei aktivem CRSF frei.</p>
+          <p id="i6-sender-rf" class="hint" hidden data-en="CRSF uses non-inverted UART0. The sender's baud rate applies to all models. PTD2 enables the external module when CRSF is active.">CRSF nutzt UART0, nicht invertiert. Die Baudrate des Senders gilt fuer alle Modelle. PTD2 gibt das externe Modul bei aktivem CRSF frei.</p>
           <button id="i6-sender-save" type="button" class="primary" data-en="Save transmitter settings" disabled>Sender-Einstellungen speichern</button>
         </fieldset>
         <p id="i6-cal-status" class="hint" role="status"></p>

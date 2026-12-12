@@ -156,22 +156,17 @@ class ModelEditor {
     }
 
     template <typename App>
-    int set_live_radio(const App& app, const std::uint32_t token, const int output, const int mode,
-                       const int baud) {
+    int set_live_radio(const App& app, const std::uint32_t token, const int output, const int mode) {
         if (!live_source_ || !editable(app, token)) {
             return -1;
         }
         if (output < 0 || output > static_cast<int>(firmware::RadioOutput::external) ||
-            mode < 0 || mode > static_cast<int>(afhds2a::ChannelMode::extended16) ||
-            baud < -1 || baud >= static_cast<int>(firmware::i6_crsf_baud_count)) {
+            mode < 0 || mode > static_cast<int>(afhds2a::ChannelMode::extended16)) {
             return fail(translate("Ungueltige HF-Einstellung.", "Invalid RF setting."));
         }
         auto& radio = live_source_->radio;
         radio.output = static_cast<firmware::RadioOutput>(output);
         radio.channel_mode = static_cast<afhds2a::ChannelMode>(mode);
-        if (baud >= 0) {
-            live_source_->baud_index = static_cast<std::uint8_t>(baud);
-        }
         changed();
         service(app);
         return 0;
@@ -934,8 +929,7 @@ class ModelEditor {
         const auto& name = live_source_ ? live_source_->name : app.models().data().name;
         editor_detail::quote(json_, std::string_view{name.data(), name.size() - 1});
         if (live_source_) {
-            json_ += ",\"rfBaudIndex\":" + std::to_string(live_source_->baud_index) +
-                     ",\"rfOutput\":" + std::to_string(static_cast<int>(live_source_->radio.output)) +
+            json_ += ",\"rfOutput\":" + std::to_string(static_cast<int>(live_source_->radio.output)) +
                      ",\"afhdsMode\":" + std::to_string(static_cast<int>(live_source_->radio.channel_mode));
         }
         json_ += ",\"validation\":{\"section\":" +
