@@ -683,6 +683,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
         }
     }
+#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD
+    [[gnu::noinline]]
+#endif
     constexpr void sample_inputs(const TimestampUs now) noexcept {
         if (const auto event = Adc::service(now);
             (event == ScanEvent::failed) || (Adc::error() != AdcError::none)) {
@@ -1342,6 +1345,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                (diagnostics_.phase() == CalibrationPhase::idle) && storage_.shutdown_ready() &&
                storage_.models.editable() && !crsf_menu_visible();
     }
+#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD
+    [[gnu::noinline]]
+#endif
     constexpr void handle_menu(const Key key, const TimestampUs now) noexcept {
         // Turning RF off must not depend on EEPROM write progress.
         if ((key == Key::ok) && storage_.settings_busy() &&
