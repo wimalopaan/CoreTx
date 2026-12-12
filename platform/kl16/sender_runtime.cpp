@@ -19,7 +19,15 @@ namespace fw = coretx::firmware;
 
 using Sender = fw::Application<Board>;
 using Uart = coretx::kl16::Uart2<Io>;
-fw::usb::Session<Uart> session{};
+struct UartDevice {
+    static constexpr std::uint8_t board = 3;
+#ifdef CORETX_LANGUAGE_DE
+    static constexpr std::uint8_t language = 1;
+#else
+    static constexpr std::uint8_t language = 2;
+#endif
+};
+fw::usb::Session<Uart, UartDevice> session{};
 // Keep the app in .bss instead of storing its full initial state in flash.
 alignas(Sender) std::byte application_storage[sizeof(Sender)];
 } // namespace

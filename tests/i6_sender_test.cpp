@@ -733,21 +733,18 @@ void minimal_dashboard_reports_model_and_calibration() {
 
 void minimal_menu_uses_uart_for_configuration_and_offers_recovery() {
     namespace fw = coretx::firmware;
+    namespace tr = coretx::ui::tr;
     using fw::Key;
     using fw::MenuCommand;
     struct Store {
         fw::models::Data model{};
+        std::array<fw::models::Info, fw::models::count> catalog{};
         bool ready{};
-        bool save_allowed{true};
-        unsigned writes{};
         std::size_t active_slot{1};
         bool busy() const { return false; }
         bool editable() const { return true; }
-        auto& data() { return model; }
-        bool save() {
-            writes += save_allowed;
-            return save_allowed;
-        }
+        const auto& data() const { return model; }
+        const auto& entries() const { return catalog; }
         bool catalog_loaded() const { return ready; }
         std::size_t active() const { return active_slot; }
         const char* message() const { return coretx::ui::tr::models_loading; }
@@ -758,9 +755,21 @@ void minimal_menu_uses_uart_for_configuration_and_offers_recovery() {
     } store;
     fw::Diagnostics diagnostics{};
     fw::MinimalMenu menu{};
-    store.model.radio.output = fw::RadioOutput::internal;
+    bool review_required = false;
     const auto press = [&](const Key key, const fw::RadioOutput output = fw::RadioOutput::off) {
-        return menu.handle(key, store, diagnostics, output);
+        return menu.handle(key, store, diagnostics, output, review_required);
+    };
+    const auto check_label = [&](const std::size_t row, const char* label,
+                                 const fw::RadioOutput output = fw::RadioOutput::off) {
+        coretx::ui::Framebuffer actual{}, expected{};
+        menu.render(store, diagnostics, output, actual, false, review_required);
+        fw::menu_detail::row(expected, row, 0, 0, label);
+        const auto y = fw::menu_detail::list_y + static_cast<int>(row) * fw::menu_detail::row_height;
+        for (int x = 0; x < coretx::ui::Framebuffer::width; ++x) {
+            for (int dy = -1; dy < fw::menu_detail::row_height - 1; ++dy) {
+                CHECK(actual.pixel_at(x, y + dy) == expected.pixel_at(x, y + dy));
+            }
+        }
     };
     menu.open();
     CHECK(press(Key::ok, fw::RadioOutput::external) == MenuCommand::none);
@@ -778,36 +787,41 @@ void minimal_menu_uses_uart_for_configuration_and_offers_recovery() {
     press(Key::down);
     CHECK(press(Key::ok) == MenuCommand::serial_model_transfer);
     if constexpr (fw::features::crsf || fw::features::a7105) {
+        menu.open();
+        review_required = true;
+        check_label(2, tr::model_review_question);
+        press(Key::down);
         press(Key::down);
         CHECK(press(Key::ok) == MenuCommand::model_review);
-        press(Key::down);
+        review_required = false;
         CHECK(press(Key::ok) == MenuCommand::output);
-        CHECK(press(Key::ok, fw::RadioOutput::external) == MenuCommand::output);
-    }
-    if constexpr (fw::features::a7105) {
-        press(Key::down);
-        CHECK(press(Key::ok, fw::RadioOutput::internal) == MenuCommand::bind);
-    }
-    if constexpr (fw::features::crsf) {
-        press(Key::down);
-        CHECK(press(Key::ok, fw::RadioOutput::external) == MenuCommand::crsf_config);
+        for (const auto output : {fw::RadioOutput::internal, fw::RadioOutput::external,
+                                  fw::RadioOutput::off}) {
+            const bool bind = fw::features::a7105 && output == fw::RadioOutput::internal;
+            const bool crsf = fw::features::crsf && output == fw::RadioOutput::external;
+            const auto last = bind ? MenuCommand::bind
+                            : crsf ? MenuCommand::crsf_config
+                                   : MenuCommand::output;
+            store.model.radio.output = output;
+            menu.offer_input_recovery(false);
+            menu.open();
+            check_label(2, output == fw::RadioOutput::off ? tr::uart_rf_on : tr::uart_rf_off,
+                        output);
+            check_label(3, bind ? tr::menu_bind : crsf ? tr::menu_crsf_config : "", output);
+            press(Key::down);
+            press(Key::down);
+            CHECK(press(Key::ok, output) == MenuCommand::output);
+            press(Key::down);
+            CHECK(press(Key::ok, output) == last);
+            press(Key::down);
+            CHECK(press(Key::ok, output) == last);
+        }
     }
     menu.offer_input_recovery(true);
     press(Key::down);
     CHECK(press(Key::ok) == MenuCommand::input_setup);
     press(Key::cancel_long);
     CHECK(!menu.visible());
-    if constexpr (fw::features::a7105) {
-        for (const auto output : {fw::RadioOutput::off, fw::RadioOutput::external}) {
-            store.model.radio.output = output;
-            menu.open();
-            for (unsigned row = 0; row < 4; ++row) {
-                press(Key::down);
-            }
-            CHECK(press(Key::ok) == (fw::features::crsf ? MenuCommand::crsf_config
-                                                       : MenuCommand::input_setup));
-        }
-    }
 }
 
 #if CORETX_CRSF && CORETX_MULTISWITCH
@@ -918,12 +932,23 @@ void successful_bind_keeps_rf_on_and_saves_receiver() {
     for (int i = 0; i < 300; ++i) {
         tick();
     }
-    for (const auto key : {Key::ok_long, Key::down, Key::down, Key::down, Key::ok,
-                           Key::ok_long, Key::down, Key::down, Key::down, Key::down, Key::ok}) {
+    CHECK(!sender.model_review_required());
+    const auto press = [&](const Key key) {
         BindingSender::Keys::next = key;
         tick();
+    };
+    for (const auto key : {Key::ok_long, Key::down, Key::down}) {
+        press(key);
     }
-    CHECK(sender.output() == fw::RadioOutput::internal);
+    for (const auto output : {fw::RadioOutput::internal, fw::RadioOutput::off,
+                              fw::RadioOutput::internal}) {
+        press(Key::ok);
+        CHECK(sender.output() == output);
+        CHECK(sender.menu().screen() == fw::MenuScreen::root);
+        CHECK(!sender.transfer_ready(sender.models().active()));
+    }
+    press(Key::down);
+    press(Key::ok);
     BindingSender::InternalRFModule::complete = true;
     for (int i = 0; i < 300; ++i) {
         tick();

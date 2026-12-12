@@ -1797,9 +1797,9 @@ class MinimalMenu {
 
     template <typename Store>
     constexpr MenuCommand handle(const Key key, Store& store, Diagnostics&,
-                                 const RadioOutput output) noexcept {
+                                 const RadioOutput output, bool review_required = false) noexcept {
         namespace tr = coretx::ui::tr;
-        const RootRows rows{store.data()};
+        const RootRows rows{store.data(), review_required};
         if (key == Key::cancel_long || (key == Key::cancel && screen_ == MenuScreen::root)) {
             screen_ = MenuScreen::dashboard;
         } else if (key == Key::cancel && screen_ == MenuScreen::models) {
@@ -1807,6 +1807,7 @@ class MinimalMenu {
         } else if (visible()) {
             const bool listing = screen_ == MenuScreen::models;
             const std::size_t count = listing ? models::count : rows.input_recovery + recover_inputs_;
+            selected_ = std::min(selected_, count - 1);
             if (key == Key::up && selected_ > 0) {
                 --selected_;
                 notice_ = nullptr;
@@ -1814,11 +1815,11 @@ class MinimalMenu {
                 ++selected_;
                 notice_ = nullptr;
             } else if (key == Key::ok) {
-                if (serial_rf && !listing && selected_ == rf_row) {
+                if (serial_rf && !listing && selected_ == rows.rf) {
                     return MenuCommand::output;
-                } else if (rows.bind && !listing && selected_ == bind_row) {
+                } else if (rows.show_bind && !listing && selected_ == rows.bind) {
                     return MenuCommand::bind;
-                } else if (serial_crsf && !listing && selected_ == rows.crsf) {
+                } else if (rows.show_crsf && !listing && selected_ == rows.crsf) {
                     return MenuCommand::crsf_config;
                 } else if (output != RadioOutput::off) {
                     notice_ = tr::menu_rf_off;
@@ -1836,7 +1837,7 @@ class MinimalMenu {
                     notice_ = nullptr;
                 } else if (features::i6_uart_transfer && selected_ == 1) {
                     return MenuCommand::serial_model_transfer;
-                } else if (serial_rf && selected_ == review_row) {
+                } else if (rows.show_review && selected_ == review_row) {
                     return MenuCommand::model_review;
                 } else if (recover_inputs_) {
                     return MenuCommand::input_setup;
@@ -1848,8 +1849,8 @@ class MinimalMenu {
 
     template <typename Store>
     constexpr void render(const Store& store, const Diagnostics&, const RadioOutput output,
-                          coretx::ui::Framebuffer& display, bool binding = false,
-                          bool = false) const noexcept {
+                          coretx::ui::Framebuffer& display, bool binding,
+                          bool review_required) const noexcept {
         namespace tr = coretx::ui::tr;
         using namespace menu_detail;
         display.clear();
@@ -1861,26 +1862,29 @@ class MinimalMenu {
                 model_rows(store, display, selected_, first);
             }
         } else {
-            const RootRows rows{store.data()};
+            const RootRows rows{store.data(), review_required};
             display.text(0, 0, tr::menu_title);
-            const auto first = selected_ >= visible_rows ? selected_ - visible_rows + 1 : 0;
-            row(display, 0, selected_, first, tr::menu_models);
+            const auto selected = std::min(selected_, rows.input_recovery + recover_inputs_ - 1);
+            const auto first = selected >= visible_rows ? selected - visible_rows + 1 : 0;
+            row(display, 0, selected, first, tr::menu_models);
             if constexpr (features::i6_uart_transfer) {
-                row(display, 1, selected_, first, tr::uart_model_transfer);
+                row(display, 1, selected, first, tr::uart_model_transfer);
+            }
+            if (rows.show_review) {
+                row(display, review_row, selected, first, tr::model_review_question);
             }
             if constexpr (serial_rf) {
-                row(display, review_row, selected_, first, tr::model_review_question);
-                row(display, rf_row, selected_, first,
+                row(display, rows.rf, selected, first,
                     output == RadioOutput::off ? tr::uart_rf_on : tr::uart_rf_off);
             }
-            if (rows.bind) {
-                row(display, bind_row, selected_, first, binding ? tr::radio_binding : tr::menu_bind);
+            if (rows.show_bind) {
+                row(display, rows.bind, selected, first, binding ? tr::radio_binding : tr::menu_bind);
             }
-            if constexpr (serial_crsf) {
-                row(display, rows.crsf, selected_, first, tr::menu_crsf_config);
+            if (rows.show_crsf) {
+                row(display, rows.crsf, selected, first, tr::menu_crsf_config);
             }
             if (recover_inputs_) {
-                row(display, rows.input_recovery, selected_, first, tr::inputs_reset);
+                row(display, rows.input_recovery, selected, first, tr::inputs_reset);
             }
         }
         display.small_text(0, 58, notice_ ? notice_
@@ -1894,15 +1898,17 @@ class MinimalMenu {
     static constexpr bool serial_afhds = features::i6_uart_transfer && features::a7105;
     static constexpr bool serial_rf = features::i6_uart_transfer && (features::crsf || serial_afhds);
     static constexpr bool serial_crsf = features::i6_uart_transfer && features::crsf;
-    static constexpr std::size_t review_row = 2, rf_row = 3, bind_row = 4;
+    static constexpr std::size_t review_row = 2;
     struct RootRows {
-        explicit constexpr RootRows(const models::Data& model) noexcept
-            : bind{serial_afhds && menu_detail::bind_available(model.radio.output)},
-              crsf{(serial_rf ? 4U : features::i6_uart_transfer ? 2U : 1U) + bind},
-              input_recovery{crsf + serial_crsf} {}
+        constexpr RootRows(const models::Data& model, bool review_required) noexcept
+            : show_review{serial_rf && review_required},
+              show_bind{serial_afhds && menu_detail::bind_available(model.radio.output)},
+              show_crsf{serial_crsf && model.radio.output == RadioOutput::external},
+              rf{(features::i6_uart_transfer ? 2U : 1U) + show_review},
+              bind{rf + serial_rf}, crsf{bind + show_bind}, input_recovery{crsf + show_crsf} {}
 
-        bool bind;
-        std::size_t crsf, input_recovery;
+        bool show_review, show_bind, show_crsf;
+        std::size_t rf, bind, crsf, input_recovery;
     };
     MenuScreen screen_{};
     std::size_t selected_{};

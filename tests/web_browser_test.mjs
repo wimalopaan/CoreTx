@@ -1333,7 +1333,7 @@ try {
     const mock = window.usbMock = { model, commands: [], closes: 0, signals: [], opens: [],
       calPhase: 0, calWritable: false, calError: 0, swdSwitchFlags: 0, waitingForCalConfirm: false,
       senderSettings: [2, 1, 1], settingsDraft: null, switchUpdate: false, polarity: null,
-      cancelPortSelection: false, dropLiveOpen: false };
+      cancelPortSelection: false, dropLiveOpen: false, legacyInfo: false };
     const crc32 = bytes => {
       let crc = 0xffffffff;
       for (const byte of bytes) {
@@ -1391,6 +1391,10 @@ try {
               respond(0x80);
             } else if (command === 3 || command === 6 || command === 14) respond(0x80);
             else if (command === 5) { respond(0x84); respond(0x85); }
+            else if (command === 7) {
+              if (mock.legacyInfo) respond(0xff, [10]);
+              else respond(0x86, [3, 1, 42, 0, 0]);
+            }
             else if (command === 10) { if (!mock.dropLiveOpen) respond(0x86, [0, 1]); }
             else if (command === 11) { mock.preview = []; respond(0x80); }
             else if (command === 12) respond(0x87);
@@ -1512,16 +1516,26 @@ try {
   await usbPage.waitForFunction(count => usbMock.closes === count, ++liveCloses);
   await usbPage.locator("#i6-cal-connect").click();
   await usbPage.locator("#i6-cal-panel").waitFor();
+  assert.equal(await usbPage.locator("#i6-sender-firmware").textContent(),
+    "Firmware auf dem Sender: CoreTX v42 (Deutsch)");
+  assert.ok(await usbPage.locator("#i6-sender-firmware")
+    .evaluate(element => Number(getComputedStyle(element).fontWeight) >= 700));
   assert.equal(await usbPage.locator("#i6-cal-next").isDisabled(), true);
   assert.equal(await usbPage.locator("#i6-sender-field-0").isDisabled(), true);
   assert.match(await usbPage.locator("#i6-cal-samples").textContent(), /2048.*-1 \/ 0 \/ 1 \/ 0/);
   assert.doesNotMatch(await usbPage.locator("#i6-cal-samples").textContent(), /SE:/);
   await usbPage.locator("#i6-cal-close").click();
   await usbPage.locator("#i6-cal-panel").waitFor({ state: "hidden" });
-  await usbPage.evaluate(() => { usbMock.calWritable = true; usbMock.swdSwitchFlags = 0x18; });
+  await usbPage.evaluate(() => {
+    usbMock.calWritable = true;
+    usbMock.swdSwitchFlags = 0x18;
+    usbMock.legacyInfo = true;
+  });
   await usbPage.locator("#i6-cal-connect").click();
   await usbPage.waitForFunction(() =>
     /SE: 1\s+SF: -1/.test(document.querySelector("#i6-cal-samples").textContent));
+  assert.equal(await usbPage.locator("#i6-sender-firmware").textContent(),
+    "Firmwareversion nicht abrufbar.");
   const calNext = usbPage.locator("#i6-cal-next");
   await calNext.click();
   await usbPage.getByRole("button", { name: "Mittelstellung erfassen" }).click();
@@ -1557,6 +1571,19 @@ try {
   await usbPage.evaluate(() => { usbMock.switchUpdate = true; usbMock.polarity = 0; });
   await usbPage.locator("#i6-cal-connect").click();
   await usbPage.locator("#i6-cal-panel").waitFor();
+  const fieldPositions = () => usbPage.locator("#i6-sender-fields select").evaluateAll(fields =>
+    fields.map(field => {
+      const { x, y, width } = field.getBoundingClientRect();
+      return { x, y, width };
+    }));
+  const [topLeft, topRight, bottomLeft, bottomRight] = await fieldPositions();
+  assert.ok(topLeft.x === bottomLeft.x && topRight.x === bottomRight.x && topLeft.x < topRight.x);
+  assert.ok(topLeft.y === topRight.y && bottomLeft.y === bottomRight.y && topLeft.y < bottomLeft.y);
+  await usbPage.setViewportSize({ width: 390, height: 844 });
+  const narrowFields = await fieldPositions();
+  assert.ok(narrowFields.every((field, i) => field.x === narrowFields[0].x &&
+    field.width === narrowFields[0].width && (i === 0 || field.y > narrowFields[i - 1].y)));
+  await usbPage.setViewportSize({ width: 1280, height: 720 });
   assert.match(await usbPage.locator("#i6-cal-status").textContent(), /Modellpruefung/);
   assert.equal(await calNext.isDisabled(), true);
   await usbPage.locator("#i6-sender-field-3").selectOption("1");

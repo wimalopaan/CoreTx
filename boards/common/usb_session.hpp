@@ -123,7 +123,7 @@ template <typename Link, typename Device = void> class Session {
             pending_error_ = 0;
             return;
         }
-        if constexpr (!std::is_void_v<Device>) {
+        if constexpr (has_dfu) {
             if ((app.usb_transfer_state() == UsbTransferState::dfu_approved) && !dfu_notified_) {
                 dfu_notified_ = true;
                 reply(Reply::ok);
@@ -158,6 +158,8 @@ template <typename Link, typename Device = void> class Session {
     }
 
   private:
+    static constexpr bool has_dfu = requires { Device::enter_dfu(); };
+
     template <typename App>
     inline static constexpr bool supports_live = requires(App& app) { app.usb_live_discard(); };
 
@@ -363,10 +365,11 @@ template <typename Link, typename Device = void> class Session {
         case Command::device_info:
             if constexpr (!std::is_void_v<Device>) {
                 if (state == UsbTransferState::idle) {
-                    std::array<std::uint8_t, 5> info{
-                        Device::board, Device::language, 0, 0,
-                        static_cast<std::uint8_t>(Device::dfu_supported())};
+                    std::array<std::uint8_t, 5> info{Device::board, Device::language};
                     put_word(info.data() + 2, coretx::firmware_version);
+                    if constexpr (has_dfu) {
+                        info[4] = static_cast<std::uint8_t>(Device::dfu_supported());
+                    }
                     reply(Reply::device_info, info);
                 } else {
                     error(Error::busy);
@@ -376,7 +379,7 @@ template <typename Link, typename Device = void> class Session {
             }
             break;
         case Command::dfu_prepare:
-            if constexpr (!std::is_void_v<Device>) {
+            if constexpr (has_dfu) {
                 if (Device::dfu_supported() && app.usb_confirm_dfu()) {
                     dfu_notified_ = false;
                     reply(Reply::wait);
@@ -388,7 +391,7 @@ template <typename Link, typename Device = void> class Session {
             }
             break;
         case Command::dfu_reset:
-            if constexpr (!std::is_void_v<Device>) {
+            if constexpr (has_dfu) {
                 if ((state != UsbTransferState::dfu_approved) || !dfu_notified_ ||
                     !app.usb_dfu_ready()) {
                     error(Error::unavailable);

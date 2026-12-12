@@ -341,15 +341,16 @@ const DFU_ERASE_WARNING_MS = 60000;
 const DFU_WRITE_TIMEOUT_MS = 120000;
 const DFU_VERIFY_ADDRESS_TIMEOUT_MS = 120000;
 
-export async function readTransmitterInfo(link) {
+export async function readTransmitterInfo(link, { i6Uart = false } = {}) {
   await link.write(7);
   const info = await link.expect(0x86, undefined, 5);
-  const board = [null, "i6x", "i6s"][info[0]];
+  const board = i6Uart ? (info[0] === 3 ? "i6" : null) : [null, "i6x", "i6s"][info[0]];
   const language = [null, "de", "en"][info[1]];
   const version = info[2] | (info[3] << 8);
-  if (!board || !language || !version || (info[4] & ~1))
+  const dfu = info[4];
+  if (!board || !language || !version || (dfu !== 0 && (i6Uart || dfu !== 1)))
     throw new Error(t("Ungueltige Senderkennung"));
-  return { board, language, version, dfu: Boolean(info[4] & 1) };
+  return { board, language, version, dfu: dfu === 1 };
 }
 
 export function validateFirmwareImage(bytes) {
@@ -1053,6 +1054,8 @@ export function validateTemplateCatalog(value) {
 
 const ENGLISH = {
   "Ungueltige Senderkennung": "Invalid transmitter identification",
+  "Firmware auf dem Sender:": "Firmware on the transmitter:",
+  "Firmwareversion nicht abrufbar.": "Firmware version unavailable.",
   "Ungueltige Firmwaregroesse": "Invalid firmware size",
   "Keine gueltige STM32F072-Firmware-BIN": "Not a valid STM32F072 firmware BIN",
   "DFU meldet keinen kompatiblen internen 128-KiB-Flash": "DFU does not report compatible 128 KiB internal flash",
@@ -4544,7 +4547,7 @@ function startBrowser() {
     const panel = $("i6-cal-panel"), status = $("i6-cal-status"), samples = $("i6-cal-samples");
     const next = $("i6-cal-next"), close = $("i6-cal-close");
     const settings = $("i6-sender-settings"), save = $("i6-sender-save");
-    const fields = $("i6-sender-fields");
+    const fields = $("i6-sender-fields"), firmware = $("i6-sender-firmware");
     const transferStatus = elements["usb-model-status"];
     let port, link, opened = false, timer, pending = true, phase = 0;
     let queued, finished = false, draft = [], initial = [], writableSettings = false;
@@ -4634,6 +4637,7 @@ function startBrowser() {
         failure = error ? new AggregateError([error, caught], `${error.message}; ${caught.message}`) : caught;
       } finally {
         panel.hidden = true;
+        firmware.textContent = "";
         usbBusy = false;
         updateEnabled();
         transferStatus.textContent = failure ? t`FS-i6-Konfiguration beendet: ${failure.message}` : text;
@@ -4688,6 +4692,14 @@ function startBrowser() {
       await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
       opened = true;
       link = new ModelSerial(port);
+      try {
+        const info = await readTransmitterInfo(link, { i6Uart: true });
+        const language = t(info.language === "de" ? "Deutsch" : "Englisch");
+        firmware.textContent = `${t("Firmware auf dem Sender:")} CoreTX v${info.version} (${language})`;
+      } catch (error) {
+        if (error.transferCode !== 10) throw error;
+        firmware.textContent = t("Firmwareversion nicht abrufbar.");
+      }
       await link.write(15);
       render(await link.frame());
       await link.write(20);

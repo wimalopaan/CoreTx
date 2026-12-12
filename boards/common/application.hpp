@@ -282,11 +282,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         return storage_.models;
     }
     [[nodiscard]] constexpr bool transfer_ready(const std::size_t slot) const noexcept {
-        return (slot == storage_.models.active()) && (output_ == RadioOutput::off) &&
-               (state_ == ApplicationState::running) && (recovery_ == Recovery::none) &&
-               !shutting_down() && !menu_.visible() && !input_menu_.visible() &&
-               (diagnostics_.phase() == CalibrationPhase::idle) && storage_.shutdown_ready() &&
-               storage_.models.editable() && !crsf_menu_visible();
+        return (slot == storage_.models.active()) && !menu_.visible() && ready_with_rf_off();
     }
     [[nodiscard]] constexpr bool export_active_model(const std::size_t slot,
                                                      models::Record& record) const noexcept {
@@ -1339,6 +1335,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             menu_.handle(Key::cancel_long, storage_.models, diagnostics_, output_);
         }
     }
+    [[nodiscard]] constexpr bool ready_with_rf_off() const noexcept {
+        return (output_ == RadioOutput::off) && (state_ == ApplicationState::running) &&
+               (recovery_ == Recovery::none) && !shutting_down() && !input_menu_.visible() &&
+               (diagnostics_.phase() == CalibrationPhase::idle) && storage_.shutdown_ready() &&
+               storage_.models.editable() && !crsf_menu_visible();
+    }
     constexpr void handle_menu(const Key key, const TimestampUs now) noexcept {
         // Turning RF off must not depend on EEPROM write progress.
         if ((key == Key::ok) && storage_.settings_busy() &&
@@ -1346,7 +1348,14 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             radio_message_ = coretx::ui::tr::saving;
             return;
         }
-        const auto command = menu_.handle(key, storage_.models, diagnostics_, output_);
+        const auto command = [&] {
+            if constexpr (minimal_ui) {
+                return menu_.handle(key, storage_.models, diagnostics_, output_,
+                                    model_review_required());
+            } else {
+                return menu_.handle(key, storage_.models, diagnostics_, output_);
+            }
+        }();
         if (command != MenuCommand::none) {
             radio_message_ = nullptr;
         }
@@ -1374,10 +1383,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     return;
                 }
                 if (command == MenuCommand::output) {
-                    menu_.handle(Key::cancel_long, storage_.models, diagnostics_, output_);
                     if (output_ != RadioOutput::off) {
                         select_output(RadioOutput::off, now);
-                    } else if (!transfer_ready(storage_.models.active()) || !diagnostics_.calibrated() ||
+                    } else if (!ready_with_rf_off() || !diagnostics_.calibrated() ||
                         !diagnostics_.output_valid()) {
                         radio_message_ = coretx::ui::tr::bad_request;
                     } else if (settings_.output == RadioOutput::off) {
@@ -1765,8 +1773,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             if constexpr (has_internal_rf) {
                 binding = internal_.session().binding();
             }
-            menu_.render(storage_.models, diagnostics_, output_, framebuffer_, binding,
-                         Input::touch);
+            if constexpr (minimal_ui) {
+                menu_.render(storage_.models, diagnostics_, output_, framebuffer_, binding,
+                             model_review_required());
+            } else {
+                menu_.render(storage_.models, diagnostics_, output_, framebuffer_, binding,
+                             Input::touch);
+            }
             const auto input_error = input_notice();
             if (const auto notice = input_error ? input_error : radio_notice()) {
                 draw_notice(notice);

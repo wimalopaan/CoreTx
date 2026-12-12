@@ -743,7 +743,9 @@ actual radio before relying on this setup.
 === Configure and calibrate the transmitter from the simulator
 
 Open *Simulator link* on the FS-i6 with RF off, select *FS-i6 UART2* in
-the simulator and click *Configure FS-i6*. The browser reads the radio's
+the simulator and click *Configure FS-i6*. Under *Transmitter settings*,
+the browser shows the connected radio's firmware version and language,
+if supported by its firmware. It also reads the radio's
 backlight timeout and VRA/VRB modes, and displays its six live analog
 samples and four switch positions. SWA, SWB and SWD are fixed two-position
 switches; the analog-sampled SWC is a fixed three-position switch.

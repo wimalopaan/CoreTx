@@ -160,8 +160,14 @@ test("sender detection decodes the physical board and selects only its released 
     "./firmware/v23/coretx-i6s-en.bin");
   assert.throws(() => releaseFirmwareEntry(catalog, "i6x", "en"), /Firmware-Katalog/);
   assert.throws(() => releaseFirmwareEntry({ ...catalog, tag: "../other" }, "i6s", "en"));
-  await assert.rejects(readTransmitterInfo({ ...link, async expect() { return Uint8Array.of(3, 2, 23, 0, 1); } }),
-    /Senderkennung/);
+  const i6 = { ...link, async expect() { return Uint8Array.of(3, 2, 23, 1, 0); } };
+  await assert.rejects(readTransmitterInfo(i6), /Senderkennung/);
+  assert.deepEqual(await readTransmitterInfo(i6, { i6Uart: true }),
+    { board: "i6", language: "en", version: 279, dfu: false });
+  await assert.rejects(readTransmitterInfo(link, { i6Uart: true }), /Senderkennung/);
+  await assert.rejects(readTransmitterInfo({
+    ...link, async expect() { return Uint8Array.of(3, 2, 23, 1, 1); },
+  }, { i6Uart: true }), /Senderkennung/);
 });
 
 test("STM32 DFU erases only touched pages and writes and verifies a partial final block", async (test) => {

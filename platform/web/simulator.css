@@ -186,6 +186,9 @@ input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px;
 input[type="range"] { width: 100%; min-width: 0; accent-color: var(--accent); min-height: 32px; cursor: pointer; }
 input[type="number"] { color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 3px 8px 8px; width: 100%; }
 .storage-panel p { color: var(--muted); font-size: .85rem; }
+#i6-cal-panel { margin-top: 16px; }
+#i6-sender-firmware { color: var(--text); }
+#i6-sender-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); max-width: 34rem; margin-bottom: 12px; }
 .firmware-dialog { color: var(--text); width: min(42rem, calc(100% - 2rem)); }
 .firmware-dialog::backdrop { background: #0009; }
 .firmware-dialog .section-heading { margin-bottom: .75rem; }
