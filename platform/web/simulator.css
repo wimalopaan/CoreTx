@@ -194,6 +194,7 @@ input[type="number"] { color: var(--text); background: var(--bg); border: 1px so
 .firmware-dialog a { color: var(--accent); }
 .storage-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
 .storage-actions > * { font-size: .8rem; }
+.storage-actions > select { min-width: 0; max-width: 100%; }
 .storage-actions .file-button { display: inline-flex; align-items: center; }
 .gamepad-panel select { min-width: 0; max-width: 100%; }
 .gamepad-panel .storage-actions > label { min-width: 0; max-width: 100%; }

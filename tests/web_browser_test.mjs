@@ -629,6 +629,9 @@ try {
 
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
+    assert.ok(await page.locator("#usb-transport").evaluate(select =>
+      select.getBoundingClientRect().right <= select.parentElement.getBoundingClientRect().right),
+    `The model-transfer selector fits its container at ${width}px`);
     await page.waitForFunction(() => {
       const lcd = document.querySelector("#lcd").getBoundingClientRect();
       const left = document.querySelector("#trims-left").getBoundingClientRect();
