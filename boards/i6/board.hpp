@@ -175,6 +175,9 @@ template <typename Io> struct Board {
     };
 
     static constexpr fw::stm32f072::HardwareError initialize() noexcept {
+        if constexpr (fw::features::crsf) {
+            kl16::input<Io>(ExternalRFModule::rx, true);
+        }
         return fw::stm32f072::HardwareError::none;
     }
     static constexpr std::int32_t battery_millivolts(const std::uint16_t raw) noexcept {

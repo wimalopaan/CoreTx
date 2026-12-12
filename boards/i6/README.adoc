@@ -774,8 +774,10 @@ calibration status and still asks for confirmation before writing.
 === External CRSF module via UART0
 
 Use the two-wire, non-inverted CRSF interface at *8N1* with 3.3 V logic.
-Select 115200, 400000 (default), 416666 or 420000 baud in the live model editor
-and save on the transmitter. Choose one connection for the module:
+Select 115200, 400000 (default), 416666, 420000, 921600, 1870000, 3750000
+or 5250000 baud in the live model editor and save on the transmitter.
+UART0 uses the nearest hardware rate; confirm the selected rate with the module.
+Choose one connection for the module:
 
 * *Rear mini-DIN:* looking into the socket from outside with the key up,
   upper right is `PTA2` (sender TX to module RX), upper left is `PTA1`
@@ -806,9 +808,12 @@ it is pending. Select *CRSF* as the RF output in the live model editor and
 save it on the sender. Use *Enable RF* after each power cycle or model
 switch to activate the saved RF output. Only an active CRSF output asserts
 the module's `PTD2` enable pin. Use *Disable RF* or hold Back to turn it off.
+With RF disabled, sender TX is high impedance and sender RX has a weak
+internal pull-up.
 Model selection, calibration and UART2 model transfer require RF off.
 
-The sender targets a 4 ms channel-frame interval, omits frames when
+The sender targets channel-frame intervals of 16 ms at 115200 baud,
+4 ms at 400000–420000 baud, and 2 ms at 921600 baud and above. It omits frames when
 controls are invalid or stale, and disables the module on a UART TX
 stall. Returned telemetry drives the link quality indicator; `--` means
 no fresh link statistics. Parameter frames and MultiSwitch SET4 use spare

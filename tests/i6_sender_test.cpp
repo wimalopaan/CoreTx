@@ -188,6 +188,7 @@ void a7105_releases_sdio_and_leaves_rf_off_on_missing_chip() {
 
 void uart0_sends_fresh_crsf_frames_and_receives_during_tx() {
     namespace crsf = coretx::crsf;
+    namespace fw = coretx::firmware;
     using coretx::TimestampUs;
     using coretx::firmware::CrsfError;
     constexpr auto power = coretx::i6::elrs_enable;
@@ -199,6 +200,10 @@ void uart0_sends_fresh_crsf_frames_and_receives_during_tx() {
     constexpr std::uint8_t idle = 0xC0;
     const auto powered = [&] { return (FakeIo::values[gpio(Port::d)] & mask(power)) != 0; };
     FakeIo::reset();
+    CHECK(coretx::i6::Board<FakeIo>::initialize() == fw::stm32f072::HardwareError::none);
+    if constexpr (fw::features::crsf) {
+        CHECK(FakeIo::values[pcr(Module::rx)] == 0x103);
+    }
     dma::stop_all<FakeIo>();
     Module::initialize(TimestampUs{1000});
     CHECK(powered());
@@ -244,7 +249,7 @@ void uart0_sends_fresh_crsf_frames_and_receives_during_tx() {
     CHECK(!powered());
     CHECK(FakeIo::values[dma::mux] == 0 && FakeIo::values[dma::mux + 1] == 0);
     CHECK(FakeIo::values[base + 3] == 0);
-    CHECK(FakeIo::values[pcr(Module::tx)] == 0x100 && FakeIo::values[pcr(Module::rx)] == 0x100);
+    CHECK(FakeIo::values[pcr(Module::tx)] == 0x100 && FakeIo::values[pcr(Module::rx)] == 0x103);
     Module::initialize(TimestampUs{36000});
     FakeIo::values[RxChannel::status] = dma::errors;
     Module::dma_rx_interrupt();
@@ -262,8 +267,37 @@ void uart0_sends_fresh_crsf_frames_and_receives_during_tx() {
     CHECK(service(56000, true, 56000) == CrsfError::none && Tx::state() == frame.size());
     Module::power_off();
     CHECK(powered());
+    CHECK(FakeIo::values[pcr(Module::tx)] == 0x100 && FakeIo::values[pcr(Module::rx)] == 0x103);
     Module::set_power_inverted(false);
     CHECK(!powered() && Module::set_baud(1));
+}
+
+void uart0_supports_high_crsf_baudrates() {
+    using coretx::TimestampUs;
+    using coretx::firmware::CrsfError;
+    using Module = CrsfUart0<FakeIo, coretx::i6::elrs_enable>;
+    using Tx = DmaChannel<FakeIo, 1, 3>;
+    constexpr std::uintptr_t base = 0x4006A000;
+    struct Case {
+        std::size_t index;
+        std::uint8_t divider, osr;
+    };
+    const auto service = [](const std::uint32_t now) {
+        return Module::service(TimestampUs{now}, {}, true, TimestampUs{now}, nullptr);
+    };
+    for (const auto [index, divider, osr] :
+         {Case{4, 2, 25}, Case{5, 1, 25}, Case{6, 1, 12}, Case{7, 1, 8}}) {
+        FakeIo::reset();
+        CHECK(Module::set_baud(index));
+        Module::initialize(TimestampUs{});
+        CHECK(FakeIo::values[base + 1] == divider && FakeIo::values[base + 0xA] == osr);
+        FakeIo::values[base + 4] = 0xC0;
+        CHECK(service(1999) == CrsfError::none && Tx::state() == 0);
+        CHECK(service(2000) == CrsfError::none &&
+              Tx::state() == coretx::crsf::ChannelsFrame{}.size());
+        Module::power_off();
+    }
+    CHECK(Module::set_baud(coretx::firmware::crsf_default_baudrate_index));
 }
 
 void uart0_keeps_channel_slots_with_multiswitch_and_configuration_pending() {
@@ -1025,6 +1059,7 @@ void minimal_dashboard_navigates_to_saved_multiswitch_pages() {
 int main() {
     a7105_releases_sdio_and_leaves_rf_off_on_missing_chip();
     uart0_sends_fresh_crsf_frames_and_receives_during_tx();
+    uart0_supports_high_crsf_baudrates();
     uart0_keeps_channel_slots_with_multiswitch_and_configuration_pending();
     uart2_keeps_frames_across_main_loop_delays_and_reports_errors();
     rf_off_precedes_output_enable();

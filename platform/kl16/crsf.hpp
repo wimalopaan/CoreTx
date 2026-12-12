@@ -61,7 +61,7 @@ template <typename Io, Pin Power> struct CrsfUart0 {
         Rx::stop();
         Tx::stop();
         input<Io>(tx);
-        input<Io>(rx);
+        input<Io>(rx, true);
         enabled_ = false;
         telemetry_.invalidate();
         config_.close();
@@ -163,8 +163,7 @@ template <typename Io, Pin Power> struct CrsfUart0 {
     }
 
     [[nodiscard]] static DurationUs period() noexcept {
-        return baud_index_ == 0 ? firmware::crsf_baudrates[0].period_us
-                                : firmware::crsf_baudrates[1].period_us;
+        return firmware::crsf_baudrates[baud_index_].period_us;
     }
 
     [[nodiscard]] static DurationUs wire_time(const std::size_t size) noexcept {
@@ -208,7 +207,8 @@ template <typename Io, Pin Power> struct CrsfUart0 {
     };
     // At 48 MHz, round each 8N1 byte time up for channel/auxiliary scheduling.
     inline static constexpr std::array<Baud, firmware::i6_crsf_baud_count> baudrates{{
-        {26, 15, 87}, {12, 9, 25}, {5, 22, 24}, {6, 18, 24}
+        {26, 15, 87}, {12, 9, 25}, {5, 22, 24}, {6, 18, 24},
+        {2, 25, 11},  {1, 25, 6},  {1, 12, 3},  {1, 8, 2}
     }};
     inline static std::uint8_t baud_index_{firmware::crsf_default_baudrate_index};
     inline static bool power_inverted_{};

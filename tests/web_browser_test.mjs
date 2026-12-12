@@ -1478,7 +1478,7 @@ try {
       "A successful reconnect clears the timeout notice from the previous live session");
     await usbPage.locator("#i6-live-rf-output").selectOption("1");
     await usbPage.locator("#i6-live-afhds-mode").selectOption("1");
-    await usbPage.locator("#i6-live-crsf-baud").selectOption("3");
+    await usbPage.locator("#i6-live-crsf-baud").selectOption("5");
     const address = usbPage.locator("#i6-live-ms-0-address");
     await usbPage.locator("#i6-live-ms-0 summary").click();
     assert.equal(await address.inputValue(), "-1", "Discarding restores the original MultiSwitch page");
@@ -1498,7 +1498,7 @@ try {
     await usbPage.waitForFunction(() => document.querySelector("#i6-live-status").textContent.startsWith("Live uebernommen"));
     assert.equal(await usbPage.evaluate(() => usbMock.preview.length), 768);
     assert.deepEqual(await usbPage.evaluate(() => [usbMock.preview[20] & 3, usbMock.preview[21] & 1,
-      usbMock.preview[7] & 7]), [1, 1, 3], "RF settings are encoded in the live sender draft");
+      usbMock.preview[7] & 7]), [1, 1, 5], "RF settings are encoded in the live sender draft");
     await usbPage.locator(`#i6-live-${action}`).click();
     await usbPage.waitForFunction(count => usbMock.closes === count, ++liveCloses);
     await usbPage.locator("#i6-live-connect").waitFor();
