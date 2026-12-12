@@ -3,10 +3,53 @@
 
 #include "coretx/radio/crsf_config.hpp"
 
+#include <cstring>
+
 namespace coretx::crsf::config {
+
+[[nodiscard]] inline std::string_view compact_value(std::array<char, 16>& buffer,
+                                                     const Parameter& entry,
+                                                     std::int64_t value) noexcept {
+    if (entry.numeric()) {
+        auto digits = static_cast<std::uint32_t>(value < 0 ? -value : value);
+        auto pos = buffer.size();
+        unsigned place{};
+        do {
+            if (entry.decimals != 0 && place == entry.decimals) {
+                buffer[--pos] = '.';
+            }
+            buffer[--pos] = static_cast<char>('0' + digits % 10U);
+            digits /= 10U;
+            ++place;
+        } while (digits != 0 || place <= entry.decimals);
+        if (value < 0) {
+            buffer[--pos] = '-';
+        }
+        return {buffer.data() + pos, buffer.size() - pos};
+    }
+    if (entry.type == CRSF_TEXT_SELECTION) {
+        auto text = entry.text;
+        auto index = static_cast<std::uint8_t>(value);
+        while (index-- != 0) {
+            const auto end = text.find(';');
+            if (end == std::string_view::npos) {
+                return {};
+            }
+            text.remove_prefix(end + 1U);
+        }
+        return text.substr(0, text.find(';'));
+    }
+    return entry.type == CRSF_FOLDER ? ">" : entry.type == CRSF_COMMAND ? "*" : entry.text;
+}
 
 class CompactClient {
   public:
+    struct Row {
+        std::array<char, 16> name;
+        std::array<char, 15> value;
+        std::uint8_t name_size, value_size, index;
+    };
+
     void open(TimestampUs now) noexcept {
         close();
         mode_ = Mode::devices;
@@ -35,6 +78,8 @@ class CompactClient {
     [[nodiscard]] bool pending_write() const noexcept { return task_ == Task::value; }
     [[nodiscard]] bool busy() const noexcept { return task_ != Task::none; }
     [[nodiscard]] std::uint8_t device_count() const noexcept { return count_; }
+    [[nodiscard]] auto rows() const noexcept { return std::span{rows_}.first(row_count_); }
+    [[nodiscard]] std::uint8_t selected_row() const noexcept { return selected_; }
     [[nodiscard]] std::string_view device_name(std::uint8_t index) const noexcept {
         const auto& device = devices_[index];
         return {device.name.data(), device.name_length};
@@ -59,16 +104,33 @@ class CompactClient {
     }
 
     void move(int direction) noexcept {
-        if (mode_ == Mode::parameters && !busy()) {
+        if (mode_ == Mode::parameters && !busy() && row_count_ != 0) {
             error_ = Error::none;
             direction_ = direction < 0 ? -1 : 1;
-            seek(cursor_ + direction_);
+            const int next = selected_ + direction_;
+            if (next >= 0 && next < row_count_) {
+                selected_ = static_cast<std::uint8_t>(next);
+            } else {
+                seek(rows_[selected_].index + direction_);
+            }
         }
     }
 
-    void enter() noexcept {
-        const auto entry = parameter();
-        if (!busy() && entry && entry->type == CRSF_FOLDER) {
+    // True only when the wire buffer contains the selected row.
+    [[nodiscard]] bool focus() noexcept {
+        if (row_count_ == 0) {
+            return false;
+        }
+        const auto id = child(rows_[selected_].index);
+        if (id_ == id && entry_size_ != 0) {
+            return true;
+        }
+        read(Task::reload, id);
+        return false;
+    }
+
+    void enter(const Parameter& entry) noexcept {
+        if (!busy() && entry.type == CRSF_FOLDER) {
             folder_parent_ = folder_;
             load_folder(id_);
         }
@@ -301,7 +363,7 @@ class CompactClient {
         device.name_length = static_cast<std::uint8_t>(std::min(name.size(), device.name.size()));
         std::copy_n(name.begin(), device.name_length, device.name.begin());
     }
-    void schedule(Task task, Tx tx) noexcept {
+    [[gnu::noinline]] void schedule(Task task, Tx tx) noexcept {
         task_ = task;
         tx_ = tx;
         error_ = Error::none;
@@ -316,9 +378,8 @@ class CompactClient {
     }
     void load_folder(std::uint8_t id) noexcept {
         folder_ = id;
-        title_size_ = child_count_ = 0;
+        title_size_ = child_count_ = row_count_ = selected_ = 0;
         entry_size_ = 0;
-        cursor_ = -1;
         limit_ = 0;
         if (legacy_ && id == 0) {
             list_folder();
@@ -333,6 +394,7 @@ class CompactClient {
         tx_ = Tx::none;
         waiting_ = false;
         direction_ = 1;
+        filling_ = true;
         seek(0);
     }
     [[nodiscard]] std::uint8_t child(int index) const noexcept {
@@ -344,11 +406,41 @@ class CompactClient {
         if (index >= 0 && index < limit_) {
             candidate_ = static_cast<std::int16_t>(index);
             read(Task::browse, child(index));
-        } else if (task_ == Task::browse && cursor_ >= 0) {
-            read(Task::reload, child(cursor_));
-        } else if (task_ == Task::browse) {
+        } else {
+            filling_ = false;
             task_ = Task::none;
             tx_ = Tx::none;
+        }
+    }
+    void summarize(Row& row, const Parameter& entry) noexcept {
+        std::array<char, 16> buffer{};
+        const auto value = compact_value(buffer, entry, entry.value);
+        row.name_size = static_cast<std::uint8_t>(std::min(entry.name.size(), row.name.size()));
+        row.value_size = static_cast<std::uint8_t>(std::min(value.size(), row.value.size()));
+        if (row.name_size != 0) {
+            std::memcpy(row.name.data(), entry.name.data(), row.name_size);
+        }
+        if (row.value_size != 0) {
+            std::memcpy(row.value.data(), value.data(), row.value_size);
+        }
+    }
+    void append_row(const Parameter& entry) noexcept {
+        if (filling_) {
+            auto& row = rows_[row_count_++];
+            row.index = static_cast<std::uint8_t>(candidate_);
+            summarize(row, entry);
+            filling_ = row_count_ < rows_.size();
+        } else {
+            if (direction_ > 0) {
+                std::memmove(rows_.data(), rows_.data() + 1, (row_count_ - 1U) * sizeof(Row));
+                selected_ = static_cast<std::uint8_t>(row_count_ - 1);
+            } else {
+                std::memmove(rows_.data() + 1, rows_.data(), (row_count_ - 1U) * sizeof(Row));
+                selected_ = 0;
+            }
+            auto& row = rows_[selected_];
+            row.index = static_cast<std::uint8_t>(candidate_);
+            summarize(row, entry);
         }
     }
     [[nodiscard]] std::uint8_t parent(const Parameter& entry) const noexcept {
@@ -406,7 +498,14 @@ class CompactClient {
                 return;
             }
             if (task == Task::browse) {
-                cursor_ = candidate_;
+                append_row(*entry);
+                if (filling_ && candidate_ + 1 < limit_) {
+                    seek(candidate_ + 1);
+                    return;
+                }
+                filling_ = false;
+            } else {
+                summarize(rows_[selected_], *entry);
             }
         }
         entry_size_ = size_;
@@ -418,6 +517,7 @@ class CompactClient {
         }
         task_ = Task::none;
         if (task == Task::value) {
+            summarize(rows_[selected_], *entry);
             const bool match =
                 entry->type == write_type_ && static_cast<std::uint32_t>(entry->value) == value_;
             error_ = match ? Error::none : Error::verification;
@@ -431,16 +531,14 @@ class CompactClient {
             list_folder();
             return;
         }
-        if (task_ == Task::browse && (legacy_ || candidate_ >= child_count_)) {
+        if (task_ == Task::browse) {
             seek(candidate_ + direction_);
-            if (task_ == Task::none && error != Error::unsupported) {
+            if (error != Error::unsupported) {
                 error_ = error;
             }
             return;
         }
-        if (task_ == Task::browse) {
-            cursor_ = candidate_;
-        }
+        filling_ = false;
         task_ = Task::none;
         tx_ = Tx::none;
         command_ = Command::idle;
@@ -475,6 +573,7 @@ class CompactClient {
     std::array<std::uint8_t, 4> write_{};
     std::array<DiscoveredDevice, 4> devices_{};
     std::array<char, 20> title_{};
+    std::array<Row, 4> rows_{};
     std::uint32_t value_{};
     TimestampUs requested_at_{};
     TimestampUs ping_at_{};
@@ -484,7 +583,6 @@ class CompactClient {
     std::uint16_t size_{};
     std::uint16_t entry_size_{};
     std::int16_t candidate_{};
-    std::int16_t cursor_{};
     std::int16_t limit_{};
     std::int8_t direction_{};
     std::uint8_t count_{};
@@ -493,6 +591,8 @@ class CompactClient {
     std::uint8_t folder_parent_{};
     std::uint8_t title_size_{};
     std::uint8_t child_count_{};
+    std::uint8_t row_count_{};
+    std::uint8_t selected_{};
     std::uint8_t id_{};
     std::uint8_t write_size_{};
     std::uint8_t write_type_{};
@@ -507,6 +607,7 @@ class CompactClient {
     bool waiting_{};
     bool legacy_{};
     bool ping_sent_{};
+    bool filling_{};
 };
 
 } // namespace coretx::crsf::config

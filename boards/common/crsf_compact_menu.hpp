@@ -23,35 +23,6 @@ inline constexpr std::array<const char*, 8> errors{
     return errors[static_cast<std::size_t>(value)];
 }
 
-[[nodiscard]] inline std::string_view option(std::string_view options, unsigned value) noexcept {
-    while (value-- != 0) {
-        const auto end = options.find(';');
-        if (end == std::string_view::npos) {
-            return {};
-        }
-        options.remove_prefix(end + 1U);
-    }
-    return options.substr(0, options.find(';'));
-}
-
-[[nodiscard]] inline std::string_view number(std::array<char, 16>& buffer, std::int64_t value,
-                                             unsigned decimals) noexcept {
-    auto digits = static_cast<std::uint32_t>(value < 0 ? -value : value);
-    auto pos = buffer.size();
-    unsigned place{};
-    do {
-        if (decimals != 0 && place == decimals) {
-            buffer[--pos] = '.';
-        }
-        buffer[--pos] = static_cast<char>('0' + digits % 10U);
-        digits /= 10U;
-        ++place;
-    } while (digits != 0 || place <= decimals);
-    if (value < 0) {
-        buffer[--pos] = '-';
-    }
-    return {buffer.data() + pos, buffer.size() - pos};
-}
 } // namespace compact_crsf_menu_detail
 
 class CompactCrsfMenu {
@@ -61,6 +32,7 @@ class CompactCrsfMenu {
     void open(crsf::config::CompactClient& client, TimestampUs now) noexcept {
         visible_ = true;
         edit_ = Edit::none;
+        pending_ok_ = false;
         device_ = 0;
         client.open(now);
     }
@@ -68,15 +40,19 @@ class CompactCrsfMenu {
     void close(crsf::config::CompactClient& client) noexcept {
         visible_ = false;
         edit_ = Edit::none;
+        pending_ok_ = false;
         client.close();
     }
 
     void handle(Key key, crsf::config::CompactClient& client, TimestampUs now) noexcept {
         namespace cfg = crsf::config;
-        if (!visible_ || key == Key::none) {
+        if (!visible_ || (key == Key::none && !pending_ok_)) {
             return;
         }
         const bool back = key == Key::cancel || key == Key::cancel_long;
+        if (back) {
+            pending_ok_ = false;
+        }
         if (client.command() != cfg::Command::idle) {
             if (back) {
                 client.cancel_command();
@@ -125,14 +101,15 @@ class CompactCrsfMenu {
                 client.select(device_);
             }
         } else if (!client.busy()) {
-            if (key == Key::up || key == Key::down) {
-                client.move(key == Key::up ? -1 : 1);
-            } else if (key == Key::ok_long) {
-                client.refresh();
-            } else if (key == Key::ok) {
+            if (pending_ok_ || key == Key::ok) {
+                if (!pending_ok_ && !client.focus()) {
+                    pending_ok_ = client.busy();
+                    return;
+                }
+                pending_ok_ = false;
                 if (const auto entry = client.parameter()) {
                     if (entry->type == crsf::CRSF_FOLDER) {
-                        client.enter();
+                        client.enter(*entry);
                     } else if (entry->type == crsf::CRSF_COMMAND) {
                         edit_ = Edit::command;
                     } else if (entry->numeric() || entry->type == crsf::CRSF_TEXT_SELECTION) {
@@ -140,6 +117,10 @@ class CompactCrsfMenu {
                         value_ = entry->value;
                     }
                 }
+            } else if (key == Key::up || key == Key::down) {
+                client.move(key == Key::up ? -1 : 1);
+            } else if (key == Key::ok_long) {
+                client.refresh();
             }
         }
     }
@@ -151,36 +132,43 @@ class CompactCrsfMenu {
         namespace tr = ui::tr;
         display.compact(false);
         display.clear();
-        constexpr auto columns = static_cast<std::size_t>(ui::Framebuffer::width / 4);
         const bool devices = client.mode() == cfg::Mode::devices;
-        const auto entry = devices ? std::nullopt : client.parameter();
+        const auto rows = client.rows();
+        const auto count = devices ? client.device_count() : rows.size();
+        const auto selected = devices ? device_ : client.selected_row();
         const auto heading = devices ? std::string_view{tr::crsf_devices} : client.title();
         display.text(0, 0, heading.substr(0, 21));
-        if (devices) {
-            if (client.device_count() != 0) {
-                display.text(0, 15, client.device_name(device_).substr(0, 21));
-                display.number(126, 35, device_ + 1);
-            } else {
-                display.small_text(0, 15, tr::crsf_search);
+        if (count == 0) {
+            display.small_text(0, 15, devices        ? tr::crsf_search
+                                      : client.busy() ? tr::crsf_loading
+                                                      : tr::menu_empty);
+        }
+        for (std::uint8_t i{}; i < count; ++i) {
+            const int y = 12 + i * 10;
+            const bool ink = i != selected;
+            if (!ink) {
+                display.rectangle(0, y - 1, ui::Framebuffer::width, 10);
             }
-        } else {
-            if (entry) {
-                display.text(0, 15, entry->name.substr(0, 21));
-                const auto value = edit_ == Edit::value ? value_ : entry->value;
-                std::array<char, 16> buffer{};
-                std::string_view text = entry->text;
-                if (entry->numeric()) {
-                    text = md::number(buffer, value, entry->decimals);
-                    display.small_text(0, 39, entry->unit.substr(0, columns));
-                } else if (entry->type == crsf::CRSF_TEXT_SELECTION) {
-                    text = md::option(text, static_cast<unsigned>(value));
-                } else if (entry->type == crsf::CRSF_FOLDER) {
-                    text = ">";
+            if (devices) {
+                display.text(1, y, client.device_name(i), ink);
+                continue;
+            }
+            const auto& row = rows[i];
+            std::array<char, 16> buffer;
+            std::string_view text{row.value.data(), row.value_size};
+            if (!ink && (edit_ != Edit::none || client.command() != cfg::Command::idle)) {
+                if (const auto entry = client.parameter()) {
+                    if (edit_ == Edit::value) {
+                        text = cfg::compact_value(buffer, *entry, value_).substr(0, row.value.size());
+                    }
+                    const auto detail = entry->type == crsf::CRSF_COMMAND ? entry->text
+                                                                         : entry->unit;
+                    display.small_text(0, 51, detail.substr(0, 32));
                 }
-                display.small_text(0, 30, text.substr(0, columns));
-            } else {
-                display.small_text(0, 15, client.busy() ? tr::crsf_loading : tr::menu_empty);
             }
+            display.small_text(1, y + 1, {row.name.data(), row.name_size}, ink);
+            display.small_text(ui::Framebuffer::width - static_cast<int>(text.size()) * 4,
+                               y + 1, text, ink);
         }
         const char* help = md::error(client.error());
         if (edit_ == Edit::command || client.command() == cfg::Command::confirmation) {
@@ -192,7 +180,7 @@ class CompactCrsfMenu {
         } else if (edit_ == Edit::value) {
             help = tr::menu_help;
         } else if (help == nullptr) {
-            help = tr::crsf_help;
+            help = client.busy() ? tr::crsf_loading : tr::crsf_help;
         }
         display.small_text(0, 58, help);
     }
@@ -204,6 +192,7 @@ class CompactCrsfMenu {
     std::uint8_t device_{};
     Edit edit_{};
     bool visible_{};
+    bool pending_ok_{};
 };
 
 } // namespace coretx::firmware

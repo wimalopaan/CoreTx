@@ -923,9 +923,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         return false;
     }
     constexpr void request_redraw(const TimestampUs now) noexcept {
-        drawn_at_ = now - redraw_interval;
         if constexpr (paged_lcd) {
             Display::begin_frame();
+        } else {
+            drawn_at_ = now - redraw_interval;
         }
     }
     constexpr void service_display(const TimestampUs now) noexcept {

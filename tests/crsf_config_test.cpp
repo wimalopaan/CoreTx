@@ -102,6 +102,44 @@ template <typename Client> struct ClientLink {
 };
 using Link = ClientLink<coretx::firmware::CrsfClient>;
 
+void compact_device_list() {
+    using coretx::firmware::Key;
+    ClientLink<cfg::CompactClient> link{};
+    coretx::firmware::CompactCrsfMenu menu{};
+    coretx::ui::Framebuffer display{};
+    const auto now = [&] { return coretx::TimestampUs{link.clock}; };
+    menu.open(link.client, now());
+    constexpr std::array<std::uint8_t, 4> addresses{0xEE, 0xEC, 0xED, 0xE8};
+    for (const auto address : addresses) {
+        Bytes info{};
+        string(info, "Module");
+        info.resize(info.size() + 14);
+        link.reply(c::CRSF_FRAMETYPE_DEVICE_INFO, info, address);
+    }
+    menu.render(link.client, display, now());
+    require(display.pixel_at(127, 12) && !display.pixel_at(127, 42),
+            "first device is initially highlighted");
+    const auto name_drawn = [&](int y) {
+        for (int x = 1; x < 37; ++x) {
+            if (display.pixel_at(x, y)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    require(name_drawn(22) && name_drawn(32) && name_drawn(42),
+            "unselected devices are visible together");
+    for (std::size_t i = 1; i < addresses.size(); ++i) {
+        menu.handle(Key::down, link.client, now());
+    }
+    menu.render(link.client, display, now());
+    require(!display.pixel_at(127, 12) && display.pixel_at(127, 42),
+            "highlight follows the selected device");
+    menu.handle(Key::ok, link.client, now());
+    link.request(0);
+    require(link.outbound[3] == addresses.back(), "OK opens the highlighted device");
+}
+
 void compact_folders_and_command() {
     using coretx::firmware::Key;
     ClientLink<cfg::CompactClient> link{};
@@ -163,6 +201,75 @@ void compact_folders_and_command() {
     require(link.client.command() == cfg::Command::idle, "device reply completes command");
     key(Key::cancel);
     link.request(0);
+}
+
+void compact_parameter_rows() {
+    using coretx::firmware::Key;
+    ClientLink<cfg::CompactClient> link{};
+    coretx::firmware::CompactCrsfMenu menu{};
+    coretx::ui::Framebuffer display{};
+    const auto now = [&] { return coretx::TimestampUs{link.clock}; };
+    const auto key = [&](Key value) { menu.handle(value, link.client, now()); };
+    const auto reply = [&](std::uint8_t id, std::uint8_t value, bool hidden = false) {
+        link.request(id);
+        auto data = number(0, value);
+        if (hidden) {
+            data[1] |= c::CRSF_FIELD_HIDDEN;
+        }
+        link.entry(id, data);
+    };
+    const auto row_value = [&](std::size_t row) {
+        const auto& preview = link.client.rows()[row];
+        return std::string_view{preview.value.data(), preview.value_size};
+    };
+    menu.open(link.client, now());
+    Bytes info{};
+    string(info, "Module");
+    info.resize(info.size() + 14);
+    info[info.size() - 2] = 6;
+    link.reply(c::CRSF_FRAMETYPE_DEVICE_INFO, info);
+    key(Key::ok);
+    link.request(0);
+    link.entry(0, folder(0, {1, 2, 3, 4, 5, 6}));
+    reply(1, 11);
+    reply(2, 12, true);
+    reply(3, 13);
+    reply(4, 14);
+    reply(5, 15);
+    require(link.client.rows().size() == 4 && row_value(0) == "11" &&
+                row_value(1) == "13" && row_value(2) == "14" && row_value(3) == "15",
+            "four previews load without announcing hidden parameters");
+    menu.render(link.client, display, now());
+    require(display.pixel_at(0, 12) && display.pixel_at(126, 23) &&
+                display.pixel_at(126, 33) && display.pixel_at(126, 43),
+            "the selection and the other three right-aligned values are drawn together");
+    key(Key::down);
+    require(link.client.selected_row() == 1 && link.client.next_frame_size() == 0,
+            "selection moves within the window without wire traffic");
+    key(Key::ok);
+    reply(3, 13);
+    key(Key::none);
+    key(Key::up);
+    key(Key::ok);
+    require(link.client.next_frame(now(), link.outbound) == 8 && link.outbound[5] == 3 &&
+                link.outbound[6] == 14 &&
+                link.outbound[2] == c::CRSF_FRAMETYPE_PARAMETER_WRITE,
+            "editing reloads and writes the highlighted parameter, not the last prefetched one");
+    link.entry(3, number(0, 14));
+    require(row_value(1) == "14", "write verification updates the cached value");
+    key(Key::down);
+    key(Key::down);
+    key(Key::down);
+    reply(6, 16);
+    require(link.client.selected_row() == 3 && row_value(0) == "14" && row_value(3) == "16",
+            "scrolling down brings the next visible row into the window");
+    for (unsigned i = 0; i < 4; ++i) {
+        key(Key::up);
+    }
+    reply(2, 12, true);
+    reply(1, 11);
+    require(link.client.selected_row() == 0 && row_value(0) == "11" && row_value(3) == "15",
+            "scrolling back preserves visible ordering and skips hidden rows");
 }
 
 void compact_lost_write_verification() {
@@ -1137,7 +1244,9 @@ void dashboard_header_and_help() {
 } // namespace
 
 int main() {
+    compact_device_list();
     compact_folders_and_command();
+    compact_parameter_rows();
     compact_lost_write_verification();
     dashboard_touch_rows_and_transactions();
     dashboard_header_and_help();

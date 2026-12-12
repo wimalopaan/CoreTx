@@ -155,7 +155,7 @@ template <typename Io> struct Board {
         static void set_backlight(const bool enabled) noexcept {
             kl16::drive<Io>(backlight, enabled);
         }
-        static void begin_frame() noexcept { page_ = 0; }
+        [[gnu::noinline]] static void begin_frame() noexcept { page_ = 0; }
         static bool busy() noexcept { return page_ < 8; }
         static void begin_page() noexcept { frame_.clip_page(page_); }
         static void send_page() noexcept {

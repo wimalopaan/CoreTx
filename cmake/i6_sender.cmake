@@ -47,6 +47,14 @@ foreach(language IN ITEMS en de)
         target_compile_options(${i6_target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-flto>)
         target_link_options(${i6_target} PRIVATE -Oz -flto -flto-partition=one
             -fstack-usage -dumpdir "${i6_stack_dir}/")
+        if(CORETX_A7105 AND CORETX_CRSF)
+            # Measured with GCC: these passes grow the dual-RF image beyond 64 KiB.
+            set(i6_size_options -fno-inline-small-functions -fno-tree-dominator-opts
+                -fno-tree-forwprop)
+            target_compile_options(${i6_target} PRIVATE
+                "$<$<COMPILE_LANGUAGE:CXX>:${i6_size_options}>")
+            target_link_options(${i6_target} PRIVATE ${i6_size_options})
+        endif()
         add_custom_command(TARGET ${i6_target} PRE_LINK
             COMMAND "${CMAKE_COMMAND}" "-DCORETX_STACK_DIR=${i6_stack_dir}"
                 -P "${PROJECT_SOURCE_DIR}/cmake/prepare_lto_stack.cmake"

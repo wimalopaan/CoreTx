@@ -828,8 +828,9 @@ and model review. Hold OK to open the sender menu, then select
 *CRSF configuration*. Opening the configuration menu does not enable RF.
 
 Use Up/Down to browse devices and parameters, OK to open or edit an item,
-and Back to leave a folder or cancel. The compact client fetches the
-current folder and individual parameters on demand. Numeric and choice
+and Back to leave a folder or cancel. The parameter list shows up to four
+names and values. The compact client loads those previews in the background
+and fetches the full selected parameter on demand. Numeric and choice
 parameters are editable; info and free-text values are read-only.
 Commands such as Bind require a separate confirmation, in addition to
 any confirmation requested by the device. Only options the device
