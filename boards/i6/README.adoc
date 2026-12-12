@@ -652,10 +652,13 @@ The axes, switch polarity and battery scaling are
 provisional until verified on the board.
 
 [[i6-uart2-model-transfer]]
-=== Model transfer via the updater socket
+=== PC connection via the rear updater socket
 
-CoreTX uses UART2 on the former firmware updater socket for model transfer
-only. In CoreTX, hold OK and
+CoreTX uses UART2 on the former firmware updater socket for model transfer,
+live editing, and transmitter setup and calibration, not firmware updates.
+Most editing and setup functions are available in the Web Simulator; it
+does not mirror the transmitter LCD. Binding, RF activation and confirmation
+of writes remain on the transmitter. In CoreTX, hold OK and
 select *Simulator link* (*Simulatorverbindung*) to open UART2. Outside this mode the application
 leaves the UART2 pins as inputs. CRSF uses the independent UART0 pins and
 must be turned off before opening model transfer.
@@ -671,10 +674,15 @@ received bytes, and the next transmission waits for UART transmission
 complete, not just for the DMA to finish.
 
 Use an external USB-to-UART adapter with *3.3 V logic* (not RS-232 or
-5 V TTL). Power the sender separately, verify the pinout on the board,
-and connect adapter RX to `PTE16` (sender TX), adapter TX to `PTE17`
-(sender RX), and GND to GND. Do not connect adapter power or leave its
-TX connected to an unpowered sender.
+5 V TTL). Looking at the rear socket from outside with its key up,
+connect adapter RX to the lower-left contact (`PTE16`, sender TX), adapter
+TX to the lower-right contact (`PTE17`, sender RX), and adapter GND to the
+metal shell. Verify the wiring on the actual board; the plug's solder side
+is not this view. The upper PPM contacts stay disconnected. Power the
+sender separately; do not connect adapter power or leave its TX connected
+to an unpowered sender.
+
+image::../../images/fsi6-usb-uart.svg[PC via USB to a 3.3 V USB-UART adapter; the rear FS-i6 mini-DIN socket has TX lower left and RX lower right with the key up]
 
 In the `i6X` or `i6S` simulator profile, use a Web Serial-capable browser
 and choose *FS-i6 UART2 (115200 baud, 3.3 V adapter)* under Model transfer.
@@ -687,8 +695,7 @@ on the sender. The import replaces
 only the active model through its existing A/B journal and preserves
 the sender's radio settings while forcing RF off. Back closes the
 waiting screen or cancels an uncommitted transfer; the waiting screen
-closes after one minute if no transfer is in progress. UART communication
-and the adapter wiring still need to be verified on actual hardware.
+closes after one minute if no transfer is in progress.
 
 ==== Live editing
 

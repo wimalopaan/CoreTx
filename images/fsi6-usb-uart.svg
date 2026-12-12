@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="520" viewBox="0 0 1120 520" role="img" aria-labelledby="title description">
+  <title id="title">FlySky FS-i6 to PC with CoreTX Web Serial</title>
+  <desc id="description">USB connects the PC to a 3.3 V logic USB-UART adapter. Viewed from outside the FS-i6 with the key up, the lower-left contact transmits to adapter RX and the lower-right contact receives from adapter TX. The socket shell connects to adapter ground. The upper PPM contacts and adapter power are not connected. Power the transmitter from its own battery.</desc>
+  <defs>
+    <linearGradient id="header" x2="1" y2="1">
+      <stop stop-color="#132538"/>
+      <stop offset="1" stop-color="#174b60"/>
+    </linearGradient>
+    <marker id="to-radio" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 7 3.5 0 7Z" fill="#0369a1"/>
+    </marker>
+    <marker id="to-pc" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 7 3.5 0 7Z" fill="#7e22ce"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="1118" height="518" rx="23" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="2"/>
+  <path d="M24 1H1096Q1119 1 1119 24V91H1V24Q1 1 24 1Z" fill="url(#header)"/>
+  <g font-family="system-ui, sans-serif" fill="#0f172a">
+    <text x="32" y="43" fill="#f8fafc" font-size="32" font-weight="700">FlySky FS-i6 &#8596; PC</text>
+    <text x="33" y="70" fill="#bae6fd" font-size="17">CoreTX Web Serial via the rear mini-DIN socket</text>
+    <text x="1088" y="57" text-anchor="end" fill="#e0f2fe" font-size="18" font-weight="600">UART2 &#183; 115200 baud &#183; 8N1</text>
+
+    <g fill="#fff" stroke="#cbd5e1" stroke-width="2">
+      <rect x="24" y="115" width="248" height="298" rx="18"/>
+      <rect x="359" y="115" width="231" height="298" rx="18"/>
+      <rect x="745" y="115" width="351" height="298" rx="18"/>
+    </g>
+    <g text-anchor="middle" font-weight="700">
+      <text x="148" y="153" font-size="23">PC / Notebook</text>
+      <text x="475" y="153" font-size="22">USB-UART adapter</text>
+      <text x="921" y="153" font-size="23">Original FS-i6</text>
+    </g>
+
+    <g stroke="#334155" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="63" y="184" width="170" height="109" rx="9" fill="#1e293b"/>
+      <rect x="73" y="194" width="150" height="84" rx="4" fill="#dbeafe" stroke="none"/>
+      <path d="M63 293h170l18 13q1 7-8 7H53q-9 0-8-7Z" fill="#94a3b8"/>
+      <path d="M122 302h52" stroke="#475569"/>
+      <path d="M272 259h87" fill="none"/>
+    </g>
+    <g text-anchor="middle">
+      <text x="148" y="231" fill="#164e63" font-size="24" font-weight="750">CoreTX</text>
+      <text x="148" y="254" fill="#334155" font-size="14">Web Simulator</text>
+      <text x="315" y="244" fill="#334155" font-size="17" font-weight="700">USB</text>
+      <text x="148" y="354" fill="#334155" font-size="17">Chromium / Web Serial</text>
+    </g>
+
+    <rect x="391" y="177" width="168" height="45" rx="9" fill="#e0f2fe"/>
+    <text x="475" y="206" text-anchor="middle" fill="#075985" font-size="18" font-weight="700">3.3 V logic (TTL)</text>
+    <g text-anchor="end" font-size="19" font-weight="700">
+      <text x="568" y="264" fill="#0369a1">TX</text>
+      <text x="568" y="306" fill="#7e22ce">RX</text>
+      <text x="568" y="348" fill="#475569">GND</text>
+      <text x="568" y="390" fill="#9a3412">VCC</text>
+    </g>
+    <g fill="none" stroke-width="3.5" stroke-linecap="round">
+      <path d="M591 258H742" stroke="#0369a1" marker-end="url(#to-radio)"/>
+      <path d="M745 300H594" stroke="#7e22ce" marker-end="url(#to-pc)"/>
+      <path d="M591 342H745" stroke="#475569"/>
+      <path d="M591 384h43m-5-5 10 10m0-10-10 10" stroke="#9a3412"/>
+    </g>
+
+    <text x="921" y="182" text-anchor="middle" fill="#475569" font-size="15">Rear socket &#183; view from outside &#183; key up</text>
+    <g font-size="17" font-weight="700">
+      <text x="761" y="264" fill="#0369a1">RX</text>
+      <text x="761" y="306" fill="#7e22ce">TX</text>
+      <text x="761" y="348" fill="#475569">GND</text>
+    </g>
+    <g font-size="14" fill="#475569">
+      <text x="802" y="264">PTE17</text>
+      <text x="802" y="306">PTE16</text>
+      <text x="810" y="348">Shell</text>
+    </g>
+    <g>
+      <circle cx="972" cy="285" r="77" fill="#cbd5e1" stroke="#475569" stroke-width="3"/>
+      <circle cx="972" cy="285" r="66" fill="#1e293b"/>
+      <path d="M958 209h28v18h-28Z" fill="#f8fafc" stroke="#475569" stroke-width="2"/>
+      <g fill="#94a3b8">
+        <circle cx="940" cy="266" r="8"/>
+        <circle cx="1004" cy="266" r="8"/>
+      </g>
+      <circle cx="944" cy="309" r="9" fill="#d8b4fe"/>
+      <circle cx="1000" cy="309" r="9" fill="#7dd3fc"/>
+      <g text-anchor="middle" font-size="13" font-weight="700">
+        <text x="944" y="334" fill="#e9d5ff">TX</text>
+        <text x="1000" y="334" fill="#bae6fd">RX</text>
+      </g>
+    </g>
+    <text x="921" y="390" text-anchor="middle" fill="#475569" font-size="15">Upper PPM contacts: not connected</text>
+
+    <rect x="24" y="434" width="1072" height="62" rx="13" fill="#fff7ed" stroke="#fdba74"/>
+    <text x="49" y="460" fill="#9a3412" font-size="18" font-weight="750">Signal wires only: RX, TX and GND</text>
+    <text x="49" y="482" fill="#7c2d12" font-size="15">Use the FS-i6 battery. Leave VCC / 5 V disconnected. Do not use RS-232 or 5 V TTL.</text>
+  </g>
+</svg>

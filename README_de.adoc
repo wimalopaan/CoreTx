@@ -129,6 +129,23 @@ Full Duplex fuer Telemetrie/Parameter, waehlbare UART-Baudrate und Kanalpakete m
 50/100/250/333 Hz. Chromium unter HTTPS/localhost erforderlich; Hintergrundbetrieb
 ohne Echtzeitgarantie. Zum Senden externe HF im virtuellen Sender aktivieren.
 
+=== Originale FlySky FS-i6 mit dem PC verbinden
+
+Fast die gesamte Bedienoberfläche der FS-i6 für Modellbearbeitung und
+Senderkonfiguration ist im Web-Simulator verfügbar: aktives Modell lesen,
+bearbeiten und speichern, HF und MultiSwitch konfigurieren, Sendereinstellungen
+ändern und Geber kalibrieren. Der Browser bedient den echten Sender, spiegelt
+aber nicht dessen LCD. Binden, HF einschalten und Schreibvorgänge bestätigen
+erfolgen weiterhin direkt am Sender.
+
+image::images/fsi6-usb-uart.svg[PC per USB am 3,3-V-USB-UART-Adapter; TX und RX zur rückseitigen Mini-DIN-Buchse der FS-i6 kreuzen und Masse mit dem Metallkragen verbinden]
+
+Bei ausgeschalteter HF am Sender *Simulatorverbindung* öffnen und im Browser
+unter *Modelltransfer* den Eintrag *FS-i6 UART2* auswählen. Die FS-i6 wird
+aus ihrem eigenen Akku oder ihren Batterien versorgt; keine Versorgung vom
+Adapter anschließen. Siehe
+link:boards/i6/README.adoc#i6-uart2-model-transfer[Pinbelegung und Anschlussanleitung (EN)].
+
 === ELRS RX-as-TX über USB/Serial
 
 Ein unterstützter ExpressLRS-Empfänger mit *RX-as-TX-Firmware* kann als Sendemodul
