@@ -31,5 +31,8 @@ add_custom_target(web-sim ALL
     ${build_commands}
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${site}"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${site_files} "${site}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${site}/boards/i6"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${PROJECT_SOURCE_DIR}/boards/i6/i6-uart-pads.html" "${site}/boards/i6/"
     USES_TERMINAL
     VERBATIM)

@@ -42,8 +42,9 @@ jobs:
           node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en
       - name: Assemble website
         run: |
-          mkdir _site
+          mkdir -p _site/boards/i6
           cp platform/web/index.html platform/web/simulator.js platform/web/simulator.css platform/web/logo.png _site/
+          cp boards/i6/i6-uart-pads.html _site/boards/i6/
           for profile in i6x i6s t12; do
             for suffix in "" -en; do
               cp "build-web-$profile$suffix/coretx-$profile$suffix".{js,wasm,json} _site/
@@ -148,7 +149,7 @@ jobs:
         working-directory: simulator
         run: |
           python3 -m zipfile -c ../coretx-browser-simulator.zip \
-            index.html simulator.js simulator.css logo.png firmware \
+            index.html simulator.js simulator.css logo.png firmware boards/i6/i6-uart-pads.html \
             coretx-i6x.js coretx-i6x.wasm coretx-i6x.json \
             coretx-i6s.js coretx-i6s.wasm coretx-i6s.json \
             coretx-i6x-en.js coretx-i6x-en.wasm coretx-i6x-en.json \

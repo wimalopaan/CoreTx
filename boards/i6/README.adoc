@@ -1,5 +1,6 @@
 = Original FlySky FS-i6: CoreTX sender
 :toc:
+:uart-pads-page: https://wimalopaan.github.io/CoreTx/boards/i6/i6-uart-pads.html
 
 WARNING: This is not FS-i6X or FS-i6S firmware. The FS-i6 firmware
 starts with RF off and replaces the original firmware *and* bootloader.
@@ -193,8 +194,8 @@ at reset and during firmware updates. `PTD2` is not used as a user input.
 
 The FS-i6 firmware implements the two-wire UART0 option only. Neither UART0
 nor the load-switch wiring has been verified on an actual transmitter. See the
-link:i6-uart-pads.html[marked UART/ground photo] and
-link:i6-uart-pads.html#module-power[marked PTD2 photo].
+{uart-pads-page}[marked UART/ground photo] and
+{uart-pads-page}#module-power[marked PTD2 photo].
 
 ===== Connector and UART modes
 
@@ -265,9 +266,9 @@ stays off during reset/update, and CRSF receives a valid module reply.
 For single-wire CRSF, also verify that the radio releases the data line
 after sending.
 
-* link:i6-uart-pads.html[Annotated UART/ground and PTD2 board close-ups]:
-open the local HTML in a browser. It loads Thom's teardown photo and
-overlays the pad labels.
+* {uart-pads-page}[Annotated UART/ground and PTD2 board close-ups]:
+the page loads Thom's teardown photo and overlays the pad labels.
+From a local checkout, open `boards/i6/i6-uart-pads.html` in a browser.
 * https://basejunction.wordpress.com/wp-content/uploads/2015/08/image-2-img_1220.jpg[Unmarked PCB photo (Thom / Basejunction)]:
 board revision, silkscreen and test pads.
 * https://raw.githubusercontent.com/wiki/qba667/FlySkyI6/swe-testpoint.jpg[FlyPlus photo marking the SwE / PTD2 pad],
@@ -787,7 +788,7 @@ Choose one connection for the module:
   UART2 contacts available for the PC.
 * *Internal installation:* use the same signals at the `PPM-IN` (`PTA2`,
   sender TX) and `PPM-OUT` (`PTA1`, sender RX) board pads and connect board
-  GND. See the link:i6-uart-pads.html[marked board photo]. A physically
+  GND. See the {uart-pads-page}[marked board photo]. A physically
   internal module still uses the *external CRSF* RF output in CoreTX.
 
 image::../../images/fsi6-crsf-full-duplex.svg[Full-duplex CRSF wiring on the original FS-i6 through the upper mini-DIN contacts or via the corresponding board pads, with separate module power]
