@@ -258,7 +258,8 @@ for (const directory of process.argv.slice(2)) {
   };
   const hardware = () => JSON.parse(module.UTF8ToString(module._sim_hardware_state()));
   const hardwareValues = state => [state.extra, state.external,
-    ...state.aux.map(input => input.mode), ...state.digital.map(input => input.mode)];
+    ...state.aux.map(input => input.mode), ...state.digital.map(input => input.mode),
+    state.crsfBaud ?? 0];
   const applyHardware = (values, token = hardware().token) => {
     new Int32Array(module.HEAPU8.buffer, module._sim_hardware_buffer(), values.length).set(values);
     return module._sim_hardware_apply(token, values.length);

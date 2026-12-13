@@ -3623,6 +3623,7 @@ template <template <typename> typename BoardPolicy> bool model_recovery_dialog()
                 !std::equal(c.eeprom.begin(), c.eeprom.begin() + fw::models::base, before.begin())) {
                 return false;
             }
+            settle_menu(app, c); // Let sender settings migration finish after model conversion.
             const auto converted = c.eeprom;
             fw::Application<Board, typename Board::Input> reboot{};
             (void)reboot.initialize();
