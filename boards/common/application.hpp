@@ -1223,12 +1223,6 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 return;
             }
         }
-        if constexpr (minimal_ui && (has_internal_rf || has_external_rf)) {
-            if (key == Key::cancel_long && output_ != RadioOutput::off) {
-                select_output(RadioOutput::off, now);
-                return;
-            }
-        }
         if constexpr (has_crsf_ui) {
             if (crsf_dashboard_page() && !Input::touch) {
                 if (crsf_.handle_dashboard(key, now, output_ == RadioOutput::external,

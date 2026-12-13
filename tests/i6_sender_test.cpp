@@ -920,12 +920,60 @@ void seed_sender(const fw::models::Data& model) {
     crc.word(coretx::storage::crc32(directory.first(directory.size() - 4)));
 }
 
-#if CORETX_A7105
-struct BindingSender : DashboardSender {
+struct KeyedSender : DashboardSender {
     struct Keys : DashboardSender::Keys {
         inline static fw::Key next{};
         static fw::Key service(coretx::TimestampUs) { return std::exchange(next, fw::Key::none); }
     };
+};
+
+template <typename Board>
+void long_cancel_preserves_rf(const fw::RadioOutput output) {
+    using Key = fw::Key;
+    fw::models::Data model{};
+    model.radio.transmitter = Board::transmitter_id();
+    model.radio.output = output;
+    seed_sender(model);
+
+    fw::Application<Board> sender{};
+    CHECK(sender.initialize() != fw::ApplicationState::fatal);
+    const auto tick = [&] {
+        if (output == fw::RadioOutput::external) {
+            using Tx = DmaChannel<FakeIo, 1, 3>;
+            if ((Tx::state() & dma::count_mask) != 0) {
+                FakeIo::values[Tx::status] = dma::done;
+            }
+            FakeIo::values[0x4006A004] = UART0_S1_TDRE_MASK | UART0_S1_TC_MASK;
+        }
+        (void)sender.service(Board::now_us());
+    };
+    for (int i = 0; i < 300; ++i) {
+        tick();
+    }
+    const auto press = [&](const Key key) {
+        Board::Keys::next = key;
+        tick();
+    };
+    const auto open_rf_menu = [&] {
+        for (const auto key : {Key::ok_long, Key::down, Key::down}) {
+            press(key);
+        }
+        CHECK(sender.menu().screen() == fw::MenuScreen::root);
+    };
+    open_rf_menu();
+    press(Key::ok);
+    CHECK(sender.output() == output);
+    press(Key::cancel_long);
+    CHECK(!sender.menu().visible() && sender.output() == output);
+    press(Key::cancel_long);
+    CHECK(!sender.menu().visible() && sender.output() == output);
+    open_rf_menu();
+    press(Key::ok);
+    CHECK(sender.output() == fw::RadioOutput::off);
+}
+
+#if CORETX_A7105
+struct BindingSender : KeyedSender {
     struct InternalRFModule : DashboardSender::InternalRFModule {
         inline static constexpr coretx::afhds2a::RxId receiver{0x10203040};
         inline static bool active{}, complete{};
@@ -1076,7 +1124,9 @@ int main() {
     minimal_dashboard_reports_model_and_calibration();
     minimal_menu_uses_uart_for_configuration_and_offers_recovery();
 #if CORETX_CRSF && CORETX_MULTISWITCH
+    long_cancel_preserves_rf<KeyedSender>(fw::RadioOutput::external);
 #if CORETX_A7105
+    long_cancel_preserves_rf<BindingSender>(fw::RadioOutput::internal);
     successful_bind_keeps_rf_on_and_saves_receiver();
 #endif
     minimal_dashboard_navigates_to_saved_multiswitch_pages();

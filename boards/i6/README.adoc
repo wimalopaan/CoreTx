@@ -810,7 +810,7 @@ model and use *Everything checked?* in the minimal menu to record the review if
 it is pending. Select *CRSF* as the RF output in the live model editor and
 save it on the sender. Use *Enable RF* after each power cycle or model
 switch to activate the saved RF output. Only an active CRSF output asserts
-the module's `PTD2` enable pin. Use *Disable RF* or hold Back to turn it off.
+the module's `PTD2` enable pin. Use *Disable RF* in the menu to turn it off.
 With RF disabled, sender TX is high impedance and sender RX has a weak
 internal pull-up.
 Model selection, calibration and UART2 model transfer require RF off.
