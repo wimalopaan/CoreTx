@@ -959,9 +959,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     constexpr void service_display(const TimestampUs now) noexcept {
         if constexpr (features::model_transfer) {
             // Don't redraw a completed confirmation while waiting for OK.
-            if ((paged_lcd ? transfer_pending_confirmation()
-                           : transfer_.state == UsbTransferState::dfu_confirm) &&
-                transfer_.confirm_drawn && (!paged_lcd || !Display::busy()) &&
+            if (transfer_pending_confirmation() && transfer_.confirm_drawn &&
+                (!paged_lcd || !Display::busy()) &&
                 (recovery_ == Recovery::none) && !shutting_down()) {
                 return;
             }
