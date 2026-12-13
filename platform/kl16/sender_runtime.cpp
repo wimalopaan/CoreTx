@@ -5,6 +5,7 @@
 #include "platform/kl16/dma.hpp"
 #include "platform/kl16/native_io.hpp"
 #include "platform/kl16/uart2.hpp"
+#include "platform/kl16/watchdog.hpp"
 
 #include <new>
 
@@ -14,8 +15,19 @@
 
 namespace {
 using Io = coretx::kl16::NativeIo;
-using Board = coretx::i6::Board<Io>;
 namespace fw = coretx::firmware;
+using Cop = coretx::kl16::Cop<Io>;
+
+[[gnu::section(".noinit")]] constinit volatile std::uint32_t i6_rf_restart;
+constinit coretx::kl16::RfRestart rf_restart{};
+using BaseBoard = coretx::i6::Board<Io>;
+struct Board : BaseBoard {
+    struct Watchdog : BaseBoard::Watchdog {
+        inline static bool reset_detected{};
+        static std::uint32_t resets() noexcept { return reset_detected; }
+        static void forget_rf() noexcept { i6_rf_restart = 0; }
+    };
+};
 
 using Sender = fw::Application<Board>;
 using Uart = coretx::kl16::Uart2<Io>;
@@ -38,7 +50,6 @@ extern "C" void DMA0_IRQHandler() noexcept { Board::ExternalRFModule::dma_rx_int
 #endif
 
 extern "C" void coretx_i6_safe_pins() noexcept {
-    Io::write32(coretx::kl16::registers::copc, 0);
     Board::Hardware::hold_rf_off();
     coretx::kl16::input<Io>(coretx::i6::elrs_enable);
     coretx::kl16::input<Io>({coretx::kl16::Port::a, 1});
@@ -47,10 +58,13 @@ extern "C" void coretx_i6_safe_pins() noexcept {
 }
 
 extern "C" [[noreturn]] void coretx_i6_fault() noexcept {
+    using namespace coretx::kl16;
+    constexpr auto pin = coretx::i6::backlight;
+    Board::Watchdog::forget_rf();
     coretx_i6_safe_pins();
-    coretx::kl16::output<Io>(coretx::i6::backlight, false);
-    for (bool on = true;; on = !on) {
-        coretx::kl16::drive<Io>(coretx::i6::backlight, on);
+    output<Io>(pin, false);
+    for (;;) {
+        Io::write32(gpio(pin.port) + offsetof(GPIO_Type, PTOR), mask(pin));
         for (std::uint32_t delay = 0; delay < 800'000; ++delay)
             asm volatile("nop");
     }
@@ -58,14 +72,15 @@ extern "C" [[noreturn]] void coretx_i6_fault() noexcept {
 
 namespace {
 struct SenderRuntime {
-    using Board = coretx::i6::Board<Io>;
+    using Board = ::Board;
 
     [[noreturn]] static void halt(fw::ApplicationFailure = fw::ApplicationFailure::none) noexcept {
         coretx_i6_fault();
     }
 
-    // Inline the KL16 hooks to keep the dual-RF build within 64 KiB.
-    [[gnu::always_inline]] static void prepare() noexcept {
+    [[gnu::noinline]] static void prepare() noexcept {
+        Board::Watchdog::reset_detected = Cop::start();
+        rf_restart.boot(Board::Watchdog::reset_detected, i6_rf_restart);
         *static_cast<volatile std::uint32_t*>(&__stack_limit) = Board::stack_marker;
         if (!Board::Hardware::initialize_clock() || !Io::initialize_timebase()) {
             halt();
@@ -80,9 +95,17 @@ struct SenderRuntime {
         asm volatile("cpsie i" ::: "memory");
     }
     static void before_service(Sender&) noexcept {}
-    [[gnu::always_inline]] static void after_service(Sender& sender) noexcept {
+    [[gnu::noinline]] static void after_service(Sender& sender) noexcept {
         Uart::set_enabled(sender.serial_model_transfer_enabled());
-        session.service(sender, Board::now_us());
+        const auto now = Board::now_us();
+        session.service(sender, now);
+        const auto uptime = now.count();
+        if (rf_restart.resume_pending(uptime) &&
+            (sender.menu().visible() || sender.resume_rf_after_watchdog(now))) {
+            rf_restart.consume();
+        }
+        rf_restart.completed_cycle(sender.output() != fw::RadioOutput::off, i6_rf_restart);
+        Cop::feed();
     }
     [[noreturn]] static void powered_off() noexcept { halt(); }
 };

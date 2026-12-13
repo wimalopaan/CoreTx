@@ -544,6 +544,9 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
         using Overview = OverviewLayout;
         display.compact();
         render_overview_header(display, telemetry, output, now, model_name);
+        if (system.watchdog_resets != 0) {
+            display.text(68, Overview::model_y, "W");
+        }
         if (output == RadioOutput::off) {
             display.text(94, Overview::switches_y, "RF");
             display.text(106, Overview::switches_y, tr::radio_off);

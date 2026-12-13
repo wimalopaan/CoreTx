@@ -2,6 +2,7 @@
 #include "boards/i6/board.hpp"
 #include "boards/i6/driver.hpp"
 #include "platform/kl16/uart2.hpp"
+#include "platform/kl16/watchdog.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -710,6 +711,13 @@ void minimal_dashboard_reports_model_and_calibration() {
             CHECK(actual.pixel_at(x, y) == expected.pixel_at(x, y));
         }
     }
+    auto marked = actual;
+    marked.small_text(68, 7, "W");
+    fw::render_dashboard(diagnostics, nullptr, actual, {.watchdog_resets = 1},
+                         coretx::telemetry::Pool{}, fw::RadioOutput::off, nullptr, {}, "MODEL 2");
+    for (std::size_t page = 0; page < 8; ++page) {
+        CHECK(std::ranges::equal(actual.page_bytes(page), marked.page_bytes(page)));
+    }
 
     auto setup = diagnostics.setup();
     setup.calibration.fill({0, 2048, 4095});
@@ -858,6 +866,50 @@ void minimal_menu_uses_uart_for_configuration_and_offers_recovery() {
     CHECK(!menu.visible());
 }
 
+void watchdog_only_recovers_a_single_reset_with_rf_active() {
+    constexpr auto reset0 = RCM_BASE + offsetof(RCM_Type, SRS0);
+    constexpr auto reset1 = RCM_BASE + offsetof(RCM_Type, SRS1);
+    constexpr auto service = SIM_BASE + offsetof(SIM_Type, SRVCOP);
+    FakeIo::reset();
+    FakeIo::values[reset0] = RCM_SRS0_POR_MASK | RCM_SRS0_WDOG_MASK;
+    CHECK(!Cop<FakeIo>::start());
+    CHECK(FakeIo::values[copc] == SIM_COPC_COPT(3));
+    Cop<FakeIo>::feed();
+    CHECK(FakeIo::writes[1] == std::pair(service, 0x55U));
+    CHECK(FakeIo::writes[2] == std::pair(service, 0xaaU));
+    FakeIo::values[reset0] = RCM_SRS0_WDOG_MASK;
+    FakeIo::values[reset1] = RCM_SRS1_SW_MASK;
+    CHECK(!Cop<FakeIo>::start());
+    FakeIo::values[reset1] = 0;
+    CHECK(Cop<FakeIo>::start());
+
+    std::uint32_t retained{};
+    RfRestart recovery{};
+    recovery.boot(true, retained);
+    CHECK(!recovery.resume_pending(0));
+    recovery.completed_cycle(true, retained);
+    const auto armed = retained;
+    recovery.boot(false, retained);
+    CHECK(!recovery.resume_pending(0) && retained == 0);
+
+    retained = armed;
+    recovery.boot(true, retained);
+    CHECK(recovery.resume_pending(100) && retained == 0);
+    recovery.consume();
+    CHECK(!recovery.resume_pending(4'999'999));
+    recovery.completed_cycle(true, retained);
+    CHECK(retained == 0);
+    recovery.boot(true, retained);
+    CHECK(!recovery.resume_pending(0));
+
+    retained = armed;
+    recovery.boot(true, retained);
+    CHECK(!recovery.resume_pending(5'000'000));
+    recovery.completed_cycle(true, retained);
+    recovery.boot(true, retained);
+    CHECK(recovery.resume_pending(0));
+}
+
 #if CORETX_CRSF && CORETX_MULTISWITCH
 namespace fw = coretx::firmware;
 
@@ -925,6 +977,9 @@ struct KeyedSender : DashboardSender {
         inline static fw::Key next{};
         static fw::Key service(coretx::TimestampUs) { return std::exchange(next, fw::Key::none); }
     };
+    struct Watchdog : DashboardSender::Watchdog {
+        static void forget_rf() noexcept {}
+    };
 };
 
 template <typename Board>
@@ -937,6 +992,7 @@ void long_cancel_preserves_rf(const fw::RadioOutput output) {
 
     fw::Application<Board> sender{};
     CHECK(sender.initialize() != fw::ApplicationState::fatal);
+    CHECK(!sender.resume_rf_after_watchdog(Board::now_us()));
     const auto tick = [&] {
         if (output == fw::RadioOutput::external) {
             using Tx = DmaChannel<FakeIo, 1, 3>;
@@ -970,6 +1026,9 @@ void long_cancel_preserves_rf(const fw::RadioOutput output) {
     open_rf_menu();
     press(Key::ok);
     CHECK(sender.output() == fw::RadioOutput::off);
+    press(Key::cancel);
+    CHECK(sender.resume_rf_after_watchdog(Board::now_us()));
+    CHECK(sender.output() == output);
 }
 
 #if CORETX_A7105
@@ -1123,6 +1182,7 @@ int main() {
     calibration_without_lcd_pages_retries_a_bad_range();
     minimal_dashboard_reports_model_and_calibration();
     minimal_menu_uses_uart_for_configuration_and_offers_recovery();
+    watchdog_only_recovers_a_single_reset_with_rf_active();
 #if CORETX_CRSF && CORETX_MULTISWITCH
     long_cancel_preserves_rf<KeyedSender>(fw::RadioOutput::external);
 #if CORETX_A7105

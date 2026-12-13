@@ -46,6 +46,9 @@ SECTIONS
         *(COMMON)
         . = ALIGN(8);
         __bss_end = .;
+        /* Retain the RF restart marker across a COP reset. */
+        *(.noinit .noinit.*)
+        __static_ram_end = .;
     } > RAM
     .unexpected_hardware : { KEEP(*(.FlashConfig .flash_config .interrupts .signature)) } > FLASH
     /DISCARD/ : { *(.comment .note.GNU-stack) }
@@ -57,4 +60,4 @@ ASSERT(ADDR(.early_rodata) + SIZEOF(.early_rodata) <= ADDR(.flash_config), "FS-i
 ASSERT(SIZEOF(.flash_config) == 16, "FS-i6 requires one 16-byte flash configuration field")
 ASSERT(SIZEOF(.init_array) == 0, "FS-i6 does not run runtime constructors")
 ASSERT(SIZEOF(.unexpected_hardware) == 0, "FS-i6 must not contain extra bootloader/security sections")
-ASSERT(__bss_end <= __stack_limit, "FS-i6 static RAM overlaps the reserved 2 KiB stack")
+ASSERT(__static_ram_end <= __stack_limit, "FS-i6 static RAM overlaps the reserved 2 KiB stack")

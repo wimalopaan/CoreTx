@@ -225,6 +225,15 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     [[nodiscard]] constexpr ApplicationFailure failure() const noexcept { return failure_; }
     [[nodiscard]] constexpr const Diagnostics& diagnostics() const noexcept { return diagnostics_; }
     [[nodiscard]] constexpr RadioOutput output() const noexcept { return output_; }
+    constexpr bool resume_rf_after_watchdog(const TimestampUs now) noexcept
+        requires requires { Watchdog::forget_rf(); }
+    {
+        if (!ready_to_enable_rf()) {
+            return false;
+        }
+        select_output(settings_.output, now);
+        return true;
+    }
     [[nodiscard]] constexpr bool model_review_required() const noexcept {
         return storage_.models.loaded() &&
                storage_.models.data().hardware_revision != storage_.input.setup().hardware_revision;
@@ -1129,6 +1138,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
     }
     constexpr void select_output(const RadioOutput output, const TimestampUs now) noexcept {
+        if constexpr (requires { Watchdog::forget_rf(); }) {
+            Watchdog::forget_rf();
+        }
         telemetry_.clear(telemetry::Source::afhds2a);
         telemetry_.clear(telemetry::Source::crsf);
         if constexpr (has_crsf_ui) {
@@ -1355,6 +1367,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                (diagnostics_.phase() == CalibrationPhase::idle) && storage_.shutdown_ready() &&
                storage_.models.editable() && !crsf_menu_visible();
     }
+    [[nodiscard]] constexpr bool ready_to_enable_rf() const noexcept {
+        return ready_with_rf_off() && diagnostics_.calibrated() && diagnostics_.output_valid();
+    }
 #if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD
     [[gnu::noinline]]
 #endif
@@ -1402,8 +1417,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 if (command == MenuCommand::output) {
                     if (output_ != RadioOutput::off) {
                         select_output(RadioOutput::off, now);
-                    } else if (!ready_with_rf_off() || !diagnostics_.calibrated() ||
-                        !diagnostics_.output_valid()) {
+                    } else if (!ready_to_enable_rf()) {
                         radio_message_ = coretx::ui::tr::bad_request;
                     } else if (settings_.output == RadioOutput::off) {
                         radio_message_ = coretx::ui::tr::uart_select_rf;

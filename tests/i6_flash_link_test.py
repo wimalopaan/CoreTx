@@ -54,6 +54,14 @@ class I6FlashLinkTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("static RAM overlaps", result.stderr)
 
+    def test_retained_ram_also_counts_toward_stack_boundary(self):
+        result = self.link(
+            'extern "C" { unsigned char i6_extra[6145] '
+            '__attribute__((section(".noinit"))) = {}; }'
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("static RAM overlaps", result.stderr)
+
     def test_vector_and_security_sections_are_rejected(self):
         for section in (".isr_vector", ".interrupts", ".FlashConfig", ".flash_config"):
             with self.subTest(section=section):

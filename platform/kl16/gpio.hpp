@@ -7,7 +7,8 @@ namespace coretx::kl16 {
 
 enum class Port : std::uint8_t { a, b, c, d, e };
 
-struct Pin {
+// Halfword alignment lets Cortex-M0+ load both fields without a bytewise copy.
+struct alignas(std::uint16_t) Pin {
     Port port;
     std::uint8_t index;
 };

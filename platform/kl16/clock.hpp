@@ -8,7 +8,6 @@ namespace coretx::kl16 {
 template <typename Io, Pin OscIn, Pin OscOut> struct Clock {
     [[nodiscard]] static bool initialize() noexcept {
         using namespace registers;
-        Io::write32(copc, 0);
         // Enter external bypass before configuring the PLL.
         Io::write32(clkdiv1, SIM_CLKDIV1_OUTDIV1(15) | SIM_CLKDIV1_OUTDIV4(7));
         Io::write32(pcr(OscIn), 0);
