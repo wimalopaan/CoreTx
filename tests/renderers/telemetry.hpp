@@ -25,6 +25,8 @@ telemetry_label(const telemetry::Quantity quantity) noexcept {
     case receiver_voltage:
         return tr::telemetry_rx_battery;
     case flight_battery_voltage:
+    case cell_voltage_sum:
+    case cell_voltage_minimum:
         return tr::telemetry_flight_battery;
     case current:
         return tr::telemetry_current;

@@ -252,9 +252,9 @@ Error codes: `1` unavailable/inactive slot, `2` PUT, `3` DATA, `4` COMMIT,
 == Model storage recovery and converter
 
 Before enabling RF, the main firmware checks the model directory and both banks
-of all eight model slots. The main firmware requires exactly the current format 15
+of all eight model slots. FlySky main firmware requires exactly the current format 16
 in every valid model record, including inactive slots and older journal banks.
-The shared converter can read native model formats 6 through 15.
+The shared converter can read native model formats 6 through 16.
 Any different format version, unrecoverable model data, a missing required module or an
 unfinished conversion/reset blocks normal operation and all model writes.
 The LCD shows the reason and, when available, the stored/required versions:
@@ -290,12 +290,12 @@ with matching HEX/ELF/resource-report files. These are not operating firmware.
 * Back up the *external EEPROM*, not only internal flash.
 * Flash the converter matching the transmitter through <<dfu-update,ROM DFU>>.
 * Start normally (hold both front power buttons for 3 s on i6S). Inspect source
-  versions, target format 15 and model count. Release the controls, then confirm
+  versions, target format 16 and model count. Release the controls, then confirm
   with OK (i6X) or the left rear button (i6S); Cancel/right rear cancels.
 * Keep power stable until conversion and read-back verification finish.
 * Switch off, enter ROM DFU again and flash the matching normal firmware.
 
-The converter upgrades native CoreTX model formats 6/7/8/9/10/11/12/13/14 to 15, preserves model
+The converter upgrades native CoreTX model formats 6 through 15 to 16, preserves model
 names, receiver settings and active-model selection, and resumes interrupted
 conversion using the journal and migration marker. It does not import Flysky
 factory/EdgeTX EEPROMs, repair arbitrary corrupt data or downgrade future formats.
@@ -429,6 +429,15 @@ or input-setup changes create a conflict instead of overwriting external edits.
 Enabling RF or opening an LCD input locks editing without discarding the draft.
 Curve points, multi-selection and undo/redo are outside this editor's scope.
 
+*RX display (CRSF)* is a per-model setting, editable only here. *Default*
+keeps the previous display. Choose *CRSF Battery Sensor* and enter its ID
+(0–255; unnumbered frames use 0), or on i6X, i6S and T12 choose the sum or
+lowest cell from a CRSF Cells group (ID 0–127). The latter is labelled *MIN*
+on the LCD. Missing readings show `--` after five seconds rather than
+falling back to a different sensor. The original FS-i6 supports Battery Sensor
+IDs in the live editor but not Cells. The selection travels with native model
+records, not with portable JSON templates.
+
 The editor's *Komplette Modell-Templates* panel loads complete models from a local
 `.coretx.json` file or the GitHub catalogue in `templates/index.json`.
 *GitHub-Katalog laden* requires internet access and reads the repository's `main`
@@ -544,7 +553,7 @@ reuse virtual calibration values on a physical transmitter without verification.
 
 The original *Jumper T12* profile has physical navigation keys, trims, and
 64 input lines, 64 mixer lines and 64 logical switches per model. The expert
-panel imports and exports the active T12 model as a 1792-byte format-16 file,
+panel imports and exports the active T12 model as a 1792-byte format-17 file,
 or transfers it directly to/from compatible T12 USB CDC firmware with RF off.
 T12 JSON templates use version 2 and are not interchangeable with i6 templates.
 Browser flashing is not available for T12. Convert old T12 storage separately

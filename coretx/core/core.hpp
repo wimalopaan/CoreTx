@@ -412,6 +412,14 @@ struct MultiSwitchPage {
 inline constexpr std::size_t multiswitch_page_count = 4;
 static_assert(multiswitch_page_count * multiswitch_function_count == multiswitch_switch_count);
 
+enum class RxVoltageSource : std::uint8_t { automatic, battery, cells_sum, cells_minimum };
+[[nodiscard]] constexpr bool valid_rx_voltage(const RxVoltageSource source,
+                                               const std::uint8_t instance) noexcept {
+    return source == RxVoltageSource::automatic ? instance == 0
+           : source == RxVoltageSource::battery ? true
+           : source <= RxVoltageSource::cells_minimum && instance < 128;
+}
+
 struct Model {
     // Active lines must be grouped in ascending destination order.
     FixedVector<InputLine, max_input_lines> inputs{};
@@ -428,6 +436,8 @@ struct Model {
     std::array<MultiSwitchPage, multiswitch_page_count> multiswitch{};
     bool crsf_dashboard : 1 {};
     bool multiswitch_beep : 1 {true};
+    RxVoltageSource rx_voltage_source{RxVoltageSource::automatic};
+    std::uint8_t rx_voltage_instance{};
     std::array<TrimSteps, trim_count> trims{};
     std::uint8_t trim_switches{};
     TankMixer tank{};

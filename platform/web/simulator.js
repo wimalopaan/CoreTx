@@ -3636,7 +3636,9 @@ function startBrowser() {
       editorSnapshot = JSON.parse(module.UTF8ToString(module._sim_editor_snapshot()));
       buildModelTables(editorSnapshot);
       renderLiveMultiswitch(editorSnapshot.multiswitch);
+      renderRxVoltage(editorSnapshot.rxVoltage);
     }
+
     if (!state.reviewRequired || state.active || state.token !== editorState?.token ||
       state.stamp !== editorState?.stamp)
       elements["model-review-check"].checked = false;
@@ -3678,6 +3680,30 @@ function startBrowser() {
       cell.parentElement.classList.toggle("is-active", Boolean(state.valid && active));
     }
     updateModelEditorEnabled();
+  }
+
+  function renderRxVoltage(setting) {
+    $("model-rx-voltage").hidden = !setting;
+    if (!setting) return;
+    const source = $("model-rx-source");
+    for (const option of [...source.options].slice(2)) option.disabled = !setting.cells;
+    source.value = String(setting.source);
+    const instance = $("model-rx-instance");
+    instance.max = setting.source >= 2 ? "127" : "255";
+    instance.value = String(setting.instance);
+    instance.hidden = $("model-rx-instance-label").hidden = setting.source === 0;
+  }
+
+  for (const [field, id] of ["model-rx-source", "model-rx-instance"].entries()) {
+    $(id).addEventListener("change", event => {
+      const control = event.currentTarget;
+      const value = field === 0 ? Number(control.value) : control.valueAsNumber;
+      nativeCall(() => {
+        const result = module._sim_editor_set(editorState.token, 4, 0, field, value);
+        if (result !== 0) renderRxVoltage(editorSnapshot.rxVoltage);
+        editorResult(result);
+      });
+    });
   }
 
   elements["model-view"].addEventListener("change", () => {

@@ -266,6 +266,9 @@ class ModelEditor {
             return fail(translate("Bitte einen gueltigen ganzzahligen Wert eingeben.",
                                   "Please enter a valid integer."));
         }
+        if (section == 4 && row == 0) {
+            return set_rx_voltage(app, column, static_cast<int>(value));
+        }
         if (!valid_cell(draft_, section, row, column) || managed(draft_, section, row)) {
             return fail(translate("Dieses Feld ist schreibgeschuetzt oder nicht vorhanden.",
                                   "This field is read-only or does not exist."));
@@ -392,6 +395,9 @@ class ModelEditor {
         if (const auto error = model_template::decode(values, candidate)) {
             return fail(error);
         }
+        const auto& current = active_ ? draft_ : app.models().data().model;
+        candidate.rx_voltage_source = current.rx_voltage_source;
+        candidate.rx_voltage_instance = current.rx_voltage_instance;
         if (!coretx::detail::valid_tank(candidate.tank)) {
             return fail(translate("Ungueltige Kettenmischer-Einstellungen.",
                                   "Invalid tank mixer settings."));
@@ -536,6 +542,13 @@ class ModelEditor {
     template <typename App> const char* snapshot(const App& app) {
         common(app);
         const auto& model = active_ ? draft_ : app.models().data().model;
+        if (firmware::features::crsf && app.models().loaded()) {
+            json_ += ",\"rxVoltage\":{\"source\":" +
+                     std::to_string(std::to_underlying(model.rx_voltage_source)) +
+                     ",\"instance\":" + std::to_string(model.rx_voltage_instance) +
+                     ",\"cells\":" + std::to_string(firmware::features::crsf_cells && !live_source_) +
+                     "}";
+        }
         json_ += ",\"sections\":[";
         for (int section{0}; section < 4; ++section) {
             if (section) {
@@ -579,6 +592,38 @@ class ModelEditor {
     [[nodiscard]] const char* error() const { return error_.c_str(); }
 
   private:
+    template <typename App>
+    int set_rx_voltage(const App& app, const int field, const int value) {
+        auto source = draft_.rx_voltage_source;
+        auto instance = draft_.rx_voltage_instance;
+        if (!firmware::features::crsf || value < 0 || value > 255) {
+            return fail(translate("Ungueltige RX-Anzeige.", "Invalid RX display setting."));
+        }
+        if (field == 0 && value <= std::to_underlying(RxVoltageSource::cells_minimum) &&
+            (value <= std::to_underlying(RxVoltageSource::battery) ||
+             (firmware::features::crsf_cells && !live_source_))) {
+            source = static_cast<RxVoltageSource>(value);
+            if (!valid_rx_voltage(source, instance)) {
+                instance = 0;
+            }
+        } else if (field == 1 && source != RxVoltageSource::automatic &&
+                   (source == RxVoltageSource::battery ||
+                    (firmware::features::crsf_cells && !live_source_)) &&
+                   valid_rx_voltage(source, static_cast<std::uint8_t>(value))) {
+            instance = static_cast<std::uint8_t>(value);
+        } else {
+            return fail(translate("Ungueltige RX-Anzeige.", "Invalid RX display setting."));
+        }
+        if (source == draft_.rx_voltage_source && instance == draft_.rx_voltage_instance) {
+            return 0;
+        }
+        draft_.rx_voltage_source = source;
+        draft_.rx_voltage_instance = instance;
+        changed();
+        service(app);
+        return 0;
+    }
+
     void append_live_multiswitch() {
         json_ += ",\"multiswitch\":[";
         for (std::size_t i{0}; i < draft_.multiswitch.size(); ++i) {

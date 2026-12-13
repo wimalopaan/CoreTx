@@ -45,6 +45,7 @@ inline constexpr bool minimal_sender_ui = true;
 #else
 inline constexpr bool minimal_sender_ui = false;
 #endif
+inline constexpr bool crsf_cells = crsf && !minimal_sender_ui;
 #if defined(CORETX_SINGLE_MODEL_STORAGE) && CORETX_SINGLE_MODEL_STORAGE
 inline constexpr bool single_model_storage = true;
 #else

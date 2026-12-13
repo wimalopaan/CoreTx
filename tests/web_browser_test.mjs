@@ -1485,6 +1485,14 @@ try {
     await usbPage.locator("#i6-live-rf-output").selectOption("1");
     await usbPage.locator("#i6-live-afhds-mode").selectOption("1");
     assert.equal(await usbPage.locator("#i6-live-crsf-baud").count(), 0);
+    const rxSource = usbPage.locator("#model-rx-source");
+    assert.equal(await rxSource.inputValue(), "0", "Discarding restores the standard RX source");
+    assert.equal(await rxSource.locator('option[value="2"]').isDisabled(), true);
+    assert.equal(await rxSource.locator('option[value="3"]').isDisabled(), true);
+    await rxSource.selectOption("1");
+    const rxInstance = usbPage.locator("#model-rx-instance");
+    await rxInstance.fill("231");
+    await rxInstance.press("Tab");
     const address = usbPage.locator("#i6-live-ms-0-address");
     await usbPage.locator("#i6-live-ms-0 summary").click();
     assert.equal(await address.inputValue(), "-1", "Discarding restores the original MultiSwitch page");
@@ -1513,6 +1521,8 @@ try {
   }
   await usbPage.locator("#i6-live-connect").click();
   await usbPage.locator("#i6-live-status").filter({ hasText: "Sendermodell zur Livebearbeitung geoeffnet." }).waitFor();
+  assert.equal(await usbPage.locator("#model-rx-source").inputValue(), "1");
+  assert.equal(await usbPage.locator("#model-rx-instance").inputValue(), "231");
   await usbPage.locator("#i6-live-ms-0 summary").click();
   assert.equal(await usbPage.locator("#i6-live-ms-0-address").inputValue(), "201");
   assert.equal(await usbPage.locator("#i6-live-ms-0-button-0-address").inputValue(), "202");
@@ -1644,6 +1654,9 @@ try {
     assert.equal(await editor.locator("#lcd").isVisible(), true);
     assert.equal(await editor.locator("#model-field-0-0-1").isDisabled(), true);
     await editor.locator("#model-edit").click();
+    await editor.locator("#model-rx-source").selectOption("3");
+    await field("#model-rx-instance", "7");
+    assert.equal(await editor.locator("#model-rx-instance").inputValue(), "7");
     await field("#model-field-0-0-1", "50.5");
     assert.equal(await editor.locator("#model-field-0-0-1").getAttribute("aria-invalid"), "true");
     assert.equal(await editor.locator("#model-apply").isDisabled(), true);
@@ -1651,6 +1664,7 @@ try {
     await editor.getByRole("button", { name: "Inputs Zeile 1 Duplizieren", exact: true }).click();
     assert.equal(await editor.locator("#model-table-0 tbody tr").count(), 5);
     await editor.locator("#model-discard").click();
+    assert.equal(await editor.locator("#model-rx-source").inputValue(), "0");
     assert.equal(await editor.locator("#model-field-0-0-1").inputValue(), "100");
     assert.equal(await editor.locator("#model-table-0 tbody tr").count(), 4);
     if (profile === "i6x") {

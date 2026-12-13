@@ -97,7 +97,7 @@ extern "C" [[noreturn]] int main() noexcept {
                             t12::model_conversion::convert(source, output, Board::transmitter_id());
                         stage = message ? Stage::failed : Stage::confirm;
                         if (!message) {
-                            message = "Format 15 -> 16";
+                            message = "Format 15/16 -> 17";
                         }
                         break;
                     case Stage::mark:

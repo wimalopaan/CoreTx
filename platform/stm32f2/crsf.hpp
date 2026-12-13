@@ -147,7 +147,7 @@ template <typename Io, typename Assignment, typename Client> class Crsf {
 
     [[nodiscard]] static Error error() noexcept { return error_; }
     [[nodiscard]] static Client& config() noexcept { return link_.config; }
-    [[nodiscard]] static const crsf::Telemetry& telemetry() noexcept { return link_.telemetry; }
+    [[nodiscard]] static crsf::Telemetry& telemetry() noexcept { return link_.telemetry; }
 
   private:
     inline static constexpr auto sr = USART2_BASE + offsetof(USART_TypeDef, SR);

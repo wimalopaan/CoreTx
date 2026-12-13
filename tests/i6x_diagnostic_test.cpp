@@ -1545,6 +1545,10 @@ constexpr bool overview_and_latch_lifecycle() {
         return false;
     }
     render(coretx::firmware::RadioOutput::external, coretx::TimestampUs{2'000'100});
+    if (!header_matches("--", "5.20V", "RSSI", "--")) {
+        return false;
+    }
+    render(coretx::firmware::RadioOutput::external, coretx::TimestampUs{5'000'100});
     if (!header_matches("--", "--", "RSSI", "--")) {
         return false;
     }

@@ -23,13 +23,14 @@ constexpr std::size_t file_size(const std::size_t bytes) {
 int main(const int argc, char** argv) {
     if (argc != 3) {
         return failure(
-            "Usage: coretx-t12-convert-storage <v28 CORETX.BIN or EEPROM dump> <new image>");
+            "Usage: coretx-t12-convert-storage <old CORETX.BIN or EEPROM dump> <new image>");
     }
     std::ifstream in{argv[1], std::ios::binary | std::ios::ate};
     const auto length = in.tellg();
-    const bool sd = length == file_size(models::legacy_memory_size);
-    if (!sd && length != models::memory_size) {
-        return failure("Expected a v28 CORETX.BIN or a complete 32 KiB EEPROM dump");
+    const bool legacy_sd = length == file_size(models::legacy_memory_size);
+    const bool sd = legacy_sd || length == file_size(models::memory_size);
+    if (!sd && length != models::legacy_memory_size && length != models::memory_size) {
+        return failure("Expected an old CORETX.BIN or a complete EEPROM dump");
     }
     std::vector<std::uint8_t> file(static_cast<std::size_t>(length));
     if (!in.seekg(0).read(reinterpret_cast<char*>(file.data()),
@@ -38,11 +39,11 @@ int main(const int argc, char** argv) {
     }
     std::vector<std::uint8_t> source;
     if (sd) {
-        if (!std::ranges::equal(Sd::legacy_signature,
-                                std::span{file}.first(Sd::legacy_signature.size()))) {
-            return failure("Invalid v28 SD storage signature");
+        const auto& signature = legacy_sd ? Sd::legacy_signature : Sd::signature;
+        if (!std::ranges::equal(signature, std::span{file}.first(signature.size()))) {
+            return failure("Invalid SD storage signature");
         }
-        source.resize(models::legacy_memory_size);
+        source.resize(legacy_sd ? models::legacy_memory_size : models::memory_size);
         for (std::size_t i{0}; i < source.size(); i += Sd::page_size) {
             std::ranges::copy(std::span{file}.subspan(file_size(i), Sd::page_size),
                               source.data() + i);

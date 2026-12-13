@@ -791,7 +791,7 @@ for (const directory of process.argv.slice(2)) {
   step(200);
   assert.equal(module._sim_status() & 7, 7,
     `Old EEPROM converts in the simulator: ${module.UTF8ToString(module._sim_error())}`);
-  assert.equal(module.HEAPU8[record + recordSize + 4], 15, "Converted model is format 15");
+  assert.equal(module.HEAPU8[record + recordSize + 4], 16, "Converted model is format 16");
   assert.equal(module._sim_model_review(), 1, "Converted models require explicit review");
   console.log(`${profile}: WASM application, controls, LCD and native EEPROM passed`);
 }

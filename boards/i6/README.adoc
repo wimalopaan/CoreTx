@@ -514,6 +514,14 @@ The linker enforces the full 64 KiB flash limit, the vector table, flash
 configuration placement and the 2 KiB stack reservation. It rejects runtime
 constructors and extra bootloader/security sections.
 
+The separate `coretx-i6-converter.hex` is an RF-OFF maintenance image for native
+CoreTX model formats 6 through 15. Back up the external EEPROM first. Flash the
+converter via SWD, let it check the EEPROM, then release the buttons and press
+OK to convert to format 16. Wait for `Conversion complete`, power off and flash
+the matching normal firmware. Keep the backup and do not run an older sender
+build against the converted EEPROM. The converter is not a FlySky firmware or
+EdgeTX importer.
+
 == Native sender and calculation checks
 
 [source,shell]

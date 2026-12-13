@@ -18,10 +18,15 @@ if(BUILD_TESTING)
             "${CMAKE_CXX_COMPILER}")
 endif()
 
-foreach(language IN ITEMS en de)
+foreach(language IN ITEMS en de converter)
     set(i6_target "coretx-i6-${language}")
+    if(language STREQUAL "converter")
+        set(i6_source boards/i6/converter_main.cpp)
+    else()
+        set(i6_source platform/kl16/sender_runtime.cpp)
+    endif()
     add_executable(${i6_target}
-        "${PROJECT_SOURCE_DIR}/platform/kl16/sender_runtime.cpp"
+        "${PROJECT_SOURCE_DIR}/${i6_source}"
         "${PROJECT_SOURCE_DIR}/platform/kl16/startup.S")
     set(i6_stack_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${i6_target}.dir")
     set(i6_report_options)
@@ -36,10 +41,15 @@ foreach(language IN ITEMS en de)
         -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,noexecstack -Wl,--fatal-warnings
         "-Wl,-Map=${PROJECT_BINARY_DIR}/${i6_target}.map" -Wl,--print-memory-usage)
     target_link_libraries(${i6_target} PRIVATE coretx coretx_kl16_cmsis coretx_arm_runtime)
-    target_compile_definitions(${i6_target} PRIVATE CORETX_MINIMAL_SENDER_UI=1
-        CORETX_SINGLE_MODEL_STORAGE=1 CORETX_MODEL_TRANSFER=1 CORETX_I6_UART_TRANSFER=1
-        CORETX_I6_PAGE_LCD=1 CORETX_I6_SWD_SWITCHES=$<BOOL:${CORETX_I6_SWD_SWITCHES}>
-        CORETX_I6_UART2_DIAGNOSTICS=$<BOOL:${CORETX_I6_UART2_DIAGNOSTICS}>)
+    target_compile_definitions(${i6_target} PRIVATE CORETX_MINIMAL_SENDER_UI=1 CORETX_I6_PAGE_LCD=1)
+    if(language STREQUAL "converter")
+        set_property(TARGET ${i6_target} PROPERTY CORETX_CONVERTER TRUE)
+    else()
+        target_compile_definitions(${i6_target} PRIVATE
+            CORETX_SINGLE_MODEL_STORAGE=1 CORETX_MODEL_TRANSFER=1 CORETX_I6_UART_TRANSFER=1
+            CORETX_I6_SWD_SWITCHES=$<BOOL:${CORETX_I6_SWD_SWITCHES}>
+            CORETX_I6_UART2_DIAGNOSTICS=$<BOOL:${CORETX_I6_UART2_DIAGNOSTICS}>)
+    endif()
     if(language STREQUAL "de")
         target_compile_definitions(${i6_target} PRIVATE CORETX_LANGUAGE_DE)
     endif()
@@ -76,7 +86,7 @@ foreach(language IN ITEMS en de)
         COMMAND "${CMAKE_OBJCOPY}" -O ihex "$<TARGET_FILE:${i6_target}>" "${i6_hex}"
         VERBATIM)
 
-    if(BUILD_TESTING)
+    if(BUILD_TESTING AND NOT language STREQUAL "converter")
         add_test(NAME coretx_i6_built_image_${language}
             COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/i6_image_test.py"
                 "${CMAKE_OBJCOPY}" "${CMAKE_NM}" "$<TARGET_FILE:${i6_target}>" "${i6_hex}" "${i6_bin}"

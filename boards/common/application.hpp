@@ -921,6 +921,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         if constexpr (has_external_rf) {
             if (output_ == RadioOutput::external) {
+                const auto& model = diagnostics_.model();
                 const auto error = ExternalRFModule::service(
                     Board::now_us(), diagnostics_.evaluation().frame.channels,
                     (state_ == ApplicationState::running) && diagnostics_.output_valid(),
@@ -938,7 +939,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                         return;
                     }
                 }
-                publish_telemetry(ExternalRFModule::telemetry(), telemetry_, Board::now_us());
+                publish_telemetry(ExternalRFModule::telemetry(), telemetry_, Board::now_us(),
+                                  model.rx_voltage_source, model.rx_voltage_instance);
             }
         }
     }
@@ -1200,6 +1202,16 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if constexpr (has_external_rf) {
             if (output == RadioOutput::external) {
                 ExternalRFModule::initialize(now);
+                if constexpr (requires { ExternalRFModule::telemetry().select_voltage(0, 0); }) {
+                    const auto& model = diagnostics_.model();
+                    const auto type =
+                        crsf_voltage_quantity(model.rx_voltage_source) !=
+                                telemetry::Quantity::flight_battery_voltage
+                            ? crsf::CRSF_FRAMETYPE_CELLS
+                        : model.rx_voltage_source == RxVoltageSource::battery
+                            ? crsf::CRSF_FRAMETYPE_BATTERY_SENSOR : std::uint8_t{};
+                    ExternalRFModule::telemetry().select_voltage(type, model.rx_voltage_instance);
+                }
             }
             if constexpr (!minimal_ui) {
                 if ((output == RadioOutput::external) && storage_.models.loaded() &&

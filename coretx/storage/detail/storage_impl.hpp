@@ -644,17 +644,21 @@ constexpr bool transfer_multiswitch_controls(Archive& archive, Snapshot& model) 
 
 template <typename Archive, typename Snapshot>
 constexpr bool transfer_dashboard_options(Archive& archive, Snapshot& model,
-                                          const bool sound_options = true) noexcept {
+                                          const bool sound_options = true,
+                                          const bool rx_voltage = false) noexcept {
     // Format 6 has no mute bit, so its feedback remains enabled.
+    const auto source = rx_voltage ? static_cast<unsigned>(model.rx_voltage_source) : 0U;
     auto flags = static_cast<std::uint8_t>((model.crsf_dashboard ? 1U : 0U) |
-                                           (model.multiswitch_beep ? 0U : 2U));
+                                          (model.multiswitch_beep ? 0U : 2U) | (source << 2));
     archive.field(flags);
     if constexpr (!std::is_const_v<Snapshot>) {
-        if (flags > (sound_options ? 3U : 1U)) {
+        if (flags > (rx_voltage ? 15U : sound_options ? 3U : 1U)) {
             archive.reject(archive.position - 1);
         }
         model.crsf_dashboard = (flags & 1U) != 0;
         model.multiswitch_beep = (flags & 2U) == 0;
+        model.rx_voltage_source = rx_voltage ? static_cast<RxVoltageSource>((flags >> 2) & 3U)
+                                             : RxVoltageSource::automatic;
     }
     return archive.good;
 }

@@ -195,6 +195,7 @@ class CrsfState : CrsfRegisters<Assignment> {
     [[nodiscard]] constexpr const coretx::crsf::Telemetry& telemetry() const noexcept {
         return link_.telemetry;
     }
+    [[nodiscard]] constexpr coretx::crsf::Telemetry& telemetry() noexcept { return link_.telemetry; }
     [[nodiscard]] constexpr Client& config() noexcept { return link_.config; }
     [[nodiscard]] constexpr std::uint32_t receive_overruns() const noexcept {
         return receive_overruns_;
@@ -507,7 +508,7 @@ template <typename Io, typename Assignment, typename Client> class Crsf {
     [[nodiscard]] static std::uint32_t receive_errors_per_second() noexcept {
         return state().receive_errors_per_second();
     }
-    [[nodiscard]] static const coretx::crsf::Telemetry& telemetry() noexcept {
+    [[nodiscard]] static coretx::crsf::Telemetry& telemetry() noexcept {
         return state().telemetry();
     }
     [[nodiscard]] static Client& config() noexcept { return state().config(); }

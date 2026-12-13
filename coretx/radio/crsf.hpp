@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "coretx/features.hpp"
 #include "coretx/radio/crsf_protocol.hpp"
 #include "coretx/radio/telemetry.hpp"
 #include "coretx/utility/time.hpp"
@@ -90,6 +91,14 @@ struct BatteryVoltage {
     bool valid{};
 };
 
+struct CellVoltages {
+    TimestampUs updated_at{};
+    std::int32_t total_mv{};
+    std::uint16_t lowest_mv{};
+    std::uint8_t instance{};
+    bool valid{};
+};
+
 struct NoFrameReceiver {
     constexpr void on_frame(std::span<const std::uint8_t>, TimestampUs) noexcept {}
 };
@@ -113,6 +122,11 @@ class Telemetry {
 
     constexpr void service(TimestampUs now) noexcept;
 
+    constexpr void select_voltage(const std::uint8_t type, const std::uint8_t instance) noexcept {
+        voltage_type_ = type;
+        voltage_instance_ = instance;
+    }
+
     template <typename Receiver>
     constexpr void service(const TimestampUs now, Receiver& receiver) noexcept {
         if ((size_ != 0) && ((now - last_byte_) >= partial_timeout_us)) {
@@ -125,6 +139,11 @@ class Telemetry {
         if (battery_.valid && !battery_fresh(now)) {
             battery_.valid = false;
         }
+        if constexpr (firmware::features::crsf_cells) {
+            if (cells_.valid && !cells_fresh(now)) {
+                cells_ = CellVoltages{};
+            }
+        }
     }
 
     constexpr void reset_stream() noexcept {
@@ -136,10 +155,17 @@ class Telemetry {
         reset_stream();
         valid_ = false;
         battery_.valid = false;
+        if constexpr (firmware::features::crsf_cells) {
+            cells_ = CellVoltages{};
+        }
     }
 
     [[nodiscard]] constexpr const LinkStatistics& link() const noexcept { return link_; }
     [[nodiscard]] constexpr const BatteryVoltage& battery() const noexcept { return battery_; }
+    [[nodiscard]] constexpr const auto& cells() const noexcept { return cells_; }
+    [[nodiscard]] constexpr bool cells_fresh(const TimestampUs now) const noexcept {
+        return cells_.valid && ((now - cells_.updated_at) < telemetry::crsf_battery_freshness);
+    }
     [[nodiscard]] constexpr bool battery_fresh(const TimestampUs now) const noexcept {
         return battery_.valid && ((now - battery_.updated_at) < telemetry::crsf_battery_freshness);
     }
@@ -155,6 +181,43 @@ class Telemetry {
     }
 
   private:
+    struct NoCells {
+        inline static constexpr bool valid = false;
+        inline static constexpr TimestampUs updated_at{};
+        inline static constexpr std::int32_t total_mv{};
+        inline static constexpr std::uint16_t lowest_mv{};
+        inline static constexpr std::uint8_t instance{};
+        constexpr NoCells& operator=(CellVoltages) noexcept { return *this; }
+    };
+    using Cells = std::conditional_t<firmware::features::crsf_cells,
+                                     CellVoltages, NoCells>;
+
+    constexpr void decode_cells(const std::size_t length, const TimestampUs now) noexcept {
+        // Voltage Group: one source ID followed by 1–29 big-endian millivolt values.
+        constexpr std::size_t overhead = CRSF_FRAME_TYPE_CRC_SIZE + 1;
+        if (length < overhead + 2 || length > overhead + 58 || (length - overhead) % 2 != 0) {
+            ++framing_errors_;
+            return;
+        }
+        const auto id = at(CRSF_PAYLOAD_OFFSET);
+        if (id >= 128 || voltage_type_ != CRSF_FRAMETYPE_CELLS || id != voltage_instance_) {
+            return; // General voltage group, not individual cells of a battery.
+        }
+        std::int32_t total{};
+        auto minimum = std::numeric_limits<std::uint16_t>::max();
+        for (std::size_t i{1}; i < length - CRSF_FRAME_TYPE_CRC_SIZE; i += 2) {
+            const auto value = static_cast<std::uint16_t>(
+                (std::uint16_t{at(CRSF_PAYLOAD_OFFSET + i)} << byte_bits) |
+                at(CRSF_PAYLOAD_OFFSET + i + 1));
+            if (value == std::numeric_limits<std::uint16_t>::max()) {
+                return; // Missing cell: never publish a partial pack voltage.
+            }
+            total += value;
+            minimum = std::min(minimum, value);
+        }
+        cells_ = CellVoltages{now, total, minimum, id, true};
+    }
+
     [[nodiscard]] constexpr std::uint8_t at(const std::size_t offset) const noexcept {
         return bytes_[(head_ + offset) % bytes_.size()];
     }
@@ -237,7 +300,17 @@ class Telemetry {
                         length == minimum_length
                             ? std::uint8_t{0}
                             : at(CRSF_PAYLOAD_OFFSET + CRSF_BATTERY_SENSOR_PAYLOAD_SIZE);
-                    battery_ = {now, voltage, instance, voltage != 0xFFFF};
+                    const bool fixed_battery = firmware::features::crsf_cells
+                                                   ? voltage_type_ == CRSF_FRAMETYPE_BATTERY_SENSOR
+                                                   : voltage_type_ != 0;
+                    if (!fixed_battery || instance == voltage_instance_) {
+                        battery_ = {now, voltage, instance, voltage != 0xFFFF};
+                    }
+                }
+            }
+            if constexpr (firmware::features::crsf_cells) {
+                if (at(CRSF_TELEMETRY_TYPE_INDEX) == CRSF_FRAMETYPE_CELLS) {
+                    decode_cells(length, now);
                 }
             }
             if constexpr (!std::is_same_v<Receiver, NoFrameReceiver>) {
@@ -260,6 +333,7 @@ class Telemetry {
     std::size_t size_{};
     LinkStatistics link_{};
     BatteryVoltage battery_{};
+    [[no_unique_address]] Cells cells_{};
     TimestampUs last_byte_{};
     TimestampUs updated_{};
     std::uint32_t frames_{};
@@ -267,6 +341,8 @@ class Telemetry {
     std::uint32_t framing_errors_{};
     bool received_{};
     bool valid_{};
+    std::uint8_t voltage_type_{};
+    std::uint8_t voltage_instance_{};
 };
 
 constexpr void Telemetry::push(const std::uint8_t byte, const TimestampUs now) noexcept {

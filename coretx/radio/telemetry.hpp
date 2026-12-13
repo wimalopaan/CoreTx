@@ -22,7 +22,9 @@ enum class Quantity : std::uint8_t {
     rssi,
     snr,
     link_quality,
-    receiver_error
+    receiver_error,
+    cell_voltage_sum,
+    cell_voltage_minimum
 };
 enum class Unit : std::uint8_t {
     millivolt,
@@ -48,6 +50,8 @@ struct Key {
     case Quantity::transmitter_voltage:
     case Quantity::receiver_voltage:
     case Quantity::flight_battery_voltage:
+    case Quantity::cell_voltage_sum:
+    case Quantity::cell_voltage_minimum:
         return Unit::millivolt;
     case Quantity::current:
         return Unit::milliamp;
@@ -75,7 +79,9 @@ struct Key {
 inline constexpr DurationUs crsf_battery_freshness{5'000'000};
 
 [[nodiscard]] constexpr DurationUs freshness(const Key key) noexcept {
-    return (key.source == Source::crsf && key.quantity == Quantity::flight_battery_voltage)
+    return (key.source == Source::crsf &&
+            (key.quantity == Quantity::flight_battery_voltage ||
+             key.quantity == Quantity::cell_voltage_sum || key.quantity == Quantity::cell_voltage_minimum))
                ? crsf_battery_freshness
                : freshness(key.source);
 }

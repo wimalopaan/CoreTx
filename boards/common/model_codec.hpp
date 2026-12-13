@@ -78,6 +78,8 @@ constexpr bool valid_data(const Data& data, const afhds2a::TxId transmitter) noe
         !afhds2a::valid_id(transmitter.value) || (data.radio.output > RadioOutput::external) ||
         (data.radio.channel_mode > afhds2a::ChannelMode::extended16) ||
         (data.baud_index >= crsf_baudrates.size()) || (data.hardware_revision > review_required) ||
+        (features::crsf_cells &&
+         !valid_rx_voltage(data.model.rx_voltage_source, data.model.rx_voltage_instance)) ||
         ((data.radio.receiver.value != 0) && !afhds2a::valid_id(data.radio.receiver.value)) ||
         (data.name[0] == 0) || (data.name.back() != 0)) {
         return false;
@@ -145,14 +147,16 @@ constexpr bool encode(const Data& data, const std::size_t index, const bool pres
                                         static_cast<unsigned>(data.radio.output)));
     out.field(static_cast<std::uint8_t>(((revision >> 18 & 0x7FU) << 1) |
                                         static_cast<unsigned>(data.radio.channel_mode)));
-    for (const auto ch : data.name) {
+    // The final byte of the fixed name field was always a NUL.
+    for (const auto ch : std::span{data.name}.first<Name{}.size() - 1>()) {
         out.field(static_cast<std::uint8_t>(ch));
     }
+    out.field(data.model.rx_voltage_instance);
     if (!coretx::storage::detail::transfer_model_counts(out, data.model) ||
         !coretx::storage::detail::transfer_model_lines<true>(out, data.model, true) ||
         !coretx::storage::detail::transfer_model_extension<true>(out, data.model) ||
         !coretx::storage::detail::transfer_multiswitch(out, data.model, true, true) ||
-        !coretx::storage::detail::transfer_dashboard_options(out, data.model) ||
+        !coretx::storage::detail::transfer_dashboard_options(out, data.model, true, true) ||
         !coretx::storage::detail::transfer_multiswitch_controls(out, data.model) ||
         !models::transfer_curves(out, data.model, true) ||
         !coretx::storage::detail::transfer_tank(out, data.model)) {
@@ -235,9 +239,16 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     }
     data.radio.output = static_cast<RadioOutput>(output);
     data.radio.channel_mode = static_cast<afhds2a::ChannelMode>(channel_mode);
-    for (auto& ch : data.name) {
+    const bool rx_voltage = source_format == format_version && !LegacyT12;
+    for (auto& ch : std::span{data.name}.first<Name{}.size() - 1>()) {
         ch = static_cast<char>(in.byte());
     }
+    const auto name_end = in.byte();
+    if (!rx_voltage && name_end != 0) {
+        return 2;
+    }
+    data.name.back() = 0;
+    data.model.rx_voltage_instance = rx_voltage ? name_end : 0;
     if (!coretx::storage::detail::transfer_model_counts(in, data.model)) {
         return 2;
     }
@@ -252,7 +263,8 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
             in, data.model, source_format) ||
         !coretx::storage::detail::transfer_multiswitch(in, data.model, source_format >= 8,
                                                        source_format >= 12) ||
-        !coretx::storage::detail::transfer_dashboard_options(in, data.model, source_format >= 7) ||
+        !coretx::storage::detail::transfer_dashboard_options(in, data.model, source_format >= 7,
+                                                           rx_voltage) ||
         !coretx::storage::detail::transfer_multiswitch_controls(in, data.model) ||
         !models::transfer_curves(in, data.model, source_format >= 8) ||
         !coretx::storage::detail::transfer_tank(in, data.model, source_format >= 9,

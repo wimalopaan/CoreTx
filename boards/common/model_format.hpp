@@ -7,7 +7,8 @@ namespace coretx::firmware::models {
 inline constexpr std::size_t count = 8;
 inline constexpr std::size_t legacy_record_size = 768;
 inline constexpr std::size_t record_size = features::t12 ? 1792 : legacy_record_size;
-inline constexpr std::uint8_t format_version = coretx::storage::format_version;
+// The native journal and the portable core snapshot have independent formats.
+inline constexpr std::uint8_t format_version = features::t12 ? 17 : 16;
 inline constexpr std::uint16_t legacy_base = 2304;
 inline constexpr std::uint16_t base = features::t12 ? 2048 : legacy_base;
 inline constexpr std::size_t legacy_memory_size = 16'384;

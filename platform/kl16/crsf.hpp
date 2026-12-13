@@ -69,7 +69,7 @@ template <typename Io, Pin Power> struct CrsfUart0 {
         config_.close();
     }
 
-    [[nodiscard]] static const crsf::Telemetry& telemetry() noexcept { return telemetry_; }
+    [[nodiscard]] static crsf::Telemetry& telemetry() noexcept { return telemetry_; }
     [[nodiscard]] static crsf::config::CompactClient& config() noexcept { return config_; }
     [[nodiscard]] static firmware_error error() noexcept {
         return enabled_ ? firmware_error::none : firmware_error::not_initialized;

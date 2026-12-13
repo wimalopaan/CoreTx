@@ -334,6 +334,18 @@ void legacy_t12_banks_convert_without_changing_sender_settings() {
     CHECK(data.model.inputs[2].condition.index() == multiswitch_switch_base);
     CHECK(data.model.inputs[3].condition.index() == switch_count + 7);
     CHECK(data.model.logical_switches[63].function == LogicalFunction::disabled);
+    CHECK(data.model.rx_voltage_source == RxVoltageSource::automatic);
+    auto format16 = target;
+    auto bank = std::span{format16}.subspan(models::bank_address(slot, 1), current.size());
+    std::ranges::copy(current, bank.begin());
+    bank[4] = 16; // The default RX selection uses the same zero bits as format 16.
+    codec::Writer previous_crc{bank.last(4)};
+    previous_crc.word(storage::crc32(bank.first(bank.size() - 4)));
+    CHECK(model_conversion::convert(format16, target, transmitter) == nullptr);
+    CHECK(std::ranges::equal(current, std::span{target}.subspan(models::bank_address(slot, 1),
+                                                               current.size())));
+    CHECK(target[settings] == format16[settings] &&
+          target[models::directory_base] == format16[models::directory_base]);
     legacy[100] ^= 1;
     CHECK(model_conversion::convert(source, target, transmitter) != nullptr);
 }

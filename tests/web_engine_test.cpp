@@ -110,6 +110,14 @@ void model_editor_roundtrip() {
                 std::equal(memory.begin(), memory.end(), before.begin()),
             "Unchanged whole-percent fields preserve exact legacy values without EEPROM writes");
     require(sim_editor_begin() == 0, "Reopen model draft");
+    if constexpr (fw::features::crsf_cells) {
+        require(sim_editor_set(editor_token(), 4, 0, 0, 3) == 0 &&
+                    sim_editor_set(editor_token(), 4, 0, 1, 128) != 0 &&
+                    sim_editor_set(editor_token(), 4, 0, 1, 7) == 0 &&
+                    std::string{sim_editor_snapshot()}.find("\"source\":3,\"instance\":7") !=
+                        std::string::npos,
+                "RX voltage settings are editable and validate the Cells source ID");
+    }
     const auto old_token = editor_token();
     require(sim_editor_set(old_token, 0, 0, 1, 50) == 0,
             "Change draft input weight through native UI metadata");
@@ -139,7 +147,10 @@ void model_editor_roundtrip() {
     require(fw::models::decode(record, 0, {0x12345678}, data, info) == 1 &&
                 data.model.inputs[0].weight_percent.value() == 50 &&
                 data.model.outputs[0].minimum_permille.value() == -995 &&
-                data.model.logical_switches[0].threshold == 53,
+                data.model.logical_switches[0].threshold == 53 &&
+                (!fw::features::crsf_cells ||
+                 (data.model.rx_voltage_source == coretx::RxVoltageSource::cells_minimum &&
+                  data.model.rx_voltage_instance == 7)),
             "Editor commits its change while preserving unedited native precision");
     require(sim_editor_begin() == 0 && sim_editor_set(editor_token(), 0, 0, 1, 25) == 0,
             "Open another model draft");

@@ -9,8 +9,8 @@
 namespace coretx::firmware {
 
 // Updating the native format requires explicit converter/fixture review.
-inline constexpr std::uint8_t converter_target = 15;
-static_assert(features::t12 || converter_target == storage::format_version,
+inline constexpr std::uint8_t converter_target = 16;
+static_assert(features::t12 || converter_target == models::format_version,
               "Update the converter and its independent version fixtures");
 static_assert(storage::oldest_format_version == 6,
               "Review supported source versions and converter fixtures");
@@ -68,7 +68,7 @@ template <typename Memory> class ModelConversion {
     }
     [[nodiscard]] const char* error() const noexcept { return error_; }
     [[nodiscard]] unsigned model_count() const noexcept { return model_count_; }
-    [[nodiscard]] std::uint16_t versions() const noexcept { return versions_; }
+    [[nodiscard]] std::uint32_t versions() const noexcept { return versions_; }
     [[nodiscard]] bool resuming() const noexcept { return resume_; }
     [[nodiscard]] bool repairing_marker() const noexcept { return repair_marker_; }
     bool confirm() noexcept {
@@ -354,7 +354,7 @@ template <typename Memory> class ModelConversion {
             return false;
         }
         if (bank.status == 1) {
-            versions_ |= static_cast<std::uint16_t>(1U << bank.version);
+            versions_ |= std::uint32_t{1} << bank.version;
             // Preflight representability before even creating the migration marker.
             if (bank.version < 14) {
                 model_migration::map_sticks(data_.model, mapping_);
@@ -447,7 +447,7 @@ template <typename Memory> class ModelConversion {
     afhds2a::TxId transmitter_{};
     std::uint32_t directory_generation_{};
     std::uint32_t first_calibration_generation_{}, first_calibration_crc_{};
-    std::uint16_t versions_{};
+    std::uint32_t versions_{};
     std::size_t slot_{}, bank_{}, active_{};
     unsigned model_count_{};
     const char* error_ = "";
@@ -470,7 +470,7 @@ template <typename Memory> class ModelConverter {
     [[nodiscard]] State state() const noexcept { return conversion_.state(); }
     [[nodiscard]] const char* error() const noexcept { return conversion_.error(); }
     [[nodiscard]] unsigned model_count() const noexcept { return conversion_.model_count(); }
-    [[nodiscard]] std::uint16_t versions() const noexcept { return conversion_.versions(); }
+    [[nodiscard]] std::uint32_t versions() const noexcept { return conversion_.versions(); }
     [[nodiscard]] bool resuming() const noexcept { return conversion_.resuming(); }
     [[nodiscard]] bool repairing_marker() const noexcept { return conversion_.repairing_marker(); }
     bool confirm() noexcept { return conversion_.confirm(); }

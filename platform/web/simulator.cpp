@@ -337,7 +337,7 @@ struct External {
         }
         return static_cast<int>(io.crsf.next_frame(now, io.serial));
     }
-    static const auto& telemetry() { return io.telemetry; }
+    static auto& telemetry() { return io.telemetry; }
     static auto& config() { return io.crsf; }
     static fw::CrsfError error() { return {}; }
     static std::uint32_t baudrate() { return fw::crsf_baudrates[baud_].rate; }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/telemetry_adapters.hpp"
+#include "boards/common/dashboard.hpp"
 #include "tests/renderers/telemetry.hpp"
 
 #include <cstdio>
@@ -242,8 +243,89 @@ constexpr bool crsf_battery_voltage() {
             !pool.find(numbered)->valid) {
             return false;
         }
+        decoder.select_voltage(coretx::crsf::CRSF_FRAMETYPE_BATTERY_SENSOR, 4);
+        sensor[4] = 0x03;
+        sensor.back() = coretx::crsf::crc8(std::span{sensor}.subspan(2, 10));
+        for (const auto byte : sensor) {
+            decoder.push(byte, TimestampUs{base + 8'000'004});
+        }
+        frame[3] = 0;
+        frame[4] = 52;
+        checksum();
+        push(frame, 8'000'004);
+        if (decoder.battery().instance != 4 || pool.find(numbered)->value != 25'900 ||
+            pool.find(voltage)->valid) {
+            return false;
+        }
     }
     return true;
+}
+
+constexpr int selected_crsf_voltage() {
+    if constexpr (!fw::features::crsf_cells) {
+        return 0;
+    }
+    using coretx::RxVoltageSource;
+    coretx::crsf::Telemetry decoder{};
+    tm::Pool pool{};
+    const auto push = [&](auto frame, const TimestampUs now) {
+        frame.back() = coretx::crsf::crc8(std::span{frame}.subspan(2, frame.size() - 3));
+        for (const auto byte : frame) {
+            decoder.push(byte, now);
+        }
+    };
+    constexpr TimestampUs sampled_at{100};
+    decoder.select_voltage(coretx::crsf::CRSF_FRAMETYPE_CELLS, 7);
+    push(std::to_array<std::uint8_t>({0xEA, 7, 0x0E, 7, 0x0F, 0xA0, 0x0D, 0xAC, 0}),
+         sampled_at); // 4.00 V + 3.50 V.
+    push(std::to_array<std::uint8_t>({0xEA, 5, 0x0E, 8, 0x0E, 0x10, 0}), sampled_at);
+    push(std::to_array<std::uint8_t>({0xEA, 5, 0x0E, 0x80, 0x0F, 0xFF, 0}), sampled_at);
+    push(std::to_array<std::uint8_t>({0xEA, 7, 0x0E, 7, 0xFF, 0xFF, 0x0D, 0xAC, 0}),
+         TimestampUs{200});
+    push(std::to_array<std::uint8_t>({0xEA, 4, 0x0E, 7, 0xFF, 0}), TimestampUs{300});
+    if (decoder.framing_errors() != 1) {
+        return __LINE__;
+    }
+    constexpr TimestampUs now{400};
+    fw::publish_telemetry(decoder, pool, now, RxVoltageSource::cells_sum, 7);
+    fw::publish_telemetry(decoder, pool, now, RxVoltageSource::cells_minimum, 7);
+    const auto* sum = pool.find({tm::Source::crsf, tm::Quantity::cell_voltage_sum, 7});
+    const auto* minimum = pool.find({tm::Source::crsf, tm::Quantity::cell_voltage_minimum, 7});
+    if (!sum || !minimum || sum->value != 7500 || minimum->value != 3500 ||
+        sum->updated_at != sampled_at || minimum->updated_at != sampled_at) {
+        return __LINE__;
+    }
+    using Display = coretx::ui::Framebuffer;
+    const auto render = [&](const RxVoltageSource source, const std::uint8_t instance,
+                            const TimestampUs time) {
+        Display display{};
+        display.compact();
+        fw::render_overview_header(display, pool, fw::RadioOutput::external, time, "Test", source,
+                                   instance);
+        return display;
+    };
+    const auto selected = render(RxVoltageSource::cells_minimum, 7, now);
+    Display label{};
+    label.compact();
+    label.text(fw::OverviewLayout::rx_label_x, 0, "MIN");
+    for (int x{fw::OverviewLayout::rx_label_x}; x < fw::OverviewLayout::rx_label_x + 12; ++x) {
+        for (int y{}; y < 6; ++y) {
+            if (selected.pixel_at(x, y) != label.pixel_at(x, y)) {
+                return __LINE__;
+            }
+        }
+    }
+    const auto absent = render(RxVoltageSource::cells_minimum, 8, now);
+    const auto stale = render(RxVoltageSource::cells_minimum, 7, TimestampUs{5'000'100});
+    if (selected.bytes() == absent.bytes() || stale.bytes() != absent.bytes()) {
+        return __LINE__;
+    }
+    pool.publish({tm::Source::crsf, tm::Quantity::flight_battery_voltage, 0}, 5000, now);
+    pool.publish({tm::Source::crsf, tm::Quantity::flight_battery_voltage, 8}, 6000, now);
+    return (render(RxVoltageSource::battery, 8, now).bytes() !=
+                render(RxVoltageSource::automatic, 0, now).bytes() &&
+            render(RxVoltageSource::battery, 7, now).bytes() !=
+                render(RxVoltageSource::battery, 0, now).bytes()) ? 0 : __LINE__;
 }
 
 constexpr bool formatting_and_pages() {
@@ -415,6 +497,7 @@ constexpr bool receiver_voltage() {
 
 static_assert(receiver_voltage());
 static_assert(crsf_battery_voltage());
+static_assert(selected_crsf_voltage() == 0);
 static_assert(sources_and_capacity());
 static_assert(independent_freshness());
 static_assert(decoder_adapters());
@@ -425,7 +508,7 @@ static_assert(unknown_quantity_is_explicit());
 int main() {
     if (!sources_and_capacity() || !independent_freshness() || !decoder_adapters() ||
         !formatting_and_pages() || !unknown_quantity_is_explicit() || !receiver_voltage() ||
-        !crsf_battery_voltage()) {
+        !crsf_battery_voltage() || selected_crsf_voltage() != 0) {
         std::fputs("Unified telemetry tests failed\n", stderr);
         return 1;
     }

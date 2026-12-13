@@ -7,9 +7,23 @@
 
 namespace coretx::firmware {
 
+constexpr telemetry::Quantity crsf_voltage_quantity(const RxVoltageSource source) noexcept {
+    if constexpr (features::crsf_cells) {
+        if (source == RxVoltageSource::cells_sum) {
+            return telemetry::Quantity::cell_voltage_sum;
+        }
+        if (source == RxVoltageSource::cells_minimum) {
+            return telemetry::Quantity::cell_voltage_minimum;
+        }
+    }
+    return telemetry::Quantity::flight_battery_voltage;
+}
+
 template <std::size_t Capacity>
 constexpr void publish_telemetry(const crsf::Telemetry& decoder, telemetry::FixedPool<Capacity>& pool,
-                                 const TimestampUs now) noexcept {
+                                 const TimestampUs now,
+                                 const RxVoltageSource rx_source = RxVoltageSource::automatic,
+                                 const std::uint8_t rx_instance = 0) noexcept {
     using enum telemetry::Quantity;
     using telemetry::Source;
     const auto& battery = decoder.battery();
@@ -18,6 +32,19 @@ constexpr void publish_telemetry(const crsf::Telemetry& decoder, telemetry::Fixe
         pool.publish(voltage, std::int32_t{battery.decivolts} * 100, battery.updated_at);
     } else {
         pool.invalidate(voltage);
+    }
+    if constexpr (features::crsf_cells) {
+        if (rx_source == RxVoltageSource::cells_sum || rx_source == RxVoltageSource::cells_minimum) {
+            const telemetry::Key key{Source::crsf, crsf_voltage_quantity(rx_source), rx_instance};
+            const auto& cells = decoder.cells();
+            if (decoder.cells_fresh(now) && cells.instance == rx_instance) {
+                pool.publish(key, rx_source == RxVoltageSource::cells_sum ? cells.total_mv
+                                                                         : cells.lowest_mv,
+                             cells.updated_at);
+            } else {
+                pool.invalidate(key);
+            }
+        }
     }
     if (!decoder.fresh(now)) {
         pool.invalidate({Source::crsf, rssi, 1});

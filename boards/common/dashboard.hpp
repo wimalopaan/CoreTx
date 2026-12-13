@@ -4,6 +4,7 @@
 #include "boards/common/controls.hpp"
 #include "boards/common/radio_settings.hpp"
 #include "boards/common/switch_names.hpp"
+#include "boards/common/telemetry_adapters.hpp"
 #include "coretx/radio/telemetry.hpp"
 #include "coretx/ui/translation.hpp"
 #include "coretx/ui/ui.hpp"
@@ -187,12 +188,12 @@ constexpr void render_system(const SystemInfo& system, coretx::ui::Framebuffer& 
 template <std::size_t Capacity>
 constexpr void overview_voltage(const telemetry::FixedPool<Capacity>& pool, const telemetry::Key key,
                                 coretx::ui::Framebuffer& display, const int right,
-                                const TimestampUs now) noexcept {
+                                const TimestampUs now, const bool automatic = true) noexcept {
     using Layout = OverviewLayout;
     const auto entry = [&]() constexpr {
         const telemetry::Entry* selected = pool.find(key);
-        if ((key.quantity == telemetry::Quantity::receiver_voltage) ||
-            (key.quantity == telemetry::Quantity::flight_battery_voltage)) {
+        if (automatic && ((key.quantity == telemetry::Quantity::receiver_voltage) ||
+                          (key.quantity == telemetry::Quantity::flight_battery_voltage))) {
             for (const auto& candidate : pool.entries()) {
                 if ((candidate.key.source == key.source) &&
                     (candidate.key.quantity == key.quantity) &&
@@ -207,7 +208,8 @@ constexpr void overview_voltage(const telemetry::FixedPool<Capacity>& pool, cons
         display.text(right - Layout::unavailable_width, Layout::voltage_y, "--");
         return;
     }
-    const auto value = std::clamp(entry->value, std::int32_t{0}, std::int32_t{99'999}) / 10;
+    constexpr std::int32_t maximum_mv = features::crsf_cells ? 999'999 : 99'999;
+    const auto value = std::clamp(entry->value, std::int32_t{0}, maximum_mv) / 10;
     display.number(right - Layout::voltage_decimal_offset, Layout::voltage_y, value / 100);
     display.text(right - Layout::voltage_decimal_offset, Layout::voltage_y, ".");
     const std::array<char, 3> tail{static_cast<char>('0' + ((value / 10) % 10)),
@@ -332,11 +334,16 @@ template <std::size_t Capacity>
 constexpr void render_overview_header(coretx::ui::Framebuffer& display,
                                       const telemetry::FixedPool<Capacity>& pool,
                                       const RadioOutput output, const TimestampUs now,
-                                      const std::string_view model_name) noexcept {
+                                      const std::string_view model_name,
+                                      const RxVoltageSource rx_source = RxVoltageSource::automatic,
+                                      const std::uint8_t rx_instance = 0) noexcept {
     using Layout = OverviewLayout;
     display.text(Layout::left, Layout::voltage_y, "TX");
     overview_voltage(pool, telemetry::transmitter_battery, display, Layout::tx_voltage_right, now);
-    display.text(Layout::rx_label_x, Layout::voltage_y, "RX");
+    const bool external = output == RadioOutput::external;
+    display.text(Layout::rx_label_x, Layout::voltage_y,
+                 features::crsf_cells && external && rx_source == RxVoltageSource::cells_minimum
+                     ? "MIN" : "RX");
     const auto source = output == RadioOutput::internal   ? telemetry::Source::afhds2a
                         : output == RadioOutput::external ? telemetry::Source::crsf
                                                           : telemetry::Source::local;
@@ -344,13 +351,14 @@ constexpr void render_overview_header(coretx::ui::Framebuffer& display,
         display.text(Layout::rx_voltage_right - Layout::unavailable_width, Layout::voltage_y,
                      "--");
     } else {
+        // The compact sender filters the selected Battery Sensor in its CRSF decoder.
+        const bool automatic = features::minimal_sender_ui || !external ||
+                               rx_source == RxVoltageSource::automatic;
         overview_voltage(pool,
-                         {source,
-                          source == telemetry::Source::crsf
-                              ? telemetry::Quantity::flight_battery_voltage
-                              : telemetry::Quantity::receiver_voltage,
-                          0},
-                         display, Layout::rx_voltage_right, now);
+                         {source, external ? crsf_voltage_quantity(rx_source)
+                                           : telemetry::Quantity::receiver_voltage,
+                          automatic ? std::uint8_t{} : rx_instance},
+                         display, Layout::rx_voltage_right, now, automatic);
     }
     const bool internal = output == RadioOutput::internal;
     const bool crsf_quality = features::minimal_sender_ui && output == RadioOutput::external;
@@ -386,7 +394,8 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
     using Layout = OverviewLayout;
     display.compact();
     if ((section == OverviewSection::all) || (section == OverviewSection::header)) {
-        render_overview_header(display, pool, output, now, model_name);
+        render_overview_header(display, pool, output, now, model_name, state.model().rx_voltage_source,
+                               state.model().rx_voltage_instance);
     }
     if ((section == OverviewSection::all) || (section == OverviewSection::channel)) {
         if (model_error) {
@@ -543,7 +552,8 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
         namespace tr = coretx::ui::tr;
         using Overview = OverviewLayout;
         display.compact();
-        render_overview_header(display, telemetry, output, now, model_name);
+        render_overview_header(display, telemetry, output, now, model_name,
+                               state.model().rx_voltage_source, state.model().rx_voltage_instance);
         if (system.watchdog_resets != 0) {
             display.text(68, Overview::model_y, "W");
         }
