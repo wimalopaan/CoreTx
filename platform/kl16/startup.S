@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "platform/sender_vectors.h"
+
 .syntax unified
 .cpu cortex-m0plus
 .thumb
@@ -9,7 +11,7 @@ coretx_i6_vectors:
     .word __stack_top
     .word Reset_Handler
 #if defined(CORETX_I6_UART_TRANSFER) && CORETX_I6_UART_TRANSFER
-    .rept 14
+    .rept CORETX_CORE_VECTORS + CORETX_KL16_DMA0_IRQ - 2
     .word Default_Handler
     .endr
 #if CORETX_CRSF
@@ -17,13 +19,15 @@ coretx_i6_vectors:
 #else
     .word Default_Handler
 #endif
+    .rept CORETX_KL16_DMA2_IRQ - CORETX_KL16_DMA0_IRQ - 1
     .word Default_Handler
+    .endr
     .word DMA2_IRQHandler
-    .rept 29
+    .rept CORETX_KL16_LAST_IRQ - CORETX_KL16_DMA2_IRQ
     .word Default_Handler
     .endr
 #else
-    .rept 46
+    .rept CORETX_CORE_VECTORS + CORETX_KL16_LAST_IRQ - 1
     .word Default_Handler
     .endr
 #endif
@@ -39,15 +43,15 @@ Reset_Handler:
     movs r0, #0
     msr control, r0
     isb
-    ldr r0, =0xE000E010
+    ldr r0, =CORETX_SYSTICK_CTRL
     movs r1, #0
     str r1, [r0]
-    ldr r0, =0xE000E180
+    ldr r0, =CORETX_NVIC_ICER
     mvns r1, r1
     str r1, [r0]
-    ldr r0, =0xE000E280
+    ldr r0, =CORETX_NVIC_ICPR
     str r1, [r0]
-    ldr r0, =0xE000ED08
+    ldr r0, =CORETX_SCB_VTOR
     ldr r1, =coretx_i6_vectors
     str r1, [r0]
     dsb

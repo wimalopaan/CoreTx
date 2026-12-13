@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "platform/stm32f072/platform.hpp"
+#include "platform/stm32f072/registers.hpp"
 
 #include <bit>
 

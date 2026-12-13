@@ -4,7 +4,7 @@
 #include "boards/common/application.hpp"
 #include "boards/common/board.hpp"
 #include "boards/common/usb_session.hpp"
-#include "platform/stm32f072/mmio.hpp"
+#include "platform/stm32f072/native_io.hpp"
 #include "platform/stm32f072/raw_serial.hpp"
 #include "platform/usb/device.hpp"
 

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/common/driver_types.hpp"
+#include "platform/stm32f072/clock.hpp"
 #include "platform/stm32f072/gpio.hpp"
-#include "platform/stm32f072/peripherals.hpp"
+#include "platform/stm32f072/registers.hpp"
 
 namespace coretx::firmware {
-
-enum class ClickTone : std::uint8_t { control, multiswitch };
 
 template <typename Io, unsigned Timer, Pin Output>
     requires stm32f072::TimerChannel1<Timer, Output>

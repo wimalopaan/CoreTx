@@ -833,7 +833,7 @@ class Menu {
                         notice_ = coretx::ui::tr::menu_rf_off;
                         break;
                     }
-                    draft_value_ = Hardware::external_module_active_high !=
+                    draft_value_ = external_module_active_high !=
                                    diagnostics.input_setup().external_module_inverted;
                     editing_ = true;
                     break;
@@ -1182,7 +1182,7 @@ class Menu {
                     const bool positive =
                         editing_ && selected_ == i
                             ? draft_value_ != 0
-                            : Hardware::external_module_active_high !=
+                            : external_module_active_high !=
                                   diagnostics.input_setup().external_module_inverted;
                     display.text(109, y, positive ? "POS" : "NEG", ink);
                 }

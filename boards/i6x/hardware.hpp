@@ -2,7 +2,7 @@
 #pragma once
 
 #include "coretx/features.hpp"
-#include "platform/stm32f072/radio_gpio.hpp"
+#include "platform/stm32f072/radio/radio_gpio.hpp"
 
 namespace coretx::firmware::i6x {
 

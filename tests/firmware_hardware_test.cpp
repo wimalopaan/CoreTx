@@ -2,7 +2,7 @@
 #include "boards/common/board.hpp"
 #include "boards/i6s/power.hpp"
 #include "platform/stm32f072/bluetooth.hpp"
-#include "platform/stm32f072/measurements.hpp"
+#include "platform/stack_usage.hpp"
 #include "platform/stm32f072/raw_serial.hpp"
 #include "static_fixture.hpp"
 

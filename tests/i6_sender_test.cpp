@@ -714,7 +714,7 @@ void minimal_dashboard_reports_model_and_calibration() {
     auto setup = diagnostics.setup();
     setup.calibration.fill({0, 2048, 4095});
     CHECK(diagnostics.restore_calibration(setup));
-    std::array<std::uint16_t, fw::stock_inputs.size()> samples{};
+    std::array<std::uint16_t, fw::stock_input_count> samples{};
     samples.fill(2048);
     samples[0] = 0;
     samples[1] = 4095;

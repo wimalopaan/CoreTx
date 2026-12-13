@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/board.hpp"
-#include "platform/stm32f072/mmio.hpp"
+#include "platform/stm32f072/native_io.hpp"
 
 extern "C" {
 constinit volatile std::uint32_t coretx_fault{};

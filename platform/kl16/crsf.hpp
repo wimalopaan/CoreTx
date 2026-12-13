@@ -5,6 +5,7 @@
 #include "coretx/radio/crsf_compact_config.hpp"
 #include "coretx/radio/multiswitch.hpp"
 #include "platform/kl16/dma.hpp"
+#include "platform/kl16/gpio.hpp"
 
 namespace coretx::kl16 {
 
@@ -28,21 +29,22 @@ template <typename Io, Pin Power> struct CrsfUart0 {
 
     static void initialize(const TimestampUs now) noexcept {
         power_off();
-        Io::write32(registers::scgc4, Io::read32(registers::scgc4) | (1U << 10));
-        Io::write32(registers::sopt2, (Io::read32(registers::sopt2) & ~(3U << 26)) |
-                                        (1U << 26) | (1U << 16));
-        Io::write32(registers::sopt5, Io::read32(registers::sopt5) & ~0x00010007U);
+        Io::write32(registers::scgc4, Io::read32(registers::scgc4) | SIM_SCGC4_UART0_MASK);
+        Io::write32(registers::sopt2, (Io::read32(registers::sopt2) & ~SIM_SOPT2_UART0SRC_MASK) |
+                                        SIM_SOPT2_UART0SRC(1) | SIM_SOPT2_PLLFLLSEL_MASK);
+        Io::write32(registers::sopt5, Io::read32(registers::sopt5) &
+                    ~(SIM_SOPT5_UART0TXSRC_MASK | SIM_SOPT5_UART0RXSRC_MASK | SIM_SOPT5_UART0ODE_MASK));
         Io::write8(c2, 0);
         Io::write8(bdh, 0);
         Io::write8(bdl, baudrates[baud_index_].divider);
         Io::write8(c1, 0);
         Io::write8(c3, 0);
         Io::write8(c4, baudrates[baud_index_].osr);
-        Io::write8(c5, 0xA0); // Route RDRF and TDRE requests to DMA.
-        Io::write8(s2, 0xC0); // Clear edge/break indicators, non-inverted RX.
+        Io::write8(c5, UART0_C5_RDMAE_MASK | UART0_C5_TDMAE_MASK);
+        Io::write8(s2, UART0_S2_RXEDGIF_MASK | UART0_S2_LBKDIF_MASK);
         flush_rx();
-        Io::write32(pcr(rx), 0x203);
-        Io::write32(pcr(tx), 0x200);
+        Io::write32(pcr(rx), PORT_PCR_MUX(2) | PORT_PCR_PE_MASK | PORT_PCR_PS_MASK);
+        Io::write32(pcr(tx), PORT_PCR_MUX(2));
         Rx::start();
         Io::write8(c2, uart_enable);
         last_frame_ = now;
@@ -55,7 +57,7 @@ template <typename Io, Pin Power> struct CrsfUart0 {
 
     static void power_off() noexcept {
         drive<Io>(Power, power_inverted_);
-        if (Io::read32(registers::scgc4) & (1U << 10)) {
+        if (Io::read32(registers::scgc4) & SIM_SCGC4_UART0_MASK) {
             Io::write8(c2, 0);
         }
         Rx::stop();
@@ -193,15 +195,24 @@ template <typename Io, Pin Power> struct CrsfUart0 {
         Io::write8(s1, static_cast<std::uint8_t>(status & errors));
     }
 
-    static constexpr std::uintptr_t base = 0x4006A000;
-    static constexpr auto bdh = base, bdl = base + 1, c1 = base + 2, c2 = base + 3;
-    static constexpr auto s1 = base + 4, s2 = base + 5, c3 = base + 6, data = base + 7;
-    static constexpr auto c4 = base + 0xA, c5 = base + 0xB;
+    static constexpr auto bdh = UART0_BASE + offsetof(UART0_Type, BDH);
+    static constexpr auto bdl = UART0_BASE + offsetof(UART0_Type, BDL);
+    static constexpr auto c1 = UART0_BASE + offsetof(UART0_Type, C1);
+    static constexpr auto c2 = UART0_BASE + offsetof(UART0_Type, C2);
+    static constexpr auto s1 = UART0_BASE + offsetof(UART0_Type, S1);
+    static constexpr auto s2 = UART0_BASE + offsetof(UART0_Type, S2);
+    static constexpr auto c3 = UART0_BASE + offsetof(UART0_Type, C3);
+    static constexpr auto data = UART0_BASE + offsetof(UART0_Type, D);
+    static constexpr auto c4 = UART0_BASE + offsetof(UART0_Type, C4);
+    static constexpr auto c5 = UART0_BASE + offsetof(UART0_Type, C5);
     using RxChannel = DmaChannel<Io, 0, 2>;
     using Rx = UartDmaRx<Io, RxChannel, data, 4>;
     using Tx = DmaChannel<Io, 1, 3>;
-    static constexpr std::uint8_t errors = 0x0F, tx_complete = 1U << 6;
-    static constexpr std::uint8_t uart_enable = 0xAC; // TIE, RIE, TE, RE
+    static constexpr std::uint8_t errors = UART0_S1_PF_MASK | UART0_S1_FE_MASK |
+                                           UART0_S1_NF_MASK | UART0_S1_OR_MASK;
+    static constexpr std::uint8_t tx_complete = UART0_S1_TC_MASK;
+    static constexpr std::uint8_t uart_enable =
+        UART0_C2_TIE_MASK | UART0_C2_RIE_MASK | UART0_C2_TE_MASK | UART0_C2_RE_MASK;
     struct Baud {
         std::uint8_t divider, osr, byte_us;
     };

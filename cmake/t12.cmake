@@ -28,14 +28,14 @@ foreach(target IN ITEMS coretx-t12 coretx-t12-converter)
     set_target_properties(${target} PROPERTIES
         SUFFIX ".elf"
         CXX_SCAN_FOR_MODULES OFF
-        LINK_DEPENDS "${PROJECT_SOURCE_DIR}/platform/stm32f2/stm32f205xe.ld;${PROJECT_SOURCE_DIR}/tools/report_firmware.py")
+        LINK_DEPENDS "${PROJECT_SOURCE_DIR}/platform/stm32f2/flash.ld;${PROJECT_SOURCE_DIR}/tools/report_firmware.py")
     target_compile_options(${target} PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:-ffreestanding;-ffunction-sections;-fdata-sections;-fno-threadsafe-statics;-fno-use-cxa-atexit;-fno-unwind-tables;-fno-asynchronous-unwind-tables;-fstack-usage;-g>)
     target_link_options(${target} PRIVATE
-        -nostdlib "-T${PROJECT_SOURCE_DIR}/platform/stm32f2/stm32f205xe.ld"
+        -nostdlib "-T${PROJECT_SOURCE_DIR}/platform/stm32f2/flash.ld"
         -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,noexecstack -Wl,--fatal-warnings
         "-Wl,-Map=${PROJECT_BINARY_DIR}/${target}.map" -Wl,--print-memory-usage)
-    target_link_libraries(${target} PRIVATE coretx coretx_stm32f072_cmsis coretx_arm_runtime)
+    target_link_libraries(${target} PRIVATE coretx coretx_stm32f205_cmsis coretx_arm_runtime)
     target_compile_definitions(${target} PRIVATE CORETX_T12=1)
 
     add_custom_command(TARGET ${target} POST_BUILD

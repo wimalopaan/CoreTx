@@ -81,6 +81,20 @@ struct DigitalInput {
 
 namespace stm32f072 {
 
+inline constexpr std::uint32_t ready_timeout = 100'000;
+
+template <typename Io>
+[[nodiscard]] constexpr bool wait_for(const std::uintptr_t address, const std::uint32_t mask,
+                                      const std::uint32_t expected,
+                                      const std::uint32_t attempts) noexcept {
+    for (std::uint32_t i{0}; i < attempts; ++i) {
+        if ((Io::read(address) & mask) == expected) {
+            return true;
+        }
+    }
+    return false;
+}
+
 struct Rcc {
     static constexpr auto cr = RCC_BASE + offsetof(RCC_TypeDef, CR);
     static constexpr auto cfgr = RCC_BASE + offsetof(RCC_TypeDef, CFGR);

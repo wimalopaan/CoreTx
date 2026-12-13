@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "platform/kl16/registers.hpp"
+#include "platform/kl16/gpio.hpp"
 
 #include <array>
 
@@ -12,6 +12,8 @@ using kl16::Port;
 
 inline constexpr Pin backlight{Port::b, 0};
 inline constexpr Pin buzzer{Port::a, 12};
+inline constexpr Pin osc_in{Port::a, 18};
+inline constexpr Pin osc_out{Port::a, 19};
 inline constexpr Pin bind{Port::a, 5};
 inline constexpr std::array matrix_drives{Pin{Port::b, 1}, Pin{Port::b, 2}, Pin{Port::b, 3}};
 inline constexpr std::array matrix_senses{Pin{Port::b, 16}, Pin{Port::b, 17}, Pin{Port::b, 18},
@@ -24,16 +26,17 @@ inline constexpr Pin rf_select{Port::c, 4};
 inline constexpr Pin rf0{Port::c, 7};
 inline constexpr Pin rf1{Port::c, 3};
 
-namespace lcd {
-inline constexpr Pin select{Port::a, 4};
-inline constexpr Pin reset{Port::d, 7};
-inline constexpr Pin rs{Port::a, 13};
-inline constexpr Pin rw{Port::e, 31};
-inline constexpr Pin strobe{Port::e, 30};
-inline constexpr std::array data{Pin{Port::e, 18}, Pin{Port::e, 19}, Pin{Port::e, 20},
-                                 Pin{Port::e, 21}, Pin{Port::c, 8},  Pin{Port::c, 9},
-                                 Pin{Port::c, 10}, Pin{Port::c, 11}};
-} // namespace lcd
+struct LcdPins {
+    static constexpr Pin select{Port::a, 4};
+    static constexpr Pin reset{Port::d, 7};
+    static constexpr Pin rs{Port::a, 13};
+    static constexpr Pin rw{Port::e, 31};
+    static constexpr Pin strobe{Port::e, 30};
+    static constexpr auto backlight = i6::backlight;
+    static constexpr std::array data{Pin{Port::e, 18}, Pin{Port::e, 19}, Pin{Port::e, 20},
+                                     Pin{Port::e, 21}, Pin{Port::c, 8},  Pin{Port::c, 9},
+                                     Pin{Port::c, 10}, Pin{Port::c, 11}};
+};
 
 struct AdcInput {
     Pin pin;

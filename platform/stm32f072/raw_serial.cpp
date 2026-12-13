@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "platform/stm32f072/raw_serial.hpp"
-#include "boards/common/hardware.hpp"
-#include "platform/stm32f072/mmio.hpp"
+#include "boards/common/radio_board.hpp"
+#include "platform/stm32f072/native_io.hpp"
 
 namespace {
 namespace serial = coretx::firmware::raw_serial;

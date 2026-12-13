@@ -2,7 +2,8 @@
 #pragma once
 
 #include "coretx/radio/a7105.hpp"
-#include "platform/stm32f072/radio_gpio.hpp"
+#include "coretx/utility/time.hpp"
+#include "platform/stm32f072/radio/radio_gpio.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,6 +14,8 @@ namespace coretx::firmware {
 using a7105_registers = stm32f072::SpiTraits<1>;
 
 namespace detail {
+
+using literals::operator""_ms;
 
 template <typename Io, A7105Pins Pins> class A7105StateMachine {
     using Spi = stm32f072::SpiTraits<Pins.peripheral>;

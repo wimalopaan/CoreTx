@@ -12,14 +12,15 @@ template <typename Io> struct Driver {
     using Adc = stm32f2::Adc<Io>;
     static void safe_pins() noexcept {
         using namespace stm32f2;
-        modify<Io>(registers::rcc + 0x30U, 0, 0x1F);
-        static_cast<void>(Io::read32(registers::rcc + 0x30U));
+        modify<Io>(registers::rcc_ahb1enr, 0, RCC_AHB1ENR_GPIOAEN | RCC_AHB1ENR_GPIOBEN |
+                   RCC_AHB1ENR_GPIOCEN | RCC_AHB1ENR_GPIODEN | RCC_AHB1ENR_GPIOEEN);
+        static_cast<void>(Io::read32(registers::rcc_ahb1enr));
         output<Io>(power_hold, true);
         output<Io>(internal_power, false);
         output<Io>(external_power, false);
         output<Io>(crsf_direction, false);
         for (const auto pin : {crsf_tx, crsf_rx}) {
-            mode<Io>(pin, 3);
+            mode<Io>(pin, GPIO_MODER_MODER0_Msk);
         }
         output<Io>(audio_mute, true);
         reset_peripherals<Io>();

@@ -3,7 +3,8 @@
 
 #include "boards/common/crsf_link.hpp"
 #include "coretx/radio/multiswitch.hpp"
-#include "platform/stm32f072/radio_gpio.hpp"
+#include "platform/stm32f072/clock.hpp"
+#include "platform/stm32f072/radio/radio_gpio.hpp"
 
 #include <optional>
 

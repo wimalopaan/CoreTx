@@ -211,7 +211,7 @@ class InputMenu {
     };
     [[nodiscard]] static constexpr std::size_t
     analog_entries(const Diagnostics& diagnostics) noexcept {
-        return 6 + (features::bluetooth                      ? Hardware::extra_analog.size()
+        return 6 + (features::bluetooth                      ? extra_analog_count
                     : diagnostics.input_setup().extra_analog ? extra_adc_count
                                                              : 0);
     }

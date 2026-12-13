@@ -2,8 +2,8 @@
 #include "platform/usb/device.hpp"
 #include "boards/t12/hardware.hpp"
 #include "platform/stm32f2/clock.hpp"
+#include "platform/stm32f2/gpio.hpp"
 
-#include <stm32f205xx.h>
 #include <tusb.h>
 
 namespace {
@@ -25,43 +25,51 @@ constinit std::uint32_t SystemCoreClock = 16'000'000;
 namespace coretx::firmware::usb {
 bool initialize() noexcept {
     using namespace coretx::stm32f2;
-    constexpr auto hse_ready = 1U << 17U, pll_ready = 1U << 25U;
-    modify<Io>(registers::rcc, 1U << 24U, 0);
-    if (!wait_for<Io>(registers::rcc, pll_ready, 0)) {
+    constexpr auto rcc_cr = RCC_BASE + offsetof(RCC_TypeDef, CR);
+    modify<Io>(rcc_cr, RCC_CR_PLLON, 0);
+    if (!wait_for<Io>(rcc_cr, RCC_CR_PLLRDY, 0)) {
         return false;
     }
-    modify<Io>(registers::rcc, 0, 1U << 16U);
-    if (!wait_for<Io>(registers::rcc, hse_ready, hse_ready)) {
+    modify<Io>(rcc_cr, 0, RCC_CR_HSEON);
+    if (!wait_for<Io>(rcc_cr, RCC_CR_HSERDY, RCC_CR_HSERDY)) {
         return false;
     }
     // Keep SYSCLK on HSI. Only USB uses the 12 MHz crystal via PLLQ (192 / 4).
-    Io::write32(registers::rcc + 4U,
-                t12::hse_mhz | (192U << 6U) | (1U << 16U) | (1U << 22U) | (4U << 24U));
-    modify<Io>(registers::rcc, 0, 1U << 24U);
-    if (!wait_for<Io>(registers::rcc, pll_ready, pll_ready)) {
+    Io::write32(RCC_BASE + offsetof(RCC_TypeDef, PLLCFGR),
+                (t12::hse_mhz << RCC_PLLCFGR_PLLM_Pos) | (192U << RCC_PLLCFGR_PLLN_Pos) |
+                    (1U << RCC_PLLCFGR_PLLP_Pos) | RCC_PLLCFGR_PLLSRC_HSE |
+                    (4U << RCC_PLLCFGR_PLLQ_Pos));
+    modify<Io>(rcc_cr, 0, RCC_CR_PLLON);
+    if (!wait_for<Io>(rcc_cr, RCC_CR_PLLRDY, RCC_CR_PLLRDY)) {
         return false;
     }
+    using namespace registers;
+    constexpr auto usb_alternate_function = 10U;
     for (const auto pin : {t12::usb_dm, t12::usb_dp}) {
         const auto shift = pin.number * 2U;
         const auto af_shift = (pin.number - 8U) * 4U;
-        modify<Io>(gpio(pin) + 4U, 1U << pin.number, 0);
-        modify<Io>(gpio(pin) + 8U, 3U << shift, 3U << shift);
-        modify<Io>(gpio(pin) + 0xCU, 3U << shift, 0);
-        modify<Io>(gpio(pin) + 0x24U, 15U << af_shift, 10U << af_shift);
-        mode<Io>(pin, 2);
+        modify<Io>(gpio(pin) + gpio_otyper, GPIO_OTYPER_OT0 << pin.number, 0);
+        const auto high_speed = GPIO_OSPEEDR_OSPEED0 << shift;
+        modify<Io>(gpio(pin) + gpio_ospeedr, high_speed, high_speed);
+        modify<Io>(gpio(pin) + gpio_pupdr, GPIO_PUPDR_PUPD0 << shift, 0);
+        modify<Io>(gpio(pin) + gpio_afrh, GPIO_AFRH_AFSEL8 << af_shift,
+                   usb_alternate_function << af_shift);
+        mode<Io>(pin, GPIO_MODER_MODER0_1);
     }
     mode<Io>(t12::usb_vbus, 0);
-    modify<Io>(gpio(t12::usb_vbus) + 0xCU, 3U << (t12::usb_vbus.number * 2U), 0);
-    constexpr auto otg_clock = 1U << 7U;
-    modify<Io>(registers::rcc + 0x34U, 0, otg_clock);
-    static_cast<void>(Io::read32(registers::rcc + 0x34U));
-    modify<Io>(registers::rcc + 0x14U, 0, otg_clock);
-    modify<Io>(registers::rcc + 0x14U, otg_clock, 0);
+    modify<Io>(gpio(t12::usb_vbus) + gpio_pupdr, GPIO_PUPDR_PUPD0 << (t12::usb_vbus.number * 2U), 0);
+    constexpr auto ahb2enr = RCC_BASE + offsetof(RCC_TypeDef, AHB2ENR);
+    constexpr auto ahb2rstr = RCC_BASE + offsetof(RCC_TypeDef, AHB2RSTR);
+    modify<Io>(ahb2enr, 0, RCC_AHB2ENR_OTGFSEN);
+    static_cast<void>(Io::read32(ahb2enr));
+    modify<Io>(ahb2rstr, 0, RCC_AHB2RSTR_OTGFSRST);
+    modify<Io>(ahb2rstr, RCC_AHB2RSTR_OTGFSRST, 0);
     NVIC_SetPriority(OTG_FS_IRQn, 3);
     if (!tusb_init()) {
         return false;
     }
-    modify<Io>(USB_OTG_FS_PERIPH_BASE + 0x38U, USB_OTG_GCCFG_NOVBUSSENS | USB_OTG_GCCFG_VBUSASEN,
+    modify<Io>(USB_OTG_FS_PERIPH_BASE + offsetof(USB_OTG_GlobalTypeDef, GCCFG),
+               USB_OTG_GCCFG_NOVBUSSENS | USB_OTG_GCCFG_VBUSASEN,
                USB_OTG_GCCFG_VBUSBSEN);
     return true;
 }

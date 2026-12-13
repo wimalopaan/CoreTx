@@ -286,7 +286,7 @@ template <typename Store>
             }
             field.label = tr::menu_external_module_polarity;
             choices(std::array<std::string_view, 2>{"NEG", "POS"});
-            field.value = Hardware::external_module_active_high !=
+            field.value = external_module_active_high !=
                           diagnostics.input_setup().external_module_inverted;
         } else if (features::crsf && selected_ == menu_detail::crsf_baud_row) {
             if (output != RadioOutput::off) {

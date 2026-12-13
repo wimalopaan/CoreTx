@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/common/driver_types.hpp"
 #include "coretx/ui/ui.hpp"
 #include "platform/stm32f072/gpio.hpp"
-#include "platform/stm32f072/peripherals.hpp"
+#include "platform/stm32f072/registers.hpp"
 
 namespace coretx::firmware {
-
-enum class LcdError : std::uint8_t { none, not_initialized, frame_busy };
 
 namespace detail {
 

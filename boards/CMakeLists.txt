@@ -69,7 +69,7 @@ foreach(firmware IN LISTS firmware_targets)
         SUFFIX ".elf"
         RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
         CXX_SCAN_FOR_MODULES OFF
-        LINK_DEPENDS "${PROJECT_SOURCE_DIR}/platform/stm32f072/stm32f072xb.ld;${PROJECT_SOURCE_DIR}/tools/report_firmware.py;${PROJECT_SOURCE_DIR}/cmake/prepare_lto_stack.cmake"
+        LINK_DEPENDS "${PROJECT_SOURCE_DIR}/platform/stm32f072/flash.ld;${PROJECT_SOURCE_DIR}/tools/report_firmware.py;${PROJECT_SOURCE_DIR}/cmake/prepare_lto_stack.cmake"
     )
     target_compile_options(${firmware} PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:-ffreestanding>
@@ -84,7 +84,7 @@ foreach(firmware IN LISTS firmware_targets)
     )
     target_link_options(${firmware} PRIVATE
         -nostdlib
-        "-T${PROJECT_SOURCE_DIR}/platform/stm32f072/stm32f072xb.ld"
+        "-T${PROJECT_SOURCE_DIR}/platform/stm32f072/flash.ld"
         -Wl,--gc-sections
         -Wl,--build-id=none
         -Wl,-z,noexecstack

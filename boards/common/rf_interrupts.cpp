@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/board.hpp"
 #include "coretx/features.hpp"
-#include "platform/stm32f072/mmio.hpp"
+#include "platform/stm32f072/native_io.hpp"
 
 namespace {
 static_assert(coretx::firmware::features::a7105);

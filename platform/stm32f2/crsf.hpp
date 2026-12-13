@@ -3,7 +3,7 @@
 
 #include "boards/common/crsf_link.hpp"
 #include "coretx/radio/multiswitch.hpp"
-#include "platform/stm32f2/registers.hpp"
+#include "platform/stm32f2/gpio.hpp"
 
 #include <atomic>
 
@@ -28,7 +28,7 @@ template <typename Io, typename Assignment, typename Client> class Crsf {
         drive<Io>(direction, false);
         drive<Io>(Assignment::power, !Assignment::active_high);
         for (const auto pin : {tx, rx}) {
-            mode<Io>(pin, 3);
+            mode<Io>(pin, GPIO_MODER_MODER0_Msk);
         }
         transmitting_ = false;
         error_ = Error::not_initialized;
@@ -48,9 +48,11 @@ template <typename Io, typename Assignment, typename Client> class Crsf {
         configure(now);
         for (const auto pin : {tx, rx}) {
             const auto shift = pin.number * 4U;
-            modify<Io>(gpio(pin) + 0x20U, 15U << shift, 7U << shift);
-            modify<Io>(gpio(pin) + 0xCU, 3U << (pin.number * 2U), 0);
-            mode<Io>(pin, 2);
+            constexpr auto usart_alternate_function = 7U;
+            modify<Io>(gpio(pin) + registers::gpio_afrl, GPIO_AFRL_AFSEL0 << shift,
+                       usart_alternate_function << shift);
+            modify<Io>(gpio(pin) + registers::gpio_pupdr, GPIO_PUPDR_PUPD0 << (pin.number * 2U), 0);
+            mode<Io>(pin, GPIO_MODER_MODER0_1);
         }
         output<Io>(direction, false);
         drive<Io>(Assignment::power, Assignment::active_high);
@@ -148,20 +150,25 @@ template <typename Io, typename Assignment, typename Client> class Crsf {
     [[nodiscard]] static const crsf::Telemetry& telemetry() noexcept { return link_.telemetry; }
 
   private:
-    inline static constexpr auto sr = stm32f2::registers::usart2;
-    inline static constexpr auto dr = sr + 4U, brr = sr + 8U, cr1 = sr + 0xCU;
-    inline static constexpr auto cr2 = sr + 0x10U, cr3 = sr + 0x14U;
-    inline static constexpr auto clock_enable = stm32f2::registers::rcc + 0x40U;
-    inline static constexpr std::uint32_t clock_mask = 1U << 17U;
-    inline static constexpr std::uintptr_t irq_enable = 0xE000E104U;
-    inline static constexpr std::uintptr_t irq_disable = 0xE000E184U;
-    inline static constexpr std::uintptr_t irq_clear = 0xE000E284U;
-    inline static constexpr std::uint32_t irq_mask = 1U << (38U - 32U);
-    inline static constexpr std::uint32_t rx_ready = 1U << 5U, rx_errors = 0xFU;
-    inline static constexpr std::uint32_t tx_complete = 1U << 6U, tx_empty = 1U << 7U;
-    inline static constexpr std::uint32_t tx_complete_irq = 1U << 6U, tx_empty_irq = 1U << 7U;
-    inline static constexpr std::uint32_t enabled = (1U << 13U) | (1U << 3U);
-    inline static constexpr std::uint32_t listening = enabled | (1U << 2U) | (1U << 5U);
+    inline static constexpr auto sr = USART2_BASE + offsetof(USART_TypeDef, SR);
+    inline static constexpr auto dr = USART2_BASE + offsetof(USART_TypeDef, DR);
+    inline static constexpr auto brr = USART2_BASE + offsetof(USART_TypeDef, BRR);
+    inline static constexpr auto cr1 = USART2_BASE + offsetof(USART_TypeDef, CR1);
+    inline static constexpr auto cr2 = USART2_BASE + offsetof(USART_TypeDef, CR2);
+    inline static constexpr auto cr3 = USART2_BASE + offsetof(USART_TypeDef, CR3);
+    inline static constexpr auto clock_enable = registers::rcc_apb1enr;
+    inline static constexpr std::uint32_t clock_mask = RCC_APB1ENR_USART2EN;
+    inline static constexpr auto irq_word_offset = (USART2_IRQn / 32U) * sizeof(std::uint32_t);
+    inline static constexpr std::uintptr_t irq_enable = NVIC_BASE + offsetof(NVIC_Type, ISER) + irq_word_offset;
+    inline static constexpr std::uintptr_t irq_disable = NVIC_BASE + offsetof(NVIC_Type, ICER) + irq_word_offset;
+    inline static constexpr std::uintptr_t irq_clear = NVIC_BASE + offsetof(NVIC_Type, ICPR) + irq_word_offset;
+    inline static constexpr std::uint32_t irq_mask = 1U << (USART2_IRQn % 32U);
+    inline static constexpr std::uint32_t rx_ready = USART_SR_RXNE;
+    inline static constexpr std::uint32_t rx_errors = USART_SR_PE | USART_SR_FE | USART_SR_NE | USART_SR_ORE;
+    inline static constexpr std::uint32_t tx_complete = USART_SR_TC, tx_empty = USART_SR_TXE;
+    inline static constexpr std::uint32_t tx_complete_irq = USART_CR1_TCIE, tx_empty_irq = USART_CR1_TXEIE;
+    inline static constexpr std::uint32_t enabled = USART_CR1_UE | USART_CR1_TE;
+    inline static constexpr std::uint32_t listening = enabled | USART_CR1_RE | USART_CR1_RXNEIE;
     inline static constexpr std::uint32_t pclk = 16'000'000U;
 
     inline static constinit Link link_{};

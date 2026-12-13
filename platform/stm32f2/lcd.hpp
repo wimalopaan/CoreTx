@@ -2,7 +2,7 @@
 #pragma once
 
 #include "coretx/ui/ui.hpp"
-#include "platform/stm32f2/registers.hpp"
+#include "platform/stm32f2/gpio.hpp"
 
 namespace coretx::stm32f2 {
 

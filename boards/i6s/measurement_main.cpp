@@ -2,8 +2,8 @@
 #include "boards/common/board.hpp"
 #include "boards/i6s/power.hpp"
 #include "boards/i6s/workload.hpp"
-#include "platform/stm32f072/measurements.hpp"
-#include "platform/stm32f072/mmio.hpp"
+#include "platform/stack_usage.hpp"
+#include "platform/stm32f072/native_io.hpp"
 #include "platform/stm32f072/watchdog.hpp"
 
 extern "C" {

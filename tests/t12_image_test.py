@@ -11,7 +11,7 @@ COMPILER = sys.argv.pop(1)
 IMAGE = Path(sys.argv.pop(1))
 EXPECT_CRSF = sys.argv.pop(1) == "1"
 EXPECT_USB = sys.argv.pop(1) == "1"
-LINKER = Path(__file__).resolve().parents[1] / "platform/stm32f2/stm32f205xe.ld"
+LINKER = Path(__file__).resolve().parents[1] / "platform/stm32f2/flash.ld"
 
 
 class T12ImageTest(unittest.TestCase):

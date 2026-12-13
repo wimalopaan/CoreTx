@@ -3,19 +3,19 @@
 
 #include "boards/common/extended_inputs.hpp"
 #include "boards/common/radio_board.hpp"
+#include "boards/common/rf_modules.hpp"
 #include "boards/i6s/power.hpp"
 #include "boards/i6s/setup_controls.hpp"
 #include "boards/i6s/touch_input.hpp"
 #include "boards/i6x/keys.hpp"
 #include "coretx/ui/translation.hpp"
+#include "platform/stack_usage.hpp"
 #include "platform/stm32f072/adc.hpp"
 #include "platform/stm32f072/bluetooth.hpp"
 #include "platform/stm32f072/bootloader.hpp"
 #include "platform/stm32f072/buzzer.hpp"
 #include "platform/stm32f072/eeprom.hpp"
 #include "platform/stm32f072/lcd.hpp"
-#include "platform/stm32f072/measurements.hpp"
-#include "platform/stm32f072/rf_modules.hpp"
 #include "platform/stm32f072/watchdog.hpp"
 
 #include <string_view>

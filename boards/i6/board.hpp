@@ -7,6 +7,7 @@
 #include "boards/i6/a7105.hpp"
 #include "boards/i6/driver.hpp"
 #include "coretx/radio/afhds2a_link.hpp"
+#include "platform/kl16/buzzer.hpp"
 #include "platform/kl16/crsf.hpp"
 #include "platform/kl16/i2c.hpp"
 
@@ -102,14 +103,10 @@ template <typename Io> struct Board {
     };
 
     struct Inputs {
+        using Buzzer = kl16::Buzzer<Io, buzzer>;
+
         static void initialize() noexcept {
-            using namespace kl16::registers;
-            Io::write32(scgc6, Io::read32(scgc6) | (1U << 25));
-            Io::write32(sopt2, (Io::read32(sopt2) & ~(3U << 24)) | (1U << 24) | (1U << 16));
-            Io::write32(tpm1 + 8, 23'999); // 48 MHz, 2 kHz edge-aligned PWM.
-            Io::write32(tpm1 + 12, 0x28);
-            Io::write32(tpm1 + 16, 12'000);
-            Io::write32(tpm1, 8);
+            Buzzer::initialize();
             if constexpr (fw::features::i6_swd_switches) {
                 kl16::input<Io>(se, true);
                 kl16::input<Io>(sf, true);
@@ -118,7 +115,7 @@ template <typename Io> struct Board {
         static void configure(std::uint8_t) noexcept {}
         static std::uint8_t read() noexcept {
             if constexpr (fw::features::i6_swd_switches) {
-                const auto pressed = ~Io::read32(kl16::gpio(Port::a) + 0x10U);
+                const auto pressed = ~Io::read32(kl16::gpio(Port::a) + kl16::registers::gpio_input);
                 return static_cast<std::uint8_t>(((pressed & kl16::mask(se)) >> se.index) |
                                                  ((pressed & kl16::mask(sf)) << 1U));
             }
@@ -127,7 +124,7 @@ template <typename Io> struct Board {
         static void trim_click(const TimestampUs now) noexcept {
             started_ = now;
             sounding_ = true;
-            Io::write32(kl16::pcr(buzzer), 0x300);
+            Buzzer::start();
         }
         static void service(const TimestampUs now, bool) noexcept {
             if (sounding_ && (now - started_) >= 25'000_us) {
@@ -137,11 +134,10 @@ template <typename Io> struct Board {
         static void play(TimestampUs, std::uint32_t, DurationUs) noexcept {}
         static void stop() noexcept {
             sounding_ = false;
-            Io::write32(kl16::pcr(buzzer), 0x100);
+            Buzzer::stop();
         }
 
       private:
-        static constexpr std::uintptr_t tpm1 = 0x40039000;
         inline static TimestampUs started_{};
         inline static bool sounding_{};
     };

@@ -17,34 +17,46 @@ template <typename Io>
 }
 
 template <typename Io> [[nodiscard]] bool initialize_hsi() noexcept {
-    using registers::rcc;
-    modify<Io>(rcc, 0, 1);
-    if (!wait_for<Io>(rcc, 2, 2)) {
+    constexpr auto cr = RCC_BASE + offsetof(RCC_TypeDef, CR);
+    constexpr auto cfgr = RCC_BASE + offsetof(RCC_TypeDef, CFGR);
+    modify<Io>(cr, 0, RCC_CR_HSION);
+    if (!wait_for<Io>(cr, RCC_CR_HSIRDY, RCC_CR_HSIRDY)) {
         return false;
     }
-    modify<Io>(rcc + 8U, 3, 0);
-    if (!wait_for<Io>(rcc + 8U, 0xCU, 0)) {
+    modify<Io>(cfgr, RCC_CFGR_SW, RCC_CFGR_SW_HSI);
+    if (!wait_for<Io>(cfgr, RCC_CFGR_SWS, RCC_CFGR_SWS_HSI)) {
         return false;
     }
     // Only lower prescalers after switching away from the bootloader's PLL.
-    modify<Io>(rcc + 8U, 0xFCF0, 0);
-    modify<Io>(rcc, 1U << 24, 0);
+    modify<Io>(cfgr, RCC_CFGR_HPRE | RCC_CFGR_PPRE1 | RCC_CFGR_PPRE2, 0);
+    modify<Io>(cr, RCC_CR_PLLON, 0);
     return true;
 }
 
 template <typename Io> void reset_peripherals() noexcept {
-    using registers::rcc;
+    constexpr auto ahb1rstr = RCC_BASE + offsetof(RCC_TypeDef, AHB1RSTR);
+    constexpr auto apb1rstr = RCC_BASE + offsetof(RCC_TypeDef, APB1RSTR);
+    constexpr auto apb2rstr = RCC_BASE + offsetof(RCC_TypeDef, APB2RSTR);
     // Preserve GPIO and the power latch while stopping inherited bus activity.
-    Io::write32(rcc + 0x10U, (1U << 21) | (1U << 22));
-    Io::write32(rcc + 0x10U, 0);
-    constexpr auto apb1_reset = 0x1FFU | (3U << 14) | (0x7FU << 17) | (1U << 29);
-    constexpr auto apb2_reset = 3U | (3U << 4) | (1U << 8) | (1U << 11) | (1U << 12) | (7U << 16);
-    Io::write32(rcc + 0x20U, apb1_reset);
-    Io::write32(rcc + 0x24U, apb2_reset);
-    Io::write32(rcc + 0x20U, 0);
-    Io::write32(rcc + 0x24U, 0);
-    Io::write32(rcc + 0x40U, 0);
-    Io::write32(rcc + 0x44U, 0);
+    Io::write32(ahb1rstr, RCC_AHB1RSTR_DMA1RST | RCC_AHB1RSTR_DMA2RST);
+    Io::write32(ahb1rstr, 0);
+    constexpr auto apb1_reset = RCC_APB1RSTR_TIM2RST | RCC_APB1RSTR_TIM3RST |
+        RCC_APB1RSTR_TIM4RST | RCC_APB1RSTR_TIM5RST | RCC_APB1RSTR_TIM6RST |
+        RCC_APB1RSTR_TIM7RST | RCC_APB1RSTR_TIM12RST | RCC_APB1RSTR_TIM13RST |
+        RCC_APB1RSTR_TIM14RST | RCC_APB1RSTR_SPI2RST | RCC_APB1RSTR_SPI3RST |
+        RCC_APB1RSTR_USART2RST | RCC_APB1RSTR_USART3RST | RCC_APB1RSTR_UART4RST |
+        RCC_APB1RSTR_UART5RST | RCC_APB1RSTR_I2C1RST | RCC_APB1RSTR_I2C2RST |
+        RCC_APB1RSTR_I2C3RST | RCC_APB1RSTR_DACRST;
+    constexpr auto apb2_reset = RCC_APB2RSTR_TIM1RST | RCC_APB2RSTR_TIM8RST |
+        RCC_APB2RSTR_USART1RST | RCC_APB2RSTR_USART6RST | RCC_APB2RSTR_ADCRST |
+        RCC_APB2RSTR_SDIORST | RCC_APB2RSTR_SPI1RST | RCC_APB2RSTR_TIM9RST |
+        RCC_APB2RSTR_TIM10RST | RCC_APB2RSTR_TIM11RST;
+    Io::write32(apb1rstr, apb1_reset);
+    Io::write32(apb2rstr, apb2_reset);
+    Io::write32(apb1rstr, 0);
+    Io::write32(apb2rstr, 0);
+    Io::write32(registers::rcc_apb1enr, 0);
+    Io::write32(registers::rcc_apb2enr, 0);
 }
 
 } // namespace coretx::stm32f2

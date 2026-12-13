@@ -15,14 +15,15 @@ template <typename Io> struct A7105 {
     static void initialize(const TimestampUs now) noexcept {
         using namespace firmware::a7105;
         power_off();
-        Io::write32(kl16::registers::scgc4, Io::read32(kl16::registers::scgc4) | (1U << 22));
+        Io::write32(kl16::registers::scgc4, Io::read32(kl16::registers::scgc4) | SIM_SCGC4_SPI0_MASK);
         Io::write8(spi_control, 0);
         Io::write8(spi_config, spi_bidirectional);
-        Io::write8(spi_baud, 1); // Mode 0 at 24 MHz bus clock / 4.
-        Io::write32(kl16::pcr(sck), 0x200);
-        Io::write32(kl16::pcr(data), 0x200);
-        Io::write8(spi_control, 0x50); // SPE, MSTR; chip select stays GPIO.
-        Io::write32(kl16::pcr(gio1), (0xAU << 16) | 0x100U);
+        Io::write8(spi_baud, SPI_BR_SPR(1)); // Mode 0 at 24 MHz bus clock / 4.
+        Io::write32(kl16::pcr(sck), PORT_PCR_MUX(2));
+        Io::write32(kl16::pcr(data), PORT_PCR_MUX(2));
+        Io::write8(spi_control, SPI_C1_SPE_MASK | SPI_C1_MSTR_MASK);
+        constexpr auto falling_edge = 0xAU;
+        Io::write32(kl16::pcr(gio1), PORT_PCR_IRQC(falling_edge) | PORT_PCR_MUX(1));
         info_ = {State::starting, Error::none};
         const std::uint8_t reset_value = reset;
         if (!exchange(mode, {&reset_value, 1}, 0))
@@ -100,13 +101,13 @@ template <typename Io> struct A7105 {
     static constexpr Pin sck{Port::c, 5};
     static constexpr Pin data{Port::c, 6};
     static constexpr Pin gio1{Port::d, 3};
-    static constexpr auto gio1_flags = kl16::pcr({gio1.port, 0}) + 0xA0U;
-    static constexpr auto spi_status = kl16::registers::spi0;
-    static constexpr auto spi_baud = spi_status + 1U;
-    static constexpr auto spi_config = spi_status + 2U;
-    static constexpr auto spi_control = spi_status + 3U;
-    static constexpr auto spi_data = spi_status + 6U;
-    static constexpr std::uint8_t spi_bidirectional = 0x01, spi_drive = 0x08;
+    static constexpr auto gio1_flags = kl16::port_control(gio1.port) + offsetof(PORT_Type, ISFR);
+    static constexpr auto spi_status = SPI0_BASE + offsetof(SPI_Type, S);
+    static constexpr auto spi_baud = SPI0_BASE + offsetof(SPI_Type, BR);
+    static constexpr auto spi_config = SPI0_BASE + offsetof(SPI_Type, C2);
+    static constexpr auto spi_control = SPI0_BASE + offsetof(SPI_Type, C1);
+    static constexpr auto spi_data = SPI0_BASE + offsetof(SPI_Type, DL);
+    static constexpr std::uint8_t spi_bidirectional = SPI_C2_SPC0_MASK, spi_drive = SPI_C2_BIDIROE_MASK;
 
     static bool exchange(const std::uint8_t command, const std::span<const std::uint8_t> bytes,
                          const unsigned read_count) noexcept {
@@ -114,11 +115,11 @@ template <typename Io> struct A7105 {
         kl16::drive<Io>(rf_select, false);
         const auto write_count = 1U + bytes.size();
         for (std::size_t i{}; i < write_count; ++i) {
-            if (!wait_spi(0x20))
+            if (!wait_spi(SPI_S_SPTEF_MASK))
                 return spi_failure();
             Io::write8(spi_data, i == 0 ? command : bytes[i - 1]);
         }
-        if (!wait_spi(0x20))
+        if (!wait_spi(SPI_S_SPTEF_MASK))
             return spi_failure();
         // SPTEF means the last byte reached the shifter, not that it has finished.
         Io::delay_us(2);
@@ -127,7 +128,7 @@ template <typename Io> struct A7105 {
         Io::write8(spi_config, spi_bidirectional);
         for (unsigned i{}; i < read_count; ++i) {
             Io::write8(spi_data, 0);
-            if (!wait_spi(0x80))
+            if (!wait_spi(SPI_S_SPRF_MASK))
                 return spi_failure();
             incoming_[i] = Io::read8(spi_data);
         }
@@ -136,7 +137,7 @@ template <typename Io> struct A7105 {
     }
     static bool wait_spi(const std::uint8_t mask) noexcept {
         for (unsigned attempt{128}; attempt != 0; --attempt) {
-            if ((Io::read8(spi_status) & (mask | 0x10U)) == mask)
+            if ((Io::read8(spi_status) & (mask | SPI_S_MODF_MASK)) == mask)
                 return true;
         }
         return false;

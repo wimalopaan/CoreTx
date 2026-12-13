@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/common/driver_types.hpp"
 #include "coretx/features.hpp"
 #include "coretx/ui/translation.hpp"
 
 #include "platform/stm32f072/gpio.hpp"
-#include "platform/stm32f072/peripherals.hpp"
+#include "platform/stm32f072/registers.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,23 +14,6 @@
 #include <string_view>
 
 namespace coretx::firmware {
-
-[[nodiscard]] constexpr std::int32_t battery_millivolts(const std::uint16_t raw) noexcept {
-    // OpenI6X nominal stock scaling, translated from half-resolution ADC to mV.
-    return static_cast<std::int32_t>((std::uint32_t{raw} * 1000U + 210U) / 421U + 200U);
-}
-
-enum class AdcError : std::uint8_t {
-    none,
-    not_initialized,
-    calibration,
-    ready,
-    overrun,
-    timeout,
-    sequence,
-    dma
-};
-enum class ScanEvent : std::uint8_t { pending, complete, failed };
 
 inline constexpr std::uint32_t adc_dma_configuration =
     DMA_CCR_MINC | DMA_CCR_PSIZE_0 | DMA_CCR_MSIZE_0 | DMA_CCR_PL_1 | DMA_CCR_CIRC;
@@ -320,27 +304,5 @@ class Adc {
   private:
     inline static constinit State state_{};
 };
-
-[[nodiscard]] constexpr const char* error_message(const AdcError error) noexcept {
-    switch (error) {
-    case AdcError::none:
-        return nullptr;
-    case AdcError::not_initialized:
-        return coretx::ui::tr::not_initialized;
-    case AdcError::calibration:
-        return coretx::ui::tr::cal_timeout;
-    case AdcError::ready:
-        return coretx::ui::tr::ready_timeout;
-    case AdcError::overrun:
-        return coretx::ui::tr::overrun;
-    case AdcError::timeout:
-        return coretx::ui::tr::scan_timeout;
-    case AdcError::sequence:
-        return coretx::ui::tr::scan_length;
-    case AdcError::dma:
-        return coretx::ui::tr::dma_transfer;
-    }
-    return coretx::ui::tr::unknown_adc_error;
-}
 
 } // namespace coretx::firmware

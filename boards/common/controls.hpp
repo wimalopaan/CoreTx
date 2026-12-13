@@ -8,14 +8,16 @@
 #include "coretx/core/input_setup.hpp"
 #include "coretx/features.hpp"
 #include "coretx/ui/input.hpp"
-#include "platform/stm32f072/adc.hpp"
+#include "coretx/utility/time.hpp"
 
 #include <memory>
 #include <span>
 
 namespace coretx::firmware {
 
-using StockSamples = std::array<std::uint16_t, stock_inputs.size()>;
+using literals::operator""_us;
+
+using StockSamples = std::array<std::uint16_t, stock_input_count>;
 inline constexpr std::array<std::size_t, 6> analog_indices{0, 1, 2, 3, 6, 7};
 inline constexpr std::array<std::size_t, 4> switch_indices{4, 5, 8, 9};
 inline constexpr std::array<std::string_view, 10> control_names{"RH",  "RV", "LV", "LH", "VRA",
@@ -102,7 +104,7 @@ class Diagnostics {
 
     constexpr void observe(const std::span<const std::uint16_t> samples,
                            const TimestampUs now) noexcept {
-        if (samples.size() < stock_inputs.size()) {
+        if (samples.size() < stock_input_count) {
             invalidate();
             return;
         }
@@ -479,7 +481,7 @@ class Diagnostics {
     }
     [[nodiscard]] constexpr bool auxiliary_enabled(const std::size_t index) const noexcept {
         if constexpr (features::bluetooth) {
-            if ((index >= 6) && (index < (6 + Hardware::extra_analog.size())) &&
+            if ((index >= 6) && (index < (6 + extra_analog_count)) &&
                 (input_setup_.modes[index] == InputMode::bluetooth)) {
                 return true;
             }
@@ -587,7 +589,7 @@ class Diagnostics {
     [[nodiscard]] constexpr std::uint32_t bluetooth_analog_mask() const noexcept {
         std::uint32_t result{};
         if constexpr (features::bluetooth) {
-            for (std::size_t i{0}; i < Hardware::extra_analog.size(); ++i) {
+            for (std::size_t i{0}; i < extra_analog_count; ++i) {
                 if (input_setup_.modes[6 + i] == InputMode::bluetooth) {
                     result |= std::uint32_t{1} << (10 + i);
                 }

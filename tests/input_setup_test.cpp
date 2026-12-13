@@ -3,6 +3,7 @@
 #include "boards/common/input_menu.hpp"
 #include "boards/common/input_storage.hpp"
 #include "boards/common/menu.hpp"
+#include "boards/common/radio_board.hpp"
 #include "boards/i6s/touch_navigation.hpp"
 #include "platform/stm32f072/eeprom.hpp"
 #include "platform/stm32f072/lcd.hpp"

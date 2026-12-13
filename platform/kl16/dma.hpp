@@ -7,31 +7,38 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <type_traits>
 
 namespace coretx::kl16 {
 
 namespace dma {
-inline constexpr std::uintptr_t mux = 0x40021000;
-inline constexpr std::uintptr_t channels = 0x40008100;
-inline constexpr auto count_mask = 0xFFFFFFU;
-inline constexpr auto done = 1U << 24, errors = 7U << 28;
-inline constexpr auto request = (1U << 30) | (1U << 29) | (1U << 20) | (1U << 17) | (1U << 7);
-inline constexpr auto irq_on_done = 1U << 31, src_increment = 1U << 22, dst_increment = 1U << 19;
+inline constexpr std::uintptr_t mux = DMAMUX0_BASE + offsetof(DMAMUX_Type, CHCFG);
+inline constexpr std::uintptr_t channels = DMA_BASE + offsetof(DMA_Type, DMA);
+using ChannelLayout = std::remove_reference_t<decltype(DMA_Type::DMA[0])>;
+inline constexpr auto count_mask = DMA_DSR_BCR_BCR_MASK;
+inline constexpr auto done = DMA_DSR_BCR_DONE_MASK;
+inline constexpr auto errors = DMA_DSR_BCR_BED_MASK | DMA_DSR_BCR_BES_MASK | DMA_DSR_BCR_CE_MASK;
+inline constexpr auto request = DMA_DCR_ERQ_MASK | DMA_DCR_CS_MASK | DMA_DCR_SSIZE(1) |
+                                DMA_DCR_DSIZE(1) | DMA_DCR_D_REQ_MASK;
+inline constexpr auto irq_on_done = DMA_DCR_EINT_MASK;
+inline constexpr auto src_increment = DMA_DCR_SINC_MASK, dst_increment = DMA_DCR_DINC_MASK;
+inline constexpr auto irq_mask = (1U << DMA0_IRQn) | (1U << DMA1_IRQn) |
+                                 (1U << DMA2_IRQn) | (1U << DMA3_IRQn);
 
 template <typename Io> void clocks() noexcept {
     using namespace registers;
-    Io::write32(scgc7, Io::read32(scgc7) | (1U << 8));
-    Io::write32(scgc6, Io::read32(scgc6) | (1U << 1));
+    Io::write32(scgc7, Io::read32(scgc7) | SIM_SCGC7_DMA_MASK);
+    Io::write32(scgc6, Io::read32(scgc6) | SIM_SCGC6_DMAMUX_MASK);
 }
 
 // Share the setup and teardown code across all four channels to save flash.
 template <typename Io>
 [[gnu::noinline]] void stop_channel(const unsigned channel) noexcept {
-    const auto base = channels + 16U * channel;
+    const auto base = channels + sizeof(ChannelLayout) * channel;
     Io::write8(mux + channel, 0);
-    Io::write32(base + 12U, 0);
-    Io::write32(base + 8U, done);
-    Io::write32(base + 8U, 0);
+    Io::write32(base + offsetof(ChannelLayout, DCR), 0);
+    Io::write32(base + offsetof(ChannelLayout, DSR_BCR), done);
+    Io::write32(base + offsetof(ChannelLayout, DSR_BCR), 0);
 }
 
 template <typename Io>
@@ -39,30 +46,33 @@ template <typename Io>
                                       const std::uintptr_t src, const std::uintptr_t dst,
                                       const std::uint32_t count, const std::uint32_t flags) noexcept {
     stop_channel<Io>(channel);
-    const auto base = channels + 16U * channel;
-    Io::write_address(base, src);
-    Io::write_address(base + 4U, dst);
-    Io::write32(base + 8U, count);
+    const auto base = channels + sizeof(ChannelLayout) * channel;
+    Io::write_address(base + offsetof(ChannelLayout, SAR), src);
+    Io::write_address(base + offsetof(ChannelLayout, DAR), dst);
+    Io::write32(base + offsetof(ChannelLayout, DSR_BCR), count);
     std::atomic_thread_fence(std::memory_order_release);
-    Io::write32(base + 12U, request | flags);
-    Io::write8(mux + channel, static_cast<std::uint8_t>(0x80U | source));
+    Io::write32(base + offsetof(ChannelLayout, DCR), request | flags);
+    Io::write8(mux + channel, static_cast<std::uint8_t>(DMAMUX_CHCFG_ENBL_MASK | source));
 }
 
 template <typename Io> void stop_all() noexcept {
     clocks<Io>();
-    Io::write32(registers::nvic_disable, 15);
-    for (unsigned channel{}; channel < 4; ++channel) {
+    Io::write32(registers::nvic_disable, irq_mask);
+    for (unsigned channel{}; channel < sizeof(DMA_Type::DMA) / sizeof(ChannelLayout); ++channel) {
         stop_channel<Io>(channel);
     }
-    Io::write32(registers::nvic_clear, 15);
+    Io::write32(registers::nvic_clear, irq_mask);
 }
 } // namespace dma
 
 template <typename Io, unsigned Number, unsigned Source> struct DmaChannel {
-    static_assert(Number < 4 && Source < 64);
-    static constexpr auto base = dma::channels + 16U * Number;
-    static constexpr auto status = base + 8U, control = base + 12U;
-    static constexpr auto irq = 1U << Number;
+    static_assert(Number < sizeof(DMA_Type::DMA) / sizeof(dma::ChannelLayout) &&
+                  Source <= DMAMUX_CHCFG_SOURCE_MASK);
+    static constexpr auto base = dma::channels + sizeof(dma::ChannelLayout) * Number;
+    static constexpr auto status = base + offsetof(dma::ChannelLayout, DSR_BCR);
+    static constexpr auto control = base + offsetof(dma::ChannelLayout, DCR);
+    static constexpr auto destination = base + offsetof(dma::ChannelLayout, DAR);
+    static constexpr auto irq = 1U << (DMA0_IRQn + Number);
 
     static void stop() noexcept { dma::stop_channel<Io>(Number); }
     static void start(const std::uintptr_t src, const std::uintptr_t dst, const std::uint32_t count,
@@ -73,12 +83,12 @@ template <typename Io, unsigned Number, unsigned Source> struct DmaChannel {
 };
 
 template <typename Io, typename Channel, std::uintptr_t Data, unsigned Modulo> struct UartDmaRx {
-    static_assert(Modulo >= 1 && Modulo <= 15);
+    static_assert(Modulo >= 1 && Modulo <= (DMA_DCR_DMOD_MASK >> DMA_DCR_DMOD_SHIFT));
     static constexpr auto capacity = 8U << Modulo;
     // Reload infrequently without approaching the KL16 byte-count limit.
     static constexpr auto block = 4U * 1024U;
     static_assert(block % capacity == 0);
-    static constexpr auto flags = dma::dst_increment | dma::irq_on_done | (Modulo << 8U);
+    static constexpr auto flags = dma::dst_increment | dma::irq_on_done | DMA_DCR_DMOD(Modulo);
 
     static void start() noexcept {
         Io::write32(registers::nvic_disable, Channel::irq);

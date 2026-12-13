@@ -47,7 +47,7 @@ struct Context {
     bool setup_active{};
     fw::AdcError adc_error{};
     fw::ScanEvent adc_event{fw::ScanEvent::pending};
-    std::array<std::uint16_t, fw::sender_inputs.size()> samples{};
+    std::array<std::uint16_t, fw::sender_input_count> samples{};
     Key key{};
     bool ok_held{};
     std::uint8_t trim_buttons{};

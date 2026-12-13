@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "platform/sender_vectors.h"
+
 .syntax unified
 .cpu cortex-m3
 .thumb
@@ -8,15 +10,15 @@
 vector_table:
     .word __stack_top
     .word Reset_Handler
-    .rept 52
+    .rept CORETX_CORE_VECTORS + CORETX_F205_USART2_IRQ - 2
     .word Default_Handler
     .endr
     .word USART2_IRQHandler
-    .rept 28
+    .rept CORETX_F205_OTG_FS_IRQ - CORETX_F205_USART2_IRQ - 1
     .word Default_Handler
     .endr
     .word OTG_FS_IRQHandler
-    .rept 13
+    .rept CORETX_F205_LAST_IRQ - CORETX_F205_OTG_FS_IRQ
     .word Default_Handler
     .endr
 
@@ -31,15 +33,15 @@ Reset_Handler:
     movs r0, #0
     msr control, r0
     isb
-    ldr r1, =0xE000E010
+    ldr r1, =CORETX_SYSTICK_CTRL
     str r0, [r1]
-    ldr r1, =0xE000ED08
+    ldr r1, =CORETX_SCB_VTOR
     ldr r2, =vector_table
     str r2, [r1]
-    ldr r1, =0xE000E180
-    ldr r2, =0xE000E280
+    ldr r1, =CORETX_NVIC_ICER
+    ldr r2, =CORETX_NVIC_ICPR
     mvns r3, r0
-    .rept 3
+    .rept (CORETX_F205_LAST_IRQ / 32) + 1
     str r3, [r1], #4
     str r3, [r2], #4
     .endr

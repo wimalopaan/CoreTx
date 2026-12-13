@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "platform/stm32f072/measurements.hpp"
+#include "platform/stack_usage.hpp"
 
 .syntax unified
 .cpu cortex-m0

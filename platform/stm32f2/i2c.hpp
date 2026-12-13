@@ -2,7 +2,7 @@
 #pragma once
 
 #include "boards/common/storage_probe.hpp"
-#include "platform/stm32f2/registers.hpp"
+#include "platform/stm32f2/gpio.hpp"
 
 #include <initializer_list>
 
@@ -16,9 +16,9 @@ template <typename Io, Pin Scl, Pin Sda, Pin WriteProtect> struct GpioI2c {
         output<Io>(WriteProtect, true);
         for (const auto pin : {Scl, Sda}) {
             drive<Io>(pin, true);
-            modify<Io>(gpio(pin) + 4U, 0, 1U << pin.number);
-            modify<Io>(gpio(pin) + 0xCU, 3U << (pin.number * 2U), 0);
-            mode<Io>(pin, 1);
+            modify<Io>(gpio(pin) + registers::gpio_otyper, 0, GPIO_OTYPER_OT0 << pin.number);
+            modify<Io>(gpio(pin) + registers::gpio_pupdr, GPIO_PUPDR_PUPD0 << (pin.number * 2U), 0);
+            mode<Io>(pin, GPIO_MODER_MODER0_0);
         }
     }
 

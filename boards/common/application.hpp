@@ -5,14 +5,13 @@
 #include "boards/common/crsf_compact_menu.hpp"
 #include "boards/common/crsf_ui.hpp"
 #include "boards/common/dashboard.hpp"
+#include "boards/common/driver_types.hpp"
 #include "boards/common/input_menu.hpp"
 #include "boards/common/menu.hpp"
 #include "boards/common/radio_errors.hpp"
 #include "boards/common/sender_input.hpp"
 #include "boards/common/storage_set.hpp"
 #include "boards/common/telemetry_adapters.hpp"
-#include "platform/stm32f072/buzzer.hpp"
-#include "platform/stm32f072/lcd.hpp"
 
 #include <type_traits>
 
@@ -1520,7 +1519,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             const bool polarity = command == MenuCommand::external_module_polarity;
             if (polarity) {
                 setup.external_module_inverted =
-                    Hardware::external_module_active_high != menu_.requested_module_positive();
+                    external_module_active_high != menu_.requested_module_positive();
             } else {
                 setup.external_module = !setup.external_module;
             }

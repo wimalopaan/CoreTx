@@ -4,7 +4,7 @@
 #include "coretx/radio/afhds2a.hpp"
 #include "coretx/storage/storage.hpp"
 #include "platform/stm32f072/gpio.hpp"
-#include "platform/stm32f072/peripherals.hpp"
+#include "platform/stm32f072/registers.hpp"
 
 namespace coretx::firmware {
 

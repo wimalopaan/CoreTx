@@ -2,7 +2,7 @@
 #pragma once
 
 #include "boards/common/storage_probe.hpp"
-#include "platform/kl16/registers.hpp"
+#include "platform/kl16/gpio.hpp"
 
 namespace coretx::kl16 {
 
@@ -63,7 +63,7 @@ template <typename Io, Pin Scl, Pin Sda> struct GpioI2c {
 
   private:
     static void line(const Pin pin, const bool released) noexcept {
-        const auto direction = gpio(pin.port) + 0x14U;
+        const auto direction = gpio(pin.port) + registers::gpio_direction;
         const auto old = Io::read32(direction);
         Io::write32(direction, released ? old & ~mask(pin) : old | mask(pin));
     }

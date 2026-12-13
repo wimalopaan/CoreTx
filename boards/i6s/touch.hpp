@@ -3,11 +3,14 @@
 
 #include "boards/i6s/hardware.hpp"
 #include "boards/i6s/touch_navigation.hpp"
+#include "coretx/utility/time.hpp"
 #include "platform/stm32f072/gpio.hpp"
 
 #include <array>
 
 namespace coretx::firmware::i6s {
+
+using literals::operator""_us;
 
 enum class TouchError : std::uint8_t {
     none,

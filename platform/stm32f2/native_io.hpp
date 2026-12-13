@@ -20,18 +20,19 @@ struct NativeIo {
     }
 
     static void initialize_timebase() noexcept {
-        write32(registers::systick, 0);
-        write32(registers::systick + 4U, 0xFFFFFF);
-        write32(registers::systick + 8U, 0);
-        write32(registers::systick, 5);
-        previous_ticks_ = read32(registers::systick + 8U);
+        constexpr auto control = SysTick_BASE + offsetof(SysTick_Type, CTRL);
+        write32(control, 0);
+        write32(SysTick_BASE + offsetof(SysTick_Type, LOAD), SysTick_LOAD_RELOAD_Msk);
+        write32(systick_value, 0);
+        write32(control, SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_ENABLE_Msk);
+        previous_ticks_ = read32(systick_value);
         micros_ = remainder_ = 0;
     }
 
     // HSI = 16 MHz; poll at least once per 1.048-second SysTick period.
     [[nodiscard]] static std::uint32_t now_us() noexcept {
-        const auto current = read32(registers::systick + 8U);
-        const auto elapsed = ((previous_ticks_ - current) & 0xFFFFFFU) + remainder_;
+        const auto current = read32(systick_value);
+        const auto elapsed = ((previous_ticks_ - current) & tick_mask) + remainder_;
         previous_ticks_ = current;
         micros_ += elapsed / 16U;
         remainder_ = elapsed % 16U;
@@ -44,6 +45,8 @@ struct NativeIo {
     }
 
   private:
+    inline static constexpr auto systick_value = SysTick_BASE + offsetof(SysTick_Type, VAL);
+    inline static constexpr std::uint32_t tick_mask = SysTick_VAL_CURRENT_Msk;
     inline static std::uint32_t previous_ticks_{};
     inline static std::uint32_t micros_{};
     inline static std::uint32_t remainder_{};

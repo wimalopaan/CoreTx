@@ -4,7 +4,7 @@
 #include "boards/common/storage_probe.hpp"
 #include "coretx/features.hpp"
 #include "platform/stm32f072/gpio.hpp"
-#include "platform/stm32f072/peripherals.hpp"
+#include "platform/stm32f072/registers.hpp"
 
 #include <array>
 
