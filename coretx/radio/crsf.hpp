@@ -2,6 +2,7 @@
 #pragma once
 
 #include "coretx/radio/crsf_protocol.hpp"
+#include "coretx/radio/telemetry.hpp"
 #include "coretx/utility/time.hpp"
 
 #include <algorithm>
@@ -121,7 +122,7 @@ class Telemetry {
         if (valid_ && ((now - updated_) >= stale_us)) {
             valid_ = false;
         }
-        if (battery_.valid && ((now - battery_.updated_at) >= stale_us)) {
+        if (battery_.valid && !battery_fresh(now)) {
             battery_.valid = false;
         }
     }
@@ -140,7 +141,7 @@ class Telemetry {
     [[nodiscard]] constexpr const LinkStatistics& link() const noexcept { return link_; }
     [[nodiscard]] constexpr const BatteryVoltage& battery() const noexcept { return battery_; }
     [[nodiscard]] constexpr bool battery_fresh(const TimestampUs now) const noexcept {
-        return battery_.valid && ((now - battery_.updated_at) < stale_us);
+        return battery_.valid && ((now - battery_.updated_at) < telemetry::crsf_battery_freshness);
     }
     [[nodiscard]] constexpr bool received() const noexcept { return received_; }
     [[nodiscard]] constexpr TimestampUs updated_at() const noexcept { return updated_; }

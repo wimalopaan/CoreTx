@@ -72,6 +72,14 @@ struct Key {
     return DurationUs{source == Source::local ? 500'000U : 2'000'000U};
 }
 
+inline constexpr DurationUs crsf_battery_freshness{5'000'000};
+
+[[nodiscard]] constexpr DurationUs freshness(const Key key) noexcept {
+    return (key.source == Source::crsf && key.quantity == Quantity::flight_battery_voltage)
+               ? crsf_battery_freshness
+               : freshness(key.source);
+}
+
 struct Entry {
     std::int32_t value{};
     TimestampUs updated_at{};
@@ -79,7 +87,7 @@ struct Entry {
     bool valid{};
 
     [[nodiscard]] constexpr bool fresh(const TimestampUs now) const noexcept {
-        return valid && ((now - updated_at) < freshness(key.source));
+        return valid && ((now - updated_at) < freshness(key));
     }
 };
 

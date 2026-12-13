@@ -196,9 +196,20 @@ constexpr bool crsf_battery_voltage() {
         std::array<std::uint8_t, 14> link{0xEA, 12, 0x14, 0xB5, 0xAE, 97, 0xF8};
         link.back() = coretx::crsf::crc8(std::span{link}.subspan(2, 11));
         push(link, 1'000'000);
-        decoder.service(TimestampUs{base + 2'000'100});
-        fw::publish_telemetry(decoder, pool, TimestampUs{base + 2'000'100});
-        if (pool.find(voltage)->valid || !decoder.fresh(TimestampUs{base + 2'000'100})) {
+        const TimestampUs before_expiry{base + 5'000'099};
+        decoder.service(before_expiry);
+        fw::publish_telemetry(decoder, pool, before_expiry);
+        pool.service(before_expiry);
+        if (!entry->fresh(before_expiry) || entry->updated_at != TimestampUs{base + 100} ||
+            decoder.fresh(before_expiry)) {
+            return false;
+        }
+        push(link, 5'000'099);
+        const TimestampUs expiry{base + 5'000'100};
+        pool.service(expiry);
+        decoder.service(expiry);
+        fw::publish_telemetry(decoder, pool, expiry);
+        if (entry->valid || decoder.battery().valid || !decoder.fresh(expiry)) {
             return false;
         }
         fw::publish_telemetry(decoder, pool, TimestampUs{base + 100});
@@ -207,25 +218,25 @@ constexpr bool crsf_battery_voltage() {
         }
         frame[4] = 0;
         checksum();
-        push(frame, 3'000'000);
+        push(frame, 8'000'000);
         if (!pool.find(voltage)->valid || (pool.find(voltage)->value != 0) ||
-            decoder.fresh(TimestampUs{base + 3'000'000})) {
+            decoder.fresh(TimestampUs{base + 8'000'000})) {
             return false;
         }
         decoder.invalidate();
-        fw::publish_telemetry(decoder, pool, TimestampUs{base + 3'000'001});
+        fw::publish_telemetry(decoder, pool, TimestampUs{base + 8'000'001});
         if (pool.find(voltage)->valid) {
             return false;
         }
         frame[3] = frame[4] = 0xFF;
         checksum();
-        push(frame, 3'000'002);
+        push(frame, 8'000'002);
         if (pool.find(voltage)->valid) {
             return false;
         }
         std::array<std::uint8_t, 13> sensor{0xEA, 11, 0x08, 0x01, 0x02, 0, 0, 0, 0, 0, 100, 4};
         sensor.back() = coretx::crsf::crc8(std::span{sensor}.subspan(2, 10));
-        push(sensor, 3'000'003);
+        push(sensor, 8'000'003);
         const tm::Key numbered{tm::Source::crsf, tm::Quantity::flight_battery_voltage, 4};
         if (!pool.find(numbered) || (pool.find(numbered)->value != 25'800) ||
             !pool.find(numbered)->valid) {
