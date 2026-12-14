@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <string_view>
+#include <type_traits>
 
 namespace coretx::crsf::config {
 
@@ -205,6 +206,7 @@ class Reader {
 
 struct Device {
     std::array<char, 24> name{};
+    std::array<std::uint8_t, 12> identity{};
     TimestampUs seen{};
     std::uint8_t address{};
     std::uint8_t parameters{};
@@ -219,18 +221,21 @@ struct Limits {
     // Read timeout and repetitions for devices behind the RF link; the TX module keeps 500 ms / 2.
     std::uint32_t remote_timeout_ms{1000};
     std::uint8_t remote_retries{9};
+    std::size_t cache_slots{16};
 };
 
 template <Limits L> class BasicClient {
   public:
     inline static constexpr std::size_t maximum_devices = 4;
-    inline static constexpr std::size_t cache_slots = 16;
+    inline static constexpr std::size_t cache_slots = L.cache_slots;
     inline static constexpr std::size_t parameter_ids = L.parameter_ids;
     inline static constexpr std::size_t cache_bytes = L.cache_bytes;
     inline static constexpr std::size_t maximum_parameter_bytes = 256;
     inline static constexpr std::size_t maximum_chunks_bytes = 512;
     static_assert((parameter_ids > 0) && (parameter_ids <= 256), "CRSF IDs are one byte");
     static_assert(cache_bytes >= maximum_parameter_bytes, "the cache must hold one parameter");
+    static_assert(cache_bytes <= 65'536, "cache offsets are two bytes");
+    static_assert(cache_slots > 0 && cache_slots <= 256, "the cache cursor is one byte");
 
     void open(const TimestampUs now) noexcept {
         close();
@@ -241,6 +246,25 @@ template <Limits L> class BasicClient {
         ping_sent_ = false;
     }
     void close() noexcept {
+        stop();
+        forget_device_trees();
+    }
+    void return_to_devices() noexcept {
+        if (mode_ != Mode::parameters || pending_write() || command_ != Command::idle) {
+            return;
+        }
+        stop();
+        mode_ = Mode::devices;
+        ping_sent_ = false;
+    }
+    void suspend() noexcept {
+        const auto previous = mode_;
+        stop();
+        suspended_mode_ = previous;
+    }
+
+  private:
+    void stop() noexcept {
         mode_ = Mode::closed;
         suspended_mode_ = Mode::closed;
         set_error(Error::none);
@@ -253,11 +277,8 @@ template <Limits L> class BasicClient {
         chunk_ = 0;
         assembly_size_ = 0;
     }
-    void suspend() noexcept {
-        const auto previous = mode_;
-        close();
-        suspended_mode_ = previous;
-    }
+
+  public:
     void resume(const TimestampUs now) noexcept {
         const auto previous = suspended_mode_;
         suspended_mode_ = Mode::closed;
@@ -269,7 +290,7 @@ template <Limits L> class BasicClient {
         if (mode_ == Mode::devices) {
             ping_at_ = now;
             ping_sent_ = false;
-        } else {
+        } else if constexpr (!direct_cache) {
             refresh_folder();
         }
     }
@@ -277,6 +298,7 @@ template <Limits L> class BasicClient {
         return mode_ == Mode::closed ? suspended_mode_ : mode_;
     }
     void transport_lost() noexcept {
+        forget_device_trees();
         if (mode_ != Mode::closed) {
             set_error(Error::link);
         }
@@ -318,10 +340,8 @@ template <Limits L> class BasicClient {
     [[nodiscard]] std::uint8_t parent() const noexcept { return parent_[focus_]; }
     void pin(const std::uint8_t id) noexcept { pinned_ = id; }
     [[nodiscard]] std::optional<Parameter> parameter(const std::uint8_t id) const noexcept {
-        for (const auto& slot : slots_) {
-            if ((slot.length != 0) && (slot.id == id)) {
-                return parse(std::span{pool_}.subspan(slot.offset, slot.length));
-            }
+        if (const auto* slot = cached_slot(id)) {
+            return parse(std::span{pool_}.subspan(slot->offset, slot->length));
         }
         return {};
     }
@@ -380,12 +400,25 @@ template <Limits L> class BasicClient {
             set_error(Error::malformed);
             return;
         }
-        destination_ = devices_[index].address;
-        total_ = devices_[index].parameters;
+        const auto& device = devices_[index];
+        const bool same_tree = active_tree_ && destination_ == device.address;
+        if (!same_tree && active_tree_) {
+            save_device_tree();
+        }
+        destination_ = device.address;
+        total_ = device.parameters;
         mode_ = Mode::parameters;
         focus_ = 0;
-        legacy_ = false;
-        reset_tree();
+        if (same_tree) {
+            folder_only_ = false;
+            set_error(Error::none);
+            window(0);
+        } else {
+            legacy_ = false;
+            reset_tree();
+            restore_device_tree();
+        }
+        active_tree_ = true;
     }
     void enter(const std::uint8_t id) noexcept {
         if ((mode_ != Mode::parameters) || (writing_ || write_pending_) ||
@@ -537,6 +570,7 @@ template <Limits L> class BasicClient {
             ping_sent_ = false;
             for (std::size_t i{0}; i < device_count_;) {
                 if ((now - devices_[i].seen) >= 3'000'000_us) {
+                    forget_device_tree(devices_[i].address);
                     devices_[i] = devices_[--device_count_];
                 } else {
                     ++i;
@@ -814,6 +848,115 @@ template <Limits L> class BasicClient {
         std::uint16_t length{};
         std::uint8_t id{};
     };
+    // A full cache gives each wire ID its own fixed-size block, so nothing needs to be evicted.
+    static constexpr bool direct_cache =
+        cache_slots >= parameter_ids && cache_bytes >= parameter_ids * maximum_parameter_bytes;
+    using PoolSize = std::conditional_t<(cache_bytes == 65'536), std::uint32_t, std::uint16_t>;
+    struct SavedTree {
+        std::array<std::uint8_t, parameter_ids> parent, first, next, flags, queue;
+        std::array<std::uint8_t, (parameter_ids + 7) / 8> members;
+        std::array<std::uint8_t, 4096> definitions;
+        std::uint16_t queue_head, queue_size, legacy_next, bytes;
+        std::uint8_t address;
+        bool legacy, valid;
+    };
+
+    void forget_device_trees() noexcept {
+        active_tree_ = false;
+        for (auto& tree : saved_trees_) {
+            tree.valid = false;
+        }
+    }
+    void forget_device_tree(const std::uint8_t address) noexcept {
+        if (destination_ == address) {
+            active_tree_ = false;
+        }
+        for (auto& tree : saved_trees_) {
+            if (tree.valid && tree.address == address) {
+                tree.valid = false;
+            }
+        }
+    }
+    void save_device_tree() noexcept {
+        if constexpr (direct_cache) {
+            auto free = std::find_if(saved_trees_.begin(), saved_trees_.end(),
+                                     [](const SavedTree& tree) { return !tree.valid; });
+            if (free == saved_trees_.end()) {
+                free = saved_trees_.begin();
+            }
+            auto& tree = *free;
+            tree.parent = parent_;
+            tree.first = first_;
+            tree.next = next_;
+            tree.flags = flags_;
+            tree.queue = queue_;
+            tree.members = members_;
+            tree.queue_head = queue_head_;
+            tree.queue_size = queue_size_;
+            tree.legacy_next = legacy_next_;
+            tree.legacy = legacy_;
+            tree.address = destination_;
+            tree.valid = true;
+            // Save compact records in ID order, prioritizing the root and early parameters.
+            std::size_t used{};
+            for (const auto& slot : slots_) {
+                const auto length = slot.length;
+                if (length == 0 || used + length + 2U > tree.definitions.size()) {
+                    continue;
+                }
+                tree.definitions[used++] = slot.id;
+                tree.definitions[used++] = static_cast<std::uint8_t>(length - 1U);
+                std::copy_n(pool_.begin() + slot.offset, length,
+                            tree.definitions.begin() + static_cast<std::ptrdiff_t>(used));
+                used += length;
+            }
+            tree.bytes = static_cast<std::uint16_t>(used);
+        }
+    }
+    void restore_device_tree() noexcept {
+        if constexpr (direct_cache) {
+            const auto saved = std::find_if(saved_trees_.begin(), saved_trees_.end(),
+                                            [this](const SavedTree& tree) {
+                                                return tree.valid && tree.address == destination_;
+                                            });
+            if (saved == saved_trees_.end()) {
+                return;
+            }
+            auto& tree = *saved;
+            parent_ = tree.parent;
+            first_ = tree.first;
+            next_ = tree.next;
+            flags_ = tree.flags;
+            queue_ = tree.queue;
+            members_ = tree.members;
+            queue_head_ = tree.queue_head;
+            queue_size_ = tree.queue_size;
+            legacy_next_ = tree.legacy_next;
+            legacy_ = tree.legacy;
+            for (std::size_t used{}; used < tree.bytes;) {
+                const auto id = tree.definitions[used++];
+                const auto length = static_cast<std::uint16_t>(tree.definitions[used++] + 1U);
+                const auto offset = static_cast<std::uint16_t>(id * maximum_parameter_bytes);
+                std::copy_n(tree.definitions.begin() + static_cast<std::ptrdiff_t>(used), length,
+                            pool_.begin() + offset);
+                slots_[id] = {offset, length, id};
+                used += length;
+            }
+            tree.valid = false;
+            window(0);
+        }
+    }
+    [[nodiscard]] const Slot* cached_slot(const std::uint8_t id) const noexcept {
+        if constexpr (direct_cache) {
+            return (id < parameter_ids && slots_[id].length != 0) ? &slots_[id] : nullptr;
+        }
+        for (const auto& slot : slots_) {
+            if ((slot.length != 0) && (slot.id == id)) {
+                return &slot;
+            }
+        }
+        return nullptr;
+    }
     inline static constexpr std::uint8_t loaded_flag = 0x20;
     inline static constexpr std::uint8_t hidden_flag = 0x40;
     inline static constexpr std::uint8_t failed_flag = loaded_flag | 31;
@@ -965,11 +1108,11 @@ template <Limits L> class BasicClient {
         if ((flags_[focus_] & loaded_flag) == 0) {
             return focus_;
         }
-        if (!failed(focus_) && !(legacy_ && (focus_ == 0)) && !parameter(focus_)) {
+        if (!failed(focus_) && !(legacy_ && (focus_ == 0)) && !cached_slot(focus_)) {
             return focus_;
         }
         for (const auto id : window_) {
-            if ((id != 0) && !failed(id) && !parameter(id)) {
+            if ((id != 0) && !failed(id) && !cached_slot(id)) {
                 return id;
             }
         }
@@ -1000,9 +1143,10 @@ template <Limits L> class BasicClient {
         if (removed.length == 0) {
             return;
         }
-        std::move(pool_.begin() + removed.offset + removed.length, pool_.begin() + pool_size_,
+        std::move(pool_.begin() + removed.offset + removed.length,
+                  pool_.begin() + static_cast<std::ptrdiff_t>(pool_size_),
                   pool_.begin() + removed.offset);
-        pool_size_ = static_cast<std::uint16_t>(pool_size_ - removed.length);
+        pool_size_ = static_cast<PoolSize>(pool_size_ - removed.length);
         for (auto& slot : slots_) {
             if (slot.offset > removed.offset) {
                 slot.offset = static_cast<std::uint16_t>(slot.offset - removed.length);
@@ -1012,20 +1156,18 @@ template <Limits L> class BasicClient {
     }
     void invalidate_parameter(const std::uint8_t id) noexcept {
         flags_[id] = static_cast<std::uint8_t>(flags_[id] & ~loaded_flag);
+        if constexpr (direct_cache) {
+            slots_[id] = {};
+            return;
+        }
         for (std::size_t i{0}; i < slots_.size(); ++i) {
             if ((slots_[i].length != 0) && (slots_[i].id == id)) {
                 evict(i);
             }
         }
     }
-    [[nodiscard]] bool cache(const std::uint8_t id, const std::span<const std::uint8_t> bytes,
-                             const Parameter& entry) noexcept {
-        const auto size = entry.type == CRSF_FOLDER
-                              ? std::min(entry.name.size(), std::size_t{32}) + 4
-                              : bytes.size();
-        if ((entry.type != CRSF_FOLDER) && (size > maximum_parameter_bytes)) {
-            return false;
-        }
+    [[nodiscard]] std::size_t reserve_packed_slot(const std::uint8_t id,
+                                                  const std::size_t size) noexcept {
         for (std::size_t i{0}; i < slots_.size(); ++i) {
             if ((slots_[i].length != 0) && (slots_[i].id == id)) {
                 evict(i);
@@ -1040,7 +1182,7 @@ template <Limits L> class BasicClient {
                 }
             }
             if ((free != slots_.size()) && (size <= (pool_.size() - pool_size_))) {
-                break;
+                return free;
             }
             bool removed{};
             for (std::size_t i{0}; i < slots_.size(); ++i) {
@@ -1053,10 +1195,29 @@ template <Limits L> class BasicClient {
                 }
             }
             if (!removed) {
-                return false;
+                return slots_.size();
             }
         }
-        auto output = pool_.begin() + pool_size_;
+    }
+    [[nodiscard]] bool cache(const std::uint8_t id, const std::span<const std::uint8_t> bytes,
+                             const Parameter& entry) noexcept {
+        const auto size = entry.type == CRSF_FOLDER
+                              ? std::min(entry.name.size(), std::size_t{32}) + 4
+                              : bytes.size();
+        if (size > maximum_parameter_bytes) {
+            return false;
+        }
+        std::size_t slot{id};
+        std::size_t offset = id * maximum_parameter_bytes;
+        if constexpr (!direct_cache) {
+            slot = reserve_packed_slot(id, size);
+            if (slot == slots_.size()) {
+                return false;
+            }
+            offset = pool_size_;
+            pool_size_ = static_cast<PoolSize>(pool_size_ + size);
+        }
+        auto output = pool_.begin() + static_cast<std::ptrdiff_t>(offset);
         if (entry.type == CRSF_FOLDER) {
             *output++ = entry.parent;
             *output++ =
@@ -1069,8 +1230,7 @@ template <Limits L> class BasicClient {
         } else {
             std::copy(bytes.begin(), bytes.end(), output);
         }
-        slots_[free] = {pool_size_, static_cast<std::uint16_t>(size), id};
-        pool_size_ = static_cast<std::uint16_t>(pool_size_ + size);
+        slots_[slot] = {static_cast<std::uint16_t>(offset), static_cast<std::uint16_t>(size), id};
         return true;
     }
     [[nodiscard]] bool queue_write(const std::uint8_t id, const std::span<const std::uint8_t> bytes,
@@ -1187,19 +1347,28 @@ template <Limits L> class BasicClient {
         std::size_t slot{};
         while ((slot < device_count_) && (devices_[slot].address != address))
             ++slot;
+        const auto identity = bytes.subspan(reader.position(), 12);
+        const auto parameters = bytes[reader.position() + 12];
+        const auto visible_name = name.substr(0, devices_.front().name.size());
         if (slot == device_count_) {
             if (device_count_ == devices_.size()) {
                 set_error(Error::capacity);
                 return;
             }
             ++device_count_;
+        } else if (const auto& previous = devices_[slot];
+                   previous.parameters != parameters ||
+                   !std::ranges::equal(previous.identity, identity) ||
+                   std::string_view{previous.name.data(), previous.name_length} != visible_name) {
+            forget_device_tree(address);
         }
         auto& device = devices_[slot];
         device.address = address;
-        device.parameters = bytes[reader.position() + 12];
+        device.parameters = parameters;
+        std::copy(identity.begin(), identity.end(), device.identity.begin());
         device.seen = now;
-        device.name_length = static_cast<std::uint8_t>(std::min(name.size(), device.name.size()));
-        std::copy_n(name.begin(), device.name_length, device.name.begin());
+        device.name_length = static_cast<std::uint8_t>(visible_name.size());
+        std::copy(visible_name.begin(), visible_name.end(), device.name.begin());
     }
     [[nodiscard]] static std::size_t encode(Frame& frame, const std::uint8_t type,
                                             const std::uint8_t destination,
@@ -1231,6 +1400,7 @@ template <Limits L> class BasicClient {
     std::array<Slot, cache_slots> slots_{};
     // Evictable raw definitions; folder child lists live in the tree links instead.
     std::array<std::uint8_t, cache_bytes> pool_{};
+    std::array<SavedTree, direct_cache ? maximum_devices : 0> saved_trees_{};
     // Reassembles one parameter response from its CRSF chunks before parsing/caching.
     std::array<std::uint8_t, maximum_chunks_bytes> assembly_{};
     // Write value/command payload retained for transmission and value acknowledgement checks.
@@ -1246,7 +1416,7 @@ template <Limits L> class BasicClient {
     DurationUs command_poll_interval_{};
     std::uint16_t queue_head_{};
     std::uint16_t queue_size_{};
-    std::uint16_t pool_size_{};
+    PoolSize pool_size_{};
     std::uint16_t assembly_size_{};
     std::uint16_t legacy_next_{};
     std::uint8_t window_first_{};
@@ -1269,6 +1439,7 @@ template <Limits L> class BasicClient {
     Command command_{};
     bool legacy_{};
     bool folder_only_{};
+    bool active_tree_{};
     bool ping_sent_{};
     bool waiting_{};
     bool writing_{};

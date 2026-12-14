@@ -102,8 +102,7 @@ inline constexpr unsigned tx_id_band_shift = 24;
 using Packet = std::array<std::uint8_t, tx_size>;
 using Received = std::array<std::uint8_t, rx_size>;
 using Hops = std::array<std::uint8_t, hop_count>;
-using Channels = std::array<std::int16_t, channel_count>;
-static_assert(channel_count <= extended_channels);
+using Channels = std::array<std::int16_t, extended_channels>;
 
 enum class ChannelMode : std::uint8_t { standard14, extended16 };
 [[nodiscard]] constexpr std::size_t control_channels(const ChannelMode mode) noexcept {

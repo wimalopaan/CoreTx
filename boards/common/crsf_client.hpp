@@ -9,6 +9,6 @@ namespace coretx::firmware {
 // The CRSF configuration client sized and timed by the CMake options.
 using CrsfClient = crsf::config::BasicClient<crsf::config::Limits{
     tuning::crsf_parameter_ids, tuning::crsf_cache_bytes, tuning::crsf_remote_timeout_ms,
-    tuning::crsf_remote_retries}>;
+    tuning::crsf_remote_retries, features::x9e ? 256U : crsf::config::Limits{}.cache_slots}>;
 
 } // namespace coretx::firmware

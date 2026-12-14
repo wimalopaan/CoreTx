@@ -89,7 +89,7 @@ template <typename Module, bool MultiSwitch> struct CrsfUi {
             return;
         }
         dashboard_active = active;
-        dashboard_interacting = false;
+        dashboard_interacting = features::x9e && active;
         if (active) {
             if (dashboard_saved) {
                 menu.resume(Module::config(), now);
@@ -110,11 +110,11 @@ template <typename Module, bool MultiSwitch> struct CrsfUi {
                 (client.command() == coretx::crsf::config::Command::idle)) {
                 if (!client.pending_write()) {
                     menu.finish_edit(client);
-                    dashboard_interacting = false;
+                    dashboard_interacting = features::x9e;
                 }
             } else if ((key == Key::cancel) &&
                        (client.mode() == coretx::crsf::config::Mode::devices) && !menu.editing()) {
-                dashboard_interacting = false;
+                dashboard_interacting = features::x9e;
             } else {
                 menu.handle(key, client, now);
             }

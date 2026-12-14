@@ -31,8 +31,11 @@ constexpr int touch_zone(const int x, const int y) noexcept {
 }
 
 inline constexpr std::array<std::string_view, analog_count> analog_names{
-    "RH",  "RV",  "LV",  "LH",  "VRA", "VRB", "SA",  "SB",  "SC",  "SD",  "VRC",
-    "VRD", "VRE", "VRF", "VRG", "A16", "VRH", "VRI", "VRJ", "VRK", "VRL", "VRM"};
+    "RH", "RV", "LV", "LH", firmware::features::x9e ? "F1" : "VRA",
+    firmware::features::x9e ? "F2" : "VRB", "SA", "SB", "SC", "SD",
+    firmware::features::x9e ? "S1" : "VRC", firmware::features::x9e ? "S2" : "VRD",
+    firmware::features::x9e ? "LS" : "VRE", firmware::features::x9e ? "RS" : "VRF",
+    "VRG", "A16", "VRH", "VRI", "VRJ", "VRK", "VRL", "VRM"};
 inline constexpr std::array<std::string_view, 10> input_fields{
     "SOURCE", "WEIGHT %", "EXPO %", "OFFSET %", "TRIM",
     "SIDE",   "INVERT",   "TARGET", "SWITCH",   "CURVE"};
@@ -1404,7 +1407,7 @@ constexpr void ModelEditor::render_curve(const Model& model, Framebuffer& displa
         }
     }
     constexpr int left = 76;
-    constexpr int width = 50;
+    constexpr int width = Framebuffer::width - left - 2;
     const auto graph_y = [&](const int value) constexpr {
         return top + (resolution - value) * (height - 1) / (2 * resolution);
     };
@@ -1437,7 +1440,9 @@ constexpr void ModelEditor::render(const Model& model, const Controls& controls,
                                    const Evaluation& evaluation,
                                    Framebuffer& display) const noexcept {
     display.clear();
-    display.rectangle(0, 0, 128, detail::header_height);
+    constexpr int right = Framebuffer::width - 2;
+    constexpr int footer_column = Framebuffer::width / 4;
+    display.rectangle(0, 0, Framebuffer::width, detail::header_height);
     const auto index = detail::page_index(page_);
     const auto field = fields_[index];
     constexpr auto names = [] {
@@ -1476,27 +1481,27 @@ constexpr void ModelEditor::render(const Model& model, const Controls& controls,
     case Page::controls:
         break;
     }
-    display.number(126, 4, static_cast<std::int32_t>(index + 1), false);
-    display.rectangle(0, detail::footer_y, 128, 1);
+    display.number(right, 4, static_cast<std::int32_t>(index + 1), false);
+    display.rectangle(0, detail::footer_y, Framebuffer::width, 1);
     display.text(4, 53, "BACK");
-    display.text(dialog_ == Dialog::delete_line ? 36 : 45, 53,
+    display.text(footer_column + (dialog_ == Dialog::delete_line ? 4 : 13), 53,
                  dialog_ == Dialog::delete_line ? "NO" : "-");
-    display.text(dialog_ == Dialog::delete_line ? 68 : 77, 53,
+    display.text(2 * footer_column + (dialog_ == Dialog::delete_line ? 4 : 13), 53,
                  dialog_ == Dialog::delete_line ? "YES" : "+");
-    display.text(100, 53,
+    display.text(3 * footer_column + 4, 53,
                  editing_ || (dialog_ != Dialog::none) ? "OK"
                  : page_ == Page::controls             ? "RST"
                  : page_ == Page::monitor              ? "PAGE"
                  : line_page()                         ? "MENU"
                                                        : "EDIT");
-    for (int x{32}; x < 128; x += 32) {
+    for (int x{footer_column}; x < Framebuffer::width; x += footer_column) {
         display.rectangle(x, detail::footer_y, 1, 16);
     }
     if (dialog_ != Dialog::none) {
-        display.rectangle(0, 0, 128, detail::header_height);
+        display.rectangle(0, 0, Framebuffer::width, detail::header_height);
         display.text(1, 4, dialog_ == Dialog::actions ? "LINE ACTIONS" : "DELETE LINE?", false);
         if (dialog_ == Dialog::actions) {
-            display.number(126, 4, static_cast<int>(action_) + 1, false);
+            display.number(right, 4, static_cast<int>(action_) + 1, false);
             display.text(4, 20, detail::action_names[static_cast<std::size_t>(action_)]);
         } else {
             display.text(4, 20, confirm_delete_ ? "YES - DELETE" : "NO - KEEP");
@@ -1518,7 +1523,7 @@ constexpr void ModelEditor::render(const Model& model, const Controls& controls,
     if (!evaluation) {
         display.text(1, 18, "CALCULATION ERROR");
         display.text(1, 28, stage_name(evaluation.status.stage));
-        display.number(126, 28, static_cast<std::int32_t>(evaluation.status.index));
+        display.number(right, 28, static_cast<std::int32_t>(evaluation.status.index));
         display.text(1, 38, error_message(evaluation.status.code));
         return;
     }
@@ -1534,7 +1539,7 @@ constexpr void ModelEditor::render(const Model& model, const Controls& controls,
             detail::header_height + 1 + static_cast<int>(line - first) * detail::row_height;
         const bool ink = line != selected;
         if (!ink) {
-            display.rectangle(0, y - 1, 128, detail::row_height);
+            display.rectangle(0, y - 1, Framebuffer::width, detail::row_height);
         }
         if (firmware::features::tankmix && (page_ == Page::tank)) {
             const auto& tank =
@@ -1554,7 +1559,7 @@ constexpr void ModelEditor::render(const Model& model, const Controls& controls,
                     display.text(104, y, "---", ink);
                 }
             } else {
-                display.number(126, y, current, ink);
+                display.number(right, y, current, ink);
             }
         } else if (page_ == Page::controls) {
             const auto analogs = control_analog_count();
@@ -1571,7 +1576,7 @@ constexpr void ModelEditor::render(const Model& model, const Controls& controls,
                 range = TrimSteps::maximum;
             }
             detail::bar(display, y, current, range, ink);
-            display.number(126, y, line < analogs ? detail::to_percent(current) : current, ink);
+            display.number(right, y, line < analogs ? detail::to_percent(current) : current, ink);
         } else if (page_ == Page::monitor) {
             const auto& frame = evaluation.frame;
             const auto current = field == 0   ? frame.inputs[line]
@@ -1579,7 +1584,7 @@ constexpr void ModelEditor::render(const Model& model, const Controls& controls,
                                               : frame.channels[line];
             detail::indexed_label(display, 1, y, field == 0 ? "I" : "CH", line, ink);
             detail::bar(display, y, current, 1536, ink);
-            display.number(126, y, detail::to_percent(current), ink);
+            display.number(right, y, detail::to_percent(current), ink);
         } else if ((page_ == Page::inputs) || (page_ == Page::mixes)) {
             const bool input = page_ == Page::inputs;
             const bool active = input ? evaluation.frame.active_input_lines[line]
@@ -1622,13 +1627,13 @@ constexpr void ModelEditor::render(const Model& model, const Controls& controls,
                 const auto& item = model.inputs[line];
                 switch (field) {
                 case 1:
-                    display.number(126, y, item.weight_percent.value(), ink);
+                    display.number(right, y, item.weight_percent.value(), ink);
                     break;
                 case 2:
-                    display.number(126, y, item.expo_percent.value(), ink);
+                    display.number(right, y, item.expo_percent.value(), ink);
                     break;
                 case 3:
-                    display.number(126, y, item.offset_percent.value(), ink);
+                    display.number(right, y, item.offset_percent.value(), ink);
                     break;
                 case 4:
                     detail::draw_trim(display, y, item.trim, ink);
@@ -1655,10 +1660,10 @@ constexpr void ModelEditor::render(const Model& model, const Controls& controls,
                 const auto& item = model.mixes[line];
                 switch (field) {
                 case 1:
-                    display.number(126, y, item.weight_percent.value(), ink);
+                    display.number(right, y, item.weight_percent.value(), ink);
                     break;
                 case 2:
-                    display.number(126, y, item.offset_percent.value(), ink);
+                    display.number(right, y, item.offset_percent.value(), ink);
                     break;
                 case 3:
                     display.text(98, y,
@@ -1688,7 +1693,7 @@ constexpr void ModelEditor::render(const Model& model, const Controls& controls,
             if (field == 3) {
                 display.text(104, y, output.reversed ? "YES" : "NO", ink);
             } else {
-                display.number(126, y,
+                display.number(right, y,
                                detail::to_percent(field == 0   ? output.minimum_permille.value()
                                                   : field == 1 ? output.maximum_permille.value()
                                                                : output.subtrim_permille.value(),

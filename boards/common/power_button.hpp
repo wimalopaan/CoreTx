@@ -86,15 +86,17 @@ class PowerButton {
         const auto t = elapsed(now).count();
         const auto [width, height] = [t] {
             if (t < vertical) {
-                return std::pair{128, std::max(2, static_cast<int>(64U - (62U * t) / vertical))};
+                return std::pair{ui::Framebuffer::width,
+                                 std::max(2, static_cast<int>(64U - (62U * t) / vertical))};
             }
             if (t < (vertical + horizontal)) {
                 return std::pair{
-                    std::max(2, static_cast<int>(128U - (126U * (t - vertical)) / horizontal)), 2};
+                    std::max(2, static_cast<int>(ui::Framebuffer::width -
+                        ((ui::Framebuffer::width - 2U) * (t - vertical)) / horizontal)), 2};
             }
             return std::pair{2, 2};
         }();
-        display.rectangle((128 - width) / 2, (64 - height) / 2, width, height);
+        display.rectangle((ui::Framebuffer::width - width) / 2, (64 - height) / 2, width, height);
     }
 
   private:

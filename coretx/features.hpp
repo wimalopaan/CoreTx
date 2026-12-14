@@ -21,11 +21,21 @@ struct DisabledFeature {};
 namespace coretx::firmware::features {
 inline constexpr bool a7105 = CORETX_A7105 != 0;
 inline constexpr bool crsf = CORETX_CRSF != 0;
-inline constexpr bool multiswitch = crsf && (CORETX_MULTISWITCH != 0);
+#if defined(CORETX_LOCAL_MULTISWITCH) && CORETX_LOCAL_MULTISWITCH
+inline constexpr bool local_multiswitch = true;
+#else
+inline constexpr bool local_multiswitch = false;
+#endif
+inline constexpr bool multiswitch = local_multiswitch || (crsf && (CORETX_MULTISWITCH != 0));
 inline constexpr bool bluetooth = CORETX_BLUETOOTH != 0;
 inline constexpr bool tankmix = CORETX_MODUL_TANKMIX != 0;
 inline constexpr bool storage_converter = CORETX_STORAGE_CONVERTER != 0;
 inline constexpr bool i6s = CORETX_I6S != 0;
+#if defined(CORETX_X9E) && CORETX_X9E
+inline constexpr bool x9e = true;
+#else
+inline constexpr bool x9e = false;
+#endif
 #if defined(CORETX_T12) && CORETX_T12
 inline constexpr bool t12 = true;
 #else
@@ -95,11 +105,11 @@ inline constexpr std::uint8_t crsf_remote_retries = CORETX_CRSF_REMOTE_RETRIES;
 // IDs 0..crsf_parameter_ids-1 fit the CRSF tree tables; devices with higher IDs report a
 // capacity error. Each ID costs five bytes of RAM, the cache one byte per byte.
 inline constexpr std::uint16_t crsf_parameter_ids = CORETX_CRSF_PARAMETER_IDS;
-inline constexpr std::uint16_t crsf_cache_bytes = CORETX_CRSF_CACHE_BYTES;
+inline constexpr std::uint32_t crsf_cache_bytes = CORETX_CRSF_CACHE_BYTES;
 inline constexpr std::uint8_t i6s_touch_threshold = CORETX_I6S_TOUCH_THRESHOLD;
 static_assert((crsf_remote_timeout_ms >= 100) && (crsf_remote_timeout_ms <= 10'000));
 static_assert(crsf_remote_retries <= 50);
 static_assert((crsf_parameter_ids >= 32) && (crsf_parameter_ids <= 256));
-static_assert((crsf_cache_bytes >= 512) && (crsf_cache_bytes <= 4096));
+static_assert((crsf_cache_bytes >= 512) && (crsf_cache_bytes <= (features::x9e ? 65'536U : 4096U)));
 static_assert((i6s_touch_threshold >= 10) && (i6s_touch_threshold <= 60));
 } // namespace coretx::firmware::tuning

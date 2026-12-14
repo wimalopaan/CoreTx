@@ -166,7 +166,7 @@ using ConditionLabelBuffer = std::array<char, 1 + condition_switch_name_max_char
 
 template <bool SinglePage> class BasicFramebuffer {
   public:
-    static constexpr int width = 128;
+    static constexpr int width = !SinglePage && firmware::features::x9e ? 212 : 128;
     static constexpr int height = 64;
 
     constexpr void clear() noexcept;
@@ -202,9 +202,10 @@ template <bool SinglePage> class BasicFramebuffer {
     constexpr void number(int right, int y, std::int32_t value, bool ink = true) noexcept;
     constexpr void unsigned_number(int right, int y, std::uint32_t value, bool ink = true) noexcept;
     [[nodiscard]] constexpr const auto& bytes() const noexcept { return pixels_; }
-    [[nodiscard]] constexpr std::span<const std::uint8_t, width>
+    [[nodiscard]] constexpr std::span<const std::uint8_t, std::size_t{width}>
     page_bytes(const std::size_t page) const noexcept {
-        return std::span<const std::uint8_t, width>{pixels_.data() + offset(page, 0), width};
+        return std::span<const std::uint8_t, std::size_t{width}>{
+            pixels_.data() + offset(page, 0), std::size_t{width}};
     }
 
   private:
@@ -220,7 +221,7 @@ template <bool SinglePage> class BasicFramebuffer {
                                  bool ink) noexcept;
     [[nodiscard]] static constexpr std::size_t offset(const std::size_t page,
                                                        const std::size_t x) noexcept {
-        return SinglePage ? x : page * width + x;
+        return SinglePage ? x : page * std::size_t{width} + x;
     }
     // Single-page drawing preserves screen coordinates but stores only the clipped rows.
     std::array<std::uint8_t, std::size_t{width} * (SinglePage ? 1U : std::size_t{height / 8})> pixels_{};

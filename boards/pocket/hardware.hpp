@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "boards/common/stm32f4_board.hpp"
+
+namespace coretx::pocket {
+
+// EdgeTX aeed03f75b1466a7d063934eb31ce0fc45d712e4: hw_defs/pocket.json and taranis/hal.h.
+using stm32f4::Pin;
+using enum stm32f4::Port;
+
+struct Hardware {
+    inline static constexpr auto name = "Pocket (RAM)";
+    inline static constexpr Pin power_hold{d, 0}, power_button{d, 1};
+    inline static constexpr std::array module_power{Pin{c, 4}, Pin{d, 8}, Pin{b, 1}};
+    inline static constexpr std::array module_signals{Pin{b, 6}, Pin{b, 7}, Pin{c, 6}, Pin{c, 7}};
+    inline static constexpr std::array keys{Pin{c, 5}, Pin{a, 13}, Pin{d, 3}, Pin{d, 7}};
+    inline static constexpr std::array trims{Pin{e, 4}, Pin{e, 3}, Pin{c, 2}, Pin{c, 3},
+                                             Pin{e, 5}, Pin{e, 6}, Pin{c, 1}, Pin{d, 15}};
+    inline static constexpr std::array encoder{Pin{e, 9}, Pin{e, 10}};
+    inline static constexpr bool encoder_inverted = true;
+    inline static constexpr int encoder_steps_per_detent = 4;
+    inline static constexpr bool second_pot = false;
+    inline static constexpr Pin extra_switch{e, 7};
+    inline static constexpr std::array<firmware::f4::Switch, 4> switches{{
+        {{c, 13}}, {{a, 5}, {e, 15}, true}, {{d, 11}, {e, 0}, true}, {{e, 8}}}};
+    inline static constexpr std::array<firmware::f4::AnalogSlot, 6> analogs{{
+        {{{a, 1}, 1}, 0}, {{{a, 0}, 0, true}, 1}, {{{a, 2}, 2}, 2}, {{{a, 3}, 3, true}, 3},
+        {{{b, 0}, 8, true}, 6}, {{{c, 0}, 10}, 10}}};
+
+    inline static constexpr Pin lcd_cs{a, 15}, lcd_reset{d, 12}, lcd_a0{c, 11};
+    inline static constexpr Pin lcd_clock{c, 10}, lcd_data{c, 12};
+    inline static constexpr std::array backlights{Pin{d, 13}};
+    inline static constexpr int lcd_width = 128;
+    inline static constexpr unsigned lcd_reset_us = 150'000, lcd_start_us = 300'000;
+    inline static constexpr std::array<std::uint8_t, 12> lcd_commands{
+        0xE2, 0xA0, 0xC8, 0xF8, 0x00, 0xA3, 0x22, 0x2F, 0x24, 0x81, 0x0A, 0xA6};
+
+    static constexpr std::int32_t battery_millivolts(const std::uint16_t raw) noexcept {
+        return raw == 0 ? 0 : static_cast<std::int32_t>(
+            (std::uint64_t{raw} * 3300U * 659U) / (4095U * 160U)) + 250;
+    }
+};
+
+} // namespace coretx::pocket

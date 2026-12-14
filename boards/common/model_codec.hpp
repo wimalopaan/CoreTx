@@ -11,12 +11,13 @@
 namespace coretx::firmware::models {
 static_assert((directory_base + 128) <= memory_size);
 // Curve references reuse line padding; packed labels and tank metadata retain the journal size.
-static_assert((34 + 2 + (max_input_lines * coretx::storage::detail::packed_model::input_bytes) +
+static_assert((34 + 2 + (max_input_lines * coretx::storage::detail::packed_model::native_input_bytes) +
                (max_mix_lines * coretx::storage::detail::packed_model::mix_bytes) +
-               (channel_count * coretx::storage::detail::packed_model::output_bytes) + 8 +
-               (logical_switch_count * 7) + (multiswitch_page_count * 45) + 1 +
+               (channel_count * coretx::storage::detail::packed_model::output_bytes) +
+               coretx::storage::detail::packed_model::dashboard_bytes +
+               coretx::storage::detail::packed_model::logical_bytes + (multiswitch_page_count * 45) + 1 +
                (multiswitch_page_count * multiswitch_function_count * sizeof(MultiSwitchControl)) +
-               trim_count + 1 + curve_count * 8 + (max_mix_lines + 7) / 8 + 5 +
+               trim_count + 1 + curve_count * 8 + (max_mix_lines + 7) / 8 + 5 + features::x9e +
                (max_mix_lines + 3) / 4) <= (record_size - 4));
 using Record = std::array<std::uint8_t, record_size>;
 using Name = std::array<char, 12>;
@@ -211,6 +212,14 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     if (slot != index) {
         return 2;
     }
+    if constexpr (Historical && features::x9e) {
+        if (source_format < format_version) {
+            std::ranges::fill(std::span{data.model.outputs}.subspan(16), Output{});
+            for (std::size_t bar = 8; bar < data.model.dashboard_channels.size(); ++bar) {
+                data.model.dashboard_channels[bar] = static_cast<std::uint8_t>(bar + 1U);
+            }
+        }
+    }
     std::uint8_t present{};
     in.field(present);
     in.field(data.baud_index);
@@ -239,7 +248,8 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     }
     data.radio.output = static_cast<RadioOutput>(output);
     data.radio.channel_mode = static_cast<afhds2a::ChannelMode>(channel_mode);
-    const bool rx_voltage = source_format == format_version && !LegacyT12;
+    const bool rx_voltage = (source_format == format_version ||
+                             (features::x9e && source_format == 17)) && !LegacyT12;
     for (auto& ch : std::span{data.name}.first<Name{}.size() - 1>()) {
         ch = static_cast<char>(in.byte());
     }
@@ -267,8 +277,9 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
                                                            rx_voltage) ||
         !coretx::storage::detail::transfer_multiswitch_controls(in, data.model) ||
         !models::transfer_curves(in, data.model, source_format >= 8) ||
-        !coretx::storage::detail::transfer_tank(in, data.model, source_format >= 9,
-                                                source_format >= 10)) {
+        !coretx::storage::detail::transfer_tank(
+            in, data.model, source_format >= 9, source_format >= 10,
+            coretx::storage::detail::expanded_model(source_format))) {
         return 2;
     }
     if (!in.good || !std::all_of(record.begin() + static_cast<std::ptrdiff_t>(in.position),

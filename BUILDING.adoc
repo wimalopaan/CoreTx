@@ -148,6 +148,56 @@ flashing instructions.
 See link:boards/t12/README.adoc[T12 port status] for the pinned EdgeTX pin sources,
 operation and remaining work.
 
+== RadioMaster Pocket and FrSky X9E: STM32F407 bring-up
+
+[source,shell]
+----
+cmake --preset pocket
+cmake --build --preset pocket
+cmake --preset x9e
+cmake --build --preset x9e
+----
+
+The resulting `build-pocket/coretx-pocket.{elf,bin,hex}` and
+`build-x9e/coretx-x9e.{elf,bin,hex}` run the shared CoreTX application.
+Pocket has RF disabled; X9E supports external CRSF. Pocket keeps
+calibration, settings and models in RAM. X9E stores them in its 32 KiB EEPROM
+using CoreTX's journaled format. Back up the entire EEPROM separately before the
+first start: CoreTX does not import OpenTX/EdgeTX data and may overwrite it.
+Neither build accesses the SD card.
+The X9E UI uses the full 212×64 main LCD. The four stick axes, F1/F2, S1/S2
+and the side sliders LS/RS can be calibrated. SA–SD, trims and the encoder
+are also mapped.
+The `x9e` preset builds in German. PAGE cycles the dashboard pages; the encoder
+selects items and ENTER confirms. MultiSwitch also works as a local mixer source.
+Each model supports 64 virtual inputs with 64 input lines, 64 mixer lines,
+64 logical switches and 32 internal outputs. The 16 dashboard bars can be assigned
+in model setup. The CRSF module still receives channels 1–16.
+The top LCD is not driven.
+
+In `build-x9e/coretx-x9e.bin`, enable the external module in radio setup,
+then select external RF in RF setup. The internal XJT
+stays off. CRSF uses USART2 over S.Port with DMA in both directions
+(400 kbaud by default). Both X9E presets use DMA scans for ADC1 and ADC3.
+Check the link and calibration on the bench before operating a model.
+The `x9e-rf-off` preset builds the RF-off variant in `build-x9e-rf-off/`.
+
+All eight model slots retain A/B journals. To upgrade X9E model format 17,
+back up the entire EEPROM, flash `build-x9e/coretx-x9e-converter.bin`, and hold ENTER
+on the radio. After conversion to format 18 succeeds, flash the main firmware.
+Restore the EEPROM backup if conversion is interrupted.
+
+The application starts at `0x08008000`, leaving the first 32 KiB for the
+bootloader. These are not EdgeTX updater images. Back up the original flash
+and prepare SWD recovery before hardware testing. The X9E main image extends into
+sector 5; do not erase only sectors 2–4. On the Pocket, the encoder
+pushbutton shares PA13 with SWDIO; use connect-under-reset for recovery.
+
+Hardware references are pinned to EdgeTX
+link:https://github.com/EdgeTX/edgetx/tree/aeed03f75b1466a7d063934eb31ce0fc45d712e4/radio/src[aeed03f7]:
+`boards/hw_defs/{pocket,x9e}.json`, `targets/taranis/{hal.h,lcd_driver_spi.cpp}`,
+and `boards/generic_stm32/linker/stm32f40x/layout.ld`.
+
 == LCD backlight
 
 Under *Radio setup → Backlight*, choose `10 s`, `30 s` (default), `60 s`, `120 s`,
@@ -656,8 +706,8 @@ requires `CORETX_STM32F072=ON`, a special cable and `CORETX_USB=OFF`.
 |Highest CRSF parameter ID + 1 that the menu can hold, 32..256. Costs five bytes of RAM per ID;
  devices with higher IDs report _CRSF memory limit_. 256 covers every device.
 |`CORETX_CRSF_CACHE_BYTES` |`1280`
-|RAM cache for loaded CRSF parameter entries, 512..4096 bytes. Smaller caches reload
- parameters more often while scrolling but limit nothing else.
+|RAM cache for loaded CRSF parameter entries, 512..4096 bytes (up to 65536 on X9E).
+ The `x9e` preset uses 65536 bytes and 256 slots, with room for a 256-byte definition per ID.
 |`CORETX_I6S_TOUCH_THRESHOLD` |`22`
 |i6S FT6236 touch threshold (register 0x80), 10..60; lower is more sensitive.
  See _Touch sensitivity_ in PERIPHERALS.adoc.

@@ -10,7 +10,7 @@ namespace coretx::firmware {
 
 // Updating the native format requires explicit converter/fixture review.
 inline constexpr std::uint8_t converter_target = 16;
-static_assert(features::t12 || converter_target == models::format_version,
+static_assert(models::wide_layout || converter_target == models::format_version,
               "Update the converter and its independent version fixtures");
 static_assert(storage::oldest_format_version == 6,
               "Review supported source versions and converter fixtures");

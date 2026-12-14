@@ -13,7 +13,7 @@ namespace input_storage {
 
 inline constexpr std::uint16_t base_address = 14784;
 inline constexpr std::size_t record_size = 128;
-inline constexpr std::uint8_t format_version = 9;
+inline constexpr std::uint8_t format_version = features::x9e ? 10 : 9;
 inline constexpr std::uint32_t magic = 0x31504E49; // Little-endian "INP1".
 using Record = std::array<std::uint8_t, record_size>;
 static_assert((base_address >= 14720) && ((base_address + (2 * record_size)) <= 16384));
@@ -30,7 +30,8 @@ struct Decoded {
     bytes.fill(0xFF);
     coretx::storage::detail::Writer writer{bytes};
     writer.word(magic);
-    writer.field(setup.crsf_baud == unset_crsf_baud ? std::uint8_t{8} : format_version);
+    writer.field(!features::x9e && setup.crsf_baud == unset_crsf_baud ? std::uint8_t{8}
+                                                                    : format_version);
     writer.field(setup.extra_analog);
     writer.field(static_cast<std::uint8_t>(setup.digital_modes & 0xFFU));
     writer.field(
@@ -156,6 +157,11 @@ struct Decoded {
         !std::all_of(bytes.begin() + static_cast<std::ptrdiff_t>(reader.position), bytes.end() - 4,
                      [](const auto value) { return value == 0xFF; })) {
         return decoded;
+    }
+    if constexpr (features::x9e) {
+        if (version < 10) {
+            decoded.setup.modes[8] = decoded.setup.modes[9] = InputMode::pot;
+        }
     }
     decoded.status = SettingsStatus::ready;
     return decoded;

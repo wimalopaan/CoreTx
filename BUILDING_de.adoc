@@ -154,6 +154,58 @@ kein Mass-Erase und keine i6X/i6S-Flashanleitung verwenden.
 Pinbelegung mit festgehaltener EdgeTX-Quelle, Bedienung und offene Portierungsarbeiten:
 link:boards/t12/README.adoc[T12-Portierungsstand].
 
+== RadioMaster Pocket und FrSky X9E: STM32F407-Portierungsstart
+
+[source,shell]
+----
+cmake --preset pocket
+cmake --build --preset pocket
+cmake --preset x9e
+cmake --build --preset x9e
+----
+
+`build-pocket/coretx-pocket.{elf,bin,hex}` und `build-x9e/coretx-x9e.{elf,bin,hex}`
+enthalten die gemeinsame CoreTX-Anwendung. Die Pocket bleibt ohne HF;
+die X9E unterstützt externes CRSF. Bei der Pocket liegen Kalibrierung,
+Einstellungen und Modelle nur im RAM. Die X9E speichert sie im 32-KiB-EEPROM
+im CoreTX-Journalformat. Vor dem ersten Start das gesamte EEPROM separat sichern:
+CoreTX importiert keine OpenTX-/EdgeTX-Daten und kann sie überschreiben.
+Keines der Abbilder greift auf die SD-Karte zu.
+Auf der X9E nutzt die Oberfläche das gesamte 212×64-Hauptdisplay.
+Die vier Stickachsen, F1/F2, S1/S2 und die seitlichen Schieber LS/RS sind
+kalibrierbar. SA–SD, Trimmungen und der Drehgeber sind ebenfalls zugeordnet.
+Das Preset `x9e` baut auf Deutsch. PAGE wechselt die Dashboard-Seite, der
+Drehgeber wählt Einträge, ENTER bestätigt. MultiSwitch arbeitet auch als lokale Mischerquelle.
+Pro Modell stehen 64 virtuelle Eingänge mit 64 Input-Zeilen, 64 Mischerzeilen,
+64 logische Schalter und 32 interne Ausgänge bereit. Im Modellmenü lassen sich
+die 16 Dashboard-Balken frei belegen. Das CRSF-Modul erhält weiterhin Kanal 1–16.
+Das Zusatzdisplay wird nicht angesteuert.
+
+In `build-x9e/coretx-x9e.bin` im Radio-Setup das externe Modul freigeben
+und danach im Funk-Setup den HF-Ausgang auf extern stellen.
+Der interne XJT bleibt aus. CRSF nutzt USART2 über S.Port mit DMA in beiden
+Richtungen (Standard: 400 kBaud). Beide X9E-Presets verwenden DMA-Scans für
+ADC1 und ADC3. HF-Verbindung und Kalibrierung zuerst am Prüfstand kontrollieren.
+Das Preset `x9e-rf-off` baut die Variante ohne HF nach `build-x9e-rf-off/`.
+
+Die acht Modellspeicher behalten ihre A/B-Journale. Vor einem Update von
+X9E-Modellformat 17 das gesamte EEPROM sichern, dann
+`build-x9e/coretx-x9e-converter.bin` flashen und am Sender ENTER halten.
+Nach erfolgreicher Konvertierung auf Format 18 die Hauptfirmware flashen.
+Bei einer unterbrochenen Konvertierung das EEPROM-Backup wiederherstellen.
+
+Die Anwendung beginnt bei `0x08008000`, die ersten 32 KiB bleiben für den
+Bootloader reserviert. Die Abbilder sind keine EdgeTX-Updatedateien. Vor
+Hardwareversuchen den Originalflash sichern und SWD-Wiederherstellung
+vorbereiten. Das X9E-Hauptabbild reicht in Sektor 5; beim Flashen nicht nur
+die Sektoren 2–4 löschen. Bei der Pocket teilt sich der Drucktaster des Drehgebers PA13
+mit SWDIO; zur Wiederherstellung unter Reset verbinden.
+
+Hardware-Referenz ist EdgeTX
+link:https://github.com/EdgeTX/edgetx/tree/aeed03f75b1466a7d063934eb31ce0fc45d712e4/radio/src[aeed03f7]:
+`boards/hw_defs/{pocket,x9e}.json`, `targets/taranis/{hal.h,lcd_driver_spi.cpp}`
+und `boards/generic_stm32/linker/stm32f40x/layout.ld`.
+
 == LCD-Beleuchtung
 
 Unter *Radio-Setup → Licht aus nach* stehen `10 s`, `30 s` (Standard), `60 s`,
@@ -773,8 +825,8 @@ benötigt `CORETX_STM32F072=ON`, Spezialkabel und `CORETX_USB=OFF`.
 |Höchste CRSF-Parameter-ID + 1, die das Menü aufnehmen kann, 32..256. Kostet fünf Byte RAM je ID;
  Geräte mit höheren IDs melden _CRSF-Speichergrenze_. 256 deckt jedes Gerät ab.
 |`CORETX_CRSF_CACHE_BYTES` |`1280`
-|RAM-Cache für geladene CRSF-Parametereinträge, 512..4096 Byte. Kleinere Caches laden beim
- Blättern öfter nach, begrenzen aber sonst nichts.
+|RAM-Cache für geladene CRSF-Parametereinträge, 512..4096 Byte (auf der X9E bis 65536).
+ Das `x9e`-Preset verwendet 65536 Byte und 256 Plätze für je eine Definition mit bis zu 256 Byte.
 |`CORETX_I6S_TOUCH_THRESHOLD` |`22`
 |i6S-FT6236-Touchschwelle (Register 0x80), 10..60; kleiner ist empfindlicher.
  Siehe _Touch-Empfindlichkeit_ in PERIPHERALS_de.adoc.

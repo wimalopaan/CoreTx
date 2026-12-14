@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/sender_loop.hpp"
 
-#if defined(CORETX_T12) && CORETX_T12
+#if defined(CORETX_STM32F407) && CORETX_STM32F407
+#include "platform/stm32f4/sender_runtime.hpp"
+using Runtime = coretx::stm32f4::SenderRuntime;
+
+extern "C" [[noreturn]] void coretx_stm32f4_fault() noexcept { Runtime::halt(); }
+#if CORETX_X9E && CORETX_CRSF
+extern "C" void DMA1_Stream5_IRQHandler() { Runtime::Board::ExternalRFModule::rx_interrupt(); }
+extern "C" void DMA1_Stream6_IRQHandler() { Runtime::Board::ExternalRFModule::tx_interrupt(); }
+extern "C" void USART2_IRQHandler() { Runtime::Board::ExternalRFModule::usart_interrupt(); }
+#endif
+#elif defined(CORETX_T12) && CORETX_T12
 #include "platform/stm32f2/sender_runtime.hpp"
 using Runtime = coretx::stm32f2::SenderRuntime;
 #else

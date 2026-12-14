@@ -10,7 +10,7 @@ namespace coretx::firmware {
 
 using coretx::literals::operator""_us;
 
-enum class ButtonOrder { cancel_first, down_first };
+enum class ButtonOrder { cancel_first, down_first, cancel_first_page };
 
 namespace button_detail {
 inline constexpr auto debounce = 20'000_us;
@@ -31,6 +31,11 @@ template <ButtonOrder Order> class Press {
             }
             if (short_press && released == ok) {
                 return Key::ok;
+            }
+            if constexpr (Order == ButtonOrder::cancel_first_page) {
+                if (key == 8) {
+                    return Key::page;
+                }
             }
             return direction();
         }
@@ -65,6 +70,7 @@ template <ButtonOrder Order> class Press {
             case 16:
                 return Key::up;
             case 8:
+                return Order == ButtonOrder::cancel_first_page ? Key::none : Key::down;
             case 32:
                 return Key::down;
             default:

@@ -191,7 +191,7 @@ constexpr LogicalMask dependencies(const LogicalSwitch& line) noexcept {
 
 constexpr bool visit_logical_in_order(const Model& model, auto visit) noexcept {
     LogicalMask done{};
-    if constexpr (firmware::features::t12) {
+    if constexpr (logical_switch_count == 64) {
         std::array<std::uint8_t, logical_switch_count> pending{};
         LogicalMask visiting{};
         for (std::size_t root{0}; root < logical_switch_count; ++root) {

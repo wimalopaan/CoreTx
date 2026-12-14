@@ -26,7 +26,7 @@ static_assert((analog_indices.size() <= calibration_count) &&
               (switch_indices.size() <= switch_count));
 
 [[nodiscard]] constexpr std::string_view auxiliary_input_name(const std::size_t index) noexcept {
-    return features::t12 ? switch_names[index] : auxiliary_names[index];
+    return (features::t12 || features::x9e) ? switch_names[index] : auxiliary_names[index];
 }
 
 [[nodiscard]] constexpr SwitchPosition decode_switch(const std::uint16_t raw,
@@ -79,7 +79,7 @@ class Diagnostics {
     inline static constexpr std::size_t overview_page = 0;
     inline static constexpr std::size_t system_page = 1;
     inline static constexpr std::size_t page_count = features::minimal_sender_ui ? 1 : 2;
-    inline static constexpr std::size_t calibration_rows = 6;
+    inline static constexpr std::size_t calibration_rows = features::x9e ? 10 : 6;
     struct CalibrationRow {
         std::string_view name{};
         std::uint16_t sample{};
@@ -480,6 +480,9 @@ class Diagnostics {
         return {};
     }
     [[nodiscard]] constexpr bool auxiliary_enabled(const std::size_t index) const noexcept {
+        if constexpr (features::x9e) {
+            return index < 6 + extra_adc_count;
+        }
         if constexpr (features::bluetooth) {
             if ((index >= 6) && (index < (6 + extra_analog_count)) &&
                 (input_setup_.modes[index] == InputMode::bluetooth)) {

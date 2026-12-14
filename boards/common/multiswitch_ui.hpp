@@ -25,6 +25,13 @@ struct MultiSwitchRect {
 
 [[nodiscard]] constexpr MultiSwitchRect multiswitch_rect(const MultiSwitchLayout layout,
                                                          const std::size_t i) noexcept {
+    if constexpr (features::x9e) {
+        const auto columns = layout == MultiSwitchLayout::rows2_columns4 ? 4 : 2;
+        const auto cell = static_cast<int>(i);
+        const int stride = coretx::ui::Framebuffer::width / columns;
+        const int height = layout == MultiSwitchLayout::rows1_columns2 ? 35 : 17;
+        return {1 + (cell % columns) * stride, 14 + (cell / columns) * 18, stride - 2, height};
+    }
     const unsigned column_shift = layout == MultiSwitchLayout::rows2_columns4 ? 5 : 6;
     const auto offset = static_cast<unsigned>(i) << column_shift;
     const int width = (1 << column_shift) - 2;
@@ -128,7 +135,7 @@ render_multiswitch(const MultiSwitchPage& page, const std::size_t slot,
     display.text(0, 0, coretx::ui::tr::multiswitch_page_header, !active);
     const char page_number = static_cast<char>('1' + slot);
     display.text(47, 0, {&page_number, 1}, !active);
-    display.number(127, 0, page.address, !active);
+    display.number(coretx::ui::Framebuffer::width - 1, 0, page.address, !active);
     for (std::size_t i{0}; i < multiswitch_buttons(page.layout); ++i) {
         const auto [left, top, width, height] = multiswitch_rect(page.layout, i);
         const bool on = (switches & (1U << i)) != 0;

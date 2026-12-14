@@ -73,6 +73,38 @@
       }
     },
     {
+      "name": "stm32f407",
+      "hidden": true,
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi-gcc-m4.cmake",
+      "binaryDir": "${sourceDir}/build-${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "MinSizeRel",
+        "CORETX_STM32F407": "ON",
+        "CORETX_A7105": "OFF",
+        "CORETX_CRSF": "OFF",
+        "CORETX_EXTENDED_INPUTS": "OFF"
+      }
+    },
+    { "name": "pocket", "inherits": "stm32f407", "cacheVariables": { "CORETX_BOARD": "POCKET" } },
+    {
+      "name": "x9e",
+      "inherits": "stm32f407",
+      "cacheVariables": {
+        "CORETX_BOARD": "X9E",
+        "TRANSLATION": "DE",
+        "CORETX_CRSF": "ON",
+        "CORETX_CRSF_CACHE_BYTES": "65536",
+        "CORETX_MULTISWITCH": "ON",
+        "CORETX_MODUL_TANKMIX": "ON"
+      }
+    },
+    {
+      "name": "x9e-rf-off",
+      "inherits": "x9e",
+      "cacheVariables": { "CORETX_CRSF": "OFF" }
+    },
+    {
       "name": "i6",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-i6",
@@ -101,7 +133,10 @@
     { "name": "i6s-raw-serial", "configurePreset": "i6s-raw-serial" },
     { "name": "t12", "configurePreset": "t12" },
     { "name": "web-sim", "configurePreset": "web-sim" },
-    { "name": "i6", "configurePreset": "i6" }
+    { "name": "i6", "configurePreset": "i6" },
+    { "name": "pocket", "configurePreset": "pocket" },
+    { "name": "x9e", "configurePreset": "x9e" },
+    { "name": "x9e-rf-off", "configurePreset": "x9e-rf-off" }
   ],
   "testPresets": [
     {

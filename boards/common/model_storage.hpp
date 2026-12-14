@@ -541,7 +541,7 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
             return false;
         case Stage::reset:
             ++reset_index_;
-            if constexpr (features::t12) {
+            if constexpr (models::wide_layout) {
                 if ((models::base + reset_index_ * Memory::page_size) ==
                     models::legacy_directory_base) {
                     reset_index_ += models::bank_gap / Memory::page_size;

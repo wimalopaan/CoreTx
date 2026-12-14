@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "boards/common/model_codec.hpp"
 #include "boards/common/model_migration.hpp"
+#include "boards/common/native_model_conversion.hpp"
 
 namespace coretx::t12 {
 namespace model_conversion {
@@ -50,55 +50,7 @@ inline constexpr std::size_t page_size = 64;
 [[nodiscard]] inline const char* upgrade_current_layout(const std::span<const std::uint8_t> source,
                                                         const std::span<std::uint8_t> target,
                                                         afhds2a::TxId transmitter) noexcept {
-    std::ranges::copy(source, target.begin());
-    models::Data data{models::empty_model};
-    models::Record record{};
-    bool converted{};
-    for (std::size_t slot{}; slot < models::count; ++slot) {
-        std::array<models::Info, 2> banks{};
-        bool damaged{};
-        for (std::size_t bank{}; bank < banks.size(); ++bank) {
-            const auto offset = models::bank_address(slot, bank);
-            std::ranges::copy(source.subspan(offset, record.size()), record.begin());
-            storage::detail::Reader id{record, 12};
-            afhds2a::TxId recorded{};
-            id.word(recorded.value);
-            const auto status = models::decode<true>(
-                record, slot, transmitter.value == 0 ? recorded : transmitter, data, banks[bank]);
-            if (status == 0) {
-                continue;
-            }
-            if (status == 3 || status == 4 ||
-                (status == 1 && record[4] != 16 && record[4] != models::format_version)) {
-                return "Unsupported model format";
-            }
-            auto destination = target.subspan(offset, record.size());
-            if (status != 1) {
-                damaged = true;
-                std::ranges::fill(destination, 0xFF);
-                continue;
-            }
-            transmitter = recorded;
-            if (record[4] == 16) {
-                if (!models::encode(data, slot, banks[bank].present, banks[bank].generation,
-                                    record)) {
-                    return "Model cannot be encoded";
-                }
-                std::ranges::copy(record, destination.begin());
-                converted = true;
-            }
-        }
-        if (damaged && !banks[0].valid && !banks[1].valid) {
-            return "Damaged model slot";
-        }
-        if (banks[0].valid && banks[1].valid) {
-            const auto delta = banks[1].generation - banks[0].generation;
-            if (delta == 0x80000000U || (delta == 0 && banks[0].checksum != banks[1].checksum)) {
-                return "Ambiguous model banks";
-            }
-        }
-    }
-    return converted ? nullptr : "No format 16 models";
+    return models::upgrade_native_models(source, target, transmitter, 16);
 }
 
 // Work on separate images so validation never writes to the original storage.

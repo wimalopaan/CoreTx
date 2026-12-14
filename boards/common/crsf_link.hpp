@@ -19,7 +19,8 @@ inline constexpr std::array crsf_baudrates{
     CrsfBaud{3'750'000, 2'000_us}, CrsfBaud{5'250'000, 2'000_us}};
 inline constexpr std::size_t crsf_default_baudrate_index = 1; // 400 kbaud RC-to-TX default.
 inline constexpr auto i6_crsf_baud_count = crsf_baudrates.size();
-inline constexpr auto crsf_selectable_baudrates = features::t12 ? 4U : crsf_baudrates.size();
+inline constexpr auto crsf_selectable_baudrates =
+    (features::t12 || features::x9e) ? 4U : crsf_baudrates.size();
 
 [[nodiscard]] constexpr std::uint8_t supported_crsf_baud(const std::uint8_t index) noexcept {
     return index < crsf_selectable_baudrates ? index : crsf_default_baudrate_index;

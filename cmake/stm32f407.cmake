@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+if(NOT CORETX_BOARD MATCHES "^(POCKET|X9E)$")
+    message(FATAL_ERROR "CORETX_BOARD must be POCKET or X9E")
+endif()
+if(NOT CMAKE_CROSSCOMPILING OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+   OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
+    message(FATAL_ERROR "STM32F407 requires the Cortex-M4 ARM GCC toolchain")
+endif()
+if(CORETX_A7105 OR (CORETX_CRSF AND NOT CORETX_BOARD STREQUAL "X9E") OR
+   CORETX_EXTENDED_INPUTS OR CORETX_STORAGE_CONVERTER)
+    message(FATAL_ERROR "Use the pocket, x9e or x9e-rf-off preset")
+endif()
+set(rf "RF OFF")
+if(CORETX_CRSF)
+    set(rf "external CRSF")
+endif()
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+enable_language(ASM)
+include(cmake/cmsis-f4.cmake)
+string(TOLOWER "${CORETX_BOARD}" board)
+set(linker "${PROJECT_SOURCE_DIR}/platform/stm32f4/flash.ld")
+set(firmware_targets coretx-${board})
+add_executable(coretx-${board} boards/common/main.cpp platform/stm32f4/startup.S)
+if(CORETX_BOARD STREQUAL "X9E")
+    add_executable(coretx-x9e-converter boards/x9e/converter_main.cpp platform/stm32f4/startup.S)
+    target_compile_definitions(coretx-x9e-converter PRIVATE CORETX_X9E_CONVERTER=1)
+    list(APPEND firmware_targets coretx-x9e-converter)
+endif()
+include(CTest)
+foreach(target IN LISTS firmware_targets)
+    set(target_rf "${rf}")
+    set(target_crsf "${CORETX_CRSF}")
+    if(target STREQUAL "coretx-x9e-converter")
+        set(target_rf "converter; RF OFF")
+        set(target_crsf OFF)
+    endif()
+    target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/boards/${board}")
+    target_compile_definitions(${target} PRIVATE CORETX_STM32F407=1)
+    if(CORETX_BOARD STREQUAL "X9E")
+        target_compile_definitions(${target} PRIVATE CORETX_X9E=1)
+        if(CORETX_MULTISWITCH AND NOT CORETX_CRSF)
+            target_compile_definitions(${target} PRIVATE CORETX_LOCAL_MULTISWITCH=1)
+        endif()
+    endif()
+    target_link_libraries(${target} PRIVATE coretx coretx_stm32f407_cmsis coretx_arm_runtime)
+    set_target_properties(${target} PROPERTIES SUFFIX ".elf" CXX_SCAN_FOR_MODULES OFF
+        LINK_DEPENDS "${linker};${PROJECT_SOURCE_DIR}/tools/report_firmware.py")
+    target_compile_options(${target} PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-ffreestanding;-ffunction-sections;-fdata-sections;-fno-threadsafe-statics;-fno-use-cxa-atexit;-fno-unwind-tables;-fno-asynchronous-unwind-tables;-fstack-usage;-g>)
+    target_link_options(${target} PRIVATE
+        -nostdlib "-T${linker}" -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,noexecstack
+        -Wl,--fatal-warnings "-Wl,-Map=${PROJECT_BINARY_DIR}/${target}.map" -Wl,--print-memory-usage)
+    add_custom_command(TARGET ${target} POST_BUILD
+        BYPRODUCTS "${PROJECT_BINARY_DIR}/${target}.bin" "${PROJECT_BINARY_DIR}/${target}.hex"
+            "${PROJECT_BINARY_DIR}/${target}-resource-report.txt"
+        COMMAND "${CMAKE_OBJCOPY}" -O binary "$<TARGET_FILE:${target}>" "${PROJECT_BINARY_DIR}/${target}.bin"
+        COMMAND "${CMAKE_OBJCOPY}" -O ihex "$<TARGET_FILE:${target}>" "${PROJECT_BINARY_DIR}/${target}.hex"
+        COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tools/report_firmware.py"
+            "--elf=$<TARGET_FILE:${target}>" "--size=${CMAKE_SIZE}" "--nm=${CMAKE_NM}"
+            "--stack-dir=${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${target}.dir"
+            "--output=${PROJECT_BINARY_DIR}/${target}-resource-report.txt"
+            "--target=${target} / STM32F407xE (${target_rf}; bootloader reserved)"
+        VERBATIM)
+    if(BUILD_TESTING)
+        add_test(NAME ${target}_image
+            COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/stm32f407_image_test.py"
+                "${CMAKE_NM}" "$<TARGET_FILE:${target}>" "${PROJECT_BINARY_DIR}/${target}.bin"
+                "$<BOOL:${target_crsf}>")
+    endif()
+endforeach()

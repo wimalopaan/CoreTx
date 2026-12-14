@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "boards/common/eeprom24xx.hpp"
+#if CORETX_CRSF
+#include "boards/common/crsf_client.hpp"
+#include "platform/stm32f4/crsf.hpp"
+#endif
+#include "boards/x9e/hardware.hpp"
+#include "platform/stm32f4/dac_tone.hpp"
+#include "platform/stm32f4/i2c.hpp"
+
+namespace coretx::f4_sender {
+using Hardware = x9e::Hardware;
+template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
+    using Base = firmware::f4::Board<Io, Hardware>;
+    using EepromBus = stm32f4::GpioI2c<Io, Hardware::eeprom_scl, Hardware::eeprom_sda,
+                                      Hardware::eeprom_wp>;
+    using Memory = firmware::Eeprom24xx<EepromBus, Hardware::eeprom_address,
+                                        Hardware::eeprom_capacity>;
+    using Probe = firmware::FixedEepromProbe<Memory>;
+    static_assert(firmware::models::memory_size == Memory::capacity);
+
+#if CORETX_CRSF
+    using ExternalRFModule = stm32f4::Crsf<Io, Hardware, firmware::CrsfClient>;
+    static void power_off() noexcept {
+        ExternalRFModule::power_off();
+        Base::power_off();
+    }
+    static void release_power() noexcept {
+        ExternalRFModule::power_off();
+        Base::release_power();
+    }
+#endif
+
+    struct Inputs : Base::Inputs {
+        using Sound = stm32f4::DacTone<Io, Hardware::speaker>;
+        static void initialize() noexcept {
+            Base::Inputs::initialize();
+            Sound::initialize();
+            volume_error_ = initialize_volume();
+        }
+        static void service(const TimestampUs now, const bool click,
+                            const firmware::ClickTone tone = firmware::ClickTone::control) noexcept {
+            Sound::service(now);
+            if (click) {
+                play(now, tone == firmware::ClickTone::multiswitch ? 1'100U : 2'200U,
+                     DurationUs{10'000});
+            }
+        }
+        static void play(const TimestampUs now, const std::uint32_t hz,
+                         const DurationUs duration) noexcept {
+            if (volume_error_ == firmware::I2cError::none) {
+                Sound::play(now, hz, duration);
+            }
+        }
+        static void stop() noexcept { Sound::stop(); }
+        static firmware::I2cError volume_error() noexcept { return volume_error_; }
+
+      private:
+        static firmware::I2cError initialize_volume() noexcept {
+            using Error = firmware::I2cError;
+            // This runs before application storage takes ownership of the shared bus.
+            EepromBus::initialize();
+            if (const auto error = EepromBus::start(); error != Error::none) {
+                return error;
+            }
+            auto error = EepromBus::send(Hardware::volume_address << 1U);
+            if (error == Error::none) {
+                error = EepromBus::send(0); // CAT5137 volatile wiper register.
+            }
+            if (error == Error::none) {
+                error = EepromBus::send(64);
+            }
+            const auto stop_error = EepromBus::stop();
+            return error == Error::none ? stop_error : error;
+        }
+        inline static firmware::I2cError volume_error_{firmware::I2cError::invalid_request};
+    };
+};
+} // namespace coretx::f4_sender

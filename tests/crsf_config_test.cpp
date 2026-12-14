@@ -460,6 +460,92 @@ void parameter_error_identification() {
             "device-information errors do not reuse a stale parameter ID");
 }
 
+void expanded_cache_retains_parameters() {
+    using ExpandedClient = cfg::BasicClient<cfg::Limits{.cache_bytes = 65'536, .cache_slots = 256}>;
+    ClientLink<ExpandedClient> link{};
+    constexpr std::uint8_t count = 254; // 0 is the root; 255 is reserved.
+    link.start(count);
+    Bytes children{};
+    for (std::uint8_t id{1}; id <= count; ++id) {
+        children.push_back(id);
+    }
+    link.entry(0, folder(0, children));
+    Bytes definition{0, c::CRSF_INFO};
+    string(definition, "Info");
+    definition.resize(ExpandedClient::maximum_parameter_bytes, 'x');
+    definition.back() = 0;
+    for (std::uint8_t id{1}; id <= count; ++id) {
+        link.request(id);
+        definition[definition.size() - 2] = id;
+        link.entry(id, definition);
+    }
+    for (const auto first : {0U, 124U, 250U}) {
+        link.client.window(first);
+        require(link.client.next_frame_size() == 0, "expanded cache scrolls without refetching");
+    }
+    for (std::uint8_t id{1}; id <= count; ++id) {
+        const auto entry = link.client.parameter(id);
+        require(entry && entry->text.size() == definition.size() - 8 &&
+                    static_cast<std::uint8_t>(entry->text.back()) == id,
+                "expanded cache retains a maximum-size definition at every usable ID");
+    }
+}
+
+void revisiting_device_menus() {
+    using ExpandedClient = cfg::BasicClient<cfg::Limits{.cache_bytes = 65'536, .cache_slots = 256}>;
+    ClientLink<ExpandedClient> link{};
+    const auto tx = c::CRSF_ADDRESS_CRSF_TRANSMITTER;
+    constexpr std::uint8_t rx = 0xec;
+    const auto announce_receiver = [&](std::uint8_t serial) {
+        Bytes info{};
+        string(info, "ER6");
+        info.resize(info.size() + 14);
+        info[4] = serial;
+        info[info.size() - 2] = 1;
+        link.reply(c::CRSF_FRAMETYPE_DEVICE_INFO, info, rx);
+    };
+    const auto load = [&](std::uint8_t address, std::uint8_t value) {
+        const auto send_entry = [&](const std::uint8_t id, const Bytes& definition) {
+            Bytes data{id, 0};
+            data.insert(data.end(), definition.begin(), definition.end());
+            link.reply(c::CRSF_FRAMETYPE_PARAMETER_SETTINGS_ENTRY, data, address);
+        };
+        send_entry(0, folder(0, {1}));
+        link.request(1);
+        send_entry(1, number(0, value));
+    };
+    const auto cached = [&](const std::uint8_t value) {
+        const auto parameter = link.client.parameter(1);
+        require(parameter && parameter->value == value && link.client.next_frame_size() == 0,
+                "reopening the same device shows its own cached settings without a request");
+    };
+    link.start(1);
+    load(tx, 11);
+    link.client.return_to_devices();
+    announce_receiver(1);
+    require(link.client.device_count() == 2, "returning keeps the discovered devices");
+    link.client.select(0);
+    cached(11);
+    link.client.return_to_devices();
+    link.client.select(1);
+    link.request(0);
+    load(rx, 22);
+    link.client.return_to_devices();
+    link.client.select(0);
+    cached(11);
+    link.client.return_to_devices();
+    link.client.select(1);
+    cached(22);
+    link.client.return_to_devices();
+    link.client.select(0);
+    cached(11);
+    link.client.return_to_devices();
+    announce_receiver(2);
+    link.client.select(1);
+    require(!link.client.parameter(1), "different receiver at the same address invalidates cache");
+    link.request(0);
+}
+
 void large_folder_cache_and_scroll() {
     constexpr auto count = static_cast<std::uint8_t>(
         std::min<std::size_t>(80, coretx::firmware::CrsfClient::parameter_ids - 1));
@@ -1093,18 +1179,54 @@ void menu_titles_and_value_details() {
 
 void progressive_menu_and_editing() {
     using coretx::firmware::Key;
+    namespace md = coretx::firmware::crsf_menu_detail;
     Link link{};
     coretx::firmware::CrsfMenu menu{};
     menu.open(link.client, coretx::TimestampUs{});
     link.start(2);
+    menu.handle(Key::cancel, link.client, coretx::TimestampUs{});
+    require(link.client.device_count() == 1, "Back to the device list preserves discovery");
+    coretx::ui::Framebuffer devices{};
+    coretx::ui::Framebuffer later{};
+    menu.render(link.client, devices, coretx::TimestampUs{});
+    menu.render(link.client, later, coretx::TimestampUs{200'000});
+    require(devices.bytes() == later.bytes(), "populated device list has no discovery spinner");
+    menu.handle(Key::ok, link.client, coretx::TimestampUs{});
+    link.request(0);
     link.entry(0, folder(0, {1, 2}));
     coretx::ui::Framebuffer pending{};
     menu.render(link.client, pending, coretx::TimestampUs{});
     link.request(1);
-    link.entry(1, number(0));
+    constexpr char label[] = "Long parameter name";
+    Bytes definition{0, c::CRSF_UINT8};
+    string(definition, label);
+    definition.insert(definition.end(), {12, 0, 100, 0, 0});
+    link.entry(1, definition);
     coretx::ui::Framebuffer progressive{};
     menu.render(link.client, progressive, coretx::TimestampUs{});
     require(progressive.bytes() != pending.bytes(), "menu updates before folder completes");
+    coretx::ui::Framebuffer selected_value{};
+    const auto value_x = md::value_right - 2 * md::value_character_width;
+    selected_value.rectangle(value_x, md::list_y - 1, md::value_right - value_x + 1,
+                             md::row_height);
+    selected_value.small_text(value_x, md::list_y + 2, "12", false);
+    for (int y{md::list_y + 2}; y < md::list_y + md::row_height - 1; ++y) {
+        for (int x{value_x}; x <= md::value_right; ++x) {
+            require(progressive.pixel_at(x, y) == selected_value.pixel_at(x, y),
+                    "selected parameter value remains visible at the right edge");
+        }
+    }
+    if constexpr (coretx::ui::Framebuffer::width > 128) {
+        coretx::ui::Framebuffer selected_label{};
+        selected_label.rectangle(0, md::list_y - 1, value_x, md::row_height);
+        selected_label.text(1, md::list_y, label, false);
+        for (int y{md::list_y}; y < md::list_y + md::row_height - 1; ++y) {
+            for (int x{73}; x < 1 + 6 * static_cast<int>(sizeof(label) - 1); ++x) {
+                require(progressive.pixel_at(x, y) == selected_label.pixel_at(x, y),
+                        "wide menu draws the selected label beyond twelve characters");
+            }
+        }
+    }
     coretx::ui::Framebuffer staged{};
     for (std::uint8_t band{0}; band < 8; ++band) {
         staged.clip_page(band);
@@ -1255,6 +1377,8 @@ int main() {
     chunk_integrity_and_errors();
     parameter_error_identification();
     large_folder_cache_and_scroll();
+    expanded_cache_retains_parameters();
+    revisiting_device_menus();
     write_verification_and_folder_refresh();
     timeout_and_legacy();
     remote_retries();

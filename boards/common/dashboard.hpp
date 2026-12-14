@@ -21,22 +21,23 @@ struct OverviewLayout {
     static constexpr int character_width = 4;
     static constexpr int character_height = 6;
     static constexpr int voltage_y = 0;
-    static constexpr int rx_label_x = 48;
+    static constexpr int extra_width = coretx::ui::Framebuffer::width - 128;
+    static constexpr int rx_label_x = 48 + extra_width / 3;
     static constexpr int tx_voltage_right = rx_label_x - character_width - 1;
-    static constexpr int rx_voltage_right = 92;
+    static constexpr int rx_voltage_right = 92 + extra_width * 2 / 3;
     static constexpr int unavailable_width = 2 * character_width;
     static constexpr int voltage_fraction_width = 3 * character_width;
     static constexpr int voltage_decimal_offset = voltage_fraction_width + character_width;
     static constexpr int channel_heading_y = voltage_y + character_height + 1;
     static constexpr int model_y = channel_heading_y;
     static constexpr std::size_t model_name_characters = 12;
-    static constexpr int signal_label_x = 96;
+    static constexpr int signal_label_x = 96 + extra_width * 2 / 3;
     static constexpr int percent_x = right - character_width;
     static constexpr int channel_spacing =
         coretx::ui::Framebuffer::width / static_cast<int>(overview_channel_count);
-    static constexpr int bar_left = 4;
+    static constexpr int bar_width = channel_spacing / 2;
+    static constexpr int bar_left = (channel_spacing - bar_width) / 2;
     static constexpr int bar_top = channel_heading_y + character_height + 3;
-    static constexpr int bar_width = 8;
     static constexpr int bar_height = 28;
     static constexpr int border_width = 1;
     static constexpr int bar_right = bar_left + bar_width - border_width;
@@ -100,13 +101,19 @@ struct CalibrationLayout {
     static constexpr int range_axis_x = coretx::ui::Framebuffer::width / 2;
     static constexpr int range_first_y = 14;
     static constexpr int range_row_spacing = 8;
-    static constexpr int sample_right = 53;
-    static constexpr int minimum_right = 90;
-    static constexpr int maximum_right = coretx::ui::Framebuffer::width - 1;
-    static constexpr int page_separator_x = maximum_right - 2 * OverviewLayout::character_width;
+    static constexpr int first_column_rows = features::x9e ? 4 : Diagnostics::calibration_rows;
+    static constexpr int second_column_rows = Diagnostics::calibration_rows - first_column_rows;
+    static constexpr int range_width = coretx::ui::Framebuffer::width / (features::x9e ? 2 : 1);
+    static constexpr int sample_right = features::x9e ? 42 : 53;
+    static constexpr int minimum_right = features::x9e ? 72 : 90;
+    static constexpr int maximum_right = range_width - 1;
+    static constexpr int screen_right = coretx::ui::Framebuffer::width - 1;
+    static constexpr int page_separator_x = screen_right - 2 * OverviewLayout::character_width;
 };
 static_assert((CalibrationLayout::range_first_y +
-               (Diagnostics::calibration_rows - 1) * CalibrationLayout::range_row_spacing +
+               (std::max(CalibrationLayout::first_column_rows,
+                         CalibrationLayout::second_column_rows) - 1) *
+                   CalibrationLayout::range_row_spacing +
                OverviewLayout::character_height) <= coretx::ui::Framebuffer::height);
 
 struct SystemInfo {
@@ -408,11 +415,11 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
                          : !state.prepared() ? coretx::ui::tr::control_error
                                              : error_message(state.evaluation().status.code));
         } else {
-            for (std::size_t slot{0}; slot < overview_channel_count; ++slot) {
-                if ((section == OverviewSection::channel) && (slot != selected_slot)) {
-                    continue;
-                }
-                const auto channel = state.model().dashboard_channels[slot];
+            const auto& channels = state.model().dashboard_channels;
+            const auto first = section == OverviewSection::channel ? selected_slot : 0U;
+            const auto end = section == OverviewSection::channel ? first + 1U : channels.size();
+            for (auto slot = first; slot < end && slot < channels.size(); ++slot) {
+                const auto channel = channels[slot];
                 if (channel == 0) {
                     continue;
                 }
@@ -531,7 +538,7 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
                            static_cast<std::int32_t>(
                                state.calibration_first() / Diagnostics::calibration_rows + 1));
             display.text(Layout::page_separator_x, Layout::title_y, "/");
-            display.number(Layout::maximum_right, Layout::title_y,
+            display.number(Layout::screen_right, Layout::title_y,
                            static_cast<std::int32_t>(state.calibration_pages()));
         }
         for (std::size_t i{0}; i < Diagnostics::calibration_rows; ++i) {
@@ -539,11 +546,15 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
             if (!row) {
                 break;
             }
-            const auto y = Layout::range_first_y + static_cast<int>(i) * Layout::range_row_spacing;
-            display.text(Layout::range_label_x, y, row->name);
-            display.number(Layout::sample_right, y, row->sample);
-            display.number(Layout::minimum_right, y, row->range.minimum);
-            display.number(Layout::maximum_right, y, row->range.maximum);
+            const auto line = static_cast<int>(i);
+            const bool second_column = features::x9e && line >= Layout::first_column_rows;
+            const auto column = second_column ? Layout::range_width : 0;
+            const auto column_row = second_column ? line - Layout::first_column_rows : line;
+            const auto y = Layout::range_first_y + column_row * Layout::range_row_spacing;
+            display.text(column + Layout::range_label_x, y, row->name);
+            display.number(column + Layout::sample_right, y, row->sample);
+            display.number(column + Layout::minimum_right, y, row->range.minimum);
+            display.number(column + Layout::maximum_right, y, row->range.maximum);
         }
         display.compact(false);
         return;

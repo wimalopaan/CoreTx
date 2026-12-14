@@ -141,16 +141,16 @@ class InputMenu {
         display.clear();
         display.compact(false);
         display.text(0, 0, tr::menu_radio_setup);
-        display.rectangle(0, 10, 128, 1);
+        display.rectangle(0, 10, ui::Framebuffer::width, 1);
         if (can_recover) {
             display.text(0, 14, tr::menu_input_setup);
             display.small_text(0, 26, tr::inputs_invalid);
             if (confirming_) {
                 display.text(0, 34, tr::inputs_reset_confirm);
-                display.rectangle(0, 44, 128, 10);
+                display.rectangle(0, 44, ui::Framebuffer::width, 10);
                 display.text(0, 45, confirm_reset_ ? tr::menu_yes : tr::menu_no, false);
             } else {
-                display.rectangle(0, 36, 128, 10);
+                display.rectangle(0, 36, ui::Framebuffer::width, 10);
                 display.text(0, 37, tr::inputs_reset, false);
             }
             display.small_text(0, 58, notice_ ? notice_ : tr::inputs_reset_help);
@@ -167,7 +167,7 @@ class InputMenu {
             const int y = 12 + static_cast<int>(i - first) * 10;
             const bool ink = i != selected_;
             if (!ink) {
-                display.rectangle(0, y - 1, 128, 10);
+                display.rectangle(0, y - 1, ui::Framebuffer::width, 10);
             }
             const auto item = entry(diagnostics, i);
             const bool calibration = item.kind == Kind::calibration;
@@ -186,7 +186,8 @@ class InputMenu {
                     : item.kind == Kind::digital
                         ? digital_mode_names[static_cast<std::size_t>(field)]
                         : input_mode_names[static_cast<std::size_t>(field)];
-                display.text(128 - static_cast<int>(text.size()) * 6, y, text, ink);
+                display.text(ui::Framebuffer::width - static_cast<int>(text.size()) * 6, y, text,
+                             ink);
             }
         }
         display.small_text(0, 52, tr::menu_input_setup);
@@ -211,6 +212,9 @@ class InputMenu {
     };
     [[nodiscard]] static constexpr std::size_t
     analog_entries(const Diagnostics& diagnostics) noexcept {
+        if constexpr (features::x9e) {
+            return 6 + extra_adc_count;
+        }
         return 6 + (features::bluetooth                      ? extra_analog_count
                     : diagnostics.input_setup().extra_analog ? extra_adc_count
                                                              : 0);

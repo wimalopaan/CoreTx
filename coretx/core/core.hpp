@@ -26,14 +26,16 @@ inline constexpr std::uint32_t all_analogs = (std::uint32_t{1} << analog_count) 
 inline constexpr std::size_t trim_count = 4;
 inline constexpr std::size_t physical_switch_count = 16;
 inline constexpr std::size_t switch_count = physical_switch_count + trim_count;
-inline constexpr std::size_t input_count = 8;
-inline constexpr std::size_t channel_count = 16;
-inline constexpr std::size_t max_input_lines = firmware::features::t12 ? 64 : 16;
-inline constexpr std::size_t max_mix_lines = firmware::features::t12 ? 64 : 24;
+inline constexpr std::size_t input_count = firmware::features::x9e ? 64 : 8;
+inline constexpr std::size_t channel_count = firmware::features::x9e ? 32 : 16;
+inline constexpr std::size_t max_input_lines =
+    (firmware::features::t12 || firmware::features::x9e) ? 64 : 16;
+inline constexpr std::size_t max_mix_lines =
+    (firmware::features::t12 || firmware::features::x9e) ? 64 : 24;
 inline constexpr std::size_t legacy_logical_switch_count = 8;
 inline constexpr std::size_t logical_switch_count =
-    firmware::features::t12 ? 64 : legacy_logical_switch_count;
-using LogicalMask = std::conditional_t<firmware::features::t12, std::uint64_t, std::uint8_t>;
+    (firmware::features::t12 || firmware::features::x9e) ? 64 : legacy_logical_switch_count;
+using LogicalMask = std::conditional_t<logical_switch_count == 64, std::uint64_t, std::uint8_t>;
 [[nodiscard]] constexpr LogicalMask logical_bit(const std::size_t index) noexcept {
     return static_cast<LogicalMask>(LogicalMask{1} << index);
 }
@@ -431,8 +433,14 @@ struct Model {
     std::array<LogicalSwitch, logical_switch_count> logical_switches{};
     // Explicit elements avoid partial runtime aggregate initialization with GCC 16.
     std::array<Curve, curve_count> curves{Curve{}, Curve{}, Curve{}, Curve{}};
-    // 0 disables a slot; 1..16 select a channel.
-    std::array<std::uint8_t, 8> dashboard_channels{1, 2, 3, 4, 5, 6, 7, 8};
+    // 0 disables a slot; the other values are one-based output channels.
+    std::array<std::uint8_t, firmware::features::x9e ? 16 : 8> dashboard_channels = [] {
+        std::array<std::uint8_t, firmware::features::x9e ? 16 : 8> channels{};
+        for (std::size_t i = 0; i < channels.size(); ++i) {
+            channels[i] = static_cast<std::uint8_t>(i + 1U);
+        }
+        return channels;
+    }();
     std::array<MultiSwitchPage, multiswitch_page_count> multiswitch{};
     bool crsf_dashboard : 1 {};
     bool multiswitch_beep : 1 {true};
