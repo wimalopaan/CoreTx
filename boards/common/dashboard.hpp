@@ -345,6 +345,48 @@ constexpr void render_overview_header(coretx::ui::Framebuffer& display,
                                       const RxVoltageSource rx_source = RxVoltageSource::automatic,
                                       const std::uint8_t rx_instance = 0) noexcept {
     using Layout = OverviewLayout;
+#if defined(CORETX_X9E) && CORETX_X9E
+    if (output == RadioOutput::external) {
+        constexpr std::array links{
+            std::pair{telemetry::Source::crsf, "M1"},
+            std::pair{telemetry::Source::crsf2, "M2"},
+            std::pair{telemetry::Source::crsf3, "M3"},
+        };
+        constexpr std::array link_labels{"1:", "2:", "3:"};
+        display.text(0, Layout::voltage_y, "TX");
+        overview_voltage(pool, telemetry::transmitter_battery, display, 48, now);
+        const auto quantity = crsf_voltage_quantity(rx_source);
+        const auto automatic = rx_source == RxVoltageSource::automatic;
+        for (std::size_t i{}; i < links.size(); ++i) {
+            const auto left = 53 * static_cast<int>(i + 1);
+            display.text(left, Layout::voltage_y, links[i].second);
+            overview_voltage(pool, {links[i].first, quantity, rx_instance},
+                             display, left + 48, now, automatic);
+
+            const auto signal_x = 30 + 44 * static_cast<int>(i);
+            display.text(signal_x, Layout::channel_heading_y, link_labels[i]);
+            const auto* quality = pool.find({links[i].first, telemetry::Quantity::link_quality});
+            const auto* rssi = pool.find({links[i].first, telemetry::Quantity::rssi, 1});
+            if (quality && quality->fresh(now)) {
+                display.number(signal_x + 24, Layout::channel_heading_y, quality->value);
+            } else {
+                display.text(signal_x + 12, Layout::channel_heading_y, "--");
+            }
+            display.text(signal_x + 26, Layout::channel_heading_y, "/");
+            if (rssi && rssi->fresh(now)) {
+                display.number(signal_x + 42, Layout::channel_heading_y, rssi->value);
+            } else {
+                display.text(signal_x + 28, Layout::channel_heading_y, "--");
+            }
+        }
+        display.text(Layout::left, Layout::channel_heading_y, "CH");
+        const auto name = model_name.substr(0, Layout::model_name_characters);
+        display.text(coretx::ui::Framebuffer::width -
+                         static_cast<int>(name.size()) * Layout::character_width,
+                     Layout::model_y, name);
+        return;
+    }
+#endif
     display.text(Layout::left, Layout::voltage_y, "TX");
     overview_voltage(pool, telemetry::transmitter_battery, display, Layout::tx_voltage_right, now);
     const bool external = output == RadioOutput::external;

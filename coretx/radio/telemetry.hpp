@@ -10,7 +10,12 @@
 
 namespace coretx::telemetry {
 
-enum class Source : std::uint8_t { local, afhds2a, crsf };
+enum class Source : std::uint8_t {
+    local, afhds2a, crsf,
+#if defined(CORETX_X9E) && CORETX_X9E
+    crsf2, crsf3,
+#endif
+};
 enum class Quantity : std::uint8_t {
     transmitter_voltage,
     receiver_voltage,
@@ -79,7 +84,11 @@ struct Key {
 inline constexpr DurationUs crsf_battery_freshness{5'000'000};
 
 [[nodiscard]] constexpr DurationUs freshness(const Key key) noexcept {
-    return (key.source == Source::crsf &&
+    return ((key.source == Source::crsf
+#if defined(CORETX_X9E) && CORETX_X9E
+             || key.source == Source::crsf2 || key.source == Source::crsf3
+#endif
+             ) &&
             (key.quantity == Quantity::flight_battery_voltage ||
              key.quantity == Quantity::cell_voltage_sum || key.quantity == Quantity::cell_voltage_minimum))
                ? crsf_battery_freshness
@@ -174,7 +183,11 @@ template <std::size_t Capacity> class FixedPool {
     bool full_{};
 };
 
+#if defined(CORETX_X9E) && CORETX_X9E
+using Pool = FixedPool<24>;
+#else
 using Pool = FixedPool<16>;
+#endif
 
 inline constexpr Key transmitter_battery{Source::local, Quantity::transmitter_voltage};
 

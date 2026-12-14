@@ -23,11 +23,18 @@ template <std::size_t Capacity>
 constexpr void publish_telemetry(const crsf::Telemetry& decoder, telemetry::FixedPool<Capacity>& pool,
                                  const TimestampUs now,
                                  const RxVoltageSource rx_source = RxVoltageSource::automatic,
-                                 const std::uint8_t rx_instance = 0) noexcept {
+                                 const std::uint8_t rx_instance = 0
+#if defined(CORETX_X9E) && CORETX_X9E
+                                 , const telemetry::Source source = telemetry::Source::crsf
+#endif
+                                 ) noexcept {
     using enum telemetry::Quantity;
     using telemetry::Source;
+#if !defined(CORETX_X9E) || !CORETX_X9E
+    constexpr auto source = Source::crsf;
+#endif
     const auto& battery = decoder.battery();
-    const telemetry::Key voltage{Source::crsf, flight_battery_voltage, battery.instance};
+    const telemetry::Key voltage{source, flight_battery_voltage, battery.instance};
     if (decoder.battery_fresh(now)) {
         pool.publish(voltage, std::int32_t{battery.decivolts} * 100, battery.updated_at);
     } else {
@@ -35,7 +42,7 @@ constexpr void publish_telemetry(const crsf::Telemetry& decoder, telemetry::Fixe
     }
     if constexpr (features::crsf_cells) {
         if (rx_source == RxVoltageSource::cells_sum || rx_source == RxVoltageSource::cells_minimum) {
-            const telemetry::Key key{Source::crsf, crsf_voltage_quantity(rx_source), rx_instance};
+            const telemetry::Key key{source, crsf_voltage_quantity(rx_source), rx_instance};
             const auto& cells = decoder.cells();
             if (decoder.cells_fresh(now) && cells.instance == rx_instance) {
                 pool.publish(key, rx_source == RxVoltageSource::cells_sum ? cells.total_mv
@@ -47,18 +54,18 @@ constexpr void publish_telemetry(const crsf::Telemetry& decoder, telemetry::Fixe
         }
     }
     if (!decoder.fresh(now)) {
-        pool.invalidate({Source::crsf, rssi, 1});
-        pool.invalidate({Source::crsf, rssi, 2});
-        pool.invalidate({Source::crsf, snr});
-        pool.invalidate({Source::crsf, link_quality});
+        pool.invalidate({source, rssi, 1});
+        pool.invalidate({source, rssi, 2});
+        pool.invalidate({source, snr});
+        pool.invalidate({source, link_quality});
         return;
     }
     const auto& link = decoder.link();
     const auto sampled_at = decoder.updated_at();
-    pool.publish({Source::crsf, rssi, 1}, link.rssi1_dbm, sampled_at);
-    pool.publish({Source::crsf, rssi, 2}, link.rssi2_dbm, sampled_at);
-    pool.publish({Source::crsf, snr}, link.snr_db, sampled_at);
-    pool.publish({Source::crsf, link_quality}, link.quality, sampled_at);
+    pool.publish({source, rssi, 1}, link.rssi1_dbm, sampled_at);
+    pool.publish({source, rssi, 2}, link.rssi2_dbm, sampled_at);
+    pool.publish({source, snr}, link.snr_db, sampled_at);
+    pool.publish({source, link_quality}, link.quality, sampled_at);
 }
 
 template <std::size_t Capacity>

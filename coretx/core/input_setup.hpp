@@ -53,6 +53,12 @@ struct InputSetup {
     bool trim_beep{true};
     std::uint8_t backlight_timeout{default_backlight_timeout};
     std::uint8_t crsf_baud{unset_crsf_baud};
+#if defined(CORETX_X9E) && CORETX_X9E
+    bool crsf2_enabled{};
+    std::uint8_t crsf2_baud{1};
+    bool crsf3_enabled{};
+    std::uint8_t crsf3_baud{1};
+#endif
     // Two bits per GPIO keep the sender-wide setup copies small on the F072.
     std::uint16_t digital_modes{};
     std::uint32_t hardware_revision{};
@@ -87,6 +93,11 @@ struct InputSetup {
            a.bluetooth == b.bluetooth && a.bluetooth_virtual == b.bluetooth_virtual;
 }
 [[nodiscard]] constexpr bool valid_input_setup(const InputSetup& setup) noexcept {
+#if defined(CORETX_X9E) && CORETX_X9E
+    if ((setup.crsf2_baud >= 4) || (setup.crsf3_baud >= 4)) {
+        return false;
+    }
+#endif
     if ((setup.hardware_revision >= unchecked_hardware_revision) ||
         (setup.backlight_timeout >= backlight_timeouts.size()) ||
         (setup.bluetooth_baud >= bluetooth_baudrates.size()) ||

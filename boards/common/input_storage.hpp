@@ -13,7 +13,7 @@ namespace input_storage {
 
 inline constexpr std::uint16_t base_address = 14784;
 inline constexpr std::size_t record_size = 128;
-inline constexpr std::uint8_t format_version = features::x9e ? 10 : 9;
+inline constexpr std::uint8_t format_version = features::x9e ? 12 : 9;
 inline constexpr std::uint32_t magic = 0x31504E49; // Little-endian "INP1".
 using Record = std::array<std::uint8_t, record_size>;
 static_assert((base_address >= 14720) && ((base_address + (2 * record_size)) <= 16384));
@@ -53,6 +53,12 @@ struct Decoded {
     writer.word(setup.hardware_revision);
     writer.field(setup.backlight_timeout);
     writer.field(setup.crsf_baud);
+#if defined(CORETX_X9E) && CORETX_X9E
+    writer.field(static_cast<std::uint8_t>(setup.crsf2_enabled));
+    writer.field(setup.crsf2_baud);
+    writer.field(static_cast<std::uint8_t>(setup.crsf3_enabled));
+    writer.field(setup.crsf3_baud);
+#endif
     coretx::storage::detail::Writer checksum{std::span{bytes}.last(4)};
     checksum.word(coretx::storage::crc32(std::span{bytes}.first(record_size - 4)));
     return bytes;
@@ -127,6 +133,26 @@ struct Decoded {
     if (version >= 9) {
         reader.field(decoded.setup.crsf_baud);
     }
+#if defined(CORETX_X9E) && CORETX_X9E
+    if (version >= 11) {
+        std::uint8_t enabled{};
+        reader.field(enabled);
+        reader.field(decoded.setup.crsf2_baud);
+        if (enabled > 1) {
+            return decoded;
+        }
+        decoded.setup.crsf2_enabled = enabled != 0;
+    }
+    if (version >= 12) {
+        std::uint8_t enabled{};
+        reader.field(enabled);
+        reader.field(decoded.setup.crsf3_baud);
+        if (enabled > 1) {
+            return decoded;
+        }
+        decoded.setup.crsf3_enabled = enabled != 0;
+    }
+#endif
     if ((version < 5) &&
         std::any_of(decoded.setup.modes.begin(), decoded.setup.modes.end(),
                     [](const auto mode) { return mode > InputMode::six_position; })) {

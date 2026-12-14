@@ -5,6 +5,9 @@
 #include "coretx/features.hpp"
 #include "coretx/radio/multiswitch.hpp"
 #include "boards/common/crsf_link.hpp"
+#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#include "coretx/radio/multiswitch_dual.hpp"
+#endif
 
 #include <optional>
 #include <type_traits>
@@ -13,7 +16,11 @@ namespace coretx::firmware {
 
 namespace crsf_ui_detail {
 struct MultiSwitchState {
+#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+    coretx::multiswitch::DualLinkPages pages{};
+#else
     coretx::multiswitch::Pages pages{};
+#endif
     std::optional<std::size_t> tapped{};
     std::uint8_t selected{};
     bool select{};

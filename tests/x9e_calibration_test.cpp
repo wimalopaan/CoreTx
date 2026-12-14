@@ -36,6 +36,117 @@ struct EepromImage {
 using Store = fw::StorageSet<EepromImage, EepromImage>;
 constexpr coretx::afhds2a::TxId transmitter{0x38234567};
 
+bool check_dual_crsf_telemetry() {
+    using namespace coretx;
+    namespace tm = coretx::telemetry;
+    tm::FixedPool<32> pool{};
+    crsf::Telemetry first{}, second{}, third{};
+    std::array<std::uint8_t, 14> link{0xEA, 12, 0x14, 0xB5, 0xAE, 97, 0xF8};
+    link.back() = crsf::crc8(std::span{link}.subspan(2, 11));
+    for (const auto byte : link) {
+        first.push(byte, TimestampUs{100});
+    }
+    link[5] = 51;
+    link.back() = crsf::crc8(std::span{link}.subspan(2, 11));
+    for (const auto byte : link) {
+        second.push(byte, TimestampUs{200});
+    }
+    link[5] = 33;
+    link.back() = crsf::crc8(std::span{link}.subspan(2, 11));
+    for (const auto byte : link) {
+        third.push(byte, TimestampUs{300});
+    }
+    const tm::Key first_lq{tm::Source::crsf, tm::Quantity::link_quality};
+    const tm::Key second_lq{tm::Source::crsf2, tm::Quantity::link_quality};
+    const tm::Key third_lq{tm::Source::crsf3, tm::Quantity::link_quality};
+    fw::publish_telemetry(first, pool, TimestampUs{200});
+    fw::publish_telemetry(second, pool, TimestampUs{200}, RxVoltageSource::automatic, 0,
+                          tm::Source::crsf2);
+    fw::publish_telemetry(third, pool, TimestampUs{300}, RxVoltageSource::automatic, 0,
+                          tm::Source::crsf3);
+    if (!pool.find(first_lq) || !pool.find(second_lq) || !pool.find(third_lq) ||
+        pool.find(first_lq)->value != 97 || pool.find(second_lq)->value != 51 ||
+        pool.find(third_lq)->value != 33) {
+        return false;
+    }
+    first.invalidate();
+    fw::publish_telemetry(first, pool, TimestampUs{201});
+    if (pool.find(first_lq)->valid || !pool.find(second_lq)->valid ||
+        !pool.find(third_lq)->valid) {
+        return false;
+    }
+    std::array<std::uint8_t, 12> battery{0xEA, 10, 0x08, 0, 52, 0, 0, 0, 0, 0, 100};
+    battery.back() = crsf::crc8(std::span{battery}.subspan(2, 9));
+    for (const auto byte : battery) {
+        second.push(byte, TimestampUs{300});
+    }
+    fw::publish_telemetry(second, pool, TimestampUs{300}, RxVoltageSource::automatic, 0,
+                          tm::Source::crsf2);
+    battery[4] = 62;
+    battery.back() = crsf::crc8(std::span{battery}.subspan(2, 9));
+    for (const auto byte : battery) {
+        third.push(byte, TimestampUs{400});
+    }
+    fw::publish_telemetry(third, pool, TimestampUs{400}, RxVoltageSource::automatic, 0,
+                          tm::Source::crsf3);
+    const tm::Key second_voltage{tm::Source::crsf2, tm::Quantity::flight_battery_voltage};
+    const tm::Key third_voltage{tm::Source::crsf3, tm::Quantity::flight_battery_voltage};
+    pool.service(TimestampUs{2'000'201});
+    return pool.find(second_voltage) && pool.find(second_voltage)->value == 5200 &&
+           pool.find(third_voltage) && pool.find(third_voltage)->value == 6200 &&
+           !pool.find(second_lq)->fresh(TimestampUs{2'000'201}) &&
+           pool.find(third_lq)->fresh(TimestampUs{2'000'201}) &&
+           pool.find(second_voltage)->fresh(TimestampUs{5'000'299}) &&
+           !pool.find(second_voltage)->fresh(TimestampUs{5'000'300}) &&
+           pool.find(third_voltage)->fresh(TimestampUs{5'000'399}) &&
+           !pool.find(third_voltage)->fresh(TimestampUs{5'000'400});
+}
+
+bool check_three_link_dashboard() {
+    namespace tm = coretx::telemetry;
+    using Display = coretx::ui::Framebuffer;
+    tm::FixedPool<32> pool{};
+    constexpr coretx::TimestampUs sampled_at{100};
+    pool.publish(tm::transmitter_battery, 6000, sampled_at);
+    pool.publish({tm::Source::crsf, tm::Quantity::flight_battery_voltage}, 5000, sampled_at);
+    pool.publish({tm::Source::crsf2, tm::Quantity::flight_battery_voltage}, 6000, sampled_at);
+    pool.publish({tm::Source::crsf3, tm::Quantity::flight_battery_voltage}, 7000, sampled_at);
+    for (const auto source : {tm::Source::crsf, tm::Source::crsf2, tm::Source::crsf3}) {
+        pool.publish({source, tm::Quantity::link_quality}, 80, sampled_at);
+        pool.publish({source, tm::Quantity::rssi, 1}, -75, sampled_at);
+    }
+    const auto render = [&](const auto now) {
+        Display display{};
+        display.compact();
+        fw::render_overview_header(display, pool, fw::RadioOutput::external, now, "Test");
+        return display;
+    };
+    const auto same_region = [](const Display& left, const Display& right, const int x0,
+                                const int x1, const int y0, const int y1) {
+        for (int y = y0; y < y1; ++y) {
+            for (int x = x0; x < x1; ++x) {
+                if (left.pixel_at(x, y) != right.pixel_at(x, y)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+    const auto fresh = render(sampled_at);
+    tm::FixedPool<32> no_third = pool;
+    no_third.clear(tm::Source::crsf3);
+    Display absent{};
+    absent.compact();
+    fw::render_overview_header(absent, no_third, fw::RadioOutput::external, sampled_at, "Test");
+    if (same_region(fresh, absent, 159, 212, 0, 6)) {
+        return false;
+    }
+    const auto stale_link = render(coretx::TimestampUs{2'000'101});
+    const auto expired_battery = render(coretx::TimestampUs{5'000'100});
+    return !same_region(fresh, stale_link, 110, 150, 7, 13) &&
+           !same_region(fresh, expired_battery, 159, 212, 0, 6);
+}
+
 struct RfOffBoard {
     using Memory = EepromImage;
     using Probe = EepromImage;
@@ -91,6 +202,338 @@ struct RfOffBoard {
         static std::uint32_t last_fault() noexcept { return 0; }
     };
 };
+
+#if CORETX_CRSF
+struct DualRfShared {
+    inline static fw::CrsfClient client{};
+};
+
+template <unsigned Index> struct FakeDualRf {
+    inline static fw::CrsfDiscoveryClient discovery_client{};
+    inline static coretx::crsf::Telemetry telemetry_client{};
+    inline static fw::CrsfClient* bound{};
+    inline static bool active{}, fault{};
+    inline static unsigned starts{}, services{}, shared_frames{};
+    inline static std::size_t baud{};
+
+    static auto& config() noexcept {
+        if constexpr (Index == 0) return DualRfShared::client;
+        else return discovery_client;
+    }
+    static auto& discovery() noexcept { return discovery_client; }
+    static auto& telemetry() noexcept { return telemetry_client; }
+    static void set_power_inverted(bool) noexcept {}
+    static void bind_config(bool enabled) noexcept requires(Index == 0) {
+        bound = enabled ? &DualRfShared::client : nullptr;
+    }
+    static void bind_config(fw::CrsfClient* client) noexcept requires(Index != 0) {
+        bound = client;
+    }
+    static void power_off() noexcept { active = false; }
+    static void initialize(coretx::TimestampUs now) noexcept {
+        active = true;
+        ++starts;
+        telemetry_client = {};
+        std::array<std::uint8_t, 14> frame{0xEA, 12, 0x14, 0xB5, 0xAE,
+                                           Index == 0 ? std::uint8_t{97}
+                                           : Index == 1 ? std::uint8_t{51} : std::uint8_t{33},
+                                           0xF8};
+        frame.back() = coretx::crsf::crc8(std::span{frame}.subspan(2, 11));
+        for (auto byte : frame) telemetry_client.push(byte, now);
+    }
+    static bool set_baud(std::size_t index, coretx::TimestampUs) noexcept {
+        baud = index;
+        return active;
+    }
+    static fw::CrsfError error() noexcept {
+        return fault ? fw::CrsfError::dma : active ? fw::CrsfError::none
+                                                    : fw::CrsfError::not_initialized;
+    }
+    static fw::CrsfError service(coretx::TimestampUs now, const coretx::crsf::Channels&,
+                                 bool valid, coretx::TimestampUs,
+                                 coretx::multiswitch::Pages*) noexcept {
+        ++services;
+        if (error() != fw::CrsfError::none) return error();
+        if (!valid) return fw::CrsfError::none;
+        std::array<std::uint8_t, 23> frame{};
+        frame[0] = coretx::crsf::CRSF_ADDRESS_BROADCAST;
+        frame[1] = static_cast<std::uint8_t>(frame.size() - 2);
+        frame[2] = coretx::crsf::CRSF_FRAMETYPE_DEVICE_INFO;
+        frame[3] = coretx::crsf::CRSF_ADDRESS_RADIO_TRANSMITTER;
+        frame[4] = coretx::crsf::CRSF_ADDRESS_CRSF_TRANSMITTER;
+        frame[5] = 'M';
+        frame[6] = static_cast<std::uint8_t>('1' + Index);
+        frame[frame.size() - 3] = 1;
+        frame.back() = coretx::crsf::crc8(std::span{frame}.subspan(2, frame.size() - 3));
+        discovery_client.on_frame(frame, now);
+        if (bound) {
+            ++shared_frames;
+            bound->on_frame(frame, now);
+        }
+        return fw::CrsfError::none;
+    }
+};
+
+struct DualRfBoard : RfOffBoard {
+    using ExternalRFModule = FakeDualRf<0>;
+    using SecondExternalRFModule = FakeDualRf<1>;
+};
+
+struct TripleRfBoard : DualRfBoard {
+    using ThirdExternalRFModule = FakeDualRf<2>;
+};
+
+bool check_dual_rf_application(const bool first_enabled) {
+    using namespace coretx;
+    using First = FakeDualRf<0>;
+    using Second = FakeDualRf<1>;
+    EepromImage::bytes.fill(0xFF);
+    First::starts = First::services = First::shared_frames = 0;
+    Second::starts = Second::services = Second::shared_frames = 0;
+    First::fault = Second::fault = false;
+    First::bound = Second::bound = nullptr;
+    First::discovery_client = {};
+    Second::discovery_client = {};
+    DualRfShared::client = {};
+
+    fw::models::Data model{};
+    model.radio.transmitter = transmitter;
+    model.radio.output = first_enabled ? fw::RadioOutput::external : fw::RadioOutput::off;
+    model.model.crsf_dashboard = true;
+    fw::models::Record record{};
+    if (!fw::models::encode(model, 0, true, 0, record)) return false;
+    std::ranges::copy(record, EepromImage::bytes.begin() + fw::models::base);
+    InputSetup inputs{true};
+    inputs.external_module = first_enabled;
+    inputs.crsf2_enabled = true;
+    const auto input_record = fw::input_storage::encode(inputs, 0);
+    std::ranges::copy(input_record, EepromImage::bytes.begin() + fw::input_storage::base_address);
+    ControlSetup setup{};
+    setup.calibration.fill({0, 2048, 4095});
+    setup.mapping[0].reversed = setup.mapping[1].reversed = true;
+    const auto cal = fw::calibration_storage::encode(setup, 0);
+    std::ranges::copy(cal, EepromImage::bytes.begin() + fw::calibration_storage::base_address);
+
+    fw::Application<DualRfBoard> app{};
+    if (app.initialize() != fw::ApplicationState::starting) return false;
+    unsigned tick = 0;
+    const auto step = [&](fw::Key key = fw::Key::none) {
+        DualRfBoard::Keys::key = key;
+        DualRfBoard::time = TimestampUs{++tick * 5'000U};
+        (void)app.service(DualRfBoard::time);
+    };
+    while (tick < 500 && (!app.models().editable() || app.storage_pending())) step();
+    for (unsigned i = 0; i < 10; ++i) step();
+    if (!first_enabled) {
+        step(fw::Key::ok_long);
+        step(fw::Key::down);
+        step(fw::Key::ok);
+        for (unsigned i = 0; i < 3; ++i) step(fw::Key::down);
+        step(fw::Key::ok);
+        step(fw::Key::ok);
+        step(fw::Key::down);
+        step(fw::Key::ok);
+        step(fw::Key::cancel_long);
+    }
+    if (app.output() != fw::RadioOutput::external || Second::starts != 1 ||
+        First::starts != static_cast<unsigned>(first_enabled) || Second::services == 0 ||
+        (!first_enabled && First::services != 0)) return false;
+    namespace tm = coretx::telemetry;
+    const tm::Key second_lq{tm::Source::crsf2, tm::Quantity::link_quality};
+    const tm::Key first_lq{tm::Source::crsf, tm::Quantity::link_quality};
+    const auto* second = app.telemetry().find(second_lq);
+    const auto* first = app.telemetry().find(first_lq);
+    if (!second || !second->valid || second->value != 51 ||
+        (first_enabled && (!first || !first->valid || first->value != 97)) ||
+        (!first_enabled && first && first->valid)) return false;
+
+    for (unsigned i = 0; i < 10 && app.diagnostics().page() != fw::Diagnostics::page_count; ++i)
+        step(fw::Key::page);
+    for (unsigned i = 0; i < 3; ++i) step();
+    if (Second::discovery().device_count() != 1 ||
+        First::discovery().device_count() != static_cast<unsigned>(first_enabled)) return false;
+    if (first_enabled) step(fw::Key::down);
+    step(fw::Key::ok);
+    step();
+    if (First::bound || Second::bound != &DualRfShared::client ||
+        First::shared_frames != 0 || Second::shared_frames == 0) return false;
+    if (first_enabled) {
+        const auto second_calls = Second::services;
+        First::fault = true;
+        step();
+        first = app.telemetry().find(first_lq);
+        second = app.telemetry().find(second_lq);
+        if (Second::services <= second_calls || Second::error() != fw::CrsfError::none ||
+            DualRfShared::client.error() == crsf::config::Error::link ||
+            (first && first->valid) || !second || !second->valid) return false;
+        First::fault = false;
+        step(fw::Key::cancel);
+        step(fw::Key::ok_long);
+        step();
+        step(fw::Key::up);
+        const auto second_frames = Second::shared_frames;
+        step(fw::Key::ok);
+        step();
+        if (First::bound != &DualRfShared::client || Second::bound ||
+            First::shared_frames == 0 || Second::shared_frames != second_frames) return false;
+        const auto first_calls = First::services;
+        Second::fault = true;
+        step();
+        first = app.telemetry().find(first_lq);
+        second = app.telemetry().find(second_lq);
+        if (First::services <= first_calls || First::error() != fw::CrsfError::none ||
+            DualRfShared::client.error() == crsf::config::Error::link ||
+            !first || !first->valid || (second && second->valid)) return false;
+    }
+    return true;
+}
+
+bool check_triple_rf_application(const bool third_only) {
+    using namespace coretx;
+    using First = FakeDualRf<0>;
+    using Second = FakeDualRf<1>;
+    using Third = FakeDualRf<2>;
+    EepromImage::bytes.fill(0xFF);
+    const auto reset = []<typename Module>() {
+        Module::starts = Module::services = Module::shared_frames = 0;
+        Module::fault = false;
+        Module::bound = nullptr;
+        Module::baud = 0;
+        Module::discovery_client = {};
+        Module::telemetry_client = {};
+    };
+    reset.template operator()<First>();
+    reset.template operator()<Second>();
+    reset.template operator()<Third>();
+    DualRfShared::client = {};
+
+    fw::models::Data model{};
+    model.radio.transmitter = transmitter;
+    model.radio.output = fw::RadioOutput::external;
+    model.model.crsf_dashboard = true;
+    fw::models::Record record{};
+    if (!fw::models::encode(model, 0, true, 0, record)) return false;
+    std::ranges::copy(record, EepromImage::bytes.begin() + fw::models::base);
+    InputSetup inputs{true};
+    inputs.external_module = !third_only;
+    inputs.crsf2_enabled = !third_only;
+    inputs.crsf2_baud = 3;
+    inputs.crsf3_enabled = true;
+    inputs.crsf3_baud = 2;
+    const auto input_record = fw::input_storage::encode(inputs, 0);
+    std::ranges::copy(input_record, EepromImage::bytes.begin() + fw::input_storage::base_address);
+    ControlSetup setup{};
+    setup.calibration.fill({0, 2048, 4095});
+    setup.mapping[0].reversed = setup.mapping[1].reversed = true;
+    const auto cal = fw::calibration_storage::encode(setup, 0);
+    std::ranges::copy(cal, EepromImage::bytes.begin() + fw::calibration_storage::base_address);
+
+    fw::Application<TripleRfBoard> app{};
+    if (app.initialize() != fw::ApplicationState::starting) return false;
+    unsigned tick = 0;
+    const auto step = [&](fw::Key key = fw::Key::none) {
+        TripleRfBoard::Keys::key = key;
+        TripleRfBoard::time = TimestampUs{++tick * 5'000U};
+        (void)app.service(TripleRfBoard::time);
+    };
+    while (tick < 500 && (!app.models().editable() || app.storage_pending())) step();
+    for (unsigned i = 0; i < 10; ++i) step();
+    namespace tm = coretx::telemetry;
+    const tm::Key first_lq{tm::Source::crsf, tm::Quantity::link_quality};
+    const tm::Key second_lq{tm::Source::crsf2, tm::Quantity::link_quality};
+    const tm::Key third_lq{tm::Source::crsf3, tm::Quantity::link_quality};
+    const auto* third = app.telemetry().find(third_lq);
+    if (app.output() != fw::RadioOutput::external || Third::starts != 1 ||
+        First::starts != static_cast<unsigned>(!third_only) ||
+        Second::starts != static_cast<unsigned>(!third_only) ||
+        Third::baud != 2 || (!third_only && Second::baud != 3) ||
+        !third || !third->valid || third->value != 33) return false;
+    if (!third_only) {
+        const auto* first = app.telemetry().find(first_lq);
+        const auto* second = app.telemetry().find(second_lq);
+        if (!first || !second || first->value != 97 || second->value != 51) return false;
+    }
+
+    for (unsigned i = 0; i < 10 && app.diagnostics().page() != fw::Diagnostics::page_count; ++i)
+        step(fw::Key::page);
+    for (unsigned i = 0; i < 3; ++i) step();
+    if (Third::discovery().device_count() != 1) return false;
+    if (!third_only) {
+        step(fw::Key::down);
+        step(fw::Key::down);
+    }
+    step(fw::Key::ok);
+    step();
+    if (First::bound || Second::bound || Third::bound != &DualRfShared::client ||
+        Third::shared_frames == 0) return false;
+    if (!third_only) {
+        const auto third_calls = Third::services;
+        Second::fault = true;
+        step();
+        const auto* second = app.telemetry().find(second_lq);
+        third = app.telemetry().find(third_lq);
+        if (Third::services <= third_calls || !third || !third->valid ||
+            (second && second->valid) || DualRfShared::client.error() == crsf::config::Error::link)
+            return false;
+    }
+    const auto first_calls = First::services;
+    Third::fault = true;
+    step();
+    third = app.telemetry().find(third_lq);
+    return (!third || !third->valid) && DualRfShared::client.error() == crsf::config::Error::link &&
+           (third_only || First::services > first_calls);
+}
+
+bool check_radio_crsf_settings_application() {
+    using namespace coretx;
+    EepromImage::bytes.fill(0xFF);
+    fw::models::Data model{};
+    model.radio.transmitter = transmitter;
+    fw::models::Record record{};
+    if (!fw::models::encode(model, 0, true, 0, record)) return false;
+    std::ranges::copy(record, EepromImage::bytes.begin() + fw::models::base);
+    ControlSetup calibration{};
+    calibration.calibration.fill({0, 2048, 4095});
+    calibration.mapping[0].reversed = calibration.mapping[1].reversed = true;
+    const auto cal = fw::calibration_storage::encode(calibration, 0);
+    std::ranges::copy(cal, EepromImage::bytes.begin() + fw::calibration_storage::base_address);
+    fw::Application<TripleRfBoard> app{};
+    if (app.initialize() != fw::ApplicationState::starting) return false;
+    unsigned tick = 0;
+    const auto step = [&](fw::Key key = fw::Key::none) {
+        TripleRfBoard::Keys::key = key;
+        TripleRfBoard::time = TimestampUs{++tick * 5'000U};
+        (void)app.service(TripleRfBoard::time);
+    };
+    while (tick < 500 && (!app.models().editable() || app.storage_pending())) step();
+    if (!app.models().editable()) return false;
+    step(fw::Key::ok_long);
+    step(fw::Key::down);
+    step(fw::Key::down);
+    step(fw::Key::ok);
+    for (std::size_t row = 0; row < fw::menu_detail::crsf2_enable_row; ++row)
+        step(fw::Key::down);
+    for (unsigned row = 0; row < 4; ++row) {
+        step(fw::Key::ok);
+        step(fw::Key::up);
+        step(fw::Key::ok);
+        for (unsigned i = 0; i < 80 && app.storage_pending(); ++i) step();
+        if (app.storage_pending()) return false;
+        if (row != 3) step(fw::Key::down);
+    }
+    const auto& setup = app.diagnostics().input_setup();
+    if (!setup.crsf2_enabled || !setup.crsf3_enabled || setup.crsf2_baud != 2 ||
+        setup.crsf3_baud != 2) return false;
+    fw::InputStorage<EepromImage> restored;
+    for (unsigned i = 0; i < 32; ++i) {
+        restored.service(TimestampUs{i * 1000U},
+                         {fw::StorageProbeState::found, fw::I2cError::none, 1});
+    }
+    return restored.loaded() && restored.setup().crsf2_enabled &&
+           restored.setup().crsf3_enabled && restored.setup().crsf2_baud == 2 &&
+           restored.setup().crsf3_baud == 2;
+}
+#endif
 
 bool check_rf_off_dashboard() {
     EepromImage::bytes.fill(0xFF);
@@ -290,6 +733,8 @@ bool check_old_input_setup() {
     setup.modes[8] = setup.modes[9] = InputMode::pot;
     for (const auto version : {std::uint8_t{8}, std::uint8_t{9}}) {
         old[4] = version;
+        old[99] = old[100] = 0xFF;
+        old[101] = old[102] = 0xFF;
         const auto payload = std::span{old}.first(old.size() - 4);
         coretx::storage::detail::Writer checksum{std::span{old}.last(4)};
         checksum.word(coretx::storage::crc32(payload));
@@ -298,6 +743,114 @@ bool check_old_input_setup() {
             return false;
         }
     }
+    return true;
+}
+
+bool check_second_crsf_settings() {
+    using namespace coretx;
+    InputSetup setup{};
+    setup.modes[8] = setup.modes[9] = InputMode::pot;
+    setup.crsf_baud = 2;
+    setup.crsf2_enabled = true;
+    setup.crsf2_baud = 3;
+    setup.crsf3_enabled = true;
+    setup.crsf3_baud = 2;
+    auto record = fw::input_storage::encode(setup, 12);
+    auto decoded = fw::input_storage::decode(record);
+    if (!decoded.valid() || decoded.generation != 12 || decoded.setup != setup) {
+        return false;
+    }
+    const auto seal = [](auto& bytes) {
+        storage::detail::Writer checksum{std::span{bytes}.last(4)};
+        checksum.word(storage::crc32(std::span{bytes}.first(bytes.size() - 4)));
+    };
+    for (const auto version : {std::uint8_t{9}, std::uint8_t{10}, std::uint8_t{11}}) {
+        auto legacy = record;
+        legacy[4] = version;
+        if (version < 11) {
+            legacy[99] = legacy[100] = 0xFF;
+        }
+        legacy[101] = legacy[102] = 0xFF;
+        seal(legacy);
+        auto expected = setup;
+        if (version < 11) {
+            expected.crsf2_enabled = false;
+            expected.crsf2_baud = 1;
+        }
+        expected.crsf3_enabled = false;
+        expected.crsf3_baud = 1;
+        decoded = fw::input_storage::decode(legacy);
+        if (!decoded.valid() || decoded.setup != expected) {
+            return false;
+        }
+    }
+    for (const auto& [offset, value] :
+         {std::pair{std::size_t{99}, 2}, std::pair{std::size_t{100}, 4},
+          std::pair{std::size_t{101}, 2}, std::pair{std::size_t{102}, 4}}) {
+        auto invalid = record;
+        invalid[offset] = static_cast<std::uint8_t>(value);
+        seal(invalid);
+        if (fw::input_storage::decode(invalid).valid()) {
+            return false;
+        }
+    }
+    EepromImage::bytes.fill(0xFF);
+    fw::InputStorage<EepromImage> store;
+    const auto service = [](auto& target) {
+        for (unsigned i = 0; i < 32; ++i) {
+            target.service(TimestampUs{i * 1000U},
+                           {fw::StorageProbeState::found, fw::I2cError::none, 1});
+        }
+    };
+    service(store);
+    if (!store.save(setup)) {
+        return false;
+    }
+    setup.hardware_revision = 1;
+    service(store);
+    fw::InputStorage<EepromImage> reboot;
+    service(reboot);
+    if (!reboot.loaded() || reboot.setup() != setup) {
+        return false;
+    }
+#if CORETX_CRSF
+    fw::Diagnostics diagnostics{};
+    fw::models::Data model{};
+    model.radio.transmitter = transmitter;
+    fw::models::Record model_record{};
+    if (!fw::models::encode(model, 0, true, 0, model_record)) return false;
+    std::ranges::copy(model_record, EepromImage::bytes.begin() + fw::models::base);
+    Store station{InputSetup{true}};
+    station.initialize(transmitter);
+    if (!run_until_ready(station, diagnostics)) return false;
+    fw::Menu menu{};
+    const std::array commands{fw::MenuCommand::crsf2_enable, fw::MenuCommand::crsf2_baud,
+                              fw::MenuCommand::crsf3_enable, fw::MenuCommand::crsf3_baud};
+    for (const auto output : {fw::RadioOutput::internal, fw::RadioOutput::external}) {
+        for (std::size_t row = 0; row < commands.size(); ++row) {
+            menu.open();
+            const auto key = [&](fw::Key value) {
+                return menu.handle(value, station.models, diagnostics, fw::RadioOutput::off);
+            };
+            (void)key(fw::Key::down);
+            (void)key(fw::Key::down);
+            (void)key(fw::Key::ok);
+            for (std::size_t i = 0; i < fw::menu_detail::crsf2_enable_row + row; ++i)
+                (void)key(fw::Key::down);
+            const auto blocked_key = [&](fw::Key value) {
+                return menu.handle(value, station.models, diagnostics, output);
+            };
+            if (blocked_key(fw::Key::ok) != fw::MenuCommand::none || menu.editing()) return false;
+            (void)key(fw::Key::ok);
+            (void)key(fw::Key::up);
+            if (!menu.editing() ||
+                blocked_key(fw::Key::ok) != fw::MenuCommand::none ||
+                blocked_key(fw::Key::down) != fw::MenuCommand::none ||
+                key(fw::Key::ok) != commands[row] ||
+                menu.requested_baud() != (row % 2 == 0 ? 1 : 2)) return false;
+        }
+    }
+#endif
     return true;
 }
 
@@ -384,6 +937,28 @@ bool check_sliders() {
 } // namespace
 
 int main() {
+#if CORETX_CRSF
+    if (!check_dual_rf_application(false) || !check_dual_rf_application(true)) {
+        std::fputs("X9E dual CRSF application routing failed\n", stderr);
+        return 1;
+    }
+    if (!check_triple_rf_application(false) || !check_triple_rf_application(true)) {
+        std::fputs("X9E triple CRSF application routing failed\n", stderr);
+        return 1;
+    }
+    if (!check_radio_crsf_settings_application()) {
+        std::fputs("X9E radio CRSF settings persistence failed\n", stderr);
+        return 1;
+    }
+#endif
+    if (!check_dual_crsf_telemetry()) {
+        std::fputs("X9E triple CRSF telemetry isolation failed\n", stderr);
+        return 1;
+    }
+    if (!check_three_link_dashboard()) {
+        std::fputs("X9E three-link dashboard rendering failed\n", stderr);
+        return 1;
+    }
     if (!check_full_model() || !check_v17_conversion()) {
         std::fputs("X9E expanded model or format 17 conversion failed\n", stderr);
         return 1;
@@ -394,6 +969,10 @@ int main() {
     }
     if (!check_old_input_setup()) {
         std::fputs("X9E side-slider migration failed\n", stderr);
+        return 1;
+    }
+    if (!check_second_crsf_settings()) {
+        std::fputs("X9E second CRSF settings failed\n", stderr);
         return 1;
     }
     if (!check_sliders()) {
