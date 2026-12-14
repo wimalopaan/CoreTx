@@ -1257,6 +1257,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if (key != Key::none) {
             overview_phase_ = 0;
         }
+#ifndef CORETX_LEGACY_SENDER
         if constexpr (features::x9e) {
             if (key == Key::page) {
                 if (diagnostics_.phase() == CalibrationPhase::idle && !input_menu_.visible() &&
@@ -1277,6 +1278,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 return;
             }
         }
+#endif
         if constexpr (Input::touch) {
             if (handle_touch_dashboard(key, now)) {
                 return;

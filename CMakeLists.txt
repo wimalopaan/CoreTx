@@ -135,6 +135,10 @@ target_compile_definitions(coretx INTERFACE
     CORETX_CRSF_CACHE_BYTES=${CORETX_CRSF_CACHE_BYTES}
     CORETX_I6S_TOUCH_THRESHOLD=${CORETX_I6S_TOUCH_THRESHOLD}
 )
+if(CORETX_I6_SENDER OR CORETX_STM32F072 OR CORETX_T12)
+    # Keep the byte-sensitive legacy rendering, CRSF and storage implementations.
+    target_compile_definitions(coretx INTERFACE CORETX_LEGACY_SENDER=1)
+endif()
 if(NOT CORETX_STM32F072 AND NOT CORETX_I6_SENDER AND TRANSLATION STREQUAL "DE")
     target_compile_definitions(coretx INTERFACE CORETX_LANGUAGE_DE)
 endif()

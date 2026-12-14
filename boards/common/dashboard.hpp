@@ -415,11 +415,19 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
                          : !state.prepared() ? coretx::ui::tr::control_error
                                              : error_message(state.evaluation().status.code));
         } else {
+#ifdef CORETX_LEGACY_SENDER
+            for (std::size_t slot{0}; slot < overview_channel_count; ++slot) {
+                if ((section == OverviewSection::channel) && (slot != selected_slot)) {
+                    continue;
+                }
+                const auto channel = state.model().dashboard_channels[slot];
+#else
             const auto& channels = state.model().dashboard_channels;
             const auto first = section == OverviewSection::channel ? selected_slot : 0U;
             const auto end = section == OverviewSection::channel ? first + 1U : channels.size();
             for (auto slot = first; slot < end && slot < channels.size(); ++slot) {
                 const auto channel = channels[slot];
+#endif
                 if (channel == 0) {
                     continue;
                 }
@@ -546,6 +554,13 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
             if (!row) {
                 break;
             }
+#ifdef CORETX_LEGACY_SENDER
+            const auto y = Layout::range_first_y + static_cast<int>(i) * Layout::range_row_spacing;
+            display.text(Layout::range_label_x, y, row->name);
+            display.number(Layout::sample_right, y, row->sample);
+            display.number(Layout::minimum_right, y, row->range.minimum);
+            display.number(Layout::maximum_right, y, row->range.maximum);
+#else
             const auto line = static_cast<int>(i);
             const bool second_column = features::x9e && line >= Layout::first_column_rows;
             const auto column = second_column ? Layout::range_width : 0;
@@ -555,6 +570,7 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
             display.number(column + Layout::sample_right, y, row->sample);
             display.number(column + Layout::minimum_right, y, row->range.minimum);
             display.number(column + Layout::maximum_right, y, row->range.maximum);
+#endif
         }
         display.compact(false);
         return;

@@ -168,9 +168,11 @@ inline constexpr std::size_t dashboard_bytes = Model{}.dashboard_channels.size()
 inline constexpr std::size_t logical_bytes =
     firmware::features::x9e ? (logical_switch_count * 41U) / 8U : logical_switch_count * 7U;
 } // namespace packed_model
+#ifndef CORETX_LEGACY_SENDER
 [[nodiscard]] constexpr bool expanded_model(const std::uint16_t format) noexcept {
     return firmware::features::x9e && format >= 18;
 }
+#endif
 inline constexpr std::size_t maximum_payload =
     2 + calibration_count * 8 + max_input_lines * packed_model::native_input_bytes +
     max_mix_lines * packed_model::mix_bytes + channel_count * packed_model::output_bytes +
@@ -258,11 +260,15 @@ constexpr std::uint8_t source_input_code(const std::uint16_t version) noexcept {
 }
 
 constexpr std::uint8_t source_maximum_code(const std::uint16_t version) noexcept {
+#ifdef CORETX_LEGACY_SENDER
+    return version >= 13 ? packed_model::maximum_code : 32;
+#else
     return expanded_model(version) ? 96 : version >= 13 ? packed_model::maximum_code : 32;
 }
 
 constexpr std::uint8_t source_switch_code(const std::uint16_t version) noexcept {
     return expanded_model(version) ? 97 : packed_model::switch_code;
+#endif
 }
 
 template <bool CurrentOnly = false>
@@ -270,7 +276,9 @@ constexpr std::uint8_t source_code(const Source& source,
                                    const std::uint16_t version = format_version) noexcept {
     namespace bits = packed_model;
     const auto format = CurrentOnly ? format_version : version;
+#ifndef CORETX_LEGACY_SENDER
     const auto switch_code = source_switch_code(format);
+#endif
     unsigned base{};
     unsigned limit{};
     switch (source.kind) {
@@ -283,21 +291,38 @@ constexpr std::uint8_t source_code(const Source& source,
         break;
     case SourceKind::maximum:
         base = source_maximum_code(format);
+#ifdef CORETX_LEGACY_SENDER
+        limit = bits::switch_code - base;
+#else
         limit = switch_code - base;
+#endif
         break;
     case SourceKind::switch_position:
+#ifdef CORETX_LEGACY_SENDER
+        base = bits::switch_code;
+        limit = (1U << bits::source_code_bits) - bits::switch_code;
+#else
         base = switch_code;
         limit = expanded_model(format) ? condition_count : (1U << bits::source_code_bits) - base;
+#endif
         break;
     }
     // An unrepresentable source exceeds the field and fails the write.
     auto index = static_cast<std::size_t>(source.index);
+#ifdef CORETX_LEGACY_SENDER
+    if (source.kind == SourceKind::switch_position && multiswitch_index(index)) {
+#else
     if (!expanded_model(format) && source.kind == SourceKind::switch_position &&
         multiswitch_index(index)) {
+#endif
         index = index - multiswitch_switch_base + bits::wire_multiswitch_base;
     }
+#ifdef CORETX_LEGACY_SENDER
+    return static_cast<std::uint8_t>(index < limit ? base + index : 1U << bits::source_code_bits);
+#else
     return static_cast<std::uint8_t>(index < limit ? base + index
         : expanded_model(format) ? 255U : 1U << bits::source_code_bits);
+#endif
 }
 
 template <bool CurrentOnly = false>
@@ -311,16 +336,28 @@ constexpr void decode_source(const std::uint8_t code, Source& source,
     } else if (code < source_maximum_code(format)) {
         source.kind = SourceKind::input;
         base = source_input_code(format);
+#ifdef CORETX_LEGACY_SENDER
+    } else if (code < bits::switch_code) {
+#else
     } else if (code < source_switch_code(format)) {
+#endif
         source.kind = SourceKind::maximum;
         base = source_maximum_code(format);
     } else {
         source.kind = SourceKind::switch_position;
+#ifdef CORETX_LEGACY_SENDER
+        base = bits::switch_code;
+#else
         base = source_switch_code(format);
+#endif
     }
     source.index = static_cast<std::uint8_t>(code - base);
+#ifdef CORETX_LEGACY_SENDER
+    if (source.kind == SourceKind::switch_position && source.index >= bits::wire_multiswitch_base) {
+#else
     if (!expanded_model(format) && source.kind == SourceKind::switch_position &&
         source.index >= bits::wire_multiswitch_base) {
+#endif
         source.index = static_cast<std::uint8_t>(source.index - bits::wire_multiswitch_base +
                                                  multiswitch_switch_base);
     }
@@ -362,7 +399,11 @@ constexpr void decode_condition(const std::uint16_t code, Condition& condition) 
 }
 
 constexpr void expand_legacy_condition_index(std::uint8_t& index) noexcept {
+#ifdef CORETX_LEGACY_SENDER
+    if constexpr (firmware::features::t12) {
+#else
     if constexpr (firmware::features::t12 || firmware::features::x9e) {
+#endif
         if (index >= packed_model::wire_multiswitch_base) {
             index = index < packed_model::wire_multiswitch_base + multiswitch_switch_count
                         ? static_cast<std::uint8_t>(index - packed_model::wire_multiswitch_base +
@@ -378,13 +419,19 @@ constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
                                     const bool multiswitch_switches = true,
                                     const std::uint16_t source_format = format_version) noexcept {
     namespace bits = packed_model;
+#ifndef CORETX_LEGACY_SENDER
     const auto format = CurrentOnly ? format_version : source_format;
     const bool expanded = expanded_model(format);
+#endif
     const auto common = [&](auto& fields, auto& line, const unsigned destination_bits) constexpr {
         fields.field(destination_bits, line.destination);
         if (CurrentOnly || multiswitch_switches) {
             auto code = source_code<CurrentOnly>(line.source, source_format);
+#ifdef CORETX_LEGACY_SENDER
+            fields.field(bits::source_code_bits, code);
+#else
             fields.field(bits::source_code_bits + expanded, code);
+#endif
             if constexpr (!std::is_const_v<ModelType>) {
                 decode_source<CurrentOnly>(code, line.source, source_format);
             }
@@ -411,8 +458,12 @@ constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
             fields.field(bits::condition_code_bits, code);
             if constexpr (!std::is_const_v<ModelType>) {
                 decode_condition(code, line.condition);
+#ifdef CORETX_LEGACY_SENDER
+                if (!CurrentOnly && source_format < 16) {
+#else
                 if (!CurrentOnly && (source_format < 16 ||
                                      (firmware::features::x9e && !expanded))) {
+#endif
                     auto index = line.condition.index();
                     expand_legacy_condition_index(index);
                     line.condition.set_index(index);
@@ -448,8 +499,13 @@ constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
         }
     };
     for (auto& line : model.inputs) {
+#ifdef CORETX_LEGACY_SENDER
+        PackedFields fields{archive, bits::input_bytes};
+        common(fields, line, bits::input_destination_bits);
+#else
         PackedFields fields{archive, expanded ? bits::native_input_bytes : bits::input_bytes};
         common(fields, line, expanded ? 6U : bits::input_destination_bits);
+#endif
         fields.field(bits::side_bits, line.side);
         fields.field(bits::trim_bits, line.trim);
         fields.field(line.weight_percent);
@@ -464,7 +520,11 @@ constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
     }
     for (auto& line : model.mixes) {
         PackedFields fields{archive, bits::mix_bytes};
+#ifdef CORETX_LEGACY_SENDER
+        common(fields, line, bits::output_destination_bits);
+#else
         common(fields, line, bits::output_destination_bits + expanded);
+#endif
         fields.field(bits::multiplex_bits, line.multiplex);
         fields.field(bits::flag_bits, line.carry_trim);
         fields.field(line.weight_percent);
@@ -480,8 +540,12 @@ constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
             return false;
         }
     }
+#ifdef CORETX_LEGACY_SENDER
+    for (auto& output : model.outputs) {
+#else
     const auto outputs = firmware::features::x9e && !expanded ? 16U : model.outputs.size();
     for (auto& output : std::span{model.outputs}.first(outputs)) {
+#endif
         PackedFields fields{archive, bits::output_bytes};
         fields.field(output.minimum_permille);
         fields.field(output.maximum_permille);
@@ -568,6 +632,7 @@ constexpr bool transfer_model_counts(Archive& archive, ModelType& model) noexcep
     return archive.good;
 }
 
+#ifndef CORETX_LEGACY_SENDER
 template <typename Archive, typename Snapshot>
 constexpr bool transfer_expanded_logical(Archive& archive, Snapshot& model) noexcept {
     // Store the 41st bit of each entry in one shared byte per eight switches.
@@ -611,16 +676,25 @@ constexpr bool transfer_expanded_logical(Archive& archive, Snapshot& model) noex
     return archive.good;
 }
 
+#endif
 template <bool CurrentOnly = false, typename Archive, typename Snapshot>
 constexpr bool
 transfer_model_extension(Archive& archive, Snapshot& model,
                          const std::uint16_t source_format = format_version) noexcept {
+#ifdef CORETX_LEGACY_SENDER
+    for (auto& channel : model.dashboard_channels) {
+#else
     const bool expanded = expanded_model(CurrentOnly ? format_version : source_format);
     const auto dashboard = firmware::features::x9e && !expanded ? 8U
                                                                : model.dashboard_channels.size();
     for (auto& channel : std::span{model.dashboard_channels}.first(dashboard)) {
+#endif
         archive.field(channel);
     }
+#ifdef CORETX_LEGACY_SENDER
+    const auto count = !CurrentOnly && source_format < 16 ? legacy_logical_switch_count
+                                                         : logical_switch_count;
+#else
     if constexpr (firmware::features::x9e) {
         if (expanded) {
             return transfer_expanded_logical(archive, model);
@@ -628,6 +702,7 @@ transfer_model_extension(Archive& archive, Snapshot& model,
     }
     const bool legacy = !CurrentOnly && (source_format < 16 || firmware::features::x9e);
     const auto count = legacy ? legacy_logical_switch_count : logical_switch_count;
+#endif
     for (std::size_t n{0}; n < count; ++n) {
         auto& line = model.logical_switches[n];
         auto function = static_cast<std::uint8_t>(static_cast<unsigned>(line.function) |
@@ -677,7 +752,11 @@ transfer_model_extension(Archive& archive, Snapshot& model,
                 archive.reject(archive.position - 7);
             }
             line.function = static_cast<LogicalFunction>(function & 0x7FU);
+#ifdef CORETX_LEGACY_SENDER
+            if (!CurrentOnly && source_format < 16 &&
+#else
             if (legacy &&
+#endif
                 coretx::detail::boolean_function(line.function)) {
                 expand_legacy_condition_index(line.a);
                 expand_legacy_condition_index(line.b);
@@ -779,8 +858,12 @@ constexpr bool transfer_curves(Archive& archive, Snapshot& model, const bool cur
 
 template <typename Archive, typename Snapshot>
 constexpr bool transfer_tank(Archive& archive, Snapshot& model, const bool enabled = true,
+#ifdef CORETX_LEGACY_SENDER
+                             const bool third_motor = true) noexcept {
+#else
                              const bool third_motor = true,
                              const bool expanded = firmware::features::x9e) noexcept {
+#endif
     if (!enabled) {
         if constexpr (!std::is_const_v<Snapshot>) {
             model.tank = {};
@@ -790,12 +873,23 @@ constexpr bool transfer_tank(Archive& archive, Snapshot& model, const bool enabl
         }
         return archive.good;
     }
+#ifdef CORETX_LEGACY_SENDER
+    PackedFields fields{archive, 4};
+#else
     PackedFields fields{archive, expanded ? 5U : 4U};
+#endif
     fields.field(1, model.tank.enabled);
+#ifdef CORETX_LEGACY_SENDER
+    fields.field(3, model.tank.drive_input);
+    fields.field(3, model.tank.steering_input);
+    fields.field(4, model.tank.left_channel);
+    fields.field(4, model.tank.right_channel);
+#else
     fields.field(expanded ? 6U : 3U, model.tank.drive_input);
     fields.field(expanded ? 6U : 3U, model.tank.steering_input);
     fields.field(expanded ? 5U : 4U, model.tank.left_channel);
     fields.field(expanded ? 5U : 4U, model.tank.right_channel);
+#endif
     fields.field(7, model.tank.steering_percent);
     fields.field(5, model.tank.hysteresis_percent);
     // A clear bit preserves reversal for existing format-9 records.
@@ -813,7 +907,11 @@ constexpr bool transfer_tank(Archive& archive, Snapshot& model, const bool enabl
     }
     if (third_motor) {
         PackedFields motor{archive, 1};
+#ifdef CORETX_LEGACY_SENDER
+        motor.field(4, model.tank.third_channel);
+#else
         motor.field(expanded ? 5U : 4U, model.tank.third_channel);
+#endif
         if (!motor.finish()) {
             return false;
         }
@@ -869,7 +967,11 @@ constexpr bool transfer(Archive& archive, Snapshot& state, const bool sound_opti
            transfer_dashboard_options(archive, state.model, sound_options) &&
            transfer_multiswitch_controls(archive, state.model) &&
            transfer_curves(archive, state.model, curve_options) &&
+#ifdef CORETX_LEGACY_SENDER
+           transfer_tank(archive, state.model, tank_options, third_motor);
+#else
            transfer_tank(archive, state.model, tank_options, third_motor, expanded_model(source_format));
+#endif
 }
 
 [[nodiscard]] constexpr std::uint32_t crc_byte(std::uint32_t crc,

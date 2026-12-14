@@ -217,7 +217,11 @@ class CrsfMenu {
         }
         if (key == Key::cancel) {
             if (client.folder() == 0) {
+#ifdef CORETX_LEGACY_SENDER
+                client.open(now);
+#else
                 client.return_to_devices();
+#endif
             } else {
                 client.enter(client.parent());
             }
@@ -296,10 +300,18 @@ class CrsfMenu {
             touch && (editing_ || (client.command() == cfg::Command::confirmation));
         const bool footer_confirm = editing_ || (client.command() == cfg::Command::confirmation);
         display.text(0, md::header_y, md::head(title, 19), !active_header);
+#ifdef CORETX_LEGACY_SENDER
+        if (client.busy() && !confirm) {
+#else
         if (client.busy() && !confirm && (!devices || client.device_count() == 0)) {
+#endif
             constexpr std::string_view spinner = "|/-\\";
+#ifdef CORETX_LEGACY_SENDER
+            display.text(122, md::header_y, {spinner.data() + (now.count() / 200'000U) % 4U, 1},
+#else
             display.text(coretx::ui::Framebuffer::width - display.character_width(), md::header_y,
                          {spinner.data() + (now.count() / 200'000U) % 4U, 1},
+#endif
                          !active_header);
         }
         const auto count = devices ? client.device_count() : client.count();
@@ -314,7 +326,11 @@ class CrsfMenu {
             const int y = md::list_y + static_cast<int>(row - first_) * md::row_height;
             const bool ink = row != selected_;
             if (!ink) {
+#ifdef CORETX_LEGACY_SENDER
+                display.rectangle(0, y - 1, 128, md::row_height);
+#else
                 display.rectangle(0, y - 1, coretx::ui::Framebuffer::width, md::row_height);
+#endif
             }
             if (devices) {
                 const auto& device = client.device(row);
@@ -332,6 +348,9 @@ class CrsfMenu {
                                    y + 2, text, ink);
                 continue;
             }
+#ifdef CORETX_LEGACY_SENDER
+            display.text(1, y, md::head(parameter->name, md::label_columns), ink);
+#endif
             std::array<char, 24> buffer{};
             std::array<char, md::value_columns> numeric_text{};
             const bool string_edit =
@@ -367,10 +386,12 @@ class CrsfMenu {
             text = md::head(text, md::value_columns);
             const auto columns = text.size() + (string_edit && (position_ == length_) ? 1U : 0U);
             const int x = md::value_right - static_cast<int>(columns) * md::value_character_width;
+#ifndef CORETX_LEGACY_SENDER
             const auto label_columns = coretx::ui::Framebuffer::width > 128
                 ? static_cast<std::size_t>((x - 3) / display.character_width())
                 : md::label_columns;
             display.text(1, y, md::head(parameter->name, label_columns), ink);
+#endif
             display.small_text(x, y + 2, text, ink);
             if (string_edit) {
                 display.rectangle(x + static_cast<int>(position_ - start) *

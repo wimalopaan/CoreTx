@@ -212,6 +212,7 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     if (slot != index) {
         return 2;
     }
+#ifndef CORETX_LEGACY_SENDER
     if constexpr (Historical && features::x9e) {
         if (source_format < format_version) {
             std::ranges::fill(std::span{data.model.outputs}.subspan(16), Output{});
@@ -220,6 +221,7 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
             }
         }
     }
+#endif
     std::uint8_t present{};
     in.field(present);
     in.field(data.baud_index);
@@ -248,8 +250,12 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     }
     data.radio.output = static_cast<RadioOutput>(output);
     data.radio.channel_mode = static_cast<afhds2a::ChannelMode>(channel_mode);
+#ifdef CORETX_LEGACY_SENDER
+    const bool rx_voltage = source_format == format_version && !LegacyT12;
+#else
     const bool rx_voltage = (source_format == format_version ||
                              (features::x9e && source_format == 17)) && !LegacyT12;
+#endif
     for (auto& ch : std::span{data.name}.first<Name{}.size() - 1>()) {
         ch = static_cast<char>(in.byte());
     }
@@ -277,9 +283,14 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
                                                            rx_voltage) ||
         !coretx::storage::detail::transfer_multiswitch_controls(in, data.model) ||
         !models::transfer_curves(in, data.model, source_format >= 8) ||
+#ifdef CORETX_LEGACY_SENDER
+        !coretx::storage::detail::transfer_tank(in, data.model, source_format >= 9,
+                                                source_format >= 10)) {
+#else
         !coretx::storage::detail::transfer_tank(
             in, data.model, source_format >= 9, source_format >= 10,
             coretx::storage::detail::expanded_model(source_format))) {
+#endif
         return 2;
     }
     if (!in.good || !std::all_of(record.begin() + static_cast<std::ptrdiff_t>(in.position),
