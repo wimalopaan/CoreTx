@@ -19,16 +19,34 @@ vector_table:
     .word Default_Handler /* DebugMonitor */
     .word 0
 #if CORETX_X9E && CORETX_CRSF && !defined(CORETX_X9E_CONVERTER)
-    .rept 18 /* PendSV, SysTick, and IRQ 0 through 15. */
+    .rept 2 /* Reserved core vectors 14 and 15. */
     .word Default_Handler
     .endr
+    .rept 12 /* IRQ 0 through 11. */
+    .word Default_Handler
+    .endr
+    .word DMA1_Stream1_IRQHandler /* IRQ 12 */
+    .word Default_Handler /* IRQ 13 */
+    .word DMA1_Stream3_IRQHandler /* IRQ 14 */
+    .word Default_Handler /* IRQ 15 */
     .word DMA1_Stream5_IRQHandler
     .word DMA1_Stream6_IRQHandler
     .rept 20 /* IRQ 18 through 37. */
     .word Default_Handler
     .endr
     .word USART2_IRQHandler
-    .rept 43 /* IRQ 39 through 81. */
+    .word USART3_IRQHandler /* IRQ 39 */
+    .rept 17 /* IRQ 40 through 56. */
+    .word Default_Handler
+    .endr
+    .word DMA2_Stream1_IRQHandler /* IRQ 57 */
+    .rept 11 /* IRQ 58 through 68. */
+    .word Default_Handler
+    .endr
+    .word DMA2_Stream6_IRQHandler /* IRQ 69 */
+    .word Default_Handler /* IRQ 70 */
+    .word USART6_IRQHandler /* IRQ 71 */
+    .rept 10 /* IRQ 72 through 81. */
     .word Default_Handler
     .endr
 #else

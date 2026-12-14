@@ -10,6 +10,12 @@ extern "C" [[noreturn]] void coretx_stm32f4_fault() noexcept { Runtime::halt(); 
 extern "C" void DMA1_Stream5_IRQHandler() { Runtime::Board::ExternalRFModule::rx_interrupt(); }
 extern "C" void DMA1_Stream6_IRQHandler() { Runtime::Board::ExternalRFModule::tx_interrupt(); }
 extern "C" void USART2_IRQHandler() { Runtime::Board::ExternalRFModule::usart_interrupt(); }
+extern "C" void DMA1_Stream1_IRQHandler() { Runtime::Board::ThirdExternalRFModule::rx_interrupt(); }
+extern "C" void DMA1_Stream3_IRQHandler() { Runtime::Board::ThirdExternalRFModule::tx_interrupt(); }
+extern "C" void USART3_IRQHandler() { Runtime::Board::ThirdExternalRFModule::usart_interrupt(); }
+extern "C" void DMA2_Stream1_IRQHandler() { Runtime::Board::SecondExternalRFModule::rx_interrupt(); }
+extern "C" void DMA2_Stream6_IRQHandler() { Runtime::Board::SecondExternalRFModule::tx_interrupt(); }
+extern "C" void USART6_IRQHandler() { Runtime::Board::SecondExternalRFModule::usart_interrupt(); }
 #endif
 #elif defined(CORETX_T12) && CORETX_T12
 #include "platform/stm32f2/sender_runtime.hpp"

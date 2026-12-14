@@ -18,6 +18,10 @@ struct Hardware {
     inline static constexpr std::size_t eeprom_capacity = 32'768;
     inline static constexpr Pin module_external_power{d, 8}, module_direction{d, 4};
     inline static constexpr Pin module_tx{d, 5}, module_rx{d, 6};
+    // EdgeTX X9E Bluetooth USART6 pins; module wiring is external to this board definition.
+    inline static constexpr Pin second_module_tx{g, 14}, second_module_rx{g, 9};
+    // EdgeTX AUX serial mapping: USART3 on PB10/PB11; connector wiring is external.
+    inline static constexpr Pin third_module_tx{b, 10}, third_module_rx{b, 11};
     inline static constexpr std::array module_power{Pin{c, 6}, module_external_power};
     inline static constexpr std::array module_signals{Pin{a, 10}, Pin{a, 7}, module_tx, module_rx};
     inline static constexpr std::array keys{Pin{d, 2}, Pin{f, 0}};

@@ -26,7 +26,11 @@ def main():
         else:
             assert handler & 1 and base < handler < base + len(image)
 
-    for irq, name in ((16, "DMA1_Stream5"), (17, "DMA1_Stream6"), (38, "USART2")):
+    for irq, name in (
+        (12, "DMA1_Stream1"), (14, "DMA1_Stream3"), (39, "USART3"),
+        (16, "DMA1_Stream5"), (17, "DMA1_Stream6"), (38, "USART2"),
+        (57, "DMA2_Stream1"), (69, "DMA2_Stream6"), (71, "USART6"),
+    ):
         symbol = f"{name}_IRQHandler"
         if crsf == "1":
             assert vectors[16 + irq] == symbols[symbol] | 1

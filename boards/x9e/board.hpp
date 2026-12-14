@@ -5,6 +5,7 @@
 #if CORETX_CRSF
 #include "boards/common/crsf_client.hpp"
 #include "platform/stm32f4/crsf.hpp"
+#include "platform/stm32f4/crsf_full_duplex.hpp"
 #endif
 #include "boards/x9e/hardware.hpp"
 #include "platform/stm32f4/dac_tone.hpp"
@@ -23,12 +24,26 @@ template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
 
 #if CORETX_CRSF
     using ExternalRFModule = stm32f4::Crsf<Io, Hardware, firmware::CrsfClient>;
+    using SecondDiscoveryClient = crsf::config::BasicClient<crsf::config::Limits{
+        2, 256, firmware::tuning::crsf_remote_timeout_ms,
+        firmware::tuning::crsf_remote_retries, 1}>;
+    using SecondExternalRFModule =
+        stm32f4::CrsfFullDuplex<Io, Hardware, SecondDiscoveryClient, firmware::CrsfClient,
+                                stm32f4::CrsfUsart6>;
+    using ThirdDiscoveryClient = SecondDiscoveryClient;
+    using ThirdExternalRFModule =
+        stm32f4::CrsfFullDuplex<Io, Hardware, ThirdDiscoveryClient, firmware::CrsfClient,
+                                stm32f4::CrsfUsart3>;
     static void power_off() noexcept {
         ExternalRFModule::power_off();
+        SecondExternalRFModule::power_off();
+        ThirdExternalRFModule::power_off();
         Base::power_off();
     }
     static void release_power() noexcept {
         ExternalRFModule::power_off();
+        SecondExternalRFModule::power_off();
+        ThirdExternalRFModule::power_off();
         Base::release_power();
     }
 #endif
