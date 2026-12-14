@@ -1098,6 +1098,11 @@ template <Limits L> class BasicClient {
                 if ((ancestor == child) || (depth == 255)) {
                     return false;
                 }
+                if constexpr (parameter_ids < 32) {
+                    if (ancestor >= parameter_ids) {
+                        return false;
+                    }
+                }
                 ancestor = parent_[ancestor];
             }
         }
