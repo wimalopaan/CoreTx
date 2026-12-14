@@ -181,10 +181,30 @@ Pro Modell stehen 64 virtuelle Eingänge mit 64 Input-Zeilen, 64 Mischerzeilen,
 die 16 Dashboard-Balken frei belegen. Das CRSF-Modul erhält weiterhin Kanal 1–16.
 Das Zusatzdisplay wird nicht angesteuert.
 
-In `build-x9e/coretx-x9e.bin` im Radio-Setup das externe Modul freigeben
-und danach im Funk-Setup den HF-Ausgang auf extern stellen.
-Der interne XJT bleibt aus. CRSF nutzt USART2 über S.Port mit DMA in beiden
-Richtungen (Standard: 400 kBaud). Beide X9E-Presets verwenden DMA-Scans für
+In `build-x9e/coretx-x9e.bin` für M1 im Radio-Setup das externe Modul freigeben;
+M2 und M3 lassen sich dort unabhängig davon aktivieren.
+Danach im Funk-Setup den HF-Ausgang auf extern stellen. Der interne XJT bleibt
+aus. M1 nutzt USART2 über S.Port, Halbduplex mit DMA in beiden Richtungen
+(Standard: 400 kBaud). M2 nutzt den Bluetooth-Anschluss USART6, Vollduplex:
+PG14 TX, PG9 RX, DMA2 Stream 6 TX und Stream 1 RX. Bluetooth vor dem Anschluss
+von M2 elektrisch trennen. M3 nutzt den AUX-Anschluss USART3, Vollduplex:
+PB10 TX, PB11 RX, DMA1 Stream 3 TX und Stream 1 RX. Die Zuordnung zu P12 ist
+angenommen; vor dem Anschluss anhand der Platinenrevision verifizieren.
+Vor dem Anschluss von M2 oder M3 Pegel und
+Signalrichtung prüfen, geeignete separate Modulversorgung, gemeinsame Masse
+und kompatible 3,3-V-Logik sicherstellen sowie Rückspeisung verhindern. Die
+Firmware steuert die Versorgung von M2 und M3 nicht. `CRSF 2 BT`/`CRSF 3 P12` aktivieren und
+die Baudraten im Radio-Setup unabhängig wählen; beide sind
+standardmäßig ausgeschaltet und auf 400 kBaud eingestellt. Zum Bearbeiten oder
+Speichern dieser Einstellungen muss HF ausgeschaltet sein, auch wenn die
+Bearbeitung bereits bei HF AUS begann.
+Alle drei Module senden Kanal 1–16. Die gemeinsame CRSF-Geräteliste und
+Telemetrieanzeige kennzeichnen sie mit M1/M2/M3; `1:`, `2:` und `3:` zeigen
+jeweils Linkqualität/RSSI. MultiSwitch-SET4-Broadcasts werden über alle
+aktiven Funkstrecken gesendet. Gleiche MultiSwitch-Adressen auf mehreren
+Funkstrecken reagieren gemeinsam. Bei einem Linkausfall ist die Zustellung,
+auch eines OFF-Befehls, nicht garantiert.
+Beide X9E-Presets verwenden DMA-Scans für
 ADC1 und ADC3. HF-Verbindung und Kalibrierung zuerst am Prüfstand kontrollieren.
 Das Preset `x9e-rf-off` baut die Variante ohne HF nach `build-x9e-rf-off/`.
 

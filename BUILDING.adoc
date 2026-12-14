@@ -175,10 +175,27 @@ Each model supports 64 virtual inputs with 64 input lines, 64 mixer lines,
 in model setup. The CRSF module still receives channels 1–16.
 The top LCD is not driven.
 
-In `build-x9e/coretx-x9e.bin`, enable the external module in radio setup,
-then select external RF in RF setup. The internal XJT
-stays off. CRSF uses USART2 over S.Port with DMA in both directions
-(400 kbaud by default). Both X9E presets use DMA scans for ADC1 and ADC3.
+In `build-x9e/coretx-x9e.bin`, enable the external module in radio setup for M1;
+M2 and M3 can be enabled independently in radio setup. Then select external RF
+in RF setup. The internal XJT stays off. M1 uses USART2 over S.Port, half duplex
+with DMA in both directions (400 kbaud by default). M2 uses the Bluetooth USART6
+connection, full duplex: PG14 TX, PG9 RX, DMA2 stream 6 TX and stream 1 RX.
+Disconnect Bluetooth electrically before attaching M2. M3 uses the AUX USART3
+connection, full duplex: PB10 TX, PB11 RX, DMA1 stream 3 TX and stream 1 RX.
+The P12 connection is assumed; verify it against the target board revision.
+Before attaching either M2 or M3,
+verify pin levels and signal direction, provide suitable separate module power,
+common ground and compatible 3.3 V logic, and prevent back-powering. The
+firmware does not control power to M2 or M3. Enable `CRSF 2 BT`/`CRSF 3 P12` and
+select each baud rate independently in radio setup; both default off and to
+400 kbaud.
+RF must be off to edit or save these settings, even if editing began with RF off.
+All three modules transmit channels 1–16. The combined CRSF device list and
+telemetry identify M1/M2/M3; `1:`, `2:` and `3:` show link quality/RSSI for each
+link. MultiSwitch SET4 broadcasts go over all enabled links. Matching
+MultiSwitch addresses on multiple links respond together. Delivery, including
+an OFF command, cannot be guaranteed when a link fails.
+Both X9E presets use DMA scans for ADC1 and ADC3.
 Check the link and calibration on the bench before operating a model.
 The `x9e-rf-off` preset builds the RF-off variant in `build-x9e-rf-off/`.
 
