@@ -36,7 +36,7 @@ power-button state machine are also shared through `boards/common/`.
 |External CRSF module |PD8 high = power; USART2 PD5 TX / PD6 RX (AF7), PD4 low = receive; PA7 PPM unused
 |LCD 128x64 |PC10 clock, PC12 data, PC11 A0, PA15 chip select, PD12 reset
 |Backlight / haptic / audio mute |PD13 active high / PB8 active high / PE12 high = mute
-|Speaker signal |PA4 DAC1, triggered by TIM6 and fed by DMA1 stream 5
+|Speaker signal |PA4 DAC1, updated by the TIM6 interrupt
 |USB FS |PA9 VBUS sense, PA11 D-, PA12 D+ (AF10)
 |LH / LV / RV / RH |PA3 ADC3 inverted / PA2 ADC2 / PA0 ADC0 inverted / PA1 ADC1
 |S1 / S2 / battery divider |PB0 ADC8 / PA6 ADC6 / PC0 ADC10
@@ -87,6 +87,9 @@ The firmware runs on the internal 16 MHz HSI, not the final 120 MHz system clock
 Both module power enables start low. Inherited DMA, timers and serial peripherals
 are reset; audio starts muted and haptic remains disabled. The main firmware does not convert models.
 The DAC plays CoreTX control clicks and shutdown tones; voice playback is not supported.
+USART2 receives CRSF in a circular DMA buffer (DMA1 stream 5, channel 4)
+that the main loop polls without using UART IDLE. Transmission uses DMA1 stream 6,
+channel 4; USART2 switches the bay back to receive after the final stop bit.
 
 === Application and storage
 

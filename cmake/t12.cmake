@@ -82,8 +82,8 @@ if(BUILD_TESTING)
     add_test(NAME coretx_t12_application_image
         COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/t12_image_test.py"
             "${CMAKE_CXX_COMPILER}" "${PROJECT_BINARY_DIR}/coretx-t12.bin" "$<BOOL:${CORETX_CRSF}>"
-            "$<BOOL:${CORETX_USB}>")
+            "$<BOOL:${CORETX_USB}>" 1)
     add_test(NAME coretx_t12_converter_image
         COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/t12_image_test.py"
-            "${CMAKE_CXX_COMPILER}" "${PROJECT_BINARY_DIR}/coretx-t12-converter.bin" 0 0)
+            "${CMAKE_CXX_COMPILER}" "${PROJECT_BINARY_DIR}/coretx-t12-converter.bin" 0 0 0)
 endif()

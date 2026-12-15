@@ -18,6 +18,10 @@ struct NativeIo {
     static void write32(const std::uintptr_t address, const std::uint32_t value) noexcept {
         *reinterpret_cast<volatile std::uint32_t *>(address) = value;
     }
+    static void dma_barrier() noexcept { __DMB(); }
+    static void enable_irq(IRQn_Type irq) noexcept { NVIC_EnableIRQ(irq); }
+    static void disable_irq(IRQn_Type irq) noexcept { NVIC_DisableIRQ(irq); }
+    static void clear_pending_irq(IRQn_Type irq) noexcept { NVIC_ClearPendingIRQ(irq); }
 
     static void initialize_timebase() noexcept {
         constexpr auto control = SysTick_BASE + offsetof(SysTick_Type, CTRL);

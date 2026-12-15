@@ -30,6 +30,9 @@ static_assert(CORETX_NVIC_ICER == NVIC_BASE + offsetof(NVIC_Type, ICER));
 static_assert(CORETX_NVIC_ICPR == NVIC_BASE + offsetof(NVIC_Type, ICPR));
 static_assert(CORETX_CORE_VECTORS == 15 - SysTick_IRQn);
 static_assert(CORETX_F205_USART2_IRQ == USART2_IRQn && CORETX_F205_OTG_FS_IRQ == OTG_FS_IRQn);
+static_assert(CORETX_F205_DMA1_STREAM5_IRQ == DMA1_Stream5_IRQn &&
+              CORETX_F205_DMA1_STREAM6_IRQ == DMA1_Stream6_IRQn);
+static_assert(CORETX_F205_TIM6_DAC_IRQ == TIM6_DAC_IRQn);
 static_assert(CORETX_F205_LAST_IRQ == RNG_IRQn);
 } // namespace registers
 

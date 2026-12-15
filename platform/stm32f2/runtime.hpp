@@ -38,9 +38,8 @@ struct Runtime {
             halt();
         }
 #endif
-#if CORETX_CRSF || CORETX_USB
+        NVIC_SetPriority(TIM6_DAC_IRQn, (1U << __NVIC_PRIO_BITS) - 1U);
         asm volatile("cpsie i" ::: "memory");
-#endif
     }
     static void before_service([[maybe_unused]] Sender& sender) noexcept {
 #if CORETX_USB

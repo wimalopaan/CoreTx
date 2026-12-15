@@ -10,11 +10,23 @@
 vector_table:
     .word __stack_top
     .word Reset_Handler
-    .rept CORETX_CORE_VECTORS + CORETX_F205_USART2_IRQ - 2
+    .rept CORETX_CORE_VECTORS + CORETX_F205_DMA1_STREAM5_IRQ - 2
+    .word Default_Handler
+    .endr
+    .word DMA1_Stream5_IRQHandler
+    .rept CORETX_F205_DMA1_STREAM6_IRQ - CORETX_F205_DMA1_STREAM5_IRQ - 1
+    .word Default_Handler
+    .endr
+    .word DMA1_Stream6_IRQHandler
+    .rept CORETX_F205_USART2_IRQ - CORETX_F205_DMA1_STREAM6_IRQ - 1
     .word Default_Handler
     .endr
     .word USART2_IRQHandler
-    .rept CORETX_F205_OTG_FS_IRQ - CORETX_F205_USART2_IRQ - 1
+    .rept CORETX_F205_TIM6_DAC_IRQ - CORETX_F205_USART2_IRQ - 1
+    .word Default_Handler
+    .endr
+    .word TIM6_DAC_IRQHandler
+    .rept CORETX_F205_OTG_FS_IRQ - CORETX_F205_TIM6_DAC_IRQ - 1
     .word Default_Handler
     .endr
     .word OTG_FS_IRQHandler
@@ -81,7 +93,13 @@ Default_Handler:
 
 .weak USART2_IRQHandler
 .thumb_set USART2_IRQHandler, Default_Handler
+.weak DMA1_Stream5_IRQHandler
+.thumb_set DMA1_Stream5_IRQHandler, Default_Handler
+.weak DMA1_Stream6_IRQHandler
+.thumb_set DMA1_Stream6_IRQHandler, Default_Handler
 .weak OTG_FS_IRQHandler
 .thumb_set OTG_FS_IRQHandler, Default_Handler
+.weak TIM6_DAC_IRQHandler
+.thumb_set TIM6_DAC_IRQHandler, Default_Handler
 
 .section .note.GNU-stack, "", %progbits

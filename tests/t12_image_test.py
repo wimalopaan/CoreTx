@@ -11,6 +11,7 @@ COMPILER = sys.argv.pop(1)
 IMAGE = Path(sys.argv.pop(1))
 EXPECT_CRSF = sys.argv.pop(1) == "1"
 EXPECT_USB = sys.argv.pop(1) == "1"
+EXPECT_BUZZER = sys.argv.pop(1) == "1"
 LINKER = Path(__file__).resolve().parents[1] / "platform/stm32f2/flash.ld"
 
 
@@ -50,11 +51,19 @@ class T12ImageTest(unittest.TestCase):
         result = self.link('extern "C" { unsigned char t12_extra[16]; }')
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_usart2_irq_only_enabled_for_crsf(self):
+    def test_usart2_and_dma_irqs_only_enabled_for_crsf(self):
         image = IMAGE.read_bytes()
         default_handler, = struct.unpack_from("<I", image, 2 * 4)
-        usart2_handler, = struct.unpack_from("<I", image, (16 + 38) * 4)
-        self.assertEqual(usart2_handler != default_handler, EXPECT_CRSF)
+        for irq in (16, 17, 38):
+            with self.subTest(irq=irq):
+                handler, = struct.unpack_from("<I", image, (16 + irq) * 4)
+                self.assertEqual(handler != default_handler, EXPECT_CRSF)
+
+    def test_tim6_irq_only_enabled_for_sender(self):
+        image = IMAGE.read_bytes()
+        default_handler, = struct.unpack_from("<I", image, 2 * 4)
+        handler, = struct.unpack_from("<I", image, (16 + 54) * 4)
+        self.assertEqual(handler != default_handler, EXPECT_BUZZER)
 
     def test_otg_fs_irq_only_enabled_for_usb(self):
         image = IMAGE.read_bytes()

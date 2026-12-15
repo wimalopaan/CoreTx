@@ -23,6 +23,8 @@ using namespace coretx::stm32f2::registers;
 using namespace coretx::t12;
 
 struct FakeIo {
+    inline static constexpr auto dma_status = DMA1_BASE + offsetof(DMA_TypeDef, HISR);
+    inline static constexpr auto dma_clear = DMA1_BASE + offsetof(DMA_TypeDef, HIFCR);
     inline static std::map<std::uintptr_t, std::uint32_t> values{};
     inline static std::vector<std::pair<std::uintptr_t, std::uint32_t>> writes{};
     inline static std::vector<std::pair<bool, std::uint8_t>> lcd_bytes{};
@@ -31,6 +33,7 @@ struct FakeIo {
     inline static unsigned bits{};
     inline static std::uint8_t byte{};
     inline static std::uint32_t time{};
+    inline static std::uintptr_t rx_memory{}, tx_memory{};
 
     static void reset() {
         values.clear();
@@ -40,6 +43,7 @@ struct FakeIo {
         bits = 0;
         byte = 0;
         time = 0;
+        rx_memory = tx_memory = 0;
         for (const auto port : {Port::a, Port::b, Port::c, Port::d, Port::e})
             values[gpio({port, 0}) + 0x10U] = 0xFFFF;
         for (std::size_t i = 0; i < channels.size(); ++i)
@@ -52,9 +56,16 @@ struct FakeIo {
             return (values[address] & ~0xCU) | (switch_stuck ? 8U : 0U);
         return values[address];
     }
-    static void write32(const std::uintptr_t address, const std::uint32_t value) {
+    static void write32(const std::uintptr_t address, const std::uintptr_t raw) {
+        if (address == DMA1_Stream5_BASE + offsetof(DMA_Stream_TypeDef, M0AR))
+            rx_memory = raw;
+        if (address == DMA1_Stream6_BASE + offsetof(DMA_Stream_TypeDef, M0AR))
+            tx_memory = raw;
+        const auto value = static_cast<std::uint32_t>(raw);
         writes.emplace_back(address, value);
         values[address] = value;
+        if (address == dma_clear)
+            values[dma_status] &= ~value;
         for (const auto port : {Port::a, Port::b, Port::c, Port::d, Port::e}) {
             const auto base = gpio({port, 0});
             if (address == base + 0x18U) {
@@ -80,6 +91,10 @@ struct FakeIo {
     }
     static void delay_us(const std::uint32_t delay) { time += delay; }
     static std::uint32_t now_us() { return time; }
+    static void enable_irq(IRQn_Type) {}
+    static void disable_irq(IRQn_Type) {}
+    static void clear_pending_irq(IRQn_Type) {}
+    static void dma_barrier() {}
 };
 
 using Board = Driver<FakeIo>;
@@ -185,21 +200,32 @@ void inputs_and_lcd_do_not_enable_rf_or_access_storage() {
 
 void buzzer_plays_click_and_stops_at_midscale() {
     using Inputs = coretx::t12::Board<FakeIo>::Inputs;
-    constexpr auto timer = 0x40001000U, dac = 0x40007400U, stream = 0x40026088U;
+    constexpr auto timer = TIM6_BASE, dac_data = DAC_BASE + offsetof(DAC_TypeDef, DHR12R1);
+    constexpr auto status = timer + offsetof(TIM_TypeDef, SR);
+    constexpr auto interrupts = timer + offsetof(TIM_TypeDef, DIER);
     FakeIo::reset();
     Board::safe_pins();
     Inputs::initialize();
     CHECK((FakeIo::values[gpio(audio_mute) + 0x14U] & (1U << audio_mute.number)) == 0);
-    CHECK(FakeIo::values[stream + 4U] == 2);
-    CHECK(FakeIo::values[stream + 8U] == dac + 8U);
+    CHECK((FakeIo::values[rcc_ahb1enr] & RCC_AHB1ENR_DMA1EN) == 0);
     Inputs::service(coretx::TimestampUs{100}, true);
     CHECK(FakeIo::values[timer + 0x2CU] == 226);
-    CHECK(FakeIo::values[timer] == 1);
+    CHECK(FakeIo::values[timer] == (TIM_CR1_URS | TIM_CR1_CEN));
+    CHECK(FakeIo::values[interrupts] == TIM_DIER_UIE);
+    FakeIo::values[status] = TIM_SR_UIF;
+    Inputs::Buzzer::interrupt();
+    CHECK(FakeIo::values[dac_data] == 1920 && FakeIo::values[status] == 0);
+    FakeIo::values[status] = TIM_SR_UIF;
+    Inputs::Buzzer::interrupt();
+    CHECK(FakeIo::values[dac_data] == 2176);
     Inputs::service(coretx::TimestampUs{10'099}, false);
-    CHECK(FakeIo::values[timer] == 1);
+    CHECK(FakeIo::values[timer] == (TIM_CR1_URS | TIM_CR1_CEN));
     Inputs::service(coretx::TimestampUs{10'100}, false);
     CHECK(FakeIo::values[timer] == 0);
-    CHECK(FakeIo::values[dac + 8U] == 2048);
+    CHECK(FakeIo::values[interrupts] == 0);
+    FakeIo::values[status] = TIM_SR_UIF;
+    Inputs::Buzzer::interrupt();
+    CHECK(FakeIo::values[dac_data] == 2048);
 }
 
 void application_controls() {
@@ -354,7 +380,11 @@ void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
     using namespace coretx;
     using Module = t12::Board<FakeIo>::CrsfModule;
     using firmware::CrsfError;
-    constexpr auto sr = usart2, dr = sr + 4U, brr = sr + 8U;
+    constexpr auto sr = usart2, brr = sr + offsetof(USART_TypeDef, BRR);
+    constexpr auto cr1 = sr + offsetof(USART_TypeDef, CR1), cr3 = sr + offsetof(USART_TypeDef, CR3);
+    constexpr auto rx_dma = DMA1_Stream5_BASE, tx_dma = DMA1_Stream6_BASE;
+    constexpr auto rx_count = rx_dma + offsetof(DMA_Stream_TypeDef, NDTR);
+    constexpr auto tx_count = tx_dma + offsetof(DMA_Stream_TypeDef, NDTR);
     const auto high = [](const Pin pin) {
         return (FakeIo::values[gpio(pin) + 0x14U] & (1U << pin.number)) != 0;
     };
@@ -371,32 +401,73 @@ void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
     Module::initialize(TimestampUs{0});
     CHECK(high(external_power) && !high(internal_power) && !high(crsf_direction));
     CHECK(FakeIo::values[brr] == 40);
+    CHECK(FakeIo::values[rx_dma] == (DMA_SxCR_CHSEL_2 | DMA_SxCR_MINC | DMA_SxCR_TCIE |
+                                    DMA_SxCR_TEIE | DMA_SxCR_DMEIE | DMA_SxCR_CIRC | DMA_SxCR_EN));
+    CHECK(FakeIo::values[cr3] == USART_CR3_DMAR);
+    CHECK((FakeIo::values[cr1] & (USART_CR1_RXNEIE | USART_CR1_IDLEIE)) == 0);
     CHECK(service(249'000, true, 248'999) == CrsfError::none && !high(crsf_direction));
     CHECK(service(250'000, false, 250'000) == CrsfError::none && !high(crsf_direction));
     CHECK(service(255'000, true, 245'000) == CrsfError::none && !high(crsf_direction));
     CHECK(service(256'000, true, 256'000) == CrsfError::none && high(crsf_direction));
     const auto frame = crsf::encode(channels);
-    for (const auto byte : frame) {
-        FakeIo::values[sr] = 1U << 7U; // TXE.
-        Module::interrupt();
-        CHECK(FakeIo::values[dr] == byte);
-    }
+    CHECK(FakeIo::values[tx_count] == frame.size());
+    CHECK((FakeIo::values[tx_dma] & (DMA_SxCR_CHSEL | DMA_SxCR_DIR | DMA_SxCR_EN)) ==
+          (DMA_SxCR_CHSEL_2 | DMA_SxCR_DIR_0 | DMA_SxCR_EN));
+    CHECK(std::ranges::equal(frame, std::span{
+        reinterpret_cast<const std::uint8_t*>(FakeIo::tx_memory), frame.size()}));
+    CHECK((FakeIo::values[cr1] & USART_CR1_TXEIE) == 0);
+    using Buzzer = t12::Board<FakeIo>::Inputs::Buzzer;
+    Buzzer::initialize();
+    Buzzer::play(TimestampUs{256'000}, 2200, DurationUs{10'000});
+    FakeIo::values[TIM6_BASE + offsetof(TIM_TypeDef, SR)] = TIM_SR_UIF;
+    Buzzer::interrupt();
+    CHECK(FakeIo::values[rx_count] == 256 && FakeIo::values[tx_count] == frame.size());
+    Buzzer::stop();
+
+    FakeIo::values[tx_dma] &= ~std::uint32_t{DMA_SxCR_EN};
+    FakeIo::values[FakeIo::dma_status] = DMA_HISR_TCIF6;
+    FakeIo::values[sr] = 0;
+    Module::tx_interrupt();
+    Module::usart_interrupt();
     CHECK(high(crsf_direction));
-    FakeIo::values[sr] = 1U << 6U; // TC: the last stop bit has left the pin.
-    Module::interrupt();
+    CHECK(FakeIo::values[cr3] == USART_CR3_DMAR);
+    FakeIo::values[sr] = USART_SR_TC;
+    Module::usart_interrupt();
     CHECK(!high(crsf_direction));
 
     std::array<std::uint8_t, 14> reply{crsf::CRSF_ADDRESS_RADIO_TRANSMITTER, 12,
                                       crsf::CRSF_FRAMETYPE_LINK_STATISTICS, 51, 57, 99};
     reply.back() = crsf::crc8(std::span{reply}.subspan(2, reply.size() - 3));
-    for (const auto byte : reply) {
-        FakeIo::values[sr] = 1U << 5U; // RXNE.
-        FakeIo::values[dr] = byte;
-        Module::interrupt();
-    }
-    FakeIo::values[sr] = 1U << 7U;
-    CHECK(service(258'000, true, 258'000) == CrsfError::none);
+    const auto push = [rx_count](std::span<const std::uint8_t> bytes) {
+        auto* ring = reinterpret_cast<std::uint8_t*>(FakeIo::rx_memory);
+        auto& remaining = FakeIo::values[rx_count];
+        for (const auto byte : bytes) {
+            ring[256 - remaining] = byte;
+            if (--remaining == 0) {
+                remaining = 256;
+                FakeIo::values[FakeIo::dma_status] |= DMA_HISR_TCIF5;
+                Module::rx_interrupt();
+            }
+        }
+    };
+    push(std::span{reply}.first(5));
+    CHECK(service(257'000, false, 257'000) == CrsfError::none);
+    CHECK(Module::telemetry().link().quality != 99);
+    push(std::span{reply}.subspan(5));
+    CHECK(Module::telemetry().link().quality != 99);
+    CHECK(service(258'000, false, 258'000) == CrsfError::none);
     CHECK(Module::telemetry().link().quality == 99);
+
+    // An unread lap drops the partial frame; the next reply can span the ring boundary.
+    reply[5] = 97;
+    reply.back() = crsf::crc8(std::span{reply}.subspan(2, reply.size() - 3));
+    push(std::span{reply}.first(5));
+    CHECK(service(258'100, false, 258'100) == CrsfError::none);
+    push(std::array<std::uint8_t, 490>{});
+    CHECK(service(258'200, false, 258'200) == CrsfError::none);
+    push(reply);
+    CHECK(service(258'300, false, 258'300) == CrsfError::none);
+    CHECK(Module::telemetry().link().quality == 97);
 
     CHECK(Module::set_baud(3, TimestampUs{259'000}));
     CHECK(service(259'000, true, 259'000) == CrsfError::none && FakeIo::values[brr] == 38);
@@ -407,6 +478,11 @@ void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
     Module::initialize(TimestampUs{271'000});
     CHECK(!Module::set_baud(4, TimestampUs{271'000}));
     CHECK(Module::error() == CrsfError::sequence && !high(external_power));
+    Module::initialize(TimestampUs{272'000});
+    FakeIo::values[FakeIo::dma_status] = DMA_HISR_TEIF5;
+    Module::rx_interrupt();
+    CHECK(service(272'100, false, 272'100) == CrsfError::dma);
+    CHECK(!high(external_power) && !high(crsf_direction));
     Module::power_off();
 }
 } // namespace
