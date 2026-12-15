@@ -5,8 +5,8 @@
 #include "coretx/features.hpp"
 #include "coretx/radio/multiswitch.hpp"
 #include "boards/common/crsf_link.hpp"
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
-#include "coretx/radio/multiswitch_dual.hpp"
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+#include "coretx/radio/multiswitch_multi.hpp"
 #endif
 
 #include <optional>
@@ -15,9 +15,13 @@
 namespace coretx::firmware {
 
 namespace crsf_ui_detail {
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+template <std::size_t Links>
+#endif
 struct MultiSwitchState {
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
-    coretx::multiswitch::DualLinkPages pages{};
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+    std::conditional_t<(Links > 1), coretx::multiswitch::MultiLinkPages<Links>,
+                       coretx::multiswitch::Pages> pages{};
 #else
     coretx::multiswitch::Pages pages{};
 #endif
@@ -58,7 +62,12 @@ struct MultiSwitchState {
 
 // UI state of the external CRSF module: the parameter menu, the dashboard page that embeds it
 // and the multiswitch pages that publish their state through the module.
-template <typename Module, bool MultiSwitch> struct CrsfUi {
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+template <typename Module, bool MultiSwitch, std::size_t Links = 1>
+#else
+template <typename Module, bool MultiSwitch>
+#endif
+struct CrsfUi {
     constexpr void reset() noexcept {
         menu = {};
         reset_multiswitch();
@@ -140,7 +149,11 @@ template <typename Module, bool MultiSwitch> struct CrsfUi {
 
     CrsfMenu menu{};
     [[no_unique_address]]
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+    std::conditional_t<MultiSwitch, crsf_ui_detail::MultiSwitchState<Links>, DisabledFeature>
+#else
     std::conditional_t<MultiSwitch, crsf_ui_detail::MultiSwitchState, DisabledFeature>
+#endif
         multiswitch{};
     bool dashboard_active{};
     bool dashboard_saved{};

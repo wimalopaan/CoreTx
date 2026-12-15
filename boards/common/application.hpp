@@ -3,6 +3,7 @@
 
 #include "boards/common/bluetooth_control.hpp"
 #include "boards/common/crsf_compact_menu.hpp"
+#include "boards/common/crsf_modules.hpp"
 #include "boards/common/crsf_ui.hpp"
 #include "boards/common/dashboard.hpp"
 #include "boards/common/driver_types.hpp"
@@ -12,8 +13,8 @@
 #include "boards/common/sender_input.hpp"
 #include "boards/common/storage_set.hpp"
 #include "boards/common/telemetry_adapters.hpp"
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
-#include "boards/common/dual_crsf_menu.hpp"
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+#include "boards/common/multi_crsf_menu.hpp"
 #endif
 
 #include <type_traits>
@@ -50,26 +51,13 @@ template <typename Board>
 struct BoardBluetooth<Board> {
     using Type = typename Board::Bluetooth;
 };
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
-template <typename Board> struct BoardSecondRF {
-    using Type = void;
-};
-template <typename Board>
-    requires requires { typename Board::SecondExternalRFModule; }
-struct BoardSecondRF<Board> {
-    using Type = typename Board::SecondExternalRFModule;
-};
-template <typename Board> struct BoardThirdRF {
-    using Type = void;
-};
-template <typename Board>
-    requires requires { typename Board::ThirdExternalRFModule; }
-struct BoardThirdRF<Board> {
-    using Type = typename Board::ThirdExternalRFModule;
-};
-#endif
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+template <std::size_t Links> struct LocalMultiSwitch {
+    crsf_ui_detail::MultiSwitchState<Links> multiswitch{};
+#else
 struct LocalMultiSwitch {
     crsf_ui_detail::MultiSwitchState multiswitch{};
+#endif
     constexpr void reset_multiswitch() noexcept { multiswitch = {}; }
 };
 } // namespace application_detail
@@ -83,35 +71,33 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     using ExternalRFModule = typename Board::ExternalRFModule;
     using Radio = typename Board::Radio;
     using InternalRFModule = typename Board::InternalRFModule;
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
-    using SecondExternalRFModule = typename application_detail::BoardSecondRF<Board>::Type;
-    using ThirdExternalRFModule = typename application_detail::BoardThirdRF<Board>::Type;
-    inline static constexpr bool has_second_external_rf =
-        !std::is_void_v<SecondExternalRFModule>;
-    inline static constexpr bool has_third_external_rf =
-        !std::is_void_v<ThirdExternalRFModule>;
-    static_assert(!has_third_external_rf || has_second_external_rf);
+    using CrsfModules = typename BoardCrsfModules<Board>::Type;
+    inline static constexpr std::size_t board_crsf_count = std::tuple_size_v<CrsfModules>;
+    inline static constexpr std::size_t crsf_count = !features::crsf ? 0 :
+        CORETX_MULTI_CRSF ? board_crsf_count : (board_crsf_count ? 1 : 0);
+    static_assert(crsf_count <= 256, "telemetry supports at most 256 CRSF links");
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+    inline static constexpr bool has_second_external_rf = crsf_count > 1;
 
     template <typename Function>
     static constexpr void for_each_auxiliary_crsf(Function&& function) noexcept {
-        if constexpr (has_second_external_rf) {
-            function.template operator()<SecondExternalRFModule, 1, telemetry::Source::crsf2,
-                                         &InputSetup::crsf2_enabled, &InputSetup::crsf2_baud>();
-        }
-        if constexpr (has_third_external_rf) {
-            function.template operator()<ThirdExternalRFModule, 2, telemetry::Source::crsf3,
-                                         &InputSetup::crsf3_enabled, &InputSetup::crsf3_baud>();
-        }
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (function.template operator()<
+                typename std::tuple_element_t<I + 1, CrsfModules>::Module, I + 1,
+                telemetry::crsf_source(static_cast<std::uint8_t>(I + 1)),
+                std::tuple_element_t<I + 1, CrsfModules>::enabled,
+                std::tuple_element_t<I + 1, CrsfModules>::baud>(), ...);
+        }(std::make_index_sequence<(crsf_count > 0 ? crsf_count - 1 : 0)>{});
     }
 
     template <typename Function>
     static constexpr decltype(auto) with_crsf_discoveries(Function&& function) noexcept {
-        if constexpr (has_third_external_rf) {
-            return function(ExternalRFModule::discovery(), SecondExternalRFModule::config(),
-                            ThirdExternalRFModule::config());
-        } else {
-            return function(ExternalRFModule::discovery(), SecondExternalRFModule::config());
-        }
+        typename MultiCrsfMenu<(crsf_count ? crsf_count : 1)>::Discoveries clients{};
+        clients[0] = &ExternalRFModule::discovery();
+        for_each_auxiliary_crsf([&]<typename Module, std::size_t Index, auto, auto, auto>() {
+            clients[Index] = &Module::config();
+        });
+        return function(clients);
     }
     [[nodiscard]] constexpr bool auxiliary_crsf_enabled() const noexcept {
         bool enabled{};
@@ -125,9 +111,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     inline static constexpr bool has_external_rf = !std::is_void_v<ExternalRFModule>;
     inline static constexpr bool minimal_ui = features::minimal_sender_ui && !Input::touch;
     using TelemetryPool = telemetry::FixedPool<(has_internal_rf || has_external_rf)
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
-                                                   ? (has_third_external_rf ? 48 :
-                                                      has_second_external_rf ? 32 :
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+                                                   ? (has_second_external_rf
+                                                          ? std::min(crsf_count * 16, std::size_t{255}) :
                                                       minimal_ui ? 6 : telemetry::Pool::capacity)
 #else
                                                    ? (minimal_ui ? 6 : telemetry::Pool::capacity)
@@ -208,9 +194,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         menu_ = {};
         if constexpr (has_crsf_ui) {
             crsf_.reset();
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
             if constexpr (has_second_external_rf) {
-                dual_crsf_menu_ = {};
+                multi_crsf_menu_ = {};
             }
 #endif
         } else if constexpr (has_multiswitch) {
@@ -644,9 +630,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     std::conditional_t<features::web_input_help, WebInputState, DisabledFeature> web_input_{};
     [[nodiscard]] constexpr bool crsf_menu_visible() const noexcept {
         if constexpr (has_crsf_ui) {
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
             if constexpr (has_second_external_rf) {
-                return dual_crsf_menu_.visible();
+                return multi_crsf_menu_.visible();
             }
 #endif
             return crsf_.menu.visible();
@@ -750,7 +736,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             menu_.model_changed(storage_.models.active());
             diagnostics_.use_model(storage_.models.data().model);
             if constexpr (has_multiswitch) {
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
                 if constexpr (has_second_external_rf) {
                     (void)crsf_.multiswitch.pages.reset_model(diagnostics_.model());
                     crsf_.multiswitch.tapped.reset();
@@ -1013,9 +999,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         if constexpr (has_external_rf) {
             if (output_ == RadioOutput::external) {
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
                 if constexpr (has_second_external_rf) {
-                    const auto selected = dual_crsf_menu_.selected_link();
+                    const auto selected = multi_crsf_menu_.selected_link();
                     ExternalRFModule::bind_config(selected && *selected == 0);
                     for_each_auxiliary_crsf(
                         [&]<typename Module, std::size_t Index, auto, auto, auto>() {
@@ -1026,7 +1012,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
 #endif
                 const auto& model = diagnostics_.model();
                 const auto& channels = diagnostics_.evaluation().frame.channels;
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
                 if (!has_second_external_rf || diagnostics_.input_setup().external_module) {
 #endif
                 const auto error = ExternalRFModule::service(
@@ -1042,8 +1028,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     (state_ == ApplicationState::running) && diagnostics_.output_valid(),
                     sampled_at_, [&]() constexpr -> coretx::multiswitch::Pages* {
                         if constexpr (has_multiswitch) {
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
-                            return crsf_.multiswitch.pages.link(0);
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+                            if constexpr (has_second_external_rf) {
+                                return crsf_.multiswitch.pages.link(0);
+                            } else {
+                                return &crsf_.multiswitch.pages;
+                            }
 #else
                             return &crsf_.multiswitch.pages;
 #endif
@@ -1060,7 +1050,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 }
                 publish_telemetry(ExternalRFModule::telemetry(), telemetry_, Board::now_us(),
                                   model.rx_voltage_source, model.rx_voltage_instance);
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
                 if constexpr (has_second_external_rf) {
                     if (error != CrsfError::none) {
                         telemetry_.clear(telemetry::Source::crsf);
@@ -1092,7 +1082,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                             if (error != CrsfError::none) {
                                 telemetry_.clear(Source);
                                 Module::config().transport_lost();
-                                if (dual_crsf_menu_.selected_link() == Index) {
+                                if (multi_crsf_menu_.selected_link() == Index) {
                                     ExternalRFModule::config().transport_lost();
                                 }
                             }
@@ -1100,7 +1090,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     if (diagnostics_.input_setup().external_module &&
                         ExternalRFModule::error() != CrsfError::none) {
                         ExternalRFModule::discovery().transport_lost();
-                        if (dual_crsf_menu_.selected_link() == 0) {
+                        if (multi_crsf_menu_.selected_link() == 0) {
                             ExternalRFModule::config().transport_lost();
                         }
                     }
@@ -1250,26 +1240,26 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     constexpr void sync_crsf_dashboard(const TimestampUs now) noexcept {
         if constexpr (has_crsf_ui) {
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
             if constexpr (has_second_external_rf) {
                 const bool active = crsf_dashboard_page() && output_ == RadioOutput::external;
                 auto& shared = ExternalRFModule::config();
-                with_crsf_discoveries([&](auto&... discovery) {
+                with_crsf_discoveries([&](auto& discovery) {
                     if (active != crsf_.dashboard_active) {
                         crsf_.dashboard_active = active;
                         crsf_.dashboard_interacting = active;
                         if (active) {
                             if (crsf_.dashboard_saved) {
-                                dual_crsf_menu_.resume(shared, discovery..., now);
+                                multi_crsf_menu_.resume(shared, discovery, now);
                             } else {
-                                dual_crsf_menu_.open(shared, discovery..., now);
+                                multi_crsf_menu_.open(shared, discovery, now);
                             }
                         } else {
-                            dual_crsf_menu_.suspend(shared, discovery...);
+                            multi_crsf_menu_.suspend(shared, discovery);
                             crsf_.dashboard_saved = true;
                         }
-                    } else if (active || dual_crsf_menu_.visible()) {
-                        dual_crsf_menu_.handle(Key::none, shared, discovery..., now);
+                    } else if (active || multi_crsf_menu_.visible()) {
+                        multi_crsf_menu_.handle(Key::none, shared, discovery, now);
                     }
                 });
                 return;
@@ -1334,7 +1324,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         telemetry_.clear(telemetry::Source::afhds2a);
         telemetry_.clear(telemetry::Source::crsf);
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
         for_each_auxiliary_crsf([&]<typename Module, std::size_t, telemetry::Source Source,
                                     auto, auto>() {
             telemetry_.clear(Source);
@@ -1342,10 +1332,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         });
 #endif
         if constexpr (has_crsf_ui) {
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
             if constexpr (has_second_external_rf) {
-                with_crsf_discoveries([&](auto&... discovery) {
-                    dual_crsf_menu_.close(ExternalRFModule::config(), discovery...);
+                with_crsf_discoveries([&](auto& discovery) {
+                    multi_crsf_menu_.close(ExternalRFModule::config(), discovery);
                 });
             }
 #endif
@@ -1387,7 +1377,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         if (!minimal_ui && (output == RadioOutput::external) &&
             !diagnostics_.input_setup().external_module
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
             && !auxiliary_crsf_enabled()
 #endif
             ) {
@@ -1409,7 +1399,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         output_ = output;
         if constexpr (has_external_rf) {
             if (output == RadioOutput::external) {
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
                 if (!has_second_external_rf || diagnostics_.input_setup().external_module) {
 #endif
                 ExternalRFModule::initialize(now);
@@ -1423,7 +1413,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                             ? crsf::CRSF_FRAMETYPE_BATTERY_SENSOR : std::uint8_t{};
                     ExternalRFModule::telemetry().select_voltage(type, model.rx_voltage_instance);
                 }
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
                 }
                 for_each_auxiliary_crsf(
                     [&]<typename Module, std::size_t, auto, auto Enabled, auto Baud>() {
@@ -1448,7 +1438,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
             if constexpr (!minimal_ui) {
                 if ((output == RadioOutput::external) && storage_.models.loaded() &&
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
                     (!has_second_external_rf || diagnostics_.input_setup().external_module) &&
 #endif
                     !ExternalRFModule::set_baud(
@@ -1485,9 +1475,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     if constexpr (has_crsf_ui) {
                         const auto& config = ExternalRFModule::config();
                         const bool editing = [&] {
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
                             if constexpr (has_second_external_rf) {
-                                return dual_crsf_menu_.editing();
+                                return multi_crsf_menu_.editing();
                             }
 #endif
                             return crsf_.menu.editing();
@@ -1513,19 +1503,19 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
         }
         if constexpr (has_crsf_ui) {
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
             if constexpr (has_second_external_rf) {
-                if (dual_crsf_menu_.visible() ||
+                if (multi_crsf_menu_.visible() ||
                     (crsf_dashboard_page() && output_ == RadioOutput::external)) {
                     if (output_ == RadioOutput::external) {
-                        with_crsf_discoveries([&](auto&... discovery) {
+                        with_crsf_discoveries([&](auto& discovery) {
                             if (crsf_dashboard_page() &&
                                 (key == Key::cancel || key == Key::cancel_long) &&
-                                dual_crsf_menu_.at_device_root(ExternalRFModule::config(),
-                                                               discovery...)) {
+                                multi_crsf_menu_.at_device_root(ExternalRFModule::config(),
+                                                               discovery)) {
                                 return;
                             }
-                            dual_crsf_menu_.handle(key, ExternalRFModule::config(), discovery...,
+                            multi_crsf_menu_.handle(key, ExternalRFModule::config(), discovery,
                                                    now);
                         });
                     }
@@ -1811,7 +1801,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
             break;
         }
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF && defined(CORETX_X9E) && CORETX_X9E
         case MenuCommand::crsf2_enable:
         case MenuCommand::crsf2_baud:
         case MenuCommand::crsf3_enable:
@@ -1919,13 +1909,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         case MenuCommand::crsf_config:
             if constexpr (has_external_rf) {
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
                 if constexpr (has_second_external_rf) {
                     radio_message_ = output_ == RadioOutput::external ? nullptr
                         : coretx::ui::tr::crsf_select_external;
                     if (!radio_message_) {
-                        with_crsf_discoveries([&](auto&... discovery) {
-                            dual_crsf_menu_.open(ExternalRFModule::config(), discovery..., now);
+                        with_crsf_discoveries([&](auto& discovery) {
+                            multi_crsf_menu_.open(ExternalRFModule::config(), discovery, now);
                         });
                     }
                 } else
@@ -2037,22 +2027,34 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     // The pending radio message, replaced by an internal RF module failure.
     [[nodiscard]] constexpr const char* radio_notice() const noexcept {
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
         if constexpr (has_second_external_rf) {
             if (output_ == RadioOutput::external) {
                 if (diagnostics_.input_setup().external_module &&
                     ExternalRFModule::error() != CrsfError::none) {
                     return "M1 CRSF";
                 }
-                if (diagnostics_.input_setup().crsf2_enabled &&
-                    SecondExternalRFModule::error() != CrsfError::none) {
-                    return "M2 CRSF";
-                }
-                if constexpr (has_third_external_rf) {
-                    if (diagnostics_.input_setup().crsf3_enabled &&
-                        ThirdExternalRFModule::error() != CrsfError::none) {
-                        return "M3 CRSF";
-                    }
+                std::optional<std::size_t> auxiliary_error{};
+                for_each_auxiliary_crsf(
+                    [&]<typename Module, std::size_t Index, auto, auto Enabled, auto>() {
+                        if (!auxiliary_error && (diagnostics_.input_setup().*Enabled) &&
+                            Module::error() != CrsfError::none) {
+                            auxiliary_error = Index;
+                        }
+                    });
+                if (auxiliary_error) {
+                    auto number = *auxiliary_error + 1;
+                    char digits[3]{};
+                    std::size_t length{};
+                    do {
+                        digits[length++] = static_cast<char>('0' + number % 10);
+                        number /= 10;
+                    } while (number);
+                    std::size_t position{};
+                    crsf_error_notice_[position++] = 'M';
+                    while (length) crsf_error_notice_[position++] = digits[--length];
+                    for (const char c : " CRSF") crsf_error_notice_[position++] = c;
+                    return crsf_error_notice_.data();
                 }
             }
         }
@@ -2315,10 +2317,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                                             : !crsf_.dashboard_interacting
                                                 ? coretx::ui::tr::crsf_dashboard_help
                                                 : coretx::ui::tr::crsf_dashboard_active_help;
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
         if constexpr (has_second_external_rf) {
-            with_crsf_discoveries([&](auto&... discovery) {
-                dual_crsf_menu_.render(ExternalRFModule::config(), discovery..., framebuffer_,
+            with_crsf_discoveries([&](auto& discovery) {
+                multi_crsf_menu_.render(ExternalRFModule::config(), discovery, framebuffer_,
                                        Board::now_us(), dashboard && crsf_.dashboard_interacting,
                                        navigation_help, false);
             });
@@ -2370,7 +2372,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 : model.error             ? model.error
                 : model_review_required() ? coretx::ui::tr::model_review_blocked
                 : (output_ == RadioOutput::external) &&
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
                   (!has_second_external_rf || diagnostics_.input_setup().external_module) &&
 #endif
                   (ExternalRFModule::error() != CrsfError::none)
@@ -2397,7 +2399,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if (overview_phase_ == 0) {
             framebuffer_.clear();
             render_overview(diagnostics_, framebuffer_, telemetry_, output_, Board::now_us(),
-                            model_name, nullptr, OverviewSection::header);
+                            model_name, nullptr, OverviewSection::header
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+                            , 0, crsf_count
+#endif
+                            );
             overview_phase_ = 1;
             return;
         }
@@ -2417,7 +2423,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             draw_notice(storage_.input.message());
         } else if (model_review_required()) {
             draw_notice(coretx::ui::tr::model_review_blocked);
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
         } else if constexpr (has_second_external_rf) {
             if (const auto notice = radio_notice()) {
                 draw_notice(notice);
@@ -2437,7 +2443,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
              model.saving ? coretx::ui::tr::saving
                           : storage_.calibration.label(diagnostics_.calibrated()),
              Watchdog::resets(), storage_.input.message(), Board::name, Watchdog::last_fault()},
-            telemetry_, output_, input_.message(), Board::now_us(), model.name, model.error);
+            telemetry_, output_, input_.message(), Board::now_us(), model.name, model.error
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+            , crsf_count
+#endif
+            );
         if ((diagnostics_.page() != Diagnostics::system_page) && storage_.input.message()) {
             draw_notice(storage_.input.message());
         } else if ((!minimal_ui || has_internal_rf || has_external_rf) &&
@@ -2488,13 +2498,21 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     Diagnostics diagnostics_{Board::sb_three_position, storage_.models.data().model};
     std::conditional_t<minimal_ui, MinimalMenu, Menu> menu_{};
     [[no_unique_address]]
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+    std::conditional_t<has_crsf_ui, CrsfUi<ExternalRFModule, has_multiswitch, (crsf_count ? crsf_count : 1)>,
+                       std::conditional_t<has_multiswitch, application_detail::LocalMultiSwitch<(crsf_count ? crsf_count : 1)>,
+#else
     std::conditional_t<has_crsf_ui, CrsfUi<ExternalRFModule, has_multiswitch>,
                        std::conditional_t<has_multiswitch, application_detail::LocalMultiSwitch,
+#endif
                                           DisabledFeature>>
         crsf_{};
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if CORETX_MULTI_CRSF && CORETX_CRSF
     [[no_unique_address]]
-    std::conditional_t<has_second_external_rf, DualCrsfMenu, DisabledFeature> dual_crsf_menu_{};
+    std::conditional_t<has_second_external_rf, MultiCrsfMenu<(crsf_count ? crsf_count : 1)>,
+                       DisabledFeature> multi_crsf_menu_{};
+    mutable std::conditional_t<has_second_external_rf, std::array<char, 10>, DisabledFeature>
+        crsf_error_notice_{};
 #endif
     [[no_unique_address]]
     std::conditional_t<has_compact_crsf, CompactCrsfMenu, DisabledFeature> compact_crsf_{};

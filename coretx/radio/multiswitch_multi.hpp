@@ -5,15 +5,20 @@
 
 namespace coretx::multiswitch {
 
+namespace detail {
+inline constexpr Model empty_multilink_model{};
+}
+
 // Each link owns its own scheduler and retirement state. Do not call sent()
 // unless that link actually started transmitting the frame returned by frame().
-class DualLinkPages {
+template <std::size_t N> class MultiLinkPages {
   public:
+    static_assert(N > 0, "at least one link is required");
     using SetResult = Pages::SetResult;
-    static constexpr std::size_t link_count = 3;
+    static constexpr std::size_t link_count = N;
 
     // Drivers may use each link's scheduler directly. Mutate page state only
-    // through DualLinkPages so that all schedulers see the same inputs.
+    // through MultiLinkPages so that all schedulers see the same inputs.
     [[nodiscard]] constexpr Pages* link(const std::size_t index) noexcept {
         return index < link_count ? &links_[index] : nullptr;
     }
@@ -41,7 +46,7 @@ class DualLinkPages {
     // Keep each link's retiring addresses while releasing all old model inputs.
     // The new model must outlive subsequent calls, as for configure().
     constexpr std::uint32_t reset_model(const Model& model) noexcept {
-        const auto invalidated = configure(empty_model_);
+        const auto invalidated = configure(detail::empty_multilink_model);
         (void)configure(model);
         return invalidated;
     }
@@ -64,18 +69,18 @@ class DualLinkPages {
 
     [[nodiscard]] constexpr Frame frame(const std::size_t link,
                                         const std::size_t index) const noexcept {
-        return link < link_count ? links_[link].frame(index) : Frame{};
+        return link < link_count && index < maximum_addresses ? links_[link].frame(index) : Frame{};
     }
 
     constexpr void sent(const std::size_t link, const std::size_t index,
                         const TimestampUs now) noexcept {
-        if (link < link_count) {
+        if (link < link_count && index < maximum_addresses) {
             links_[link].sent(index, now);
         }
     }
 
     [[nodiscard]] constexpr std::uint8_t switches(const std::size_t index) const noexcept {
-        return links_[0].switches(index);
+        return index < multiswitch_page_count ? links_[0].switches(index) : 0;
     }
     [[nodiscard]] constexpr std::uint32_t states() const noexcept { return links_[0].states(); }
     [[nodiscard]] constexpr std::uint32_t available() const noexcept {
@@ -83,7 +88,6 @@ class DualLinkPages {
     }
 
   private:
-    static constexpr Model empty_model_{};
     std::array<Pages, link_count> links_{};
 };
 

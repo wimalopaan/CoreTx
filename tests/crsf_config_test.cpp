@@ -2,7 +2,7 @@
 #include "boards/common/crsf_client.hpp"
 #include "boards/common/crsf_compact_menu.hpp"
 #include "boards/common/crsf_menu.hpp"
-#include "boards/common/dual_crsf_menu.hpp"
+#include "boards/common/multi_crsf_menu.hpp"
 #include "platform/web/crsf_input_help.hpp"
 
 #include <cstdio>
@@ -1365,18 +1365,19 @@ void dashboard_header_and_help() {
     }
 }
 
-void dual_menu_discovery_and_isolation() {
+void two_link_menu_discovery_and_isolation() {
     using coretx::firmware::Key;
     using coretx::firmware::CrsfDiscoveryClient;
-    using coretx::firmware::DualCrsfMenu;
+    using Menu = coretx::firmware::MultiCrsfMenu<3>;
     static_assert(sizeof(CrsfDiscoveryClient) < 2048);
-    static_assert(sizeof(DualCrsfMenu) < 512);
+    static_assert(sizeof(Menu) < 512);
     ClientLink<CrsfDiscoveryClient> m1{}, m2{};
     Link shared{};
-    DualCrsfMenu menu{};
+    Menu menu{};
+    const Menu::Discoveries discoveries{&m1.client, &m2.client};
     auto now = coretx::TimestampUs{};
     const auto handle = [&](const Key key) {
-        menu.handle(key, shared.client, m1.client, m2.client, now);
+        menu.handle(key, shared.client, discoveries, now);
     };
     const auto info = [](auto& link, const char* name, const std::uint8_t address) {
         Bytes data{};
@@ -1386,8 +1387,8 @@ void dual_menu_discovery_and_isolation() {
         link.reply(c::CRSF_FRAMETYPE_DEVICE_INFO, data, address);
     };
     const auto address = c::CRSF_ADDRESS_CRSF_TRANSMITTER;
-    menu.open(shared.client, m1.client, m2.client, now);
-    require(menu.at_device_root(shared.client, m1.client, m2.client) && menu.device_count() == 0,
+    menu.open(shared.client, discoveries, now);
+    require(menu.at_device_root(shared.client, discoveries) && menu.device_count() == 0,
             "empty combined list remains at device root");
     handle(Key::ok);
     require(!menu.selected_link(), "empty list cannot bind a client");
@@ -1397,13 +1398,13 @@ void dual_menu_discovery_and_isolation() {
     info(m1, "First", address);
     info(m2, "Second", address);
     handle(Key::none);
-    require(menu.device_count() == 2 && menu.device(0) == DualCrsfMenu::Identity{0, address} &&
-                menu.device(1) == DualCrsfMenu::Identity{1, address},
+    require(menu.device_count() == 2 && menu.device(0) == Menu::Identity{0, address} &&
+                menu.device(1) == Menu::Identity{1, address},
             "same address on two links creates distinct device rows");
     handle(Key::down);
     info(m1, "Another", 0xC0);
     handle(Key::none);
-    require(menu.selected_device() == DualCrsfMenu::Identity{1, address},
+    require(menu.selected_device() == Menu::Identity{1, address},
             "focus follows identity when the other link adds a device");
     handle(Key::ok);
     require(menu.selected_link() == 1 && shared.client.mode() == cfg::Mode::devices,
@@ -1418,7 +1419,7 @@ void dual_menu_discovery_and_isolation() {
     shared.request(1);
     shared.entry(1, number(0, 23));
     coretx::ui::Framebuffer display{}, badge{};
-    menu.render(shared.client, m1.client, m2.client, display, now);
+    menu.render(shared.client, discoveries, display, now);
     badge.rectangle(coretx::ui::Framebuffer::width - 19, 0, 19, 10);
     badge.text(coretx::ui::Framebuffer::width - 18, 0, "M2", false);
     for (int y{}; y < 10; ++y) {
@@ -1432,16 +1433,16 @@ void dual_menu_discovery_and_isolation() {
     handle(Key::ok);
     require(shared.client.pending_write() && !m1.client.pending_write() && !m2.client.pending_write(),
             "editing sends only through the shared client");
-    menu.suspend(shared.client, m1.client, m2.client);
+    menu.suspend(shared.client, discoveries);
     require(shared.client.pending_write() && menu.selected_link() == 1,
             "suspension preserves the bound pending write");
-    menu.resume(shared.client, m1.client, m2.client, now);
+    menu.resume(shared.client, discoveries, now);
     require(shared.client.next_frame(now, shared.outbound) == 8 && shared.outbound[5] == 1 &&
                 shared.outbound[6] == 24,
             "selected device write remains on the bound client");
     shared.reply(c::CRSF_FRAMETYPE_PARAMETER_WRITE, {1, 24}, address);
-    menu.back(shared.client, m1.client, m2.client, now);
-    require(!menu.selected_link() && menu.selected_device() == DualCrsfMenu::Identity{1, address},
+    menu.back(shared.client, discoveries, now);
+    require(!menu.selected_link() && menu.selected_device() == Menu::Identity{1, address},
             "back releases shared client and retains selected identity");
     handle(Key::up);
     handle(Key::up);
@@ -1452,7 +1453,7 @@ void dual_menu_discovery_and_isolation() {
     handle(Key::none);
     require(!shared.client.parameter(1), "parameter cache is not reused across links");
     shared.client.transport_lost();
-    menu.back(shared.client, m1.client, m2.client, now);
+    menu.back(shared.client, discoveries, now);
     require(!menu.selected_link() && menu.visible(), "link failure can return to combined list");
     m1.client.transport_lost();
     handle(Key::ok);
@@ -1463,7 +1464,7 @@ void dual_menu_discovery_and_isolation() {
     require(menu.selected_link() == 1, "other link remains selectable after a link failure");
     now = coretx::TimestampUs{3'000'000};
     coretx::ui::Framebuffer timeout{}, expected_timeout{};
-    menu.render(shared.client, m1.client, m2.client, timeout, now);
+    menu.render(shared.client, discoveries, timeout, now);
     expected_timeout.small_text(0, coretx::firmware::crsf_menu_detail::list_y,
                                 coretx::ui::tr::crsf_timeout);
     for (int y{12}; y < 20; ++y) {
@@ -1472,20 +1473,21 @@ void dual_menu_discovery_and_isolation() {
                     "unanswered selection reports a timeout");
         }
     }
-    menu.back(shared.client, m1.client, m2.client, now);
-    require(menu.at_device_root(shared.client, m1.client, m2.client), "cancel releases stalled selection");
+    menu.back(shared.client, discoveries, now);
+    require(menu.at_device_root(shared.client, discoveries), "cancel releases stalled selection");
 }
 
 void three_link_menu() {
     using coretx::firmware::CrsfDiscoveryClient;
-    using coretx::firmware::DualCrsfMenu;
+    using Menu = coretx::firmware::MultiCrsfMenu<3>;
     using coretx::firmware::Key;
     ClientLink<CrsfDiscoveryClient> m1{}, m2{}, m3{};
     Link shared{};
-    DualCrsfMenu menu{};
+    Menu menu{};
+    const Menu::Discoveries discoveries{&m1.client, &m2.client, &m3.client};
     coretx::TimestampUs now{};
     const auto handle = [&](const Key key) {
-        menu.handle(key, shared.client, m1.client, m2.client, m3.client, now);
+        menu.handle(key, shared.client, discoveries, now);
     };
     const auto info = [](auto& link, const char* name, const std::uint8_t address) {
         Bytes data{};
@@ -1495,8 +1497,8 @@ void three_link_menu() {
         link.reply(c::CRSF_FRAMETYPE_DEVICE_INFO, data, address);
     };
     const auto address = c::CRSF_ADDRESS_CRSF_TRANSMITTER;
-    menu.open(shared.client, m1.client, m2.client, m3.client, now);
-    require(menu.at_device_root(shared.client, m1.client, m2.client, m3.client),
+    menu.open(shared.client, discoveries, now);
+    require(menu.at_device_root(shared.client, discoveries),
             "three-link menu opens at root");
     for (auto* link : {&m1, &m2, &m3}) {
         require(link->client.next_frame(now, link->outbound) == 6,
@@ -1504,13 +1506,13 @@ void three_link_menu() {
         info(*link, "Device", address);
     }
     handle(Key::none);
-    require(menu.device_count() == 3 && menu.device(2) == DualCrsfMenu::Identity{2, address},
+    require(menu.device_count() == 3 && menu.device(2) == Menu::Identity{2, address},
             "identical addresses on all three links are distinct");
     handle(Key::down);
     handle(Key::down);
     info(m1, "New", 0xC0);
     handle(Key::none);
-    require(menu.selected_device() == DualCrsfMenu::Identity{2, address},
+    require(menu.selected_device() == Menu::Identity{2, address},
             "third-link focus survives discovery on another link");
     m2.client.transport_lost();
     handle(Key::ok);
@@ -1523,7 +1525,7 @@ void three_link_menu() {
     shared.request(1);
     shared.entry(1, number(0, 23));
     coretx::ui::Framebuffer display{}, badge{};
-    menu.render(shared.client, m1.client, m2.client, m3.client, display, now);
+    menu.render(shared.client, discoveries, display, now);
     badge.rectangle(coretx::ui::Framebuffer::width - 19, 0, 19, 10);
     badge.text(coretx::ui::Framebuffer::width - 18, 0, "M3", false);
     for (int y{}; y < 10; ++y) {
@@ -1531,7 +1533,7 @@ void three_link_menu() {
             require(display.pixel_at(x, y) == badge.pixel_at(x, y), "third-link badge displayed");
         }
     }
-    require(menu.value_input(shared.client, m1.client, m2.client, m3.client).id ==
+    require(menu.value_input(shared.client).id ==
                 ((0x50000000U + (std::uint32_t{address} << 8) + 1U) ^ 0x04000000U),
             "third link has its own web input identity");
     handle(Key::ok);
@@ -1539,26 +1541,187 @@ void three_link_menu() {
     handle(Key::ok);
     require(shared.client.pending_write() && !m3.client.pending_write(),
             "third-link edit uses only the shared client");
-    menu.suspend(shared.client, m1.client, m2.client, m3.client);
-    menu.resume(shared.client, m1.client, m2.client, m3.client, now);
+    menu.suspend(shared.client, discoveries);
+    menu.resume(shared.client, discoveries, now);
     require(menu.selected_link() == 2 && shared.client.next_frame(now, shared.outbound) == 8,
             "third-link write and routing survive suspension");
     shared.reply(c::CRSF_FRAMETYPE_PARAMETER_WRITE, {1, 24}, address);
-    menu.back(shared.client, m1.client, m2.client, m3.client, now);
-    require(!menu.selected_link() && menu.selected_device() == DualCrsfMenu::Identity{2, address},
+    menu.back(shared.client, discoveries, now);
+    require(!menu.selected_link() && menu.selected_device() == Menu::Identity{2, address},
             "back releases shared client and retains third-link focus");
     handle(Key::ok_long);
     require(m2.client.error() == cfg::Error::none, "retry restarts failed discovery independently");
-    menu.close(shared.client, m1.client, m2.client, m3.client);
+    menu.close(shared.client, discoveries);
     require(m1.client.mode() == cfg::Mode::closed && m2.client.mode() == cfg::Mode::closed &&
                 m3.client.mode() == cfg::Mode::closed,
             "closing stops all discoveries");
 }
+
+void four_link_menu() {
+    using coretx::firmware::CrsfDiscoveryClient;
+    using coretx::firmware::Key;
+    using Menu = coretx::firmware::MultiCrsfMenu<4>;
+    std::array<ClientLink<CrsfDiscoveryClient>, 4> links{};
+    Menu::Discoveries discoveries{};
+    Menu::ConstDiscoveries constant{};
+    for (std::size_t i{}; i < links.size(); ++i) {
+        discoveries[i] = &links[i].client;
+        constant[i] = &links[i].client;
+    }
+    Link shared{};
+    Menu menu{};
+    coretx::TimestampUs now{};
+    const auto handle = [&](const Key key) { menu.handle(key, shared.client, discoveries, now); };
+    const auto info = [](auto& link, const char* name, const std::uint8_t address) {
+        Bytes data{};
+        string(data, name);
+        data.resize(data.size() + 14);
+        data[data.size() - 2] = 1;
+        link.reply(c::CRSF_FRAMETYPE_DEVICE_INFO, data, address);
+    };
+    const auto address = c::CRSF_ADDRESS_CRSF_TRANSMITTER;
+    menu.open(shared.client, discoveries, now);
+    require(menu.at_device_root(shared.client, constant), "array menu opens at device root");
+    for (auto& link : links) {
+        require(link.client.next_frame(now, link.outbound) == 6, "each discovery pings");
+        info(link, "Device", address);
+    }
+    handle(Key::none);
+    require(menu.device_count() == 4 && menu.device(3) == Menu::Identity{3, address},
+            "four identical device addresses remain distinct");
+    require(!menu.device(4), "out-of-range device lookup is explicit");
+    handle(Key::down);
+    handle(Key::down);
+    handle(Key::down);
+    info(links[0], "New", 0xC0);
+    handle(Key::none);
+    require(menu.selected_device() == Menu::Identity{3, address}, "fourth-link focus is stable");
+    links[3].client.transport_lost();
+    coretx::ui::Framebuffer display{}, footer{};
+    menu.render(shared.client, constant, display, now);
+    footer.small_text(0, coretx::firmware::crsf_menu_detail::help_y, "M4");
+    footer.small_text(10, coretx::firmware::crsf_menu_detail::help_y, coretx::ui::tr::crsf_link);
+    for (int y{58}; y < 64; ++y) {
+        for (int x{}; x < coretx::ui::Framebuffer::width; ++x) {
+            require(display.pixel_at(x, y) == footer.pixel_at(x, y), "fourth failure is labelled");
+        }
+    }
+    handle(Key::ok);
+    require(!menu.selected_link(), "failed fourth discovery cannot be selected");
+    for (std::size_t i{}; i < 3; ++i) {
+        links[i].client.transport_lost();
+    }
+    menu.render(shared.client, discoveries, display, now);
+    footer.clear();
+    footer.small_text(0, coretx::firmware::crsf_menu_detail::help_y, "M1/M2/M3/M4");
+    footer.small_text(44, coretx::firmware::crsf_menu_detail::help_y, coretx::ui::tr::crsf_link);
+    for (int y{58}; y < 64; ++y) {
+        for (int x{}; x < coretx::ui::Framebuffer::width; ++x) {
+            require(display.pixel_at(x, y) == footer.pixel_at(x, y), "all four failures are labelled");
+        }
+    }
+    handle(Key::ok_long);
+    for (auto& link : links) {
+        require(link.client.error() == cfg::Error::none, "each failed discovery retries");
+        info(link, "Device", address);
+    }
+    handle(Key::none);
+    handle(Key::ok);
+    require(menu.selected_link() == 3 && shared.client.next_frame(now, shared.outbound) == 6,
+            "fourth link binds shared client");
+    info(shared, "Fourth", address);
+    handle(Key::none);
+    shared.request(0);
+    shared.entry(0, folder(0, {1}));
+    shared.request(1);
+    shared.entry(1, number(0, 23));
+    menu.render(shared.client, constant, display, now);
+    coretx::ui::Framebuffer badge{};
+    badge.rectangle(coretx::ui::Framebuffer::width - 19, 0, 19, 10);
+    badge.text(coretx::ui::Framebuffer::width - 18, 0, "M4", false);
+    for (int y{}; y < 10; ++y) {
+        for (int x{coretx::ui::Framebuffer::width - 19}; x < coretx::ui::Framebuffer::width; ++x) {
+            require(display.pixel_at(x, y) == badge.pixel_at(x, y), "fourth link badge displayed");
+        }
+    }
+    require(menu.value_input(shared.client).id ==
+                ((0x50000000U + (std::uint32_t{address} << 8) + 1U) ^ 0x06000000U),
+            "fourth link has a distinct web input identity");
+    menu.suspend(shared.client, discoveries);
+    menu.resume(shared.client, discoveries, now);
+    menu.back(shared.client, discoveries, now);
+    handle(Key::up);
+    handle(Key::up);
+    handle(Key::up);
+    handle(Key::up);
+    handle(Key::ok);
+    require(menu.selected_link() == 0 && shared.client.next_frame(now, shared.outbound) == 6,
+            "first link can bind after fourth");
+    info(shared, "First", address);
+    handle(Key::none);
+    require(!shared.client.parameter(1), "same-address parameter caches are isolated by link");
+    shared.client.transport_lost();
+    menu.back(shared.client, discoveries, now);
+    require(!menu.selected_link() && menu.visible(), "shared transport failure returns to root");
+    menu.close(shared.client, discoveries);
+    for (const auto& link : links) {
+        require(link.client.mode() == cfg::Mode::closed, "all four discovery clients close");
+    }
+}
+
+void many_link_error_label() {
+    using Menu = coretx::firmware::MultiCrsfMenu<130>;
+    using Discovery = coretx::firmware::CrsfDiscoveryClient;
+    ClientLink<Discovery> last{};
+    Link shared{};
+    Menu menu{};
+    Menu::Discoveries clients{};
+    Menu::ConstDiscoveries constant{};
+    clients[129] = &last.client;
+    constant[129] = &last.client;
+    menu.open(shared.client, clients, coretx::TimestampUs{});
+    last.client.transport_lost();
+    coretx::ui::Framebuffer display{}, footer{};
+    menu.render(shared.client, constant, display, coretx::TimestampUs{});
+    footer.small_text(0, coretx::firmware::crsf_menu_detail::help_y, "M130");
+    footer.small_text(18, coretx::firmware::crsf_menu_detail::help_y, coretx::ui::tr::crsf_link);
+    for (int y{58}; y < 64; ++y) {
+        for (int x{}; x < coretx::ui::Framebuffer::width; ++x) {
+            require(display.pixel_at(x, y) == footer.pixel_at(x, y),
+                    "failure beyond bit 31 is labelled without overflow");
+        }
+    }
+    menu.handle(coretx::firmware::Key::ok_long, shared.client, clients, coretx::TimestampUs{});
+    const auto address = c::CRSF_ADDRESS_CRSF_TRANSMITTER;
+    const auto info = [address](auto& link) {
+        Bytes data{};
+        string(data, "Device");
+        data.resize(data.size() + 14);
+        data[data.size() - 2] = 1;
+        link.reply(c::CRSF_FRAMETYPE_DEVICE_INFO, data, address);
+    };
+    info(last);
+    menu.handle(coretx::firmware::Key::none, shared.client, clients, coretx::TimestampUs{});
+    menu.handle(coretx::firmware::Key::ok, shared.client, clients, coretx::TimestampUs{});
+    require(menu.selected_link() == 129, "link indices beyond one byte of bit flags bind");
+    require(shared.client.next_frame(coretx::TimestampUs{}, shared.outbound) == 6, "shared ping");
+    info(shared);
+    menu.handle(coretx::firmware::Key::none, shared.client, clients, coretx::TimestampUs{});
+    shared.request(0);
+    shared.entry(0, folder(0, {1}));
+    shared.request(1);
+    shared.entry(1, number(0, 23));
+    require(menu.value_input(shared.client).id ==
+                ((0x50000000U + (std::uint32_t{address} << 8) + 1U) ^ 0x02020000U),
+            "web input identities distinguish links above 127");
+}
 } // namespace
 
 int main() {
+    four_link_menu();
+    many_link_error_label();
     three_link_menu();
-    dual_menu_discovery_and_isolation();
+    two_link_menu_discovery_and_isolation();
     compact_device_list();
     compact_folders_and_command();
     compact_parameter_rows();

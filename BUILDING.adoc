@@ -175,8 +175,13 @@ Each model supports 64 virtual inputs with 64 input lines, 64 mixer lines,
 in model setup. The CRSF module still receives channels 1–16.
 The top LCD is not driven.
 
+[[x9e-crsf]]
+Only M1 is available by default. To enable M2 and M3, configure the firmware with
+`cmake --preset x9e -DCORETX_MULTI_CRSF=ON` and build it with
+`cmake --build --preset x9e`. With the option off, saved M2 and M3 settings are
+preserved but not applied.
 In `build-x9e/coretx-x9e.bin`, enable the external module in radio setup for M1;
-M2 and M3 can be enabled independently in radio setup. Then select external RF
+with the option on, M2 and M3 can be enabled independently. Then select external RF
 in RF setup. The internal XJT stays off. M1 uses USART2 over S.Port, half duplex
 with DMA in both directions (400 kbaud by default). M2 uses the Bluetooth USART6
 connection, full duplex: PG14 TX, PG9 RX, DMA2 stream 6 TX and stream 1 RX.
@@ -190,8 +195,9 @@ firmware does not control power to M2 or M3. Enable `CRSF 2 BT`/`CRSF 3 P12` and
 select each baud rate independently in radio setup; both default off and to
 400 kbaud.
 RF must be off to edit or save these settings, even if editing began with RF off.
-All three modules transmit channels 1–16. The combined CRSF device list and
-telemetry identify M1/M2/M3; `1:`, `2:` and `3:` show link quality/RSSI for each
+With multi-link support enabled, active modules transmit channels 1–16. The
+combined CRSF device list and telemetry identify M1/M2/M3; `1:`, `2:` and `3:`
+show link quality/RSSI for each
 link. MultiSwitch SET4 broadcasts go over all enabled links. Matching
 MultiSwitch addresses on multiple links respond together. Delivery, including
 an OFF command, cannot be guaranteed when a link fails.
@@ -712,6 +718,9 @@ requires `CORETX_STM32F072=ON`, a special cable and `CORETX_USB=OFF`.
 |Show and evaluate the active model after checking both of its banks, then scan the other slots
  in the background. RF and model writes still wait for the full check.
  `ON` also delays exposing the active model until all slots have been checked.
+|`CORETX_MULTI_CRSF` |`OFF`
+|Compile support for multiple board-provided CRSF links. Requires `CORETX_CRSF=ON`;
+ the board determines the maximum count. `OFF` uses at most one link.
 |`CORETX_CRSF_REMOTE_TIMEOUT_MS` |`1000`
 |CRSF parameter read timeout per request for receivers and other devices behind the RF link,
  100..10000 ms. The TX module itself keeps 500 ms.

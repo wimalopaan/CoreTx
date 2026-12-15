@@ -25,9 +25,17 @@ vector_table:
     .rept 12 /* IRQ 0 through 11. */
     .word Default_Handler
     .endr
+#if CORETX_MULTI_CRSF
     .word DMA1_Stream1_IRQHandler /* IRQ 12 */
+#else
+    .word Default_Handler
+#endif
     .word Default_Handler /* IRQ 13 */
+#if CORETX_MULTI_CRSF
     .word DMA1_Stream3_IRQHandler /* IRQ 14 */
+#else
+    .word Default_Handler
+#endif
     .word Default_Handler /* IRQ 15 */
     .word DMA1_Stream5_IRQHandler
     .word DMA1_Stream6_IRQHandler
@@ -35,17 +43,33 @@ vector_table:
     .word Default_Handler
     .endr
     .word USART2_IRQHandler
+#if CORETX_MULTI_CRSF
     .word USART3_IRQHandler /* IRQ 39 */
+#else
+    .word Default_Handler
+#endif
     .rept 17 /* IRQ 40 through 56. */
     .word Default_Handler
     .endr
+#if CORETX_MULTI_CRSF
     .word DMA2_Stream1_IRQHandler /* IRQ 57 */
+#else
+    .word Default_Handler
+#endif
     .rept 11 /* IRQ 58 through 68. */
     .word Default_Handler
     .endr
+#if CORETX_MULTI_CRSF
     .word DMA2_Stream6_IRQHandler /* IRQ 69 */
+#else
+    .word Default_Handler
+#endif
     .word Default_Handler /* IRQ 70 */
+#if CORETX_MULTI_CRSF
     .word USART6_IRQHandler /* IRQ 71 */
+#else
+    .word Default_Handler
+#endif
     .rept 10 /* IRQ 72 through 81. */
     .word Default_Handler
     .endr

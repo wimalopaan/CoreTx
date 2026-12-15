@@ -181,8 +181,13 @@ Pro Modell stehen 64 virtuelle Eingänge mit 64 Input-Zeilen, 64 Mischerzeilen,
 die 16 Dashboard-Balken frei belegen. Das CRSF-Modul erhält weiterhin Kanal 1–16.
 Das Zusatzdisplay wird nicht angesteuert.
 
+[[x9e-crsf]]
+Standardmäßig ist nur M1 verfügbar. Für M2 und M3 die Firmware mit
+`cmake --preset x9e -DCORETX_MULTI_CRSF=ON` konfigurieren und mit
+`cmake --build --preset x9e` bauen. Bei ausgeschalteter Option bleiben gespeicherte
+Einstellungen für M2 und M3 erhalten, werden aber nicht angewendet.
 In `build-x9e/coretx-x9e.bin` für M1 im Radio-Setup das externe Modul freigeben;
-M2 und M3 lassen sich dort unabhängig davon aktivieren.
+bei aktivierter Option lassen sich M2 und M3 dort unabhängig davon aktivieren.
 Danach im Funk-Setup den HF-Ausgang auf extern stellen. Der interne XJT bleibt
 aus. M1 nutzt USART2 über S.Port, Halbduplex mit DMA in beiden Richtungen
 (Standard: 400 kBaud). M2 nutzt den Bluetooth-Anschluss USART6, Vollduplex:
@@ -198,8 +203,9 @@ die Baudraten im Radio-Setup unabhängig wählen; beide sind
 standardmäßig ausgeschaltet und auf 400 kBaud eingestellt. Zum Bearbeiten oder
 Speichern dieser Einstellungen muss HF ausgeschaltet sein, auch wenn die
 Bearbeitung bereits bei HF AUS begann.
-Alle drei Module senden Kanal 1–16. Die gemeinsame CRSF-Geräteliste und
-Telemetrieanzeige kennzeichnen sie mit M1/M2/M3; `1:`, `2:` und `3:` zeigen
+Bei aktivierter Mehrmodul-Option senden die aktiven Module Kanal 1–16. Die
+gemeinsame CRSF-Geräteliste und Telemetrieanzeige kennzeichnen sie mit
+M1/M2/M3; `1:`, `2:` und `3:` zeigen
 jeweils Linkqualität/RSSI. MultiSwitch-SET4-Broadcasts werden über alle
 aktiven Funkstrecken gesendet. Gleiche MultiSwitch-Adressen auf mehreren
 Funkstrecken reagieren gemeinsam. Bei einem Linkausfall ist die Zustellung,
@@ -834,6 +840,9 @@ benötigt `CORETX_STM32F072=ON`, Spezialkabel und `CORETX_USB=OFF`.
 |Das aktive Modell nach Prüfung seiner beiden Speicherbänke anzeigen und auswerten,
  die übrigen Plätze im Hintergrund prüfen. HF und Modellschreibzugriffe warten weiterhin
  auf die vollständige Prüfung. `ON` verzögert auch die Anzeige des aktiven Modells.
+|`CORETX_MULTI_CRSF` |`OFF`
+|Mehrere vom Board unterstützte CRSF-Links einkompilieren. Benötigt `CORETX_CRSF=ON`;
+ die Anzahl bestimmt das Board. Bei `OFF` wird höchstens ein Link genutzt.
 |`CORETX_CRSF_REMOTE_TIMEOUT_MS` |`1000`
 |CRSF-Parameterlese-Timeout je Anfrage für Empfänger und andere Geräte hinter der Funkstrecke,
  100..10000 ms. Das TX-Modul selbst behält 500 ms.

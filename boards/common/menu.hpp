@@ -24,7 +24,7 @@ enum class MenuCommand : std::uint8_t {
     backlight_timeout,
     external_module,
     external_module_polarity,
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF && CORETX_MULTI_CRSF
     crsf2_enable,
     crsf2_baud,
     crsf3_enable,
@@ -68,7 +68,7 @@ inline constexpr bool adjustable_module_polarity =
     features::crsf && !features::t12 && !features::x9e;
 inline constexpr std::size_t crsf_baud_row =
     external_module_polarity_row + (adjustable_module_polarity ? 1U : 0U);
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF && CORETX_MULTI_CRSF
 inline constexpr std::size_t crsf2_enable_row = crsf_baud_row + 1;
 inline constexpr std::size_t crsf2_baud_row = crsf2_enable_row + 1;
 inline constexpr std::size_t crsf3_enable_row = crsf2_baud_row + 1;
@@ -668,7 +668,7 @@ class Menu {
             return {};
         }
         const bool show_rf_bind = menu_detail::bind_available(store.data().radio.output);
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF && CORETX_MULTI_CRSF
         if (screen_ == MenuScreen::radio && selected_ >= menu_detail::crsf2_enable_row &&
             selected_ <= menu_detail::crsf3_baud_row && output != RadioOutput::off &&
             (editing_ || key == Key::ok)) {
@@ -687,7 +687,7 @@ class Menu {
                                          ? static_cast<int>(backlight_timeouts.size() - 1)
                                      : features::crsf && screen_ == MenuScreen::radio &&
                                                (selected_ == menu_detail::crsf_baud_row
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF && CORETX_MULTI_CRSF
                                                 || selected_ == menu_detail::crsf2_baud_row
                                                 || selected_ == menu_detail::crsf3_baud_row
 #endif
@@ -709,7 +709,7 @@ class Menu {
                          (((draft_value_ == 1) && !features::a7105) ||
                           ((draft_value_ == 2) &&
                            (!features::crsf || (!diagnostics.input_setup().external_module
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF && CORETX_MULTI_CRSF
                                                && !diagnostics.input_setup().crsf2_enabled &&
                                                !diagnostics.input_setup().crsf3_enabled
 #endif
@@ -721,7 +721,7 @@ class Menu {
             } else if (key == Key::ok) {
                 editing_ = false;
                 if (screen_ == MenuScreen::radio) {
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF && CORETX_MULTI_CRSF
                     if (selected_ == menu_detail::crsf2_enable_row) {
                         return MenuCommand::crsf2_enable;
                     }
@@ -897,7 +897,7 @@ class Menu {
                     editing_ = true;
                     break;
                 }
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF && CORETX_MULTI_CRSF
                 if (selected_ >= menu_detail::crsf2_enable_row &&
                     selected_ <= menu_detail::crsf3_baud_row) {
                     const auto& setup = diagnostics.input_setup();
@@ -1166,7 +1166,7 @@ class Menu {
                                 ? tr::menu_external_module_polarity
                             : features::crsf && i == menu_detail::crsf_baud_row
                                 ? tr::menu_baud
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF && CORETX_MULTI_CRSF
                             : i == menu_detail::crsf2_enable_row ? "CRSF 2 BT"
                             : i == menu_detail::crsf2_baud_row ? "CRSF 2 BT Baud"
                             : i == menu_detail::crsf3_enable_row ? "CRSF 3 P12"
@@ -1236,7 +1236,7 @@ class Menu {
                     display.unsigned_number(ui::Framebuffer::width - 1, y,
                                             crsf_baudrates[index].rate, ink);
                 }
-#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF
+#if defined(CORETX_X9E) && CORETX_X9E && CORETX_CRSF && CORETX_MULTI_CRSF
                 if (screen_ == MenuScreen::radio && i >= menu_detail::crsf2_enable_row &&
                     i <= menu_detail::crsf3_baud_row) {
                     const auto& setup = diagnostics.input_setup();

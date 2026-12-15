@@ -58,7 +58,7 @@ struct Client {
 
 using Full = CrsfFullDuplex<Io, Pins, Client, Client>;
 using Aux = CrsfFullDuplex<Io, Pins, Client, Client, CrsfUsart3>;
-using Half = Crsf<Io, Pins, Client>;
+using Half = Crsf<Io, Pins, Client, true>;
 constexpr auto rx = DMA2_Stream1_BASE;
 constexpr auto tx = DMA2_Stream6_BASE;
 constexpr auto aux_rx = DMA1_Stream1_BASE;

@@ -157,6 +157,87 @@ constexpr bool decoder_adapters() {
     return !afhds.telemetry().received;
 }
 
+#if defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF
+constexpr bool multi_crsf_sources() {
+    using enum tm::Quantity;
+    static_assert(tm::crsf_source(0) == tm::Source::crsf);
+    static_assert(tm::crsf_source(1) == tm::Source::crsf2);
+    static_assert(tm::crsf_source(2) == tm::Source::crsf3);
+    static_assert(tm::crsf_source(255) != tm::Source::local);
+    static_assert(tm::crsf_source(255) != tm::Source::afhds2a);
+
+    tm::FixedPool<32> pool{};
+    std::array<coretx::crsf::Telemetry, 4> decoders{};
+    const tm::Key local{tm::Source::local, temperature};
+    const tm::Key afhds{tm::Source::afhds2a, flight_battery_voltage};
+    pool.publish(local, 10, TimestampUs{100});
+    pool.publish(afhds, 20, TimestampUs{100});
+    for (std::uint8_t i{}; i < decoders.size(); ++i) {
+        std::array<std::uint8_t, 14> link{0xEA, 12, 0x14, 0xB5, 0xAE,
+                                          static_cast<std::uint8_t>(90 + i), 0xF8};
+        link.back() = coretx::crsf::crc8(std::span{link}.subspan(2, 11));
+        std::array<std::uint8_t, 12> battery{0xEA, 10, 0x08, 0,
+                                             static_cast<std::uint8_t>(52 + i)};
+        battery.back() = coretx::crsf::crc8(std::span{battery}.subspan(2, 9));
+        const TimestampUs sampled_at{100U + 100U * i};
+        for (const auto byte : link) {
+            decoders[i].push(byte, sampled_at);
+        }
+        for (const auto byte : battery) {
+            decoders[i].push(byte, sampled_at);
+        }
+        fw::publish_telemetry(decoders[i], pool, sampled_at, coretx::RxVoltageSource::automatic,
+                              0, tm::crsf_source(i));
+    }
+    const auto key = [](const std::uint8_t link, const tm::Quantity quantity,
+                        const std::uint8_t instance = 0) constexpr {
+        return tm::Key{tm::crsf_source(link), quantity, instance};
+    };
+    for (std::uint8_t i{}; i < decoders.size(); ++i) {
+        const auto* quality = pool.find(key(i, link_quality));
+        const auto* voltage = pool.find(key(i, flight_battery_voltage));
+        const auto* signal = pool.find(key(i, rssi, 1));
+        if (!quality || !voltage || !signal || quality->value != 90 + i ||
+            voltage->value != (52 + i) * 100 || signal->value != -75) {
+            return false;
+        }
+    }
+    const auto last = key(255, link_quality);
+    const auto last_battery = key(255, flight_battery_voltage);
+    pool.publish(last, 77, TimestampUs{400});
+    pool.publish(last_battery, 8000, TimestampUs{400});
+    pool.invalidate(key(3, rssi, 1));
+    if (pool.find(key(3, rssi, 1))->valid || !pool.find(key(3, rssi, 2))->valid ||
+        !pool.find(key(2, rssi, 1))->valid) {
+        return false;
+    }
+    decoders[1].invalidate();
+    fw::publish_telemetry(decoders[1], pool, TimestampUs{500}, coretx::RxVoltageSource::automatic,
+                          0, tm::crsf_source(1));
+    if (pool.find(key(1, link_quality))->valid ||
+        pool.find(key(1, flight_battery_voltage))->valid ||
+        !pool.find(key(2, link_quality))->valid || !pool.find(key(0, link_quality))->valid) {
+        return false;
+    }
+    pool.service(TimestampUs{2'000'100});
+    if (pool.find(key(0, link_quality))->valid || !pool.find(key(2, link_quality))->valid ||
+        !pool.find(key(0, flight_battery_voltage))->valid || pool.find(afhds)->valid ||
+        !pool.find(last)->valid) {
+        return false;
+    }
+    pool.service(TimestampUs{5'000'100});
+    if (pool.find(key(0, flight_battery_voltage))->valid ||
+        !pool.find(key(2, flight_battery_voltage))->valid || !pool.find(last_battery)->valid) {
+        return false;
+    }
+    pool.clear(tm::crsf_source(2));
+    return !pool.find(key(2, link_quality)) && !pool.find(key(2, flight_battery_voltage)) &&
+           pool.find(key(3, flight_battery_voltage)) && pool.find(last) &&
+           pool.find(local) && pool.find(afhds);
+}
+static_assert(multi_crsf_sources());
+#endif
+
 constexpr bool crsf_battery_voltage() {
     for (const std::uint32_t base : {0U, 0xFFFFF000U}) {
         coretx::crsf::Telemetry decoder{};
@@ -506,6 +587,12 @@ static_assert(unknown_quantity_is_explicit());
 } // namespace
 
 int main() {
+#if defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF
+    if (!multi_crsf_sources()) {
+        std::fputs("Multi-CRSF telemetry tests failed\n", stderr);
+        return 1;
+    }
+#endif
     if (!sources_and_capacity() || !independent_freshness() || !decoder_adapters() ||
         !formatting_and_pages() || !unknown_quantity_is_explicit() || !receiver_voltage() ||
         !crsf_battery_voltage() || selected_crsf_voltage() != 0) {

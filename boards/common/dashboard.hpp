@@ -343,30 +343,34 @@ constexpr void render_overview_header(coretx::ui::Framebuffer& display,
                                       const RadioOutput output, const TimestampUs now,
                                       const std::string_view model_name,
                                       const RxVoltageSource rx_source = RxVoltageSource::automatic,
-                                      const std::uint8_t rx_instance = 0) noexcept {
+                                      const std::uint8_t rx_instance = 0
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+                                      , const std::size_t crsf_links = 1
+#endif
+                                      ) noexcept {
     using Layout = OverviewLayout;
-#if defined(CORETX_X9E) && CORETX_X9E
-    if (output == RadioOutput::external) {
-        constexpr std::array links{
-            std::pair{telemetry::Source::crsf, "M1"},
-            std::pair{telemetry::Source::crsf2, "M2"},
-            std::pair{telemetry::Source::crsf3, "M3"},
-        };
-        constexpr std::array link_labels{"1:", "2:", "3:"};
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+    if (output == RadioOutput::external && crsf_links > 1) {
+        constexpr std::size_t visible = coretx::ui::Framebuffer::width >= 212 ? 3 : 1;
+        const auto first = ((now.count() / 5'000'000U) % ((crsf_links + visible - 1) / visible)) * visible;
         display.text(0, Layout::voltage_y, "TX");
         overview_voltage(pool, telemetry::transmitter_battery, display, 48, now);
         const auto quantity = crsf_voltage_quantity(rx_source);
         const auto automatic = rx_source == RxVoltageSource::automatic;
-        for (std::size_t i{}; i < links.size(); ++i) {
-            const auto left = 53 * static_cast<int>(i + 1);
-            display.text(left, Layout::voltage_y, links[i].second);
-            overview_voltage(pool, {links[i].first, quantity, rx_instance},
+        for (std::size_t slot{}; slot < visible && first + slot < crsf_links; ++slot) {
+            const auto i = first + slot;
+            const auto source = telemetry::crsf_source(static_cast<std::uint8_t>(i));
+            const auto left = 53 * static_cast<int>(slot + 1);
+            display.text(left, Layout::voltage_y, "M");
+            display.number(left + 18, Layout::voltage_y, static_cast<int>(i + 1));
+            overview_voltage(pool, {source, quantity, rx_instance},
                              display, left + 48, now, automatic);
 
-            const auto signal_x = 30 + 44 * static_cast<int>(i);
-            display.text(signal_x, Layout::channel_heading_y, link_labels[i]);
-            const auto* quality = pool.find({links[i].first, telemetry::Quantity::link_quality});
-            const auto* rssi = pool.find({links[i].first, telemetry::Quantity::rssi, 1});
+            const auto signal_x = 30 + 44 * static_cast<int>(slot);
+            display.number(signal_x + 6, Layout::channel_heading_y, static_cast<int>(i + 1));
+            display.text(signal_x + 6, Layout::channel_heading_y, ":");
+            const auto* quality = pool.find({source, telemetry::Quantity::link_quality});
+            const auto* rssi = pool.find({source, telemetry::Quantity::rssi, 1});
             if (quality && quality->fresh(now)) {
                 display.number(signal_x + 24, Layout::channel_heading_y, quality->value);
             } else {
@@ -439,12 +443,20 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
                                const TimestampUs now, const std::string_view model_name,
                                const char* const model_error,
                                const OverviewSection section = OverviewSection::all,
-                               const std::size_t selected_slot = 0) noexcept {
+                               const std::size_t selected_slot = 0
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+                               , const std::size_t crsf_links = 1
+#endif
+                               ) noexcept {
     using Layout = OverviewLayout;
     display.compact();
     if ((section == OverviewSection::all) || (section == OverviewSection::header)) {
         render_overview_header(display, pool, output, now, model_name, state.model().rx_voltage_source,
-                               state.model().rx_voltage_instance);
+                               state.model().rx_voltage_instance
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+                               , crsf_links
+#endif
+                               );
     }
     if ((section == OverviewSection::all) || (section == OverviewSection::channel)) {
         if (model_error) {
@@ -532,7 +544,11 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
                                 const RadioOutput output = RadioOutput::off,
                                 const char* const input_error = nullptr, const TimestampUs now = {},
                                 const std::string_view model_name = "DIAG",
-                                const char* const model_error = nullptr) noexcept {
+                                const char* const model_error = nullptr
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+                                , const std::size_t crsf_links = 1
+#endif
+                                ) noexcept {
     using Layout = CalibrationLayout;
     display.clear();
     if constexpr (!features::minimal_sender_ui) {
@@ -683,7 +699,11 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
         }
         display.compact(false);
     } else {
-        render_overview(state, display, telemetry, output, now, model_name, model_error);
+        render_overview(state, display, telemetry, output, now, model_name, model_error
+#if CORETX_MULTI_CRSF && CORETX_CRSF
+                        , OverviewSection::all, 0, crsf_links
+#endif
+                        );
     }
 }
 

@@ -24,13 +24,13 @@ constexpr void publish_telemetry(const crsf::Telemetry& decoder, telemetry::Fixe
                                  const TimestampUs now,
                                  const RxVoltageSource rx_source = RxVoltageSource::automatic,
                                  const std::uint8_t rx_instance = 0
-#if defined(CORETX_X9E) && CORETX_X9E
+#if (defined(CORETX_X9E) && CORETX_X9E) || (defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF)
                                  , const telemetry::Source source = telemetry::Source::crsf
 #endif
                                  ) noexcept {
     using enum telemetry::Quantity;
     using telemetry::Source;
-#if !defined(CORETX_X9E) || !CORETX_X9E
+#if (!defined(CORETX_X9E) || !CORETX_X9E) && (!defined(CORETX_MULTI_CRSF) || !CORETX_MULTI_CRSF)
     constexpr auto source = Source::crsf;
 #endif
     const auto& battery = decoder.battery();

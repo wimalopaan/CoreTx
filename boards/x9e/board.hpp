@@ -2,6 +2,7 @@
 #pragma once
 
 #include "boards/common/eeprom24xx.hpp"
+#include "boards/common/crsf_modules.hpp"
 #if CORETX_CRSF
 #include "boards/common/crsf_client.hpp"
 #include "platform/stm32f4/crsf.hpp"
@@ -23,7 +24,8 @@ template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
     static_assert(firmware::models::memory_size == Memory::capacity);
 
 #if CORETX_CRSF
-    using ExternalRFModule = stm32f4::Crsf<Io, Hardware, firmware::CrsfClient>;
+    using ExternalRFModule = stm32f4::Crsf<Io, Hardware, firmware::CrsfClient,
+                                          (CORETX_MULTI_CRSF != 0)>;
     using SecondDiscoveryClient = crsf::config::BasicClient<crsf::config::Limits{
         2, 256, firmware::tuning::crsf_remote_timeout_ms,
         firmware::tuning::crsf_remote_retries, 1}>;
@@ -34,16 +36,24 @@ template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
     using ThirdExternalRFModule =
         stm32f4::CrsfFullDuplex<Io, Hardware, ThirdDiscoveryClient, firmware::CrsfClient,
                                 stm32f4::CrsfUsart3>;
+    using CrsfModules = std::tuple<
+        firmware::CrsfModule<ExternalRFModule, &InputSetup::external_module, &InputSetup::crsf_baud>,
+        firmware::CrsfModule<SecondExternalRFModule, &InputSetup::crsf2_enabled, &InputSetup::crsf2_baud>,
+        firmware::CrsfModule<ThirdExternalRFModule, &InputSetup::crsf3_enabled, &InputSetup::crsf3_baud>>;
     static void power_off() noexcept {
         ExternalRFModule::power_off();
+#if CORETX_MULTI_CRSF
         SecondExternalRFModule::power_off();
         ThirdExternalRFModule::power_off();
+#endif
         Base::power_off();
     }
     static void release_power() noexcept {
         ExternalRFModule::power_off();
+#if CORETX_MULTI_CRSF
         SecondExternalRFModule::power_off();
         ThirdExternalRFModule::power_off();
+#endif
         Base::release_power();
     }
 #endif

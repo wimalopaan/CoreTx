@@ -9,7 +9,7 @@
 
 namespace coretx::stm32f4 {
 
-template <typename Io, typename Pins, typename Client> class Crsf {
+template <typename Io, typename Pins, typename Client, bool Multi = false> class Crsf {
     using Error = firmware::CrsfError;
     using Link = firmware::CrsfLink<Client>;
     using Usart = USART_TypeDef;
@@ -43,14 +43,12 @@ template <typename Io, typename Pins, typename Client> class Crsf {
         (void)Io::read32(ahb1);
         alternate<Io>(Pins::module_tx, 7);
         alternate<Io>(Pins::module_rx, 7);
-#if CORETX_X9E
-        discovery_.close();
-        if (config_bound_) {
+        if constexpr (Multi) {
+            discovery_.close();
+            if (config_bound_) link_.config.close();
+        } else {
             link_.config.close();
         }
-#else
-        link_.config.close();
-#endif
         link_.telemetry = {};
         requested_ = firmware::crsf_default_baudrate_index;
         powered_at_ = now;
@@ -61,13 +59,11 @@ template <typename Io, typename Pins, typename Client> class Crsf {
 
     static void set_power_inverted(bool) noexcept {} // Fixed bay polarity.
 
-#if CORETX_X9E
     using Discovery = crsf::config::BasicClient<crsf::config::Limits{
         2, 256, firmware::tuning::crsf_remote_timeout_ms,
         firmware::tuning::crsf_remote_retries, 1}>;
-    static Discovery& discovery() noexcept { return discovery_; }
-    static void bind_config(const bool bound) noexcept { config_bound_ = bound; }
-#endif
+    static Discovery& discovery() noexcept requires(Multi) { return discovery_; }
+    static void bind_config(const bool bound) noexcept requires(Multi) { config_bound_ = bound; }
 
     static bool set_baud(const std::size_t index, TimestampUs) noexcept {
         if (error_ != Error::none || index >= firmware::crsf_selectable_baudrates) {
@@ -89,16 +85,14 @@ template <typename Io, typename Pins, typename Client> class Crsf {
             dma_fault_ = Io::read32(dma_status) & DMA_HISR_FEIF6;
             return fail(dma_fault_ != 0 ? Error::dma : Error::timeout);
         }
-#if CORETX_X9E
-        Receiver receiver;
-        link_.telemetry.service(now, receiver);
-        discovery_.service(now);
-        if (config_bound_) {
-            link_.config.service(now);
+        if constexpr (Multi) {
+            Receiver receiver;
+            link_.telemetry.service(now, receiver);
+            discovery_.service(now);
+            if (config_bound_) link_.config.service(now);
+        } else {
+            link_.service(now);
         }
-#else
-        link_.service(now);
-#endif
         receive(now);
         if (!transmitting_) {
             acknowledge_rx_errors();
@@ -198,7 +192,6 @@ template <typename Io, typename Pins, typename Client> class Crsf {
     inline static TimestampUs powered_at_{}, transmit_started_{}, received_at_{};
     inline static Error error_{Error::not_initialized};
 
-#if CORETX_X9E
     struct Receiver {
         void on_frame(const std::span<const std::uint8_t> frame, const TimestampUs now) noexcept {
             discovery_.on_frame(frame, now);
@@ -209,7 +202,6 @@ template <typename Io, typename Pins, typename Client> class Crsf {
     };
     inline static constinit Discovery discovery_{};
     inline static bool config_bound_{true}, last_aux_config_{};
-#endif
 
     static const firmware::CrsfBaud& baud() noexcept { return firmware::crsf_baudrates[active_]; }
     static std::uint32_t divisor() noexcept { return (pclk + baud().rate / 2U) / baud().rate; }
@@ -225,14 +217,17 @@ template <typename Io, typename Pins, typename Client> class Crsf {
 
     static void send_aux(TimestampUs now, const TimestampUs sample,
                          multiswitch::Pages* const pages) noexcept {
-#if CORETX_X9E
-        const auto discovery_size = discovery_.next_frame_size();
-        const auto shared_size = config_bound_ ? link_.config.next_frame_size() : 0U;
-        const bool shared = shared_size != 0 && (discovery_size == 0 || !last_aux_config_);
-        const auto config_size = shared ? shared_size : discovery_size;
-#else
-        const auto config_size = link_.config.next_frame_size();
-#endif
+        bool shared{};
+        const auto config_size = [&] {
+            if constexpr (Multi) {
+                const auto discovery_size = discovery_.next_frame_size();
+                const auto shared_size = config_bound_ ? link_.config.next_frame_size() : 0U;
+                shared = shared_size != 0 && (discovery_size == 0 || !last_aux_config_);
+                return shared ? shared_size : discovery_size;
+            } else {
+                return link_.config.next_frame_size();
+            }
+        }();
         const auto slot = pages != nullptr && (config_size == 0 || !last_aux_multiswitch_)
             ? pages->due(now) : std::nullopt;
         const auto size = slot ? multiswitch::Frame{}.size() : config_size;
@@ -263,30 +258,30 @@ template <typename Io, typename Pins, typename Client> class Crsf {
             const auto frame = pages->frame(*slot);
             std::ranges::copy(frame, link_.frame.begin());
         } else {
-#if CORETX_X9E
-            const auto prepared = shared ? link_.config.next_frame(now, link_.frame)
-                                         : discovery_.next_frame(now, link_.frame);
-            if (prepared != size) {
-                if (shared) link_.config.defer_frame();
-                else discovery_.defer_frame();
-                return;
+            if constexpr (Multi) {
+                const auto prepared = shared ? link_.config.next_frame(now, link_.frame)
+                                             : discovery_.next_frame(now, link_.frame);
+                if (prepared != size) {
+                    if (shared) link_.config.defer_frame();
+                    else discovery_.defer_frame();
+                    return;
+                }
+            } else {
+                if (link_.config.next_frame(now, link_.frame) != size) {
+                    link_.config.defer_frame();
+                    return;
+                }
             }
-#else
-            if (link_.config.next_frame(now, link_.frame) != size) {
-                link_.config.defer_frame();
-                return;
-            }
-#endif
         }
         now = TimestampUs{Io::now_us()};
         if (!fits(now) || !send(now, size)) {
             if (!slot) {
-#if CORETX_X9E
-                if (shared) link_.config.defer_frame();
-                else discovery_.defer_frame();
-#else
-                link_.config.defer_frame();
-#endif
+                if constexpr (Multi) {
+                    if (shared) link_.config.defer_frame();
+                    else discovery_.defer_frame();
+                } else {
+                    link_.config.defer_frame();
+                }
             }
             return;
         }
@@ -294,11 +289,7 @@ template <typename Io, typename Pins, typename Client> class Crsf {
         if (slot) {
             pages->sent(*slot, now);
         }
-#if CORETX_X9E
-        else {
-            last_aux_config_ = shared;
-        }
-#endif
+        else if constexpr (Multi) { last_aux_config_ = shared; }
     }
 
     static bool configure_link(const TimestampUs now) noexcept {
@@ -324,14 +315,14 @@ template <typename Io, typename Pins, typename Client> class Crsf {
         consumed_ = 0;
         dma_fault_ = 0;
         last_aux_multiswitch_ = false;
-#if CORETX_X9E
-        link_.telemetry.reset_stream();
-        discovery_.reset_stream();
-        if (config_bound_) link_.config.reset_stream();
-        last_aux_config_ = false;
-#else
-        link_.reset_stream();
-#endif
+        if constexpr (Multi) {
+            link_.telemetry.reset_stream();
+            discovery_.reset_stream();
+            if (config_bound_) link_.config.reset_stream();
+            last_aux_config_ = false;
+        } else {
+            link_.reset_stream();
+        }
         link_.reset_schedule();
         received_at_ = now;
         Io::write32(rx_dma + offsetof(Stream, PAR), dr);
@@ -369,22 +360,22 @@ template <typename Io, typename Pins, typename Client> class Crsf {
         if (head - consumed_ >= ring_size) {
             consumed_ = head;
             received_at_ = now;
-#if CORETX_X9E
-            link_.telemetry.reset_stream();
-            discovery_.reset_stream();
-            if (config_bound_) link_.config.reset_stream();
-#else
-            link_.reset_stream();
-#endif
+            if constexpr (Multi) {
+                link_.telemetry.reset_stream();
+                discovery_.reset_stream();
+                if (config_bound_) link_.config.reset_stream();
+            } else {
+                link_.reset_stream();
+            }
             return;
         }
         for (std::size_t i = 0; i < crsf::CRSF_MAX_PACKET_LEN && consumed_ != head; ++i) {
-#if CORETX_X9E
-            Receiver receiver;
-            link_.telemetry.push(ring_[consumed_++ % ring_size], now, receiver);
-#else
-            link_.receive(ring_[consumed_++ % ring_size], now);
-#endif
+            if constexpr (Multi) {
+                Receiver receiver;
+                link_.telemetry.push(ring_[consumed_++ % ring_size], now, receiver);
+            } else {
+                link_.receive(ring_[consumed_++ % ring_size], now);
+            }
             received_at_ = now;
         }
     }
@@ -433,12 +424,12 @@ template <typename Io, typename Pins, typename Client> class Crsf {
 
     static Error fail(const Error error) noexcept {
         power_off();
-#if CORETX_X9E
-        discovery_.transport_lost();
-        if (config_bound_) link_.config.transport_lost();
-#else
-        link_.config.close();
-#endif
+        if constexpr (Multi) {
+            discovery_.transport_lost();
+            if (config_bound_) link_.config.transport_lost();
+        } else {
+            link_.config.close();
+        }
         link_.telemetry = {};
         return error_ = error;
     }

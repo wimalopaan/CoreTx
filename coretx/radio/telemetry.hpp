@@ -10,12 +10,23 @@
 
 namespace coretx::telemetry {
 
+#if defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF
+enum class Source : std::uint16_t {
+#else
 enum class Source : std::uint8_t {
+#endif
     local, afhds2a, crsf,
-#if defined(CORETX_X9E) && CORETX_X9E
+#if (defined(CORETX_X9E) && CORETX_X9E) || (defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF)
     crsf2, crsf3,
 #endif
 };
+
+#if defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF
+// Link indices 0..255 map to distinct sources, including the legacy X9E sources.
+[[nodiscard]] constexpr Source crsf_source(const std::uint8_t link) noexcept {
+    return static_cast<Source>(static_cast<std::uint16_t>(Source::crsf) + link);
+}
+#endif
 enum class Quantity : std::uint8_t {
     transmitter_voltage,
     receiver_voltage,
@@ -84,9 +95,14 @@ struct Key {
 inline constexpr DurationUs crsf_battery_freshness{5'000'000};
 
 [[nodiscard]] constexpr DurationUs freshness(const Key key) noexcept {
-    return ((key.source == Source::crsf
+    return ((
+#if defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF
+             key.source >= crsf_source(0) && key.source <= crsf_source(255)
+#else
+             key.source == Source::crsf
 #if defined(CORETX_X9E) && CORETX_X9E
              || key.source == Source::crsf2 || key.source == Source::crsf3
+#endif
 #endif
              ) &&
             (key.quantity == Quantity::flight_battery_voltage ||

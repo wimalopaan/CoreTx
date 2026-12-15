@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/multiswitch_ui.hpp"
 #include "boards/i6s/multiswitch_touch.hpp"
-#include "coretx/radio/multiswitch_dual.hpp"
+#include "coretx/radio/multiswitch_multi.hpp"
 #include "coretx/radio/roboremo.hpp"
 
 #include <cstdio>
@@ -230,11 +230,11 @@ constexpr bool changes_precede_repeats() {
     return pages.due(TimestampUs{100'000}) == 0;
 }
 
-constexpr bool dual_links() {
+constexpr bool multi_links() {
     coretx::Model model{};
     model.multiswitch[0].address = 42;
     model.multiswitch[1].address = 42;
-    ms::DualLinkPages pages{};
+    ms::MultiLinkPages<3> pages{};
     pages.configure(model);
     pages.update(0, std::nullopt, 0);
     pages.update(1, std::nullopt, 1);
@@ -285,7 +285,7 @@ constexpr bool three_link_reset_retirement() {
     old_model.multiswitch[0].address = 42;
     new_model.multiswitch[0].address = 43;
     final_model.multiswitch[0].address = 44;
-    ms::DualLinkPages pages{};
+    ms::MultiLinkPages<3> pages{};
     pages.configure(old_model);
     pages.update(0, std::nullopt, 0);
     const auto on0 = pages.due(0, TimestampUs{1});
@@ -319,13 +319,50 @@ constexpr bool three_link_reset_retirement() {
            !pages.due(3, TimestampUs{3}) && pages.frame(3, 0) == ms::Frame{};
 }
 
+constexpr bool four_link_retirement() {
+    coretx::Model old_model{}, new_model{};
+    old_model.multiswitch[0].address = 42;
+    new_model.multiswitch[0].address = 43;
+    ms::MultiLinkPages<4> pages{};
+    pages.configure(old_model);
+    pages.update(0, std::nullopt, 0);
+    for (std::size_t link{}; link < 4; ++link) {
+        const auto on = pages.due(link, TimestampUs{1});
+        if (!on || pages.frame(link, *on) != ms::encode(42, 1)) {
+            return false;
+        }
+        if (link != 1) {
+            pages.sent(link, *on, TimestampUs{1});
+        }
+    }
+    pages.reset_model(new_model);
+    const auto off3 = pages.due(3, TimestampUs{2});
+    const auto next1 = pages.due(1, TimestampUs{2});
+    if (!off3 || !next1 || pages.frame(3, *off3) != ms::encode(42, 0) ||
+        pages.frame(1, *next1) != ms::encode(43, 0)) {
+        return false;
+    }
+    pages.sent(0, *pages.due(0, TimestampUs{2}), TimestampUs{2});
+    pages.sent(4, 0, TimestampUs{2});
+    pages.sent(3, ms::maximum_addresses, TimestampUs{2});
+    if (pages.due(3, TimestampUs{3}) != off3 || pages.link(4) ||
+        pages.due(4, TimestampUs{3}) || pages.frame(4, 0) != ms::Frame{} ||
+        pages.frame(3, ms::maximum_addresses) != ms::Frame{} ||
+        pages.switches(coretx::multiswitch_page_count) != 0) {
+        return false;
+    }
+    pages.sent(3, *off3, TimestampUs{3});
+    const auto next3 = pages.due(3, TimestampUs{3});
+    return next3 && pages.frame(3, *next3) == ms::encode(43, 0);
+}
+
 constexpr bool three_link_same_address_reset() {
     coretx::Model old_model{}, new_model{};
     old_model.multiswitch[0].address = new_model.multiswitch[0].address = 42;
-    ms::DualLinkPages pages{};
+    ms::MultiLinkPages<3> pages{};
     pages.configure(old_model);
     pages.update(0, std::nullopt, 0);
-    for (std::size_t link{}; link < ms::DualLinkPages::link_count; ++link) {
+    for (std::size_t link{}; link < ms::MultiLinkPages<3>::link_count; ++link) {
         const auto on = pages.due(link, TimestampUs{1});
         if (!on) {
             return false;
@@ -344,10 +381,10 @@ constexpr bool three_link_same_address_reset() {
            pages.frame(2, *off2) == ms::encode(42, 0);
 }
 
-constexpr bool dual_link_never_sent_on() {
+constexpr bool multi_link_never_sent_on() {
     coretx::Model model{};
     model.multiswitch[0].address = 42;
-    ms::DualLinkPages pages{};
+    ms::MultiLinkPages<3> pages{};
     pages.configure(model);
     pages.update(0, std::nullopt, 0);
     const auto index = pages.due(0, TimestampUs{1});
@@ -366,14 +403,14 @@ constexpr bool dual_link_never_sent_on() {
     return !pages.due(0, TimestampUs{100'002});
 }
 
-constexpr bool dual_link_model_change() {
+constexpr bool multi_link_model_change() {
     coretx::Model old_model{}, new_model{};
     old_model.multiswitch[0].address = 42;
     new_model.multiswitch[0].address = 43;
-    ms::DualLinkPages pages{};
+    ms::MultiLinkPages<3> pages{};
     pages.configure(old_model);
     pages.update(0, std::nullopt, 0);
-    for (std::size_t link{0}; link < ms::DualLinkPages::link_count; ++link) {
+    for (std::size_t link{0}; link < ms::MultiLinkPages<3>::link_count; ++link) {
         const auto on = pages.due(link, TimestampUs{1});
         if (!on || pages.frame(link, *on) != ms::encode(42, 1)) {
             return false;
@@ -384,7 +421,7 @@ constexpr bool dual_link_model_change() {
         pages.states() != 0) {
         return false;
     }
-    for (std::size_t link{0}; link < ms::DualLinkPages::link_count; ++link) {
+    for (std::size_t link{0}; link < ms::MultiLinkPages<3>::link_count; ++link) {
         const auto off = pages.due(link, TimestampUs{2});
         if (!off || pages.frame(link, *off) != ms::encode(42, 0)) {
             return false;
@@ -398,13 +435,13 @@ constexpr bool dual_link_model_change() {
     return true;
 }
 
-constexpr bool dual_link_model_change_same_address() {
+constexpr bool multi_link_model_change_same_address() {
     coretx::Model old_model{}, new_model{};
     old_model.multiswitch[0].address = new_model.multiswitch[0].address = 42;
-    ms::DualLinkPages pages{};
+    ms::MultiLinkPages<3> pages{};
     pages.configure(old_model);
     pages.update(0, std::nullopt, 0);
-    for (std::size_t link{0}; link < ms::DualLinkPages::link_count; ++link) {
+    for (std::size_t link{0}; link < ms::MultiLinkPages<3>::link_count; ++link) {
         const auto on = pages.due(link, TimestampUs{1});
         if (!on || pages.frame(link, *on) != ms::encode(42, 1)) {
             return false;
@@ -423,14 +460,14 @@ constexpr bool dual_link_model_change_same_address() {
     return !pages.due(0, TimestampUs{3}) && pages.due(1, TimestampUs{3}) == off1;
 }
 
-constexpr bool dual_link_priorities_and_retirement() {
+constexpr bool multi_link_priorities_and_retirement() {
     coretx::Model model{};
     model.multiswitch[0].address = 42;
     model.multiswitch[1].address = 43;
-    ms::DualLinkPages pages{};
+    ms::MultiLinkPages<3> pages{};
     pages.configure(model);
     pages.update(0, std::nullopt, 0);
-    for (std::size_t link{0}; link < ms::DualLinkPages::link_count; ++link) {
+    for (std::size_t link{0}; link < ms::MultiLinkPages<3>::link_count; ++link) {
         while (const auto index = pages.due(link, TimestampUs{1})) {
             pages.sent(link, *index, TimestampUs{1});
         }
@@ -438,7 +475,7 @@ constexpr bool dual_link_priorities_and_retirement() {
     model.multiswitch[0].address = -1;
     pages.configure(model);
     pages.update(1, std::nullopt, 0);
-    for (std::size_t link{0}; link < ms::DualLinkPages::link_count; ++link) {
+    for (std::size_t link{0}; link < ms::MultiLinkPages<3>::link_count; ++link) {
         const auto off = pages.due(link, TimestampUs{100'001});
         if (!off || pages.frame(link, *off) != ms::encode(42, 0)) {
             return false;
@@ -1020,13 +1057,14 @@ static_assert(pages_and_repeats());
 static_assert(assigned_targets());
 static_assert(all_addresses_and_retirement());
 static_assert(changes_precede_repeats());
-static_assert(dual_links());
+static_assert(multi_links());
 static_assert(three_link_reset_retirement());
+static_assert(four_link_retirement());
 static_assert(three_link_same_address_reset());
-static_assert(dual_link_never_sent_on());
-static_assert(dual_link_model_change());
-static_assert(dual_link_model_change_same_address());
-static_assert(dual_link_priorities_and_retirement());
+static_assert(multi_link_never_sent_on());
+static_assert(multi_link_model_change());
+static_assert(multi_link_model_change_same_address());
+static_assert(multi_link_priorities_and_retirement());
 static_assert(touch_buttons());
 static_assert(fast_touch_swipes());
 static_assert(tile_rendering());
@@ -1036,11 +1074,11 @@ static_assert(bound_tile_rendering());
 int main() {
     if (!wire_vectors() || !pages_and_repeats() || !touch_buttons() || !tile_rendering() ||
         !active_headers() || !assigned_targets() || !all_addresses_and_retirement() ||
-        !changes_precede_repeats() || !dual_links() || !three_link_reset_retirement() ||
-        !three_link_same_address_reset() ||
-        !dual_link_never_sent_on() ||
-        !dual_link_model_change() || !dual_link_model_change_same_address() ||
-        !dual_link_priorities_and_retirement() || !bound_tile_rendering() || !fast_touch_swipes() ||
+        !changes_precede_repeats() || !multi_links() || !three_link_reset_retirement() ||
+        !three_link_same_address_reset() || !four_link_retirement() ||
+        !multi_link_never_sent_on() ||
+        !multi_link_model_change() || !multi_link_model_change_same_address() ||
+        !multi_link_priorities_and_retirement() || !bound_tile_rendering() || !fast_touch_swipes() ||
         !roboremo_commands()) {
         std::fputs("MultiSwitch tests failed\n", stderr);
         return 1;

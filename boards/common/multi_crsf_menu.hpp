@@ -2,26 +2,34 @@
 #pragma once
 
 #include "boards/common/crsf_menu.hpp"
+#include <limits>
 #ifdef CORETX_WEB_INPUT_HELP
 #include "platform/web/crsf_input_help.hpp"
 #endif
 
 namespace coretx::firmware {
 
-// Two IDs and one cache slot avoid BasicClient's large direct-cache saved-tree allocation.
-// Discovery never selects parameters.
+// Discovery never selects parameters; non-legacy clients need only one cache slot.
 using CrsfDiscoveryClient = crsf::config::BasicClient<crsf::config::Limits{
-    2, 256, tuning::crsf_remote_timeout_ms, tuning::crsf_remote_retries, 1}>;
+    2, 256, tuning::crsf_remote_timeout_ms, tuning::crsf_remote_retries
+#ifndef CORETX_LEGACY_SENDER
+    , 1
+#endif
+    }>;
 
 // The caller routes the shared parameter client exclusively over selected_link().
-class DualCrsfMenu {
+template <std::size_t N> class MultiCrsfMenu {
   public:
-    static constexpr std::size_t link_count = 3;
+    static_assert(N > 0, "at least one link is required");
+#ifdef CORETX_WEB_INPUT_HELP
+    static_assert(N <= 32768, "web input identities support at most 32768 links");
+#endif
+    static constexpr std::size_t link_count = N;
     using Discoveries = std::array<CrsfDiscoveryClient*, link_count>;
     using ConstDiscoveries = std::array<const CrsfDiscoveryClient*, link_count>;
 
     struct Identity {
-        std::uint8_t link{};
+        std::size_t link{};
         std::uint8_t address{};
         constexpr bool operator==(const Identity&) const = default;
     };
@@ -33,18 +41,12 @@ class DualCrsfMenu {
     }
     [[nodiscard]] std::optional<Identity> selected_device() const noexcept { return focus_; }
     [[nodiscard]] std::size_t device_count() const noexcept { return count_; }
-    [[nodiscard]] Identity device(const std::size_t row) const noexcept { return devices_[row]; }
+    [[nodiscard]] std::optional<Identity> device(const std::size_t row) const noexcept {
+        return row < count_ ? std::optional{devices_[row]} : std::nullopt;
+    }
 
     // All calls in a menu session must supply the same discovery clients in link order.
     // The application alone routes shared frames to/from selected_link().
-    void open(CrsfClient& shared, CrsfDiscoveryClient& m1, CrsfDiscoveryClient& m2,
-              const TimestampUs now) noexcept {
-        open(shared, {&m1, &m2, nullptr}, now);
-    }
-    void open(CrsfClient& shared, CrsfDiscoveryClient& m1, CrsfDiscoveryClient& m2,
-              CrsfDiscoveryClient& m3, const TimestampUs now) noexcept {
-        open(shared, {&m1, &m2, &m3}, now);
-    }
     void open(CrsfClient& shared, const Discoveries& clients, const TimestampUs now) noexcept {
         *this = {};
         visible_ = true;
@@ -54,13 +56,6 @@ class DualCrsfMenu {
                 client->open(now);
             }
         }
-    }
-    void close(CrsfClient& shared, CrsfDiscoveryClient& m1, CrsfDiscoveryClient& m2) noexcept {
-        close(shared, {&m1, &m2, nullptr});
-    }
-    void close(CrsfClient& shared, CrsfDiscoveryClient& m1, CrsfDiscoveryClient& m2,
-               CrsfDiscoveryClient& m3) noexcept {
-        close(shared, {&m1, &m2, &m3});
     }
     void close(CrsfClient& shared, const Discoveries& clients) noexcept {
         visible_ = false;
@@ -73,24 +68,10 @@ class DualCrsfMenu {
             }
         }
     }
-    void finish_edit(CrsfClient& shared, CrsfDiscoveryClient&, CrsfDiscoveryClient&) noexcept {
-        finish_edit(shared);
-    }
-    void finish_edit(CrsfClient& shared, CrsfDiscoveryClient&, CrsfDiscoveryClient&,
-                     CrsfDiscoveryClient&) noexcept {
-        finish_edit(shared);
-    }
     void finish_edit(CrsfClient& shared) noexcept {
         if (active_ && !connecting_) {
             menu_.finish_edit(shared);
         }
-    }
-    void suspend(CrsfClient& shared, CrsfDiscoveryClient& m1, CrsfDiscoveryClient& m2) noexcept {
-        suspend(shared, {&m1, &m2, nullptr});
-    }
-    void suspend(CrsfClient& shared, CrsfDiscoveryClient& m1, CrsfDiscoveryClient& m2,
-                 CrsfDiscoveryClient& m3) noexcept {
-        suspend(shared, {&m1, &m2, &m3});
     }
     void suspend(CrsfClient& shared, const Discoveries& clients) noexcept {
         visible_ = false;
@@ -104,14 +85,6 @@ class DualCrsfMenu {
                 pause(*client);
             }
         }
-    }
-    void resume(CrsfClient& shared, CrsfDiscoveryClient& m1, CrsfDiscoveryClient& m2,
-                const TimestampUs now) noexcept {
-        resume(shared, {&m1, &m2, nullptr}, now);
-    }
-    void resume(CrsfClient& shared, CrsfDiscoveryClient& m1, CrsfDiscoveryClient& m2,
-                CrsfDiscoveryClient& m3, const TimestampUs now) noexcept {
-        resume(shared, {&m1, &m2, &m3}, now);
     }
     void resume(CrsfClient& shared, const Discoveries& clients, const TimestampUs now) noexcept {
         visible_ = true;
@@ -128,22 +101,12 @@ class DualCrsfMenu {
         }
         sync(clients);
     }
-    [[nodiscard]] bool at_device_root(const CrsfClient&, const CrsfDiscoveryClient&,
-                                      const CrsfDiscoveryClient&) const noexcept {
-        return visible_ && !active_;
+    [[nodiscard]] bool at_device_root() const noexcept { return visible_ && !active_; }
+    [[nodiscard]] bool at_device_root(const CrsfClient&, const Discoveries&) const noexcept {
+        return at_device_root();
     }
-    [[nodiscard]] bool at_device_root(const CrsfClient&, const CrsfDiscoveryClient&,
-                                      const CrsfDiscoveryClient&,
-                                      const CrsfDiscoveryClient&) const noexcept {
-        return visible_ && !active_;
-    }
-    void back(CrsfClient& shared, CrsfDiscoveryClient& m1, CrsfDiscoveryClient& m2,
-              const TimestampUs now) noexcept {
-        back(shared, {&m1, &m2, nullptr}, now);
-    }
-    void back(CrsfClient& shared, CrsfDiscoveryClient& m1, CrsfDiscoveryClient& m2,
-              CrsfDiscoveryClient& m3, const TimestampUs now) noexcept {
-        back(shared, {&m1, &m2, &m3}, now);
+    [[nodiscard]] bool at_device_root(const CrsfClient&, const ConstDiscoveries&) const noexcept {
+        return at_device_root();
     }
     void back(CrsfClient& shared, const Discoveries& clients, const TimestampUs now) noexcept {
         if (!visible_ || !active_) {
@@ -158,14 +121,6 @@ class DualCrsfMenu {
             }
         }
         sync(clients);
-    }
-    void handle(const Key key, CrsfClient& shared, CrsfDiscoveryClient& m1, CrsfDiscoveryClient& m2,
-                const TimestampUs now) noexcept {
-        handle(key, shared, {&m1, &m2, nullptr}, now);
-    }
-    void handle(const Key key, CrsfClient& shared, CrsfDiscoveryClient& m1, CrsfDiscoveryClient& m2,
-                CrsfDiscoveryClient& m3, const TimestampUs now) noexcept {
-        handle(key, shared, {&m1, &m2, &m3}, now);
     }
     void handle(const Key key, CrsfClient& shared, const Discoveries& clients,
                 const TimestampUs now) noexcept {
@@ -223,7 +178,7 @@ class DualCrsfMenu {
             }
         } else if (key == Key::ok && count_ != 0) {
             const auto identity = devices_[selected_];
-            if (clients[identity.link]->error() != cfg::Error::link) {
+            if (clients[identity.link] && clients[identity.link]->error() != cfg::Error::link) {
                 active_ = identity;
                 connecting_ = true;
                 connecting_at_ = now;
@@ -233,19 +188,15 @@ class DualCrsfMenu {
         focus_ = count_ == 0 ? std::nullopt : std::optional{devices_[selected_]};
         scroll();
     }
-    void render(const CrsfClient& shared, const CrsfDiscoveryClient& m1,
-                const CrsfDiscoveryClient& m2, coretx::ui::Framebuffer& display,
-                const TimestampUs now, const bool active_header = false,
-                const char* const navigation_help = nullptr,
-                const bool touch = false) const noexcept {
-        render(shared, {&m1, &m2, nullptr}, display, now, active_header, navigation_help, touch);
-    }
-    void render(const CrsfClient& shared, const CrsfDiscoveryClient& m1,
-                const CrsfDiscoveryClient& m2, const CrsfDiscoveryClient& m3,
+    void render(const CrsfClient& shared, const Discoveries& clients,
                 coretx::ui::Framebuffer& display, const TimestampUs now,
                 const bool active_header = false, const char* const navigation_help = nullptr,
                 const bool touch = false) const noexcept {
-        render(shared, {&m1, &m2, &m3}, display, now, active_header, navigation_help, touch);
+        ConstDiscoveries constant{};
+        for (std::size_t i{}; i < link_count; ++i) {
+            constant[i] = clients[i];
+        }
+        render(shared, constant, display, now, active_header, navigation_help, touch);
     }
     void render(const CrsfClient& shared, const ConstDiscoveries& clients,
                 coretx::ui::Framebuffer& display, const TimestampUs now,
@@ -291,31 +242,57 @@ class DualCrsfMenu {
             if (!ink) {
                 display.rectangle(0, y - 1, coretx::ui::Framebuffer::width, md::row_height);
             }
-            display.text(1, y, link_name(identity.link), ink);
+            const auto name = link_name(identity.link);
+            display.text(1, y, name.view(), ink);
+            const int name_end = std::max(22, 4 + static_cast<int>(name.view().size()) *
+                                                    display.character_width());
             for (std::size_t i{}; i < current.device_count(); ++i) {
                 const auto& device = current.device(i);
                 if (device.address == identity.address) {
                     const auto columns = static_cast<std::size_t>(
-                        (coretx::ui::Framebuffer::width - 22) / display.character_width());
-                    display.text(22, y, md::head({device.name.data(), device.name_length}, columns),
+                        std::max(0, coretx::ui::Framebuffer::width - name_end) /
+                        display.character_width());
+                    display.text(name_end, y, md::head({device.name.data(), device.name_length}, columns),
                                  ink);
                     break;
                 }
             }
         }
-        unsigned failed{};
+        std::size_t failures{};
         for (std::size_t link{}; link < link_count; ++link) {
             if (clients[link] && clients[link]->error() == md::cfg::Error::link) {
-                failed |= 1U << link;
+                ++failures;
             }
         }
-        if (failed) {
-            constexpr const char* labels[]{"", "M1", "M2", "M1/M2", "M3", "M1/M3",
-                                            "M2/M3", "M1/M2/M3"};
-            const int failures = ((failed & 1U) != 0) + ((failed & 2U) != 0) +
-                                 ((failed & 4U) != 0);
-            display.small_text(0, md::help_y, labels[failed]);
-            display.small_text(failures * 14, md::help_y, md::tr::crsf_link);
+        if (failures) {
+            constexpr int char_width = 4;
+            const auto error_width = static_cast<int>(std::string_view{md::tr::crsf_link}.size()) *
+                                     char_width;
+            const int available = std::max(0, coretx::ui::Framebuffer::width - error_width);
+            int x{};
+            std::size_t shown{};
+            for (std::size_t link{}; link < link_count; ++link) {
+                if (!clients[link] || clients[link]->error() != md::cfg::Error::link) {
+                    continue;
+                }
+                const auto name = link_name(link);
+                const int width = static_cast<int>(name.view().size()) * char_width;
+                const int prefix = shown ? char_width : 0;
+                const int suffix = shown + 1 < failures ? char_width : 0;
+                if (x + prefix + width + suffix > available) {
+                    display.small_text(x, md::help_y, "+");
+                    x += char_width;
+                    break;
+                }
+                if (shown) {
+                    display.small_text(x, md::help_y, "/");
+                    x += char_width;
+                }
+                display.small_text(x, md::help_y, name.view());
+                x += width;
+                ++shown;
+            }
+            display.small_text(std::min(available, x + 2), md::help_y, md::tr::crsf_link);
         } else if (touch) {
             display.small_text_centered(0, md::footer_split, md::help_y, md::tr::touch_edit_ok);
             display.small_text_centered(md::footer_split,
@@ -327,60 +304,23 @@ class DualCrsfMenu {
         }
     }
 #ifdef CORETX_WEB_INPUT_HELP
-    [[nodiscard]] coretx::ui::ValueInput value_input(const CrsfClient& shared,
-                                                     const CrsfDiscoveryClient&,
-                                                     const CrsfDiscoveryClient&) const {
-        return value_input(shared);
-    }
-    [[nodiscard]] coretx::ui::ValueInput value_input(const CrsfClient& shared,
-                                                     const CrsfDiscoveryClient&,
-                                                     const CrsfDiscoveryClient&,
-                                                     const CrsfDiscoveryClient&) const {
-        return value_input(shared);
-    }
     [[nodiscard]] coretx::ui::ValueInput value_input(const CrsfClient& shared) const {
         auto value = active_ && !connecting_ ? menu_.value_input(shared) : coretx::ui::ValueInput{};
         if (value.id) {
-            value.id ^= std::uint32_t{active_->link} * 0x02000000U;
+            value.id ^= input_link_bits(active_->link);
         }
         return value;
-    }
-    const char* submit_value(const std::int64_t value, CrsfClient& shared, CrsfDiscoveryClient&,
-                             CrsfDiscoveryClient&, const TimestampUs now) {
-        return submit_value(value, shared, now);
-    }
-    const char* submit_value(const std::int64_t value, CrsfClient& shared, CrsfDiscoveryClient&,
-                             CrsfDiscoveryClient&, CrsfDiscoveryClient&, const TimestampUs now) {
-        return submit_value(value, shared, now);
     }
     const char* submit_value(const std::int64_t value, CrsfClient& shared, const TimestampUs now) {
         return active_ && !connecting_ ? menu_.submit_value(value, shared, now)
                                        : crsf_menu_detail::tr::crsf_invalid;
     }
-    [[nodiscard]] TextInput text_input(const CrsfClient& shared, const CrsfDiscoveryClient&,
-                                       const CrsfDiscoveryClient&) const noexcept {
-        return text_input(shared);
-    }
-    [[nodiscard]] TextInput text_input(const CrsfClient& shared, const CrsfDiscoveryClient&,
-                                       const CrsfDiscoveryClient&,
-                                       const CrsfDiscoveryClient&) const noexcept {
-        return text_input(shared);
-    }
     [[nodiscard]] TextInput text_input(const CrsfClient& shared) const noexcept {
         auto value = active_ && !connecting_ ? menu_.text_input(shared) : TextInput{};
         if (value.id) {
-            value.id ^= std::uint32_t{active_->link} * 0x02000000U;
+            value.id ^= input_link_bits(active_->link);
         }
         return value;
-    }
-    const char* submit_text(const std::string_view text, CrsfClient& shared, CrsfDiscoveryClient&,
-                            CrsfDiscoveryClient&, const TimestampUs now) noexcept {
-        return submit_text(text, shared, now);
-    }
-    const char* submit_text(const std::string_view text, CrsfClient& shared, CrsfDiscoveryClient&,
-                            CrsfDiscoveryClient&, CrsfDiscoveryClient&,
-                            const TimestampUs now) noexcept {
-        return submit_text(text, shared, now);
     }
     const char* submit_text(const std::string_view text, CrsfClient& shared,
                             const TimestampUs now) noexcept {
@@ -390,9 +330,34 @@ class DualCrsfMenu {
 #endif
 
   private:
-    [[nodiscard]] static const char* link_name(const std::size_t link) noexcept {
-        constexpr const char* names[]{"M1", "M2", "M3"};
-        return names[link];
+#ifdef CORETX_WEB_INPUT_HELP
+    [[nodiscard]] static std::uint32_t input_link_bits(const std::size_t link) noexcept {
+        const auto index = static_cast<std::uint32_t>(link);
+        return ((index & 0x7fU) << 25U) | ((index >> 7U) << 17U);
+    }
+#endif
+    struct LinkName {
+        std::array<char, std::numeric_limits<std::size_t>::digits10 + 3> buffer{};
+        std::size_t start{};
+        [[nodiscard]] std::string_view view() const noexcept {
+            return {buffer.data() + start, buffer.size() - start};
+        }
+    };
+    [[nodiscard]] static LinkName link_name(const std::size_t link) noexcept {
+        LinkName result{};
+        auto value = link;
+        auto pos = result.buffer.size();
+        std::size_t carry{1};
+        // Convert the zero-based index to one-based digits without overflowing size_t.
+        do {
+            const auto digit = value % 10 + carry;
+            value /= 10;
+            carry = digit / 10;
+            result.buffer[--pos] = static_cast<char>('0' + digit % 10);
+        } while (value || carry);
+        result.buffer[--pos] = 'M';
+        result.start = pos;
+        return result;
     }
     template <typename Client> static void pause(Client& current) noexcept {
         namespace cfg = crsf_menu_detail::cfg;
@@ -407,12 +372,14 @@ class DualCrsfMenu {
             current.resume(now);
         }
     }
-    static void badge(coretx::ui::Framebuffer& display, const std::uint8_t link,
+    static void badge(coretx::ui::Framebuffer& display, const std::size_t link,
                       const bool active_header) noexcept {
-        const auto x = coretx::ui::Framebuffer::width - 19;
-        display.rectangle(x, crsf_menu_detail::header_y, 19, crsf_menu_detail::row_height,
+        const auto name = link_name(link);
+        const auto width = std::max(19, 1 + static_cast<int>(name.view().size()) * 6);
+        const auto x = coretx::ui::Framebuffer::width - width;
+        display.rectangle(x, crsf_menu_detail::header_y, width, crsf_menu_detail::row_height,
                           !active_header);
-        display.text(x + 1, crsf_menu_detail::header_y, link_name(link), active_header);
+        display.text(x + 1, crsf_menu_detail::header_y, name.view(), active_header);
     }
     void leave(CrsfClient& shared) noexcept {
         shared.close();
@@ -423,7 +390,7 @@ class DualCrsfMenu {
     void sync(const Discoveries& clients) noexcept {
         std::array<Identity, CrsfDiscoveryClient::maximum_devices * link_count> next{};
         std::size_t count{};
-        for (std::uint8_t link{}; link < link_count; ++link) {
+        for (std::size_t link{}; link < link_count; ++link) {
             if (!clients[link]) {
                 continue;
             }
