@@ -799,7 +799,7 @@ bool backlight_always_on_persists_without_hardware_revision_change() {
     settle_menu(app, c);
     const auto revision = app.diagnostics().input_setup().hardware_revision;
     open_sender_setup(app, c);
-    for (std::size_t row{0}; row < fw::menu_detail::backlight_row; ++row) {
+    for (std::size_t row{0}; row < fw::Menu<fw::ActiveCrsfModules<Test::Board>>::backlight_row; ++row) {
         press_key(app, c, Key::down);
     }
     press_key(app, c, Key::ok);
@@ -4338,7 +4338,7 @@ template <template <typename> typename BoardPolicy> bool bluetooth_control() {
     }
 
     open_sender_setup(app, c);
-    for (unsigned i{0}; i < fw::menu_detail::bluetooth_baud_row; ++i) {
+    for (unsigned i{0}; i < fw::Menu<>::bluetooth_baud_row; ++i) {
         press_key(app, c, Key::down);
     }
     press_key(app, c, Key::ok);

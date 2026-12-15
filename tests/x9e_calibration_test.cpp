@@ -106,7 +106,7 @@ bool check_dual_crsf_telemetry() {
 }
 
 #if CORETX_CRSF && CORETX_MULTI_CRSF
-bool check_three_link_dashboard() {
+bool check_two_and_three_link_dashboard() {
     namespace tm = coretx::telemetry;
     using Display = coretx::ui::Framebuffer;
     tm::FixedPool<32> pool{};
@@ -119,11 +119,11 @@ bool check_three_link_dashboard() {
         pool.publish({source, tm::Quantity::link_quality}, 80, sampled_at);
         pool.publish({source, tm::Quantity::rssi, 1}, -75, sampled_at);
     }
-    const auto render = [&](const auto now) {
+    const auto render = [&](const coretx::TimestampUs now, const std::size_t links = 3) {
         Display display{};
         display.compact();
         fw::render_overview_header(display, pool, fw::RadioOutput::external, now, "Test",
-                                   coretx::RxVoltageSource::automatic, 0, 3);
+                                   coretx::RxVoltageSource::automatic, 0, links);
         return display;
     };
     const auto same_region = [](const Display& left, const Display& right, const int x0,
@@ -138,6 +138,12 @@ bool check_three_link_dashboard() {
         return true;
     };
     const auto fresh = render(sampled_at);
+    const auto two_links = render(sampled_at, 2);
+    const Display empty{};
+    if (!same_region(two_links, fresh, 53, 159, 0, 6) ||
+        !same_region(two_links, empty, 159, 212, 0, 6)) {
+        return false;
+    }
     tm::FixedPool<32> no_third = pool;
     no_third.clear(tm::Source::crsf3);
     Display absent{};
@@ -316,9 +322,11 @@ template <unsigned Index> struct FakeDualRf {
 struct DualRfBoard : RfOffBoard {
     using ExternalRFModule = FakeDualRf<0>;
     using SecondExternalRFModule = FakeDualRf<1>;
+    inline static constexpr char second_label[] = "AUX";
     using CrsfModules = std::tuple<
         fw::CrsfModule<ExternalRFModule, &coretx::InputSetup::external_module, &coretx::InputSetup::crsf_baud>,
-        fw::CrsfModule<SecondExternalRFModule, &coretx::InputSetup::crsf2_enabled, &coretx::InputSetup::crsf2_baud>>;
+        fw::CrsfModule<SecondExternalRFModule, &coretx::InputSetup::crsf2_enabled,
+                       &coretx::InputSetup::crsf2_baud, second_label>>;
 };
 
 struct TripleRfBoard : DualRfBoard {
@@ -332,6 +340,18 @@ struct TripleRfBoard : DualRfBoard {
 struct SingleRfBoard : RfOffBoard {
     using ExternalRFModule = FakeDualRf<0>;
 };
+
+bool check_crsf_shutdown() {
+    using First = FakeDualRf<0>;
+    using Second = FakeDualRf<1>;
+    using Third = FakeDualRf<2>;
+    First::active = Second::active = Third::active = true;
+    fw::power_off_crsf_modules<fw::ActiveCrsfModules<DualRfBoard>>();
+    const bool correct = !First::active && Second::active == (CORETX_MULTI_CRSF == 0) &&
+                         Third::active;
+    Second::active = Third::active = false;
+    return correct;
+}
 
 bool check_single_rf_application() {
     using namespace coretx;
@@ -364,7 +384,6 @@ bool check_single_rf_application() {
     fw::Application<SingleRfBoard> app{};
     using Board = SingleRfBoard;
 #else
-    static_assert(fw::menu_detail::extra_crsf_rows == 0);
     fw::Application<TripleRfBoard> app{};
     using Board = TripleRfBoard;
 #endif
@@ -690,7 +709,8 @@ bool check_triple_rf_application(const bool third_only) {
            (third_only || First::services > first_calls);
 }
 
-bool check_radio_crsf_settings_application() {
+template <typename Board>
+bool check_radio_crsf_settings_application(const bool third) {
     using namespace coretx;
     EepromImage::bytes.fill(0xFF);
     fw::models::Data model{};
@@ -703,13 +723,13 @@ bool check_radio_crsf_settings_application() {
     calibration.mapping[0].reversed = calibration.mapping[1].reversed = true;
     const auto cal = fw::calibration_storage::encode(calibration, 0);
     std::ranges::copy(cal, EepromImage::bytes.begin() + fw::calibration_storage::base_address);
-    fw::Application<TripleRfBoard> app{};
+    fw::Application<Board> app{};
     if (app.initialize() != fw::ApplicationState::starting) return false;
     unsigned tick = 0;
     const auto step = [&](fw::Key key = fw::Key::none) {
-        TripleRfBoard::Keys::key = key;
-        TripleRfBoard::time = TimestampUs{++tick * 5'000U};
-        (void)app.service(TripleRfBoard::time);
+        Board::Keys::key = key;
+        Board::time = TimestampUs{++tick * 5'000U};
+        (void)app.service(Board::time);
     };
     while (tick < 500 && (!app.models().editable() || app.storage_pending())) step();
     if (!app.models().editable()) return false;
@@ -717,27 +737,28 @@ bool check_radio_crsf_settings_application() {
     step(fw::Key::down);
     step(fw::Key::down);
     step(fw::Key::ok);
-    for (std::size_t row = 0; row < fw::menu_detail::crsf2_enable_row; ++row)
+    for (std::size_t row = 0; row < fw::menu_detail::first_auxiliary_crsf_row; ++row)
         step(fw::Key::down);
-    for (unsigned row = 0; row < 4; ++row) {
+    const unsigned rows = third ? 4U : 2U;
+    for (unsigned row = 0; row < rows; ++row) {
         step(fw::Key::ok);
         step(fw::Key::up);
         step(fw::Key::ok);
         for (unsigned i = 0; i < 80 && app.storage_pending(); ++i) step();
         if (app.storage_pending()) return false;
-        if (row != 3) step(fw::Key::down);
+        if (row + 1 != rows) step(fw::Key::down);
     }
     const auto& setup = app.diagnostics().input_setup();
-    if (!setup.crsf2_enabled || !setup.crsf3_enabled || setup.crsf2_baud != 2 ||
-        setup.crsf3_baud != 2) return false;
+    if (!setup.crsf2_enabled || setup.crsf3_enabled != third || setup.crsf2_baud != 2 ||
+        setup.crsf3_baud != (third ? 2 : 1)) return false;
     fw::InputStorage<EepromImage> restored;
     for (unsigned i = 0; i < 32; ++i) {
         restored.service(TimestampUs{i * 1000U},
                          {fw::StorageProbeState::found, fw::I2cError::none, 1});
     }
     return restored.loaded() && restored.setup().crsf2_enabled &&
-           restored.setup().crsf3_enabled && restored.setup().crsf2_baud == 2 &&
-           restored.setup().crsf3_baud == 2;
+           restored.setup().crsf3_enabled == third && restored.setup().crsf2_baud == 2 &&
+           restored.setup().crsf3_baud == (third ? 2 : 1);
 }
 #endif
 #endif
@@ -1030,11 +1051,9 @@ bool check_second_crsf_settings() {
     Store station{InputSetup{true}};
     station.initialize(transmitter);
     if (!run_until_ready(station, diagnostics)) return false;
-    fw::Menu menu{};
-    const std::array commands{fw::MenuCommand::crsf2_enable, fw::MenuCommand::crsf2_baud,
-                              fw::MenuCommand::crsf3_enable, fw::MenuCommand::crsf3_baud};
+    fw::Menu<fw::ActiveCrsfModules<TripleRfBoard>> menu{};
     for (const auto output : {fw::RadioOutput::internal, fw::RadioOutput::external}) {
-        for (std::size_t row = 0; row < commands.size(); ++row) {
+        for (std::size_t row = 0; row < 4; ++row) {
             menu.open();
             const auto key = [&](fw::Key value) {
                 return menu.handle(value, station.models, diagnostics, fw::RadioOutput::off);
@@ -1042,7 +1061,7 @@ bool check_second_crsf_settings() {
             (void)key(fw::Key::down);
             (void)key(fw::Key::down);
             (void)key(fw::Key::ok);
-            for (std::size_t i = 0; i < fw::menu_detail::crsf2_enable_row + row; ++i)
+            for (std::size_t i = 0; i < fw::menu_detail::first_auxiliary_crsf_row + row; ++i)
                 (void)key(fw::Key::down);
             const auto blocked_key = [&](fw::Key value) {
                 return menu.handle(value, station.models, diagnostics, output);
@@ -1053,9 +1072,39 @@ bool check_second_crsf_settings() {
             if (!menu.editing() ||
                 blocked_key(fw::Key::ok) != fw::MenuCommand::none ||
                 blocked_key(fw::Key::down) != fw::MenuCommand::none ||
-                key(fw::Key::ok) != commands[row] ||
+                key(fw::Key::ok) != fw::MenuCommand::auxiliary_crsf_setting ||
+                menu.requested_auxiliary_crsf() != row / 2 ||
+                menu.requested_auxiliary_crsf_baud() != (row % 2 != 0) ||
                 menu.requested_baud() != (row % 2 == 0 ? 1 : 2)) return false;
         }
+    }
+    fw::Menu<fw::ActiveCrsfModules<DualRfBoard>> dual_menu{};
+    dual_menu.open();
+    const auto dual_key = [&](fw::Key key) {
+        return dual_menu.handle(key, station.models, diagnostics, fw::RadioOutput::off);
+    };
+    (void)dual_key(fw::Key::down);
+    (void)dual_key(fw::Key::down);
+    (void)dual_key(fw::Key::ok);
+    for (std::size_t i = 0; i <= fw::menu_detail::first_auxiliary_crsf_row; ++i)
+        (void)dual_key(fw::Key::down);
+    (void)dual_key(fw::Key::down);
+    coretx::ui::Framebuffer actual{}, expected{};
+    dual_menu.render(station.models, diagnostics, fw::RadioOutput::off, actual);
+    constexpr int y = fw::menu_detail::list_y + (fw::menu_detail::visible_rows - 2) *
+                                              fw::menu_detail::row_height;
+    constexpr std::string_view label = "CRSF 2 AUX Baud";
+    expected.text(1, y, label);
+    for (int x = 1; x < 1 + static_cast<int>(label.size()) * 6; ++x) {
+        for (int dy = 0; dy < 8; ++dy) {
+            if (actual.pixel_at(x, y + dy) != expected.pixel_at(x, y + dy)) return false;
+        }
+    }
+    if constexpr (fw::features::bluetooth) {
+        if (dual_key(fw::Key::ok) != fw::MenuCommand::bluetooth) return false;
+    } else {
+        if (dual_key(fw::Key::ok) != fw::MenuCommand::none ||
+            dual_key(fw::Key::ok) != fw::MenuCommand::backlight_timeout) return false;
     }
 #endif
     return true;
@@ -1145,6 +1194,10 @@ bool check_sliders() {
 
 int main() {
 #if CORETX_CRSF
+    if (!check_crsf_shutdown()) {
+        std::fputs("X9E CRSF module shutdown selection failed\n", stderr);
+        return 1;
+    }
     if (!check_single_rf_application()) {
         std::fputs("X9E single CRSF application routing failed\n", stderr);
         return 1;
@@ -1163,7 +1216,8 @@ int main() {
         std::fputs("X9E triple CRSF application routing failed\n", stderr);
         return 1;
     }
-    if (!check_radio_crsf_settings_application()) {
+    if (!check_radio_crsf_settings_application<DualRfBoard>(false) ||
+        !check_radio_crsf_settings_application<TripleRfBoard>(true)) {
         std::fputs("X9E radio CRSF settings persistence failed\n", stderr);
         return 1;
     }
@@ -1173,8 +1227,8 @@ int main() {
         return 1;
     }
 #if CORETX_CRSF && CORETX_MULTI_CRSF
-    if (!check_three_link_dashboard()) {
-        std::fputs("X9E three-link dashboard rendering failed\n", stderr);
+    if (!check_two_and_three_link_dashboard()) {
+        std::fputs("X9E two- or three-link dashboard rendering failed\n", stderr);
         return 1;
     }
     if (!check_four_link_dashboard()) {

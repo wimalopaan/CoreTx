@@ -23,16 +23,9 @@ template <std::size_t Capacity>
 constexpr void publish_telemetry(const crsf::Telemetry& decoder, telemetry::FixedPool<Capacity>& pool,
                                  const TimestampUs now,
                                  const RxVoltageSource rx_source = RxVoltageSource::automatic,
-                                 const std::uint8_t rx_instance = 0
-#if (defined(CORETX_X9E) && CORETX_X9E) || (defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF)
-                                 , const telemetry::Source source = telemetry::Source::crsf
-#endif
-                                 ) noexcept {
+                                 const std::uint8_t rx_instance = 0,
+                                 const telemetry::Source source = telemetry::Source::crsf) noexcept {
     using enum telemetry::Quantity;
-    using telemetry::Source;
-#if (!defined(CORETX_X9E) || !CORETX_X9E) && (!defined(CORETX_MULTI_CRSF) || !CORETX_MULTI_CRSF)
-    constexpr auto source = Source::crsf;
-#endif
     const auto& battery = decoder.battery();
     const telemetry::Key voltage{source, flight_battery_voltage, battery.instance};
     if (decoder.battery_fresh(now)) {

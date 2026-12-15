@@ -231,9 +231,13 @@ constexpr bool multi_crsf_sources() {
         return false;
     }
     pool.clear(tm::crsf_source(2));
-    return !pool.find(key(2, link_quality)) && !pool.find(key(2, flight_battery_voltage)) &&
-           pool.find(key(3, flight_battery_voltage)) && pool.find(last) &&
-           pool.find(local) && pool.find(afhds);
+    if (pool.find(key(2, link_quality)) || pool.find(key(2, flight_battery_voltage)) ||
+        !pool.find(key(3, flight_battery_voltage)) || !pool.find(last) ||
+        !pool.find(local) || !pool.find(afhds)) {
+        return false;
+    }
+    pool.service(TimestampUs{5'000'400});
+    return !pool.find(last_battery)->valid;
 }
 static_assert(multi_crsf_sources());
 #endif

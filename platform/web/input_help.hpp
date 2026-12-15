@@ -72,8 +72,9 @@ inline const char* InputMenu::prepare_value(const std::int64_t value, Diagnostic
 
 [[nodiscard]] inline const char* InputMenu::value_notice() const noexcept { return notice_; }
 
+template <typename CrsfModules>
 template <typename Store>
-[[nodiscard]] constexpr TextInput Menu::text_input(const Store& store) const noexcept {
+[[nodiscard]] constexpr TextInput Menu<CrsfModules>::text_input(const Store& store) const noexcept {
     if (screen_ == MenuScreen::rename) {
         return {1U + static_cast<std::uint32_t>(model_slot_),
                 coretx::ui::tr::menu_rename,
@@ -100,10 +101,11 @@ template <typename Store>
     return {};
 }
 
+template <typename CrsfModules>
 template <typename Store>
-constexpr const char* Menu::submit_text(const std::string_view text, Store& store,
-                                        Diagnostics& diagnostics,
-                                        const RadioOutput output) noexcept {
+constexpr const char* Menu<CrsfModules>::submit_text(const std::string_view text, Store& store,
+                                                     Diagnostics& diagnostics,
+                                                     const RadioOutput output) noexcept {
     const auto field = text_input(store);
     if (!field.accepts(text)) {
         return coretx::ui::tr::models_invalid_name;
@@ -126,10 +128,10 @@ constexpr const char* Menu::submit_text(const std::string_view text, Store& stor
     return notice_;
 }
 
+template <typename CrsfModules>
 template <typename Store>
-[[nodiscard]] inline coretx::ui::ValueInput Menu::value_input(const Store& store,
-                                                              const Diagnostics& diagnostics,
-                                                              const RadioOutput output) const {
+[[nodiscard]] inline coretx::ui::ValueInput Menu<CrsfModules>::value_input(
+    const Store& store, const Diagnostics& diagnostics, const RadioOutput output) const {
     namespace ui = coretx::ui;
     namespace tr = ui::tr;
     const auto& model = store.data().model;
@@ -299,9 +301,9 @@ template <typename Store>
                 field.options.push_back(
                     {static_cast<std::int64_t>(i), std::to_string(crsf_baudrates[i].rate)});
             }
-        } else if (features::bluetooth && selected_ == menu_detail::bluetooth_row) {
+        } else if (features::bluetooth && selected_ == bluetooth_row) {
             toggle(tr::menu_bluetooth, diagnostics.input_setup().bluetooth);
-        } else if (features::bluetooth && selected_ == menu_detail::bluetooth_baud_row) {
+        } else if (features::bluetooth && selected_ == bluetooth_baud_row) {
             field.label = tr::menu_bluetooth_baud;
             field.kind = ui::InputKind::choice;
             field.value = diagnostics.input_setup().bluetooth_baud;
@@ -342,9 +344,11 @@ template <typename Store>
     return field;
 }
 
+template <typename CrsfModules>
 template <typename Store>
-inline const char* Menu::prepare_value(const std::int64_t value, Store& store,
-                                       Diagnostics& diagnostics, const RadioOutput output) {
+inline const char* Menu<CrsfModules>::prepare_value(const std::int64_t value, Store& store,
+                                                    Diagnostics& diagnostics,
+                                                    const RadioOutput output) {
     const auto field = value_input(store, diagnostics, output);
     if (!field.accepts(value)) {
         return coretx::ui::tr::bad_request;
@@ -401,11 +405,15 @@ inline const char* Menu::prepare_value(const std::int64_t value, Store& store,
     return nullptr;
 }
 
-[[nodiscard]] inline bool Menu::value_needs_confirmation() const noexcept {
+template <typename CrsfModules>
+[[nodiscard]] inline bool Menu<CrsfModules>::value_needs_confirmation() const noexcept {
     return screen_ != MenuScreen::editor;
 }
 
-[[nodiscard]] inline const char* Menu::value_notice() const noexcept { return notice_; }
+template <typename CrsfModules>
+[[nodiscard]] inline const char* Menu<CrsfModules>::value_notice() const noexcept {
+    return notice_;
+}
 
 template <typename Board, typename Input>
 [[nodiscard]] inline bool Application<Board, Input>::model_editor_ready() const noexcept

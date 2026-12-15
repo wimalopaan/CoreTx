@@ -22,11 +22,20 @@ enum class Source : std::uint8_t {
 };
 
 #if defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF
-// Link indices 0..255 map to distinct sources, including the legacy X9E sources.
+inline constexpr std::size_t crsf_link_limit = 256;
+inline constexpr std::size_t crsf_source_count = crsf_link_limit;
+#elif defined(CORETX_X9E) && CORETX_X9E
+inline constexpr std::size_t crsf_link_limit = 1;
+inline constexpr std::size_t crsf_source_count = 3;
+#else
+inline constexpr std::size_t crsf_link_limit = 1;
+inline constexpr std::size_t crsf_source_count = crsf_link_limit;
+#endif
+
+// Link indices below crsf_source_count map to distinct sources, including legacy X9E keys.
 [[nodiscard]] constexpr Source crsf_source(const std::uint8_t link) noexcept {
     return static_cast<Source>(static_cast<std::uint16_t>(Source::crsf) + link);
 }
-#endif
 enum class Quantity : std::uint8_t {
     transmitter_voltage,
     receiver_voltage,
@@ -95,16 +104,7 @@ struct Key {
 inline constexpr DurationUs crsf_battery_freshness{5'000'000};
 
 [[nodiscard]] constexpr DurationUs freshness(const Key key) noexcept {
-    return ((
-#if defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF
-             key.source >= crsf_source(0) && key.source <= crsf_source(255)
-#else
-             key.source == Source::crsf
-#if defined(CORETX_X9E) && CORETX_X9E
-             || key.source == Source::crsf2 || key.source == Source::crsf3
-#endif
-#endif
-             ) &&
+    return (key.source >= crsf_source(0) && key.source <= crsf_source(crsf_source_count - 1) &&
             (key.quantity == Quantity::flight_battery_voltage ||
              key.quantity == Quantity::cell_voltage_sum || key.quantity == Quantity::cell_voltage_minimum))
                ? crsf_battery_freshness

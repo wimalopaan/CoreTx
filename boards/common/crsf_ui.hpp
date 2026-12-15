@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/common/crsf_link.hpp"
 #include "boards/common/crsf_menu.hpp"
 #include "coretx/features.hpp"
-#include "coretx/radio/multiswitch.hpp"
-#include "boards/common/crsf_link.hpp"
-#if CORETX_MULTI_CRSF && CORETX_CRSF
 #include "coretx/radio/multiswitch_multi.hpp"
-#endif
 
 #include <optional>
 #include <type_traits>
@@ -15,19 +12,21 @@
 namespace coretx::firmware {
 
 namespace crsf_ui_detail {
-#if CORETX_MULTI_CRSF && CORETX_CRSF
-template <std::size_t Links>
-#endif
-struct MultiSwitchState {
-#if CORETX_MULTI_CRSF && CORETX_CRSF
+template <std::size_t Links> struct MultiSwitchState {
     std::conditional_t<(Links > 1), coretx::multiswitch::MultiLinkPages<Links>,
                        coretx::multiswitch::Pages> pages{};
-#else
-    coretx::multiswitch::Pages pages{};
-#endif
     std::optional<std::size_t> tapped{};
     std::uint8_t selected{};
     bool select{};
+
+    [[nodiscard]] constexpr coretx::multiswitch::Pages*
+    pages_for_link(const std::size_t index) noexcept {
+        if constexpr (Links > 1) {
+            return pages.link(index);
+        } else {
+            return index < Links ? &pages : nullptr;
+        }
+    }
 
     // Key selection of a tile without touch: ok enters selection, up/down move, ok toggles.
     constexpr bool handle(const Key key, const bool operable, const char*& message,
@@ -62,11 +61,7 @@ struct MultiSwitchState {
 
 // UI state of the external CRSF module: the parameter menu, the dashboard page that embeds it
 // and the multiswitch pages that publish their state through the module.
-#if CORETX_MULTI_CRSF && CORETX_CRSF
 template <typename Module, bool MultiSwitch, std::size_t Links = 1>
-#else
-template <typename Module, bool MultiSwitch>
-#endif
 struct CrsfUi {
     constexpr void reset() noexcept {
         menu = {};
@@ -149,11 +144,7 @@ struct CrsfUi {
 
     CrsfMenu menu{};
     [[no_unique_address]]
-#if CORETX_MULTI_CRSF && CORETX_CRSF
     std::conditional_t<MultiSwitch, crsf_ui_detail::MultiSwitchState<Links>, DisabledFeature>
-#else
-    std::conditional_t<MultiSwitch, crsf_ui_detail::MultiSwitchState, DisabledFeature>
-#endif
         multiswitch{};
     bool dashboard_active{};
     bool dashboard_saved{};

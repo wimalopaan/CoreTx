@@ -36,24 +36,20 @@ template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
     using ThirdExternalRFModule =
         stm32f4::CrsfFullDuplex<Io, Hardware, ThirdDiscoveryClient, firmware::CrsfClient,
                                 stm32f4::CrsfUsart3>;
+    inline static constexpr char second_crsf_label[] = "BT";
+    inline static constexpr char third_crsf_label[] = "P12";
     using CrsfModules = std::tuple<
         firmware::CrsfModule<ExternalRFModule, &InputSetup::external_module, &InputSetup::crsf_baud>,
-        firmware::CrsfModule<SecondExternalRFModule, &InputSetup::crsf2_enabled, &InputSetup::crsf2_baud>,
-        firmware::CrsfModule<ThirdExternalRFModule, &InputSetup::crsf3_enabled, &InputSetup::crsf3_baud>>;
+        firmware::CrsfModule<SecondExternalRFModule, &InputSetup::crsf2_enabled,
+                             &InputSetup::crsf2_baud, second_crsf_label>,
+        firmware::CrsfModule<ThirdExternalRFModule, &InputSetup::crsf3_enabled,
+                             &InputSetup::crsf3_baud, third_crsf_label>>;
     static void power_off() noexcept {
-        ExternalRFModule::power_off();
-#if CORETX_MULTI_CRSF
-        SecondExternalRFModule::power_off();
-        ThirdExternalRFModule::power_off();
-#endif
+        firmware::power_off_crsf_modules<firmware::ActiveCrsfModules<Board>>();
         Base::power_off();
     }
     static void release_power() noexcept {
-        ExternalRFModule::power_off();
-#if CORETX_MULTI_CRSF
-        SecondExternalRFModule::power_off();
-        ThirdExternalRFModule::power_off();
-#endif
+        firmware::power_off_crsf_modules<firmware::ActiveCrsfModules<Board>>();
         Base::release_power();
     }
 #endif
