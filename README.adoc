@@ -7,7 +7,7 @@ Back up the original firmware and external EEPROM separately.
 Neutral channel output is not a guaranteed motor-off failsafe.
 
 Experimental RC transmitter firmware for the FlySky FS-i6X, FS-i6S and original
-FS-i6, plus the original Jumper T12.
+FS-i6, plus the original Jumper T12 and FrSky X9E.
 
 == Transmitter targets
 
@@ -22,6 +22,8 @@ FS-i6, plus the original Jumper T12.
 |`i6` preset; link:boards/i6/README.adoc[direct-boot HEX via SWD]
 |Original Jumper T12 |STM32F205 |External CRSF only
 |`t12` preset; link:boards/t12/README.adoc[experimental, application-only flash]
+|FrSky X9E |STM32F407 |External CRSF, optionally up to three modules
+|`x9e` preset; link:BUILDING.adoc#x9e-crsf[build and wiring]
 |===
 
 The ARM firmware targets share the compact `libc_nano` runtime. See
@@ -38,9 +40,29 @@ https://github.com/wimalopaan/CoreTx/releases[available release images].
   floating point, exceptions or RTTI.
 * Use CRC-protected binary records in external I2C EEPROM, with optional SD
   storage on the T12. Keep model and mixer capacities deliberately small.
-* Provide a compact, familiar 128x64 user interface: physical keys or i6S touch.
-* Support internal A7105/AFHDS 2A or an external UART CRSF module; omit unrelated
+* Provide a compact interface: physical keys or i6S touch; 212x64 on the X9E.
+* Support internal A7105/AFHDS 2A or external UART CRSF modules; omit unrelated
   protocols and helicopter-specific functionality.
+
+== Multiple CRSF RF modules on the X9E
+
+image::images/x9e-multi-crsf-en.svg[X9E with three CRSF modules and independent RF links]
+
+Each active module transmits channels 1–16 and receives its own telemetry and
+supported CRSF configuration data. One configuration menu lists devices from
+all links; identical device addresses on different modules remain separate.
+Link statistics and supported sensor values, including battery voltage and,
+where available, cell values, are kept per link; not every CRSF telemetry type
+is supported. MultiSwitch SET4 broadcasts go over all active links. Matching
+MultiSwitch addresses on multiple links respond together.
+
+Only M1 is available by default. Build with `CORETX_MULTI_CRSF=ON` for M2 and
+M3, then enable the modules in radio setup. M1 is half duplex, M2 and M3 are
+full duplex; all use DMA. M2 uses the Bluetooth connection, so disconnect the
+existing Bluetooth module electrically. M2 and M3 require separate power.
+*The AUX-to-P12 assignment is assumed; wiring and operation have not yet been
+verified on X9E hardware.* Before connecting or operating the modules, see the
+link:BUILDING.adoc#x9e-crsf[build and wiring instructions].
 
 == EdgeTX compatibility
 

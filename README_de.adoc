@@ -7,7 +7,7 @@ Originalfirmware und externes EEPROM getrennt sichern.
 Neutrale Kanalausgabe ist kein garantierter Motor-Aus-Failsafe.
 
 Experimentelle RC-Senderfirmware für FlySky FS-i6X, FS-i6S und originale FS-i6
-sowie die ursprüngliche Jumper T12.
+sowie die ursprüngliche Jumper T12 und FrSky X9E.
 
 == Sender und Zielplattformen
 
@@ -22,6 +22,8 @@ sowie die ursprüngliche Jumper T12.
 |Preset `i6`; link:boards/i6/README.adoc[Direktstart-HEX per SWD]
 |Ursprüngliche Jumper T12 |STM32F205 |Nur externes CRSF
 |Preset `t12`; link:boards/t12/README.adoc[experimentell, nur Anwendungsbereich flashen]
+|FrSky X9E |STM32F407 |Externes CRSF, optional bis zu drei Module
+|Preset `x9e`; link:BUILDING_de.adoc#x9e-crsf[Build und Anschluss]
 |===
 
 Die ARM-Sender verwenden gemeinsam die kompakte Laufzeitbibliothek `libc_nano`.
@@ -38,9 +40,31 @@ https://github.com/wimalopaan/CoreTx/releases[verfügbare Release-Abbilder].
   Gleitkomma, Exceptions oder RTTI.
 * CRC-geschützte Binärdaten im externen I2C-EEPROM, bei der T12 optional auf
   SD-Karte. Modell- und Mischerkapazitäten bleiben bewusst begrenzt.
-* Kompakte, vertraute 128x64-Oberfläche: Tasten beziehungsweise Touch beim i6S.
-* Internes A7105/AFHDS 2A oder externes UART-CRSF-Modul; andere Protokolle und
+* Kompakte Oberfläche: Tasten beziehungsweise Touch beim i6S; 212x64 bei der X9E.
+* Internes A7105/AFHDS 2A oder externe UART-CRSF-Module; andere Protokolle und
   heli-spezifische Funktionen entfallen.
+
+== Mehrere CRSF-HF-Module auf der X9E
+
+image::images/x9e-multi-crsf-de.svg[X9E mit drei CRSF-Modulen und getrennten Funkstrecken]
+
+Jedes aktive Modul überträgt die Kanäle 1–16 und empfängt seine eigenen
+Telemetrie- und unterstützten CRSF-Konfigurationsdaten. Das gemeinsame
+Konfigurationsmenü zeigt Geräte aller Links; auch gleiche Geräteadressen auf
+verschiedenen Modulen bleiben getrennt. Linkstatistik und unterstützte
+Sensorwerte, darunter Batteriespannung und gegebenenfalls Zellwerte, werden
+pro Link getrennt geführt; nicht jeder CRSF-Telemetrietyp wird unterstützt.
+MultiSwitch-SET4-Broadcasts gehen über alle aktiven Links. Gleiche
+MultiSwitch-Adressen auf mehreren Links reagieren gemeinsam.
+
+Standardmäßig ist nur M1 verfügbar. Für M2 und M3 die Firmware mit
+`CORETX_MULTI_CRSF=ON` bauen und die Module anschließend im Radio-Setup
+aktivieren. M1 ist halbduplex, M2 und M3 sind vollduplex; alle verwenden DMA.
+M2 benötigt den Bluetooth-Anschluss, das vorhandene Bluetooth-Modul muss
+elektrisch getrennt werden. M2 und M3 benötigen separate Versorgung.
+*Die Zuordnung von AUX zu P12 ist angenommen; die Verdrahtung und Funktion
+sind noch nicht auf X9E-Hardware geprüft.* Vor Anschluss und Inbetriebnahme
+die link:BUILDING_de.adoc#x9e-crsf[Build- und Anschlusshinweise] beachten.
 
 == EdgeTX-Kompatibilität
 
