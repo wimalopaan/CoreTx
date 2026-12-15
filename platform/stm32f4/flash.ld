@@ -4,9 +4,11 @@ MEMORY
 {
     FLASH (rx) : ORIGIN = 0x08008000, LENGTH = 480K
     RAM (rw)   : ORIGIN = 0x20000000, LENGTH = 128K
+    CCM (rw)   : ORIGIN = 0x10000000, LENGTH = 64K
 }
 __flash_size = LENGTH(FLASH);
 __ram_size = LENGTH(RAM);
+__ccm_size = LENGTH(CCM);
 __stack_size = 8K;
 __stack_top = ORIGIN(RAM) + LENGTH(RAM);
 __stack_limit = __stack_top - __stack_size;
@@ -34,6 +36,14 @@ SECTIONS
         . = ALIGN(8);
         __bss_end = .;
     } > RAM
+    .ccm_bss (NOLOAD) :
+    {
+        . = ALIGN(4);
+        __ccm_bss_start = .;
+        *(.ccm_bss .ccm_bss.*)
+        . = ALIGN(4);
+        __ccm_bss_end = .;
+    } > CCM
     /DISCARD/ : { *(.comment .note.GNU-stack) }
 }
 ASSERT(ADDR(.isr_vector) == 0x08008000, "F407 application must preserve the bootloader")

@@ -26,16 +26,14 @@ template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
 #if CORETX_CRSF
     using ExternalRFModule = stm32f4::Crsf<Io, Hardware, firmware::CrsfClient,
                                           (CORETX_MULTI_CRSF != 0)>;
-    using SecondDiscoveryClient = crsf::config::BasicClient<crsf::config::Limits{
-        2, 256, firmware::tuning::crsf_remote_timeout_ms,
-        firmware::tuning::crsf_remote_retries, 1}>;
+    using SecondDiscoveryClient = stm32f4::CrsfDiscovery;
     using SecondExternalRFModule =
         stm32f4::CrsfFullDuplex<Io, Hardware, SecondDiscoveryClient, firmware::CrsfClient,
-                                stm32f4::CrsfUsart6>;
+                                stm32f4::CrsfUsart6, stm32f4::ccm_discovery<1>()>;
     using ThirdDiscoveryClient = SecondDiscoveryClient;
     using ThirdExternalRFModule =
         stm32f4::CrsfFullDuplex<Io, Hardware, ThirdDiscoveryClient, firmware::CrsfClient,
-                                stm32f4::CrsfUsart3>;
+                                stm32f4::CrsfUsart3, stm32f4::ccm_discovery<2>()>;
     inline static constexpr char second_crsf_label[] = "BT";
     inline static constexpr char third_crsf_label[] = "P12";
     using CrsfModules = std::tuple<

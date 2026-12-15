@@ -110,6 +110,6 @@ inline constexpr std::uint8_t i6s_touch_threshold = CORETX_I6S_TOUCH_THRESHOLD;
 static_assert((crsf_remote_timeout_ms >= 100) && (crsf_remote_timeout_ms <= 10'000));
 static_assert(crsf_remote_retries <= 50);
 static_assert((crsf_parameter_ids >= 32) && (crsf_parameter_ids <= 256));
-static_assert((crsf_cache_bytes >= 512) && (crsf_cache_bytes <= (features::x9e ? 65'536U : 4096U)));
+static_assert((crsf_cache_bytes >= 512) && (crsf_cache_bytes <= (features::x9e ? 62'296U : 4096U)));
 static_assert((i6s_touch_threshold >= 10) && (i6s_touch_threshold <= 60));
 } // namespace coretx::firmware::tuning

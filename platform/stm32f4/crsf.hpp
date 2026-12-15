@@ -34,7 +34,28 @@ template <typename Io, typename Pins> struct CrsfBay {
 using CrsfDiscovery = crsf::config::BasicClient<crsf::config::Limits{
     2, 256, firmware::tuning::crsf_remote_timeout_ms, firmware::tuning::crsf_remote_retries, 1}>;
 
+namespace detail {
+#if defined(CORETX_STM32F407) && CORETX_STM32F407 && CORETX_CRSF && CORETX_MULTI_CRSF
+static_assert(firmware::tuning::crsf_cache_bytes + 3 * sizeof(CrsfDiscovery) <= 64 * 1024,
+              "CCM must hold the parameter pool and all three discovery clients");
+inline constinit CrsfDiscovery discovery1 [[gnu::section(".ccm_bss.crsf_discovery1")]] {};
+inline constinit CrsfDiscovery discovery2 [[gnu::section(".ccm_bss.crsf_discovery2")]] {};
+inline constinit CrsfDiscovery discovery3 [[gnu::section(".ccm_bss.crsf_discovery3")]] {};
+#endif
+}
+
+template <std::size_t Link>
+constexpr CrsfDiscovery* ccm_discovery() noexcept {
+    static_assert(Link < 3);
+#if defined(CORETX_STM32F407) && CORETX_STM32F407 && CORETX_CRSF && CORETX_MULTI_CRSF
+    return std::array{&detail::discovery1, &detail::discovery2, &detail::discovery3}[Link];
+#else
+    return nullptr;
+#endif
+}
+
 template <typename Io, typename Pins, typename Client, bool Multi = false>
-using Crsf = stm32::CrsfHalfDuplex<Io, CrsfBay<Io, Pins>, Client, CrsfDiscovery, Multi>;
+using Crsf = stm32::CrsfHalfDuplex<Io, CrsfBay<Io, Pins>, Client, CrsfDiscovery, Multi,
+                                Multi ? ccm_discovery<0>() : nullptr>;
 
 } // namespace coretx::stm32f4

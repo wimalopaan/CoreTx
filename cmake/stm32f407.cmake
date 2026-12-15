@@ -71,10 +71,19 @@ foreach(target IN LISTS firmware_targets)
             "--target=${target} / STM32F407xE (${target_rf}; bootloader reserved)"
         VERBATIM)
     if(BUILD_TESTING)
+        set(discovery_count 0)
+        if(target_crsf AND CORETX_MULTI_CRSF)
+            if(board STREQUAL "pocket")
+                set(discovery_count 2)
+            else()
+                set(discovery_count 3)
+            endif()
+        endif()
         add_test(NAME ${target}_image
             COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/stm32f407_image_test.py"
                 "${CMAKE_NM}" "$<TARGET_FILE:${target}>" "${PROJECT_BINARY_DIR}/${target}.bin"
                 "$<BOOL:${target_crsf}>"
-                "$<AND:$<BOOL:${target_crsf}>,$<STREQUAL:${board},pocket>,$<BOOL:${CORETX_MULTI_CRSF}>>")
+                "$<AND:$<BOOL:${target_crsf}>,$<STREQUAL:${board},pocket>,$<BOOL:${CORETX_MULTI_CRSF}>>"
+                "${CORETX_CRSF_CACHE_BYTES}" "${discovery_count}")
     endif()
 endforeach()

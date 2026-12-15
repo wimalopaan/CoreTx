@@ -862,8 +862,10 @@ benötigt `CORETX_STM32F072=ON`, Spezialkabel und `CORETX_USB=OFF`.
 |Höchste CRSF-Parameter-ID + 1, die das Menü aufnehmen kann, 32..256. Kostet fünf Byte RAM je ID;
  Geräte mit höheren IDs melden _CRSF-Speichergrenze_. 256 deckt jedes Gerät ab.
 |`CORETX_CRSF_CACHE_BYTES` |`1280`
-|RAM-Cache für geladene CRSF-Parametereinträge, 512..4096 Byte (auf der X9E bis 65536).
- Das `x9e`-Preset verwendet 65536 Byte und 256 Plätze für je eine Definition mit bis zu 256 Byte.
+|RAM-Cache für geladene CRSF-Parametereinträge, 512..4096 Byte (auf der X9E bis 62296).
+ Das `x9e`-Preset verwendet 32768 Byte. Das X9E-Limit reserviert Platz im CPU-exklusiven
+ CCM-RAM für alle drei Discovery-Clients. Bei Pocket und X9E liegen Parameterpuffer und
+ Discovery-Clients im CCM; UART-DMA-Puffer bleiben im normalen SRAM.
 |`CORETX_I6S_TOUCH_THRESHOLD` |`22`
 |i6S-FT6236-Touchschwelle (Register 0x80), 10..60; kleiner ist empfindlicher.
  Siehe _Touch-Empfindlichkeit_ in PERIPHERALS_de.adoc.

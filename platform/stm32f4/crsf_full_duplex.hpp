@@ -83,17 +83,17 @@ struct CrsfUsart3 {
 
 // Full-duplex CRSF transport for STM32F4 UART/DMA ports.
 template <typename Io, typename Pins, typename Discovery, typename Parameters,
-          typename Transport = CrsfUsart6>
+          typename Transport = CrsfUsart6, Discovery* ExternalDiscovery = nullptr>
 class CrsfFullDuplex {
     using Error = firmware::CrsfError;
-    using Link = firmware::CrsfLink<Discovery>;
+    using Link = firmware::CrsfLink<Discovery, ExternalDiscovery>;
     using Usart = USART_TypeDef;
     using Stream = DMA_Stream_TypeDef;
     using Port = Transport;
 
     struct Receiver {
         void on_frame(const std::span<const std::uint8_t> frame, const TimestampUs now) noexcept {
-            link_.config.on_frame(frame, now);
+            config().on_frame(frame, now);
             if (parameters_ != nullptr) {
                 parameters_->on_frame(frame, now);
             }
@@ -132,7 +132,7 @@ class CrsfFullDuplex {
         (void)Io::read32(ahb1);
         alternate<Io>(Port::template tx_pin<Pins>(), Port::alternate_function);
         alternate<Io>(Port::template rx_pin<Pins>(), Port::alternate_function);
-        link_.config.close();
+        config().close();
         link_.telemetry = {};
         requested_ = firmware::crsf_default_baudrate_index;
         powered_at_ = now;
@@ -147,7 +147,7 @@ class CrsfFullDuplex {
 
     // The owner must bind the shared client to at most one transport at a time.
     static void bind_config(Parameters* const client) noexcept { parameters_ = client; }
-    static Discovery& config() noexcept { return link_.config; }
+    static Discovery& config() noexcept { return link_.configuration(); }
     static crsf::Telemetry& telemetry() noexcept { return link_.telemetry; }
     static Error error() noexcept { return error_; }
 
@@ -260,7 +260,7 @@ class CrsfFullDuplex {
         }
         Receiver receiver;
         link_.telemetry.service(now, receiver);
-        link_.config.service(now);
+        config().service(now);
         if (parameters_ != nullptr) {
             parameters_->service(now);
         }
@@ -297,7 +297,7 @@ class CrsfFullDuplex {
         if (link_.since_channels(now) < DurationUs{1'000}) {
             return error_;
         }
-        const auto discovery_size = link_.config.next_frame_size();
+        const auto discovery_size = config().next_frame_size();
         const auto parameters_size = parameters_ != nullptr ? parameters_->next_frame_size() : 0;
         const bool use_parameters = parameters_size != 0 &&
                                     (discovery_size == 0 || !last_aux_parameters_);
@@ -313,10 +313,10 @@ class CrsfFullDuplex {
             std::ranges::copy(frame(*pages, *slot), link_.frame.begin());
         } else {
             const auto prepared = use_parameters ? parameters_->next_frame(now, link_.frame)
-                                                 : link_.config.next_frame(now, link_.frame);
+                                                 : config().next_frame(now, link_.frame);
             if (prepared != size) {
                 if (use_parameters) parameters_->defer_frame();
-                else link_.config.defer_frame();
+                else config().defer_frame();
                 return error_;
             }
         }
@@ -326,7 +326,7 @@ class CrsfFullDuplex {
             !send(now, size)) {
             if (!slot) {
                 if (use_parameters) parameters_->defer_frame();
-                else link_.config.defer_frame();
+                else config().defer_frame();
             }
             return error_;
         }
@@ -423,7 +423,7 @@ class CrsfFullDuplex {
 
     static Error fail(const Error error) noexcept {
         power_off();
-        link_.config.transport_lost();
+        config().transport_lost();
         if (parameters_ != nullptr) parameters_->transport_lost();
         link_.telemetry = {};
         return error_ = error;

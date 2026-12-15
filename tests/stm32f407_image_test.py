@@ -6,11 +6,11 @@ import sys
 
 
 def main():
-    nm, elf, firmware, crsf, internal_crsf = sys.argv[1:]
+    nm, elf, firmware, crsf, internal_crsf, cache_bytes, discovery_count = sys.argv[1:]
     entries = {
         fields[2]: (int(fields[0], 16), fields[1])
-        for line in subprocess.check_output([nm, "--defined-only", elf], text=True).splitlines()
-        if len(fields := line.split()) == 3
+        for line in subprocess.check_output([nm, "--defined-only", "-C", elf], text=True).splitlines()
+        if len(fields := line.split(maxsplit=2)) == 3
     }
     symbols = {name: address for name, (address, _) in entries.items()}
     image = pathlib.Path(firmware).read_bytes()
@@ -18,6 +18,27 @@ def main():
     assert 392 < len(image) <= 480 * 1024
     assert symbols["vector_table"] == base
     assert symbols["__bss_end"] <= symbols["__stack_limit"] < symbols["__stack_top"]
+    ccm_start, ccm_end = symbols["__ccm_bss_start"], symbols["__ccm_bss_end"]
+    assert ccm_start == 0x10000000
+    assert ccm_start <= ccm_end <= ccm_start + 64 * 1024
+    if crsf == "1":
+        assert ccm_end - ccm_start >= int(cache_bytes)
+        assert ccm_start <= symbols["coretx::firmware::crsf_parameter_pool"] < ccm_end
+        dma_objects = [
+            address for name, address in symbols.items()
+            if ("CrsfHalfDuplex<" in name or "CrsfFullDuplex<" in name)
+            and name.endswith(("::ring_", "::link_"))
+        ]
+        assert len(dma_objects) >= (4 if internal_crsf == "1" else 2)
+        assert all(0x20000000 <= address < symbols["__stack_limit"] for address in dma_objects)
+        discoveries = [
+            address for name, address in symbols.items()
+            if name.startswith("coretx::stm32f4::detail::discovery")
+        ]
+        assert len(discoveries) == int(discovery_count)
+        assert all(ccm_start <= address < ccm_end for address in discoveries)
+    else:
+        assert ccm_start == ccm_end
     vectors = struct.unpack_from("<98I", image)
     assert vectors[0] == symbols["__stack_top"] == 0x20020000
     assert vectors[1] == symbols["Reset_Handler"] | 1

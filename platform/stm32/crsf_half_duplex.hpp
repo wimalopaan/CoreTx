@@ -10,7 +10,7 @@ namespace coretx::stm32 {
 
 // USART2 with DMA1 streams 5/6 on STM32F2/F4. Include the target's CMSIS registers first.
 template <typename Io, typename Bay, typename Client, typename DiscoveryClient = Client,
-          bool Multi = false>
+          bool Multi = false, DiscoveryClient* ExternalDiscovery = nullptr>
 class CrsfHalfDuplex {
     using Error = firmware::CrsfError;
     using Link = firmware::CrsfLink<Client>;
@@ -211,7 +211,14 @@ class CrsfHalfDuplex {
             }
         }
     };
-    inline static constinit Discovery discovery_{};
+    inline static constinit std::conditional_t<ExternalDiscovery == nullptr, Discovery, Discovery&>
+        discovery_ = []() -> decltype(auto) {
+            if constexpr (ExternalDiscovery == nullptr) {
+                return Discovery{};
+            } else {
+                return *ExternalDiscovery;
+            }
+        }();
     inline static bool config_bound_{true}, last_aux_config_{};
 
     static const firmware::CrsfBaud& baud() noexcept { return firmware::crsf_baudrates[active_]; }

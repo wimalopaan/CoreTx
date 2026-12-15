@@ -230,7 +230,8 @@ struct Limits {
 #endif
 };
 
-template <Limits L> class BasicClient {
+template <Limits L, std::array<std::uint8_t, L.cache_bytes>* ExternalPool = nullptr>
+class BasicClient {
   public:
     inline static constexpr std::size_t maximum_devices = 4;
 #ifdef CORETX_LEGACY_SENDER
@@ -371,11 +372,11 @@ template <Limits L> class BasicClient {
 #ifdef CORETX_LEGACY_SENDER
         for (const auto& slot : slots_) {
             if ((slot.length != 0) && (slot.id == id)) {
-                return parse(std::span{pool_}.subspan(slot.offset, slot.length));
+                return parse(std::span{pool()}.subspan(slot.offset, slot.length));
             }
 #else
         if (const auto* slot = cached_slot(id)) {
-            return parse(std::span{pool_}.subspan(slot->offset, slot->length));
+            return parse(std::span{pool()}.subspan(slot->offset, slot->length));
 #endif
         }
         return {};
@@ -954,7 +955,7 @@ template <Limits L> class BasicClient {
                 }
                 tree.definitions[used++] = slot.id;
                 tree.definitions[used++] = static_cast<std::uint8_t>(length - 1U);
-                std::copy_n(pool_.begin() + slot.offset, length,
+                std::copy_n(pool().begin() + slot.offset, length,
                             tree.definitions.begin() + static_cast<std::ptrdiff_t>(used));
                 used += length;
             }
@@ -986,7 +987,7 @@ template <Limits L> class BasicClient {
                 const auto length = static_cast<std::uint16_t>(tree.definitions[used++] + 1U);
                 const auto offset = static_cast<std::uint16_t>(id * maximum_parameter_bytes);
                 std::copy_n(tree.definitions.begin() + static_cast<std::ptrdiff_t>(used), length,
-                            pool_.begin() + offset);
+                            pool().begin() + offset);
                 slots_[id] = {offset, length, id};
                 used += length;
             }
@@ -1206,12 +1207,12 @@ template <Limits L> class BasicClient {
             return;
         }
 #ifdef CORETX_LEGACY_SENDER
-        std::move(pool_.begin() + removed.offset + removed.length, pool_.begin() + pool_size_,
+        std::move(pool().begin() + removed.offset + removed.length, pool().begin() + pool_size_,
 #else
-        std::move(pool_.begin() + removed.offset + removed.length,
-                  pool_.begin() + static_cast<std::ptrdiff_t>(pool_size_),
+        std::move(pool().begin() + removed.offset + removed.length,
+                  pool().begin() + static_cast<std::ptrdiff_t>(pool_size_),
 #endif
-                  pool_.begin() + removed.offset);
+                  pool().begin() + removed.offset);
 #ifdef CORETX_LEGACY_SENDER
         pool_size_ = static_cast<std::uint16_t>(pool_size_ - removed.length);
 #else
@@ -1264,7 +1265,7 @@ template <Limits L> class BasicClient {
                     break;
                 }
             }
-            if ((free != slots_.size()) && (size <= (pool_.size() - pool_size_))) {
+            if ((free != slots_.size()) && (size <= (cache_bytes - pool_size_))) {
 #ifdef CORETX_LEGACY_SENDER
                 break;
 #else
@@ -1309,9 +1310,9 @@ template <Limits L> class BasicClient {
 #endif
         }
 #ifdef CORETX_LEGACY_SENDER
-        auto output = pool_.begin() + pool_size_;
+        auto output = pool().begin() + pool_size_;
 #else
-        auto output = pool_.begin() + static_cast<std::ptrdiff_t>(offset);
+        auto output = pool().begin() + static_cast<std::ptrdiff_t>(offset);
 #endif
         if (entry.type == CRSF_FOLDER) {
             *output++ = entry.parent;
@@ -1512,7 +1513,23 @@ template <Limits L> class BasicClient {
     // Cache directory: parameter ID, byte offset and length within pool_.
     std::array<Slot, cache_slots> slots_{};
     // Evictable raw definitions; folder child lists live in the tree links instead.
-    std::array<std::uint8_t, cache_bytes> pool_{};
+    using Pool = std::array<std::uint8_t, cache_bytes>;
+    struct NoLocalPool {};
+    [[no_unique_address]] std::conditional_t<ExternalPool == nullptr, Pool, NoLocalPool> pool_{};
+    constexpr Pool& pool() noexcept {
+        if constexpr (ExternalPool == nullptr) {
+            return pool_;
+        } else {
+            return *ExternalPool;
+        }
+    }
+    constexpr const Pool& pool() const noexcept {
+        if constexpr (ExternalPool == nullptr) {
+            return pool_;
+        } else {
+            return *ExternalPool;
+        }
+    }
 #ifndef CORETX_LEGACY_SENDER
     std::array<SavedTree, direct_cache ? maximum_devices : 0> saved_trees_{};
 #endif

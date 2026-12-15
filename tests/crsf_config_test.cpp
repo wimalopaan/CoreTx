@@ -462,7 +462,9 @@ void parameter_error_identification() {
 }
 
 void expanded_cache_retains_parameters() {
-    using ExpandedClient = cfg::BasicClient<cfg::Limits{.cache_bytes = 65'536, .cache_slots = 256}>;
+    static std::array<std::uint8_t, 65'536> pool{};
+    using ExpandedClient = cfg::BasicClient<cfg::Limits{.cache_bytes = pool.size(), .cache_slots = 256},
+                                             &pool>;
     ClientLink<ExpandedClient> link{};
     constexpr std::uint8_t count = 254; // 0 is the root; 255 is reserved.
     link.start(count);
@@ -490,6 +492,9 @@ void expanded_cache_retains_parameters() {
                     static_cast<std::uint8_t>(entry->text.back()) == id,
                 "expanded cache retains a maximum-size definition at every usable ID");
     }
+    require(std::ranges::equal(std::span{pool}.subspan(count * definition.size(), definition.size()),
+                               std::span{definition}),
+            "expanded cache stores the raw definitions in the external pool");
 }
 
 void revisiting_device_menus() {

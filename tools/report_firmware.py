@@ -32,11 +32,13 @@ def main():
         name, _, value, *_ = line.split()
         symbols[name] = int(value, 16)
     flash = text + data
-    ram = data + bss
+    ccm = symbols.get("__ccm_bss_end", 0) - symbols.get("__ccm_bss_start", 0)
+    ccm_limit = symbols.get("__ccm_size", 0)
+    ram = data + bss - ccm
     stack = symbols["__stack_size"]
     flash_limit = symbols["__flash_size"]
     ram_limit = symbols["__ram_size"]
-    if flash > flash_limit or ram + stack > ram_limit:
+    if flash > flash_limit or ram + stack > ram_limit or ccm > ccm_limit:
         raise ValueError("Firmware exceeds the flash/RAM budget")
 
     frames = []
@@ -56,6 +58,10 @@ def main():
         f"Static RAM (.data + .bss): {ram} / {ram_limit} bytes",
         f"Reserved stack: {stack} bytes",
         f"RAM remaining after static data and stack: {ram_limit - ram - stack} bytes",
+    ]
+    if ccm_limit:
+        lines.append(f"CCM RAM (.ccm_bss): {ccm} / {ccm_limit} bytes (CPU only)")
+    lines += [
         "",
         "Largest compiler-reported stack frames:",
     ]

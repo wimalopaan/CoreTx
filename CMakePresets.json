@@ -102,7 +102,7 @@
         "CORETX_BOARD": "X9E",
         "TRANSLATION": "DE",
         "CORETX_CRSF": "ON",
-        "CORETX_CRSF_CACHE_BYTES": "65536",
+        "CORETX_CRSF_CACHE_BYTES": "32768",
         "CORETX_MULTISWITCH": "ON",
         "CORETX_MODUL_TANKMIX": "ON"
       }

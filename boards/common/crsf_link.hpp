@@ -28,7 +28,7 @@ inline constexpr auto crsf_selectable_baudrates =
 
 enum class CrsfError : std::uint8_t { none, not_initialized, ready, dma, timeout, sequence };
 
-template <typename Client> struct CrsfLink {
+template <typename Client, Client* ExternalClient = nullptr> struct CrsfLink {
     inline static constexpr DurationUs freshness_us{10'000};
     inline static constexpr std::uint32_t byte_time_numerator = 10'000'000U; // 8N1.
 
@@ -38,15 +38,15 @@ template <typename Client> struct CrsfLink {
             static_cast<std::uint32_t>((size * byte_time_numerator + baud - 1U) / baud)};
     }
     constexpr void service(TimestampUs now) noexcept {
-        telemetry.service(now, config);
-        config.service(now);
+        telemetry.service(now, configuration());
+        configuration().service(now);
     }
     constexpr void receive(std::uint8_t byte, TimestampUs now) noexcept {
-        telemetry.push(byte, now, config);
+        telemetry.push(byte, now, configuration());
     }
     constexpr void reset_stream() noexcept {
         telemetry.reset_stream();
-        config.reset_stream();
+        configuration().reset_stream();
     }
     constexpr void prepare_channels(const crsf::Channels& channels) noexcept {
         const auto packet = crsf::encode(channels);
@@ -66,7 +66,15 @@ template <typename Client> struct CrsfLink {
 
     crsf::config::Frame frame{};
     crsf::Telemetry telemetry{};
-    Client config{};
+    struct NoLocalClient {};
+    [[no_unique_address]] std::conditional_t<ExternalClient == nullptr, Client, NoLocalClient> config{};
+    constexpr Client& configuration() noexcept {
+        if constexpr (ExternalClient == nullptr) {
+            return config;
+        } else {
+            return *ExternalClient;
+        }
+    }
 
   private:
     TimestampUs channels_started_{};

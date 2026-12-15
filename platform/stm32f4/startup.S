@@ -95,6 +95,21 @@ Reset_Handler:
     str r2, [r0], #4
     b 3b
 4:
+    ldr r0, =__ccm_bss_start
+    ldr r1, =__ccm_bss_end
+    cmp r0, r1
+    bhs 6f
+    ldr r3, =CORETX_F407_RCC_AHB1ENR
+    ldr r2, [r3]
+    orr r2, r2, #CORETX_F407_CCMDATARAMEN
+    str r2, [r3]
+    ldr r2, [r3]
+    movs r2, #0
+5:
+    str r2, [r0], #4
+    cmp r0, r1
+    blo 5b
+6:
     bl main
     b Default_Handler
 .size Reset_Handler, . - Reset_Handler

@@ -64,7 +64,7 @@ set(CORETX_CRSF_REMOTE_RETRIES "9" CACHE STRING
 set(CORETX_CRSF_PARAMETER_IDS "256" CACHE STRING
     "CRSF parameter IDs 0..n-1 held in the configuration tree tables (32..256)")
 set(CORETX_CRSF_CACHE_BYTES "1280" CACHE STRING
-    "CRSF parameter definition cache in bytes (512..4096, up to 65536 on X9E)")
+    "CRSF parameter definition cache in bytes (512..4096, up to 62296 on X9E)")
 set(CORETX_I6S_TOUCH_THRESHOLD "22" CACHE STRING
     "i6S FT6236 touch threshold TH_GROUP, lower is more sensitive (10..60)")
 function(coretx_check_range name minimum maximum)
@@ -76,7 +76,8 @@ coretx_check_range(CORETX_CRSF_REMOTE_TIMEOUT_MS 100 10000)
 coretx_check_range(CORETX_CRSF_REMOTE_RETRIES 0 50)
 coretx_check_range(CORETX_CRSF_PARAMETER_IDS 32 256)
 if(CORETX_STM32F407 AND CORETX_BOARD STREQUAL "X9E")
-    coretx_check_range(CORETX_CRSF_CACHE_BYTES 512 65536)
+    # 64 KiB CCM minus three 1080-byte discovery clients.
+    coretx_check_range(CORETX_CRSF_CACHE_BYTES 512 62296)
 else()
     coretx_check_range(CORETX_CRSF_CACHE_BYTES 512 4096)
 endif()

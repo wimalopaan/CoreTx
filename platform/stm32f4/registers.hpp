@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "platform/sender_vectors.h"
+
 #include <stm32f407xx.h>
 #include <cstddef>
 #include <cstdint>
 
 namespace coretx::stm32f4 {
+
+static_assert(CORETX_F407_RCC_AHB1ENR == RCC_BASE + offsetof(RCC_TypeDef, AHB1ENR));
+static_assert(CORETX_F407_CCMDATARAMEN == RCC_AHB1ENR_CCMDATARAMEN);
 
 template <typename Io>
 void modify(const std::uintptr_t address, const std::uint32_t mask,
