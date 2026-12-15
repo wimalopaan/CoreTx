@@ -16,8 +16,11 @@ template <typename Io, typename Pins, typename Client, bool Multi = false> class
     using Stream = DMA_Stream_TypeDef;
 
   public:
+    static constexpr auto rx_irq = DMA1_Stream5_IRQn, tx_irq = DMA1_Stream6_IRQn;
+    static constexpr auto usart_irq = USART2_IRQn;
+
     static void power_off() noexcept {
-        for (const auto irq : {USART2_IRQn, DMA1_Stream5_IRQn, DMA1_Stream6_IRQn}) {
+        for (const auto irq : {usart_irq, rx_irq, tx_irq}) {
             Io::disable_irq(irq);
             Io::clear_pending_irq(irq);
         }
@@ -293,7 +296,7 @@ template <typename Io, typename Pins, typename Client, bool Multi = false> class
     }
 
     static bool configure_link(const TimestampUs now) noexcept {
-        Io::disable_irq(DMA1_Stream5_IRQn);
+        Io::disable_irq(rx_irq);
         Io::write32(cr1, 0);
         Io::write32(cr3, 0);
         Io::write32(rx_dma + offsetof(Stream, CR), 0);
@@ -303,7 +306,7 @@ template <typename Io, typename Pins, typename Client, bool Multi = false> class
             return false;
         }
         Io::write32(dma_clear, rx_flags | tx_flags);
-        for (const auto irq : {USART2_IRQn, DMA1_Stream5_IRQn, DMA1_Stream6_IRQn}) {
+        for (const auto irq : {usart_irq, rx_irq, tx_irq}) {
             Io::clear_pending_irq(irq);
         }
         active_ = requested_;
@@ -335,7 +338,7 @@ template <typename Io, typename Pins, typename Client, bool Multi = false> class
         Io::write32(rx_dma + offsetof(Stream, CR), dma_channel | DMA_SxCR_CIRC | DMA_SxCR_EN);
         Io::write32(cr3, USART_CR3_DMAR);
         Io::write32(cr1, listening);
-        for (const auto irq : {USART2_IRQn, DMA1_Stream5_IRQn, DMA1_Stream6_IRQn}) {
+        for (const auto irq : {usart_irq, rx_irq, tx_irq}) {
             Io::enable_irq(irq);
         }
         error_ = Error::none;

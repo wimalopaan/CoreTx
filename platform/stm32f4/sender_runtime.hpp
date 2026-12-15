@@ -26,9 +26,9 @@ struct SenderRuntime {
     }
     static Sender& application() noexcept { return sender_; }
     static void start() noexcept {
-#if CORETX_X9E && CORETX_CRSF
-        __enable_irq();
-#endif
+        if constexpr (std::tuple_size_v<firmware::ActiveCrsfModules<Board>> != 0) {
+            __enable_irq();
+        }
     }
     static void before_service(Sender&) noexcept {}
     static void after_service(Sender&) noexcept { Watchdog<NativeIo>::feed(); }

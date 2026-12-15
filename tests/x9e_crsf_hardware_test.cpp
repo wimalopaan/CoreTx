@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "platform/stm32f4/crsf.hpp"
 #include "platform/stm32f4/crsf_full_duplex.hpp"
+#include "platform/stm32f4/crsf_irq.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -59,6 +60,19 @@ struct Client {
 using Full = CrsfFullDuplex<Io, Pins, Client, Client>;
 using Aux = CrsfFullDuplex<Io, Pins, Client, Client, CrsfUsart3>;
 using Half = Crsf<Io, Pins, Client, true>;
+
+template <typename Transport> struct ModuleEntry { using Module = Transport; };
+using TwoLinks = std::tuple<ModuleEntry<Half>, ModuleEntry<Full>>;
+using ThreeLinks = std::tuple<ModuleEntry<Half>, ModuleEntry<Aux>, ModuleEntry<Full>>;
+static_assert(crsf_irq_handler<DMA1_Stream5_IRQn, TwoLinks>() == &Half::rx_interrupt);
+static_assert(crsf_irq_handler<DMA2_Stream6_IRQn, TwoLinks>() == &Full::tx_interrupt);
+static_assert(crsf_irq_handler<USART6_IRQn, TwoLinks>() == &Full::usart_interrupt);
+static_assert(crsf_irq_handler<DMA1_Stream1_IRQn, TwoLinks>() == nullptr);
+static_assert(crsf_irq_handler<DMA1_Stream3_IRQn, TwoLinks>() == nullptr);
+static_assert(crsf_irq_handler<USART3_IRQn, TwoLinks>() == nullptr);
+static_assert(crsf_irq_handler<USART3_IRQn, ThreeLinks>() == &Aux::usart_interrupt);
+static_assert(crsf_irq_handler<USART6_IRQn, ThreeLinks>() == &Full::usart_interrupt);
+
 constexpr auto rx = DMA2_Stream1_BASE;
 constexpr auto tx = DMA2_Stream6_BASE;
 constexpr auto aux_rx = DMA1_Stream1_BASE;

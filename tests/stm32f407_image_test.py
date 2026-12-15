@@ -7,11 +7,12 @@ import sys
 
 def main():
     nm, elf, firmware, crsf = sys.argv[1:]
-    symbols = {
-        fields[2]: int(fields[0], 16)
+    entries = {
+        fields[2]: (int(fields[0], 16), fields[1])
         for line in subprocess.check_output([nm, "--defined-only", elf], text=True).splitlines()
         if len(fields := line.split()) == 3
     }
+    symbols = {name: address for name, (address, _) in entries.items()}
     image = pathlib.Path(firmware).read_bytes()
     base = 0x08008000
     assert 392 < len(image) <= 480 * 1024
@@ -32,10 +33,13 @@ def main():
         (57, "DMA2_Stream1"), (69, "DMA2_Stream6"), (71, "USART6"),
     ):
         symbol = f"{name}_IRQHandler"
+        assert vectors[16 + irq] == symbols[symbol] | 1
         if crsf == "1":
-            assert vectors[16 + irq] == symbols[symbol] | 1
+            assert entries[symbol][1] == "T"
+            assert symbols[symbol] != symbols["Default_Handler"]
         else:
-            assert symbol not in symbols
+            assert entries[symbol][1] == "W"
+            assert symbols[symbol] == symbols["Default_Handler"]
 
 
 if __name__ == "__main__":

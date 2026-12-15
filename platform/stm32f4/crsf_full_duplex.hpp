@@ -77,8 +77,11 @@ class CrsfFullDuplex {
     };
 
   public:
+    static constexpr auto rx_irq = Port::rx_irq, tx_irq = Port::tx_irq;
+    static constexpr auto usart_irq = Port::usart_irq;
+
     static void power_off() noexcept {
-        for (const auto irq : {Port::usart_irq, Port::rx_irq, Port::tx_irq}) {
+        for (const auto irq : {usart_irq, rx_irq, tx_irq}) {
             Io::disable_irq(irq);
             Io::clear_pending_irq(irq);
         }
@@ -306,7 +309,7 @@ class CrsfFullDuplex {
     }
 
     static bool configure_link() noexcept {
-        Io::disable_irq(Port::rx_irq);
+        Io::disable_irq(rx_irq);
         Io::write32(cr1, 0);
         Io::write32(cr3, 0);
         Io::write32(rx_dma + offsetof(Stream, CR), 0);
@@ -317,7 +320,7 @@ class CrsfFullDuplex {
         }
         Io::write32(rx_clear, rx_flags);
         Io::write32(tx_clear, tx_flags);
-        for (const auto irq : {Port::usart_irq, Port::rx_irq, Port::tx_irq}) {
+        for (const auto irq : {usart_irq, rx_irq, tx_irq}) {
             Io::clear_pending_irq(irq);
         }
         active_ = requested_;
@@ -341,7 +344,7 @@ class CrsfFullDuplex {
         Io::write32(rx_dma + offsetof(Stream, CR), dma_channel | DMA_SxCR_CIRC | DMA_SxCR_EN);
         Io::write32(cr3, USART_CR3_DMAR);
         Io::write32(cr1, listening);
-        for (const auto irq : {Port::usart_irq, Port::rx_irq, Port::tx_irq}) {
+        for (const auto irq : {usart_irq, rx_irq, tx_irq}) {
             Io::enable_irq(irq);
         }
         error_ = Error::none;
