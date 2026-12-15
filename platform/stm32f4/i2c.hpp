@@ -7,7 +7,7 @@
 namespace coretx::stm32f4 {
 
 namespace detail {
-template <typename Io> struct I2cGpio {
+template <typename Io, bool PullUp = false> struct I2cGpio {
     static void output(Pin pin, bool high) noexcept { stm32f4::output<Io>(pin, high); }
     static void drive(Pin pin, bool high) noexcept { stm32f4::drive<Io>(pin, high); }
     static bool level(Pin pin) noexcept { return stm32f4::level<Io>(pin); }
@@ -15,12 +15,12 @@ template <typename Io> struct I2cGpio {
         configure<Io>(pin, 0);
         drive(pin, true);
         modify<Io>(gpio(pin) + offsetof(GPIO_TypeDef, OTYPER), 0, 1U << pin.number);
-        configure<Io>(pin, 1);
+        configure<Io>(pin, 1, PullUp ? 1 : 0);
     }
 };
 } // namespace detail
 
-template <typename Io, Pin Scl, Pin Sda, Pin WriteProtect>
-using GpioI2c = platform::GpioI2c<Io, detail::I2cGpio<Io>, Scl, Sda, WriteProtect>;
+template <typename Io, Pin Scl, Pin Sda, Pin WriteProtect, bool PullUp = false>
+using GpioI2c = platform::GpioI2c<Io, detail::I2cGpio<Io, PullUp>, Scl, Sda, WriteProtect>;
 
 } // namespace coretx::stm32f4

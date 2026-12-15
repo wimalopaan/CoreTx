@@ -13,7 +13,11 @@ namespace input_storage {
 
 inline constexpr std::uint16_t base_address = 14784;
 inline constexpr std::size_t record_size = 128;
-inline constexpr std::uint8_t format_version = features::x9e ? 12 : 9;
+#if (defined(CORETX_X9E) && CORETX_X9E) || (defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF)
+inline constexpr std::uint8_t format_version = 12;
+#else
+inline constexpr std::uint8_t format_version = 9;
+#endif
 inline constexpr std::uint32_t magic = 0x31504E49; // Little-endian "INP1".
 using Record = std::array<std::uint8_t, record_size>;
 static_assert((base_address >= 14720) && ((base_address + (2 * record_size)) <= 16384));
@@ -30,8 +34,8 @@ struct Decoded {
     bytes.fill(0xFF);
     coretx::storage::detail::Writer writer{bytes};
     writer.word(magic);
-    writer.field(!features::x9e && setup.crsf_baud == unset_crsf_baud ? std::uint8_t{8}
-                                                                    : format_version);
+    writer.field(format_version == 9 && setup.crsf_baud == unset_crsf_baud ? std::uint8_t{8}
+                                                                          : format_version);
     writer.field(setup.extra_analog);
     writer.field(static_cast<std::uint8_t>(setup.digital_modes & 0xFFU));
     writer.field(
@@ -53,7 +57,7 @@ struct Decoded {
     writer.word(setup.hardware_revision);
     writer.field(setup.backlight_timeout);
     writer.field(setup.crsf_baud);
-#if defined(CORETX_X9E) && CORETX_X9E
+#if (defined(CORETX_X9E) && CORETX_X9E) || (defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF)
     writer.field(static_cast<std::uint8_t>(setup.crsf2_enabled));
     writer.field(setup.crsf2_baud);
     writer.field(static_cast<std::uint8_t>(setup.crsf3_enabled));
@@ -133,7 +137,7 @@ struct Decoded {
     if (version >= 9) {
         reader.field(decoded.setup.crsf_baud);
     }
-#if defined(CORETX_X9E) && CORETX_X9E
+#if (defined(CORETX_X9E) && CORETX_X9E) || (defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF)
     if (version >= 11) {
         std::uint8_t enabled{};
         reader.field(enabled);

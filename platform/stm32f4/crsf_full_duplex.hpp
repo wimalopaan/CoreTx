@@ -9,6 +9,30 @@
 
 namespace coretx::stm32f4 {
 
+struct CrsfUsart1 {
+    static constexpr auto clock = RCC_BASE + offsetof(RCC_TypeDef, APB2ENR);
+    static constexpr auto clock_enable = RCC_APB2ENR_USART1EN;
+    static constexpr auto dma_clock_enable = RCC_AHB1ENR_DMA2EN;
+    static constexpr auto base = USART1_BASE;
+    static constexpr auto rx_dma = DMA2_Stream2_BASE, tx_dma = DMA2_Stream7_BASE;
+    static constexpr auto rx_irq = DMA2_Stream2_IRQn, tx_irq = DMA2_Stream7_IRQn;
+    static constexpr auto usart_irq = USART1_IRQn;
+    static constexpr auto rx_status = DMA2_BASE + offsetof(DMA_TypeDef, LISR);
+    static constexpr auto rx_clear = DMA2_BASE + offsetof(DMA_TypeDef, LIFCR);
+    static constexpr auto tx_status = DMA2_BASE + offsetof(DMA_TypeDef, HISR);
+    static constexpr auto tx_clear = DMA2_BASE + offsetof(DMA_TypeDef, HIFCR);
+    static constexpr auto rx_faults = DMA_LISR_TEIF2 | DMA_LISR_DMEIF2;
+    static constexpr auto tx_faults = DMA_HISR_TEIF7 | DMA_HISR_DMEIF7;
+    static constexpr auto rx_flags = rx_faults | DMA_LISR_TCIF2 | DMA_LISR_HTIF2 | DMA_LISR_FEIF2;
+    static constexpr auto tx_flags = tx_faults | DMA_HISR_TCIF7 | DMA_HISR_HTIF7 | DMA_HISR_FEIF7;
+    static constexpr auto rx_complete = DMA_LISR_TCIF2, tx_complete = DMA_HISR_TCIF7;
+    static constexpr auto dma_channel = DMA_SxCR_CHSEL_2;
+    static constexpr std::uint32_t pclk = 16'000'000U;
+    static constexpr std::uint8_t alternate_function = 7;
+    template <typename Pins> static constexpr Pin tx_pin() noexcept { return Pins::internal_module_tx; }
+    template <typename Pins> static constexpr Pin rx_pin() noexcept { return Pins::internal_module_rx; }
+};
+
 struct CrsfUsart6 {
     static constexpr auto clock = RCC_BASE + offsetof(RCC_TypeDef, APB2ENR);
     static constexpr auto clock_enable = RCC_APB2ENR_USART6EN;
@@ -57,7 +81,7 @@ struct CrsfUsart3 {
     template <typename Pins> static constexpr Pin rx_pin() noexcept { return Pins::third_module_rx; }
 };
 
-// Full-duplex CRSF transport for X9E USART6 and USART3 serial ports.
+// Full-duplex CRSF transport for STM32F4 UART/DMA ports.
 template <typename Io, typename Pins, typename Discovery, typename Parameters,
           typename Transport = CrsfUsart6>
 class CrsfFullDuplex {
@@ -81,6 +105,9 @@ class CrsfFullDuplex {
     static constexpr auto usart_irq = Port::usart_irq;
 
     static void power_off() noexcept {
+        if constexpr (requires { Port::template power_off<Io, Pins>(); }) {
+            Port::template power_off<Io, Pins>();
+        }
         for (const auto irq : {usart_irq, rx_irq, tx_irq}) {
             Io::disable_irq(irq);
             Io::clear_pending_irq(irq);
@@ -109,7 +136,11 @@ class CrsfFullDuplex {
         link_.telemetry = {};
         requested_ = firmware::crsf_default_baudrate_index;
         powered_at_ = now;
-        (void)configure_link();
+        if (configure_link()) {
+            if constexpr (requires { Port::template power_on<Io, Pins>(); }) {
+                Port::template power_on<Io, Pins>();
+            }
+        }
     }
 
     static void set_power_inverted(bool) noexcept {}

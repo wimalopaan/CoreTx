@@ -53,7 +53,7 @@ struct InputSetup {
     bool trim_beep{true};
     std::uint8_t backlight_timeout{default_backlight_timeout};
     std::uint8_t crsf_baud{unset_crsf_baud};
-#if defined(CORETX_X9E) && CORETX_X9E
+#if (defined(CORETX_X9E) && CORETX_X9E) || (defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF)
     bool crsf2_enabled{};
     std::uint8_t crsf2_baud{1};
     bool crsf3_enabled{};
@@ -93,7 +93,7 @@ struct InputSetup {
            a.bluetooth == b.bluetooth && a.bluetooth_virtual == b.bluetooth_virtual;
 }
 [[nodiscard]] constexpr bool valid_input_setup(const InputSetup& setup) noexcept {
-#if defined(CORETX_X9E) && CORETX_X9E
+#if (defined(CORETX_X9E) && CORETX_X9E) || (defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF)
     if ((setup.crsf2_baud >= 4) || (setup.crsf3_baud >= 4)) {
         return false;
     }

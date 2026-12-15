@@ -59,6 +59,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     using Adc = typename Board::Adc;
     using Display = typename Board::Display;
     using Probe = typename Board::Probe;
+    using DashboardProbe = typename decltype([] {
+        if constexpr (requires { typename Board::DashboardProbe; }) {
+            return std::type_identity<typename Board::DashboardProbe>{};
+        } else {
+            return std::type_identity<Probe>{};
+        }
+    }())::type;
     using Memory = typename Board::Memory;
     using Inputs = typename Board::Inputs;
     using ExternalRFModule = typename Board::ExternalRFModule;
@@ -2369,7 +2376,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     constexpr void render_dashboard_page(const ModelView& model) noexcept {
         render_dashboard(
             diagnostics_, error_message(Adc::error()), framebuffer_,
-            {Probe::state(), Probe::error(), Probe::acknowledged(),
+            {DashboardProbe::state(), DashboardProbe::error(), DashboardProbe::acknowledged(),
              model.saving ? coretx::ui::tr::saving
                           : storage_.calibration.label(diagnostics_.calibrated()),
              Watchdog::resets(), storage_.input.message(), Board::name, Watchdog::last_fault()},

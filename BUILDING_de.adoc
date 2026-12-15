@@ -165,9 +165,17 @@ cmake --build --preset x9e
 ----
 
 `build-pocket/coretx-pocket.{elf,bin,hex}` und `build-x9e/coretx-x9e.{elf,bin,hex}`
-enthalten die gemeinsame CoreTX-Anwendung. Die Pocket bleibt ohne HF;
-die X9E unterstützt externes CRSF. Bei der Pocket liegen Kalibrierung,
-Einstellungen und Modelle nur im RAM. Die X9E speichert sie im 32-KiB-EEPROM
+enthalten die gemeinsame CoreTX-Anwendung. Das Preset `pocket` unterstützt zwei
+getrennt aktivierbare CRSF-Links. Im Radio-Setup M1 für den externen Modulschacht
+oder M2 (ELRS) für das eingebaute ELRS-Modul freigeben, dann im HF-Setup externe HF
+auswählen. Beide Links sind anfangs aus. Auf einer Pocket mit eingebautem CC2500
+M2 nicht aktivieren. M1 nutzt S.Port an USART2 (Halbduplex mit RX- und TX-DMA);
+M2 nutzt USART1 (Vollduplex mit RX- und TX-DMA).
+
+Bei der Pocket liegen Kalibrierung, Einstellungen und Modelle nur im RAM.
+Die Systemseite zeigt, ob beim Start ein Baustein auf der möglichen EEPROM-Adresse
+`0x51` antwortet. Der Test sendet keine Daten und nutzt das EEPROM nicht als Speicher.
+Die X9E speichert sie im 32-KiB-EEPROM
 im CoreTX-Journalformat. Vor dem ersten Start das gesamte EEPROM separat sichern:
 CoreTX importiert keine OpenTX-/EdgeTX-Daten und kann sie überschreiben.
 Keines der Abbilder greift auf die SD-Karte zu.

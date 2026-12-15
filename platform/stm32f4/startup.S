@@ -30,20 +30,22 @@ vector_table:
     .word Default_Handler /* IRQ 15 */
     .word DMA1_Stream5_IRQHandler
     .word DMA1_Stream6_IRQHandler
-    .rept 20 /* IRQ 18 through 37. */
+    .rept 19 /* IRQ 18 through 36. */
     .word Default_Handler
     .endr
+    .word USART1_IRQHandler /* IRQ 37 */
     .word USART2_IRQHandler
     .word USART3_IRQHandler /* IRQ 39 */
     .rept 17 /* IRQ 40 through 56. */
     .word Default_Handler
     .endr
     .word DMA2_Stream1_IRQHandler /* IRQ 57 */
-    .rept 11 /* IRQ 58 through 68. */
+    .word DMA2_Stream2_IRQHandler /* IRQ 58 */
+    .rept 10 /* IRQ 59 through 68. */
     .word Default_Handler
     .endr
     .word DMA2_Stream6_IRQHandler /* IRQ 69 */
-    .word Default_Handler /* IRQ 70 */
+    .word DMA2_Stream7_IRQHandler /* IRQ 70 */
     .word USART6_IRQHandler /* IRQ 71 */
     .rept 10 /* IRQ 72 through 81. */
     .word Default_Handler
@@ -107,7 +109,7 @@ Default_Handler:
     b Default_Handler
 .size Default_Handler, . - Default_Handler
 
-.irp handler, DMA1_Stream1, DMA1_Stream3, DMA1_Stream5, DMA1_Stream6, USART2, USART3, DMA2_Stream1, DMA2_Stream6, USART6
+.irp handler, DMA1_Stream1, DMA1_Stream3, DMA1_Stream5, DMA1_Stream6, USART1, USART2, USART3, DMA2_Stream1, DMA2_Stream2, DMA2_Stream6, DMA2_Stream7, USART6
     .weak \handler\()_IRQHandler
     .thumb_set \handler\()_IRQHandler, Default_Handler
 .endr

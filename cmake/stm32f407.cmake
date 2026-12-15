@@ -6,13 +6,15 @@ if(NOT CMAKE_CROSSCOMPILING OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
    OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     message(FATAL_ERROR "STM32F407 requires the Cortex-M4 ARM GCC toolchain")
 endif()
-if(CORETX_A7105 OR (CORETX_CRSF AND NOT CORETX_BOARD STREQUAL "X9E") OR
-   CORETX_EXTENDED_INPUTS OR CORETX_STORAGE_CONVERTER)
+if(CORETX_A7105 OR CORETX_EXTENDED_INPUTS OR CORETX_STORAGE_CONVERTER)
     message(FATAL_ERROR "Use the pocket, x9e or x9e-rf-off preset")
 endif()
 set(rf "RF OFF")
 if(CORETX_CRSF)
     set(rf "external CRSF")
+    if(CORETX_BOARD STREQUAL "POCKET" AND CORETX_MULTI_CRSF)
+        set(rf "external CRSF and optional internal ELRS")
+    endif()
 endif()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -46,6 +48,8 @@ foreach(target IN LISTS firmware_targets)
         if(CORETX_MULTISWITCH AND NOT CORETX_CRSF)
             target_compile_definitions(${target} PRIVATE CORETX_LOCAL_MULTISWITCH=1)
         endif()
+    else()
+        target_compile_definitions(${target} PRIVATE CORETX_POCKET=1)
     endif()
     target_link_libraries(${target} PRIVATE coretx coretx_stm32f407_cmsis coretx_arm_runtime)
     set_target_properties(${target} PROPERTIES SUFFIX ".elf" CXX_SCAN_FOR_MODULES OFF
@@ -70,6 +74,7 @@ foreach(target IN LISTS firmware_targets)
         add_test(NAME ${target}_image
             COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/stm32f407_image_test.py"
                 "${CMAKE_NM}" "$<TARGET_FILE:${target}>" "${PROJECT_BINARY_DIR}/${target}.bin"
-                "$<BOOL:${target_crsf}>")
+                "$<BOOL:${target_crsf}>"
+                "$<AND:$<BOOL:${target_crsf}>,$<STREQUAL:${board},pocket>,$<BOOL:${CORETX_MULTI_CRSF}>>")
     endif()
 endforeach()

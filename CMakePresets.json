@@ -86,7 +86,15 @@
         "CORETX_EXTENDED_INPUTS": "OFF"
       }
     },
-    { "name": "pocket", "inherits": "stm32f407", "cacheVariables": { "CORETX_BOARD": "POCKET" } },
+    {
+      "name": "pocket",
+      "inherits": "stm32f407",
+      "cacheVariables": {
+        "CORETX_BOARD": "POCKET",
+        "CORETX_CRSF": "ON",
+        "CORETX_MULTI_CRSF": "ON"
+      }
+    },
     {
       "name": "x9e",
       "inherits": "stm32f407",
