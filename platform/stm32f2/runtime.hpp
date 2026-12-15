@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/common/application.hpp"
 #include "boards/t12/board.hpp"
 #include "platform/stm32f2/native_io.hpp"
 #if CORETX_USB
@@ -14,7 +15,7 @@
 
 namespace coretx::stm32f2 {
 
-struct SenderRuntime {
+struct Runtime {
     using Board = t12::Board<NativeIo>;
     using Sender = firmware::Application<Board>;
 
@@ -62,3 +63,7 @@ struct SenderRuntime {
 };
 
 } // namespace coretx::stm32f2
+
+namespace coretx::firmware {
+using coretx::stm32f2::Runtime;
+}

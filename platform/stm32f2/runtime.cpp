@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "platform/stm32f2/sender_runtime.hpp"
+#include "platform/stm32f2/runtime.hpp"
 
 namespace coretx::stm32f2 {
 
-[[noreturn]] void SenderRuntime::halt(firmware::ApplicationFailure) noexcept {
+[[noreturn]] void Runtime::halt(firmware::ApplicationFailure) noexcept {
     asm volatile("cpsid i" ::: "memory");
     Board::Hardware::safe_pins();
     for (;;) {
@@ -17,7 +17,7 @@ namespace coretx::stm32f2 {
 }
 } // namespace coretx::stm32f2
 
-using Runtime = coretx::stm32f2::SenderRuntime;
+using coretx::stm32f2::Runtime;
 
 extern "C" [[noreturn]] void coretx_t12_fault() noexcept { Runtime::halt(); }
 

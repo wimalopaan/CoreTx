@@ -16,8 +16,10 @@ if(CORETX_CRSF)
 endif()
 add_executable(${target}
     boards/common/main.cpp
-    platform/stm32f2/sender_runtime.cpp
+    platform/stm32f2/runtime.cpp
     "${PROJECT_SOURCE_DIR}/platform/stm32f2/startup.S")
+target_compile_definitions(${target} PRIVATE
+    CORETX_RUNTIME_HEADER="platform/stm32f2/runtime.hpp")
 add_executable(coretx-t12-converter boards/t12/converter_main.cpp platform/stm32f2/startup.S)
 foreach(target IN ITEMS coretx-t12 coretx-t12-converter)
     if(target STREQUAL "coretx-t12-converter")

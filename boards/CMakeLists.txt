@@ -1,7 +1,8 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 string(TOLOWER "${CORETX_BOARD}" board_name)
-set(sender_sources common/main.cpp)
+set(sender_sources common/main.cpp "${PROJECT_SOURCE_DIR}/platform/stm32f072/runtime.cpp")
+set(runtime_header CORETX_RUNTIME_HEADER="platform/stm32f072/runtime.hpp")
 # Without A7105, retain startup's Default_Handler aliases for the radio IRQs.
 if(CORETX_A7105)
     list(APPEND sender_sources common/rf_interrupts.cpp)
@@ -11,6 +12,7 @@ foreach(language IN ITEMS en de)
     set(firmware "coretx-${board_name}-${language}")
     add_executable(${firmware} ${sender_sources}
         "${PROJECT_SOURCE_DIR}/platform/stm32f072/startup.S")
+    target_compile_definitions(${firmware} PRIVATE ${runtime_header})
     if(CORETX_BOARD STREQUAL "I6X")
         target_compile_definitions(${firmware} PRIVATE
             CORETX_ADC_COHERENT_SNAPSHOTS=$<BOOL:${CORETX_ADC_COHERENT_SNAPSHOTS}>)
@@ -43,7 +45,8 @@ list(APPEND firmware_targets coretx-${board_name}-converter)
 if(CORETX_BOARD STREQUAL "I6S")
     add_executable(coretx-i6s-touch-trace EXCLUDE_FROM_ALL ${sender_sources}
         "${PROJECT_SOURCE_DIR}/platform/stm32f072/startup.S")
-    target_compile_definitions(coretx-i6s-touch-trace PRIVATE CORETX_I6S_TOUCH_TRACE=1)
+    target_compile_definitions(coretx-i6s-touch-trace PRIVATE
+        ${runtime_header} CORETX_I6S_TOUCH_TRACE=1)
     list(APPEND firmware_targets coretx-i6s-touch-trace)
     add_executable(coretx-i6s-touch-diagnostic EXCLUDE_FROM_ALL i6s/touch_diagnostic_main.cpp
         "${PROJECT_SOURCE_DIR}/platform/stm32f072/startup.S")

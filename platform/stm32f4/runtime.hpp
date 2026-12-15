@@ -2,6 +2,7 @@
 #pragma once
 
 #include "board.hpp"
+#include "boards/common/application.hpp"
 #include "platform/stm32f4/clock.hpp"
 #include "platform/stm32f4/native_io.hpp"
 #include "platform/stm32f4/watchdog.hpp"
@@ -12,7 +13,7 @@
 
 namespace coretx::stm32f4 {
 
-struct SenderRuntime {
+struct Runtime {
     using Board = f4_sender::Board<NativeIo>;
     using Sender = firmware::Application<Board>;
     static void prepare() noexcept {
@@ -49,3 +50,7 @@ struct SenderRuntime {
 };
 
 } // namespace coretx::stm32f4
+
+namespace coretx::firmware {
+using coretx::stm32f4::Runtime;
+}

@@ -21,12 +21,13 @@ endif()
 foreach(language IN ITEMS en de converter)
     set(i6_target "coretx-i6-${language}")
     if(language STREQUAL "converter")
-        set(i6_source boards/i6/converter_main.cpp)
+        set(i6_sources "${PROJECT_SOURCE_DIR}/boards/i6/converter_main.cpp")
     else()
-        set(i6_source platform/kl16/sender_runtime.cpp)
+        set(i6_sources
+            "${PROJECT_SOURCE_DIR}/boards/common/main.cpp"
+            "${PROJECT_SOURCE_DIR}/platform/kl16/runtime.cpp")
     endif()
-    add_executable(${i6_target}
-        "${PROJECT_SOURCE_DIR}/${i6_source}"
+    add_executable(${i6_target} ${i6_sources}
         "${PROJECT_SOURCE_DIR}/platform/kl16/startup.S")
     set(i6_stack_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${i6_target}.dir")
     set(i6_report_options)
@@ -46,6 +47,7 @@ foreach(language IN ITEMS en de converter)
         set_property(TARGET ${i6_target} PROPERTY CORETX_CONVERTER TRUE)
     else()
         target_compile_definitions(${i6_target} PRIVATE
+            CORETX_RUNTIME_HEADER="platform/kl16/runtime.hpp"
             CORETX_SINGLE_MODEL_STORAGE=1 CORETX_MODEL_TRANSFER=1 CORETX_I6_UART_TRANSFER=1
             CORETX_I6_SWD_SWITCHES=$<BOOL:${CORETX_I6_SWD_SWITCHES}>
             CORETX_I6_UART2_DIAGNOSTICS=$<BOOL:${CORETX_I6_UART2_DIAGNOSTICS}>)

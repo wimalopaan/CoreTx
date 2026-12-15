@@ -13,7 +13,7 @@
 
 namespace coretx::firmware::stm32f072 {
 
-struct SenderRuntime {
+struct Runtime {
     using ModelLink = std::conditional_t<features::raw_serial, raw_serial::Link, usb::Link>;
     using Board = SenderBoard<Mmio>;
     using Sender = Application<Board, Board::Input>;
@@ -92,3 +92,7 @@ struct SenderRuntime {
 };
 
 } // namespace coretx::firmware::stm32f072
+
+namespace coretx::firmware {
+using stm32f072::Runtime;
+}
