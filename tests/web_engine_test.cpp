@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/input_storage.hpp"
 #include "boards/common/model_storage.hpp"
-#include "boards/common/radio_board.hpp"
+#include "platform/stm32f072/hardware.hpp"
 #include "coretx/radio/multiswitch.hpp"
 #include "coretx/ui/detail/input_help_impl.hpp"
 #include "coretx/ui/ui.hpp"
@@ -304,7 +304,7 @@ int main() {
     if constexpr (fw::features::extended_inputs) {
         // The last additional input (VRF on i6X, VRG on i6S) is reachable from the browser.
         const auto auxiliary = 6 + fw::extra_adc_count - 1;
-        coretx::InputSetup setup{fw::Hardware::sb_three_position};
+        coretx::InputSetup setup{fw::stm32f072::Hardware::sb_three_position};
         setup.extra_analog = true;
         setup.modes[auxiliary] = coretx::InputMode::pot;
         if constexpr (fw::features::crsf) {

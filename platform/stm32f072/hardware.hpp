@@ -8,7 +8,7 @@
 
 #include <type_traits>
 
-namespace coretx::firmware {
+namespace coretx::firmware::stm32f072 {
 
 using Hardware = std::conditional_t<features::i6s, i6s::Hardware, i6x::Hardware>;
 inline constexpr auto gimbal_inputs = Hardware::gimbal_inputs;
@@ -37,4 +37,4 @@ inline constexpr auto i6s_radio_pins = i6s::Hardware::radio;
 inline constexpr auto external_module_power = Hardware::external_module_power;
 inline constexpr auto external_module_gpio_clock = gpio_clock(external_module_power);
 
-} // namespace coretx::firmware
+} // namespace coretx::firmware::stm32f072

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "platform/stm32f072/raw_serial.hpp"
-#include "boards/common/radio_board.hpp"
+#include "platform/stm32f072/hardware.hpp"
 #include "platform/stm32f072/native_io.hpp"
 
 namespace {
 namespace serial = coretx::firmware::raw_serial;
-using Uart = serial::Uart<coretx::firmware::stm32f072::Mmio>;
-static_assert(coretx::firmware::Hardware::clock_timer != Uart::timer_number &&
-                  coretx::firmware::Hardware::buzzer_timer != Uart::timer_number,
+namespace chip = coretx::firmware::stm32f072;
+using Uart = serial::Uart<chip::Mmio>;
+static_assert(chip::Hardware::clock_timer != Uart::timer_number &&
+                  chip::Hardware::buzzer_timer != Uart::timer_number,
               "Raw Serial reserves TIM3");
 constinit Uart uart{};
 

@@ -2,7 +2,7 @@
 #pragma once
 
 #include "boards/common/extended_inputs.hpp"
-#include "boards/common/radio_board.hpp"
+#include "platform/stm32f072/hardware.hpp"
 #include "boards/common/rf_modules.hpp"
 #include "boards/i6s/power.hpp"
 #include "boards/i6s/setup_controls.hpp"
@@ -35,7 +35,7 @@ template <typename Io, typename Assignment> struct BoardInput<Io, Assignment, tr
     using Type = TouchInput<i6s::Touch<Io, Assignment>, i6s::SetupControls<Io, Assignment>>;
 };
 
-template <typename Io, typename Assignment = firmware::Hardware> struct Board {
+template <typename Io, typename Assignment = stm32f072::Hardware> struct Board {
     Board() = delete;
     using Hardware = Assignment;
     static_assert(Hardware::buzzer_timer != Hardware::clock_timer,

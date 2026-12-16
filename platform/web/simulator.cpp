@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "platform/web/simulator.hpp"
-#include "boards/common/radio_board.hpp"
+#include "platform/stm32f072/hardware.hpp"
 #include "boards/t12/hardware.hpp"
 #include "boards/t12/input_setup.hpp"
 #include "boards/t12/keys.hpp"
@@ -354,9 +354,10 @@ struct External {
 };
 
 struct Board {
-    inline static constexpr auto name = fw::features::t12 ? "Jumper T12" : fw::Hardware::name;
+    inline static constexpr auto name =
+        fw::features::t12 ? "Jumper T12" : fw::stm32f072::Hardware::name;
     inline static constexpr bool sb_three_position =
-        fw::features::t12 || fw::Hardware::sb_three_position;
+        fw::features::t12 || fw::stm32f072::Hardware::sb_three_position;
     using Adc = ::Adc;
     using Display = ::Display;
     using Inputs = ::Inputs;

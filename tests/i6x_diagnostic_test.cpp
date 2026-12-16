@@ -17,21 +17,21 @@ namespace {
 
 namespace hw = coretx::firmware;
 namespace chip = coretx::firmware::stm32f072;
-using adc_reg = chip::AdcTraits<hw::Hardware::adc>;
-struct adc_dma_registers : chip::DmaTraits<hw::Hardware::adc_dma> {
+using adc_reg = chip::AdcTraits<chip::Hardware::adc>;
+struct adc_dma_registers : chip::DmaTraits<chip::Hardware::adc_dma> {
     static constexpr auto configuration = hw::adc_dma_configuration;
 };
 struct MetadataIo;
-using CoherentAdc = hw::Adc<MetadataIo, coretx::firmware::Hardware, hw::gimbal_inputs, true>;
-using StockAdc = hw::Adc<MetadataIo, coretx::firmware::Hardware, hw::stock_inputs>;
+using CoherentAdc = hw::Adc<MetadataIo, chip::Hardware, chip::gimbal_inputs, true>;
+using StockAdc = hw::Adc<MetadataIo, chip::Hardware, chip::stock_inputs>;
 using LcdError = coretx::firmware::LcdError;
-using StorageProbe = hw::StorageProbe<MetadataIo, coretx::firmware::Hardware>;
-using Eeprom = hw::Eeprom<MetadataIo, coretx::firmware::Hardware>;
+using StorageProbe = hw::StorageProbe<MetadataIo, chip::Hardware>;
+using Eeprom = hw::Eeprom<MetadataIo, chip::Hardware>;
 
 template <typename Test> struct TestMemory {
     TestMemory() = delete;
     inline static constexpr auto page_size = Eeprom::page_size;
-    inline static constinit hw::detail::EepromState<typename Test::Io, coretx::firmware::Hardware>
+    inline static constinit hw::detail::EepromState<typename Test::Io, chip::Hardware>
         driver{};
 
     static void reset() noexcept { driver = {}; }
@@ -314,7 +314,7 @@ template <typename Adc, typename Registers> hw::AdcError initialize_adc(Register
 bool adc_scans() {
     struct TestScenario {};
     using Test = coretx::test::RegisterFixture<TestScenario, FakeRegisters>;
-    using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, hw::gimbal_inputs, true>;
+    using Adc = hw::Adc<Test::Io, chip::Hardware, chip::gimbal_inputs, true>;
 
     Test::reset_registers();
     auto& io = Test::registers;
@@ -364,8 +364,8 @@ bool isolated_adc_contexts() {
     using FirstTest = coretx::test::RegisterFixture<FirstTestScenario, FakeRegisters>;
     struct SecondTestScenario {};
     using SecondTest = coretx::test::RegisterFixture<SecondTestScenario, FakeRegisters>;
-    using First = hw::Adc<FirstTest::Io, coretx::firmware::Hardware, hw::gimbal_inputs, true>;
-    using Second = hw::Adc<SecondTest::Io, coretx::firmware::Hardware, hw::gimbal_inputs, true>;
+    using First = hw::Adc<FirstTest::Io, chip::Hardware, chip::gimbal_inputs, true>;
+    using Second = hw::Adc<SecondTest::Io, chip::Hardware, chip::gimbal_inputs, true>;
     FirstTest::reset_registers();
     SecondTest::reset_registers();
     auto& first_io = FirstTest::registers;
@@ -399,12 +399,12 @@ template <bool Coherent> struct DelayedAdcScenario {};
 
 template <bool Coherent = true> bool adc_failures() {
     using Test = coretx::test::RegisterFixture<AdcFailureScenario<Coherent>, FakeRegisters>;
-    using Adc = hw::Adc<typename Test::Io, coretx::firmware::Hardware, hw::gimbal_inputs, Coherent>;
+    using Adc = hw::Adc<typename Test::Io, chip::Hardware, chip::gimbal_inputs, Coherent>;
 
     using UninitializedTest =
         coretx::test::RegisterFixture<UninitializedAdcScenario<Coherent>, FakeRegisters>;
-    using Uninitialized = hw::Adc<typename UninitializedTest::Io, coretx::firmware::Hardware,
-                                  hw::gimbal_inputs, Coherent>;
+    using Uninitialized = hw::Adc<typename UninitializedTest::Io, chip::Hardware,
+                                  chip::gimbal_inputs, Coherent>;
     UninitializedTest::reset_registers();
 
     if ((Uninitialized::error() != hw::AdcError::not_initialized) ||
@@ -451,7 +451,7 @@ template <bool Coherent = true> bool adc_failures() {
 bool single_buffer_scans() {
     struct TestScenario {};
     using Test = coretx::test::RegisterFixture<TestScenario, FakeRegisters>;
-    using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, hw::gimbal_inputs, false>;
+    using Adc = hw::Adc<Test::Io, chip::Hardware, chip::gimbal_inputs, false>;
 
     Test::reset_registers();
     auto& io = Test::registers;
@@ -504,7 +504,7 @@ bool single_buffer_scans() {
 
 template <bool Coherent> bool delayed_adc_service() {
     using Test = coretx::test::RegisterFixture<DelayedAdcScenario<Coherent>, FakeRegisters>;
-    using Adc = hw::Adc<typename Test::Io, coretx::firmware::Hardware, hw::stock_inputs, Coherent>;
+    using Adc = hw::Adc<typename Test::Io, chip::Hardware, chip::stock_inputs, Coherent>;
 
     Test::reset_registers();
     auto& io = Test::registers;
@@ -517,7 +517,7 @@ template <bool Coherent> bool delayed_adc_service() {
     io.paused = true;
     for (std::uint32_t scan{1}; scan <= 2; ++scan) {
         io.input[0] = static_cast<std::uint16_t>(scan * 123U);
-        for (std::size_t i{0}; i < hw::stock_inputs.size(); ++i) {
+        for (std::size_t i{0}; i < chip::stock_inputs.size(); ++i) {
             io.advance_dma();
         }
         const auto now = start + scan * Adc::scan_timeout_us.count() * 3U;
@@ -539,7 +539,7 @@ template <bool Coherent> bool delayed_adc_service() {
 bool dma_autonomous_scans() {
     struct TestScenario {};
     using Test = coretx::test::RegisterFixture<TestScenario, FakeRegisters>;
-    using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, hw::gimbal_inputs, true>;
+    using Adc = hw::Adc<Test::Io, chip::Hardware, chip::gimbal_inputs, true>;
 
     Test::reset_registers();
     auto& io = Test::registers;
@@ -579,7 +579,7 @@ bool dma_autonomous_scans() {
 bool dma_incomplete_sequence() {
     struct TestScenario {};
     using Test = coretx::test::RegisterFixture<TestScenario, FakeRegisters>;
-    using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, hw::gimbal_inputs, true>;
+    using Adc = hw::Adc<Test::Io, chip::Hardware, chip::gimbal_inputs, true>;
 
     for (std::size_t kind{0}; kind < 4; ++kind) {
         Test::reset_registers();
@@ -604,7 +604,7 @@ bool dma_incomplete_sequence() {
         } else if ((result != hw::ScanEvent::pending) || Adc::valid() || (Adc::discarded() != 1)) {
             return false;
         } else {
-            for (std::size_t i{0}; i < hw::gimbal_inputs.size(); ++i) {
+            for (std::size_t i{0}; i < chip::gimbal_inputs.size(); ++i) {
                 io.advance_dma();
             }
             io.copy_delay = CoherentAdc::half_period_us.count() * 2;
@@ -621,7 +621,7 @@ bool dma_incomplete_sequence() {
 bool dma_latest_half_and_recovery() {
     struct TestScenario {};
     using Test = coretx::test::RegisterFixture<TestScenario, FakeRegisters>;
-    using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, hw::gimbal_inputs, true>;
+    using Adc = hw::Adc<Test::Io, chip::Hardware, chip::gimbal_inputs, true>;
 
     Test::reset_registers();
     auto& io = Test::registers;
@@ -668,8 +668,8 @@ bool dma_latest_half_and_recovery() {
 
 inline constexpr auto extended_inputs = [] {
     std::array<hw::AnalogInput, 5> inputs{};
-    for (std::size_t i{0}; i < hw::gimbal_inputs.size(); ++i) {
-        inputs[i] = hw::gimbal_inputs[i];
+    for (std::size_t i{0}; i < chip::gimbal_inputs.size(); ++i) {
+        inputs[i] = chip::gimbal_inputs[i];
     }
     inputs.back() = {{GPIOA_BASE, 4}, ADC_CHSELR_CHSEL4, "PA4"};
     return inputs;
@@ -678,7 +678,7 @@ inline constexpr auto extended_inputs = [] {
 bool expandable_scan() {
     struct TestScenario {};
     using Test = coretx::test::RegisterFixture<TestScenario, FakeRegisters>;
-    using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, extended_inputs, true>;
+    using Adc = hw::Adc<Test::Io, chip::Hardware, extended_inputs, true>;
 
     Test::reset_registers();
     auto& io = Test::registers;
@@ -700,12 +700,12 @@ bool stock_scan() {
     struct TestScenario {};
     using Test = coretx::test::RegisterFixture<TestScenario, FakeRegisters>;
     using Adc =
-        hw::Adc<Test::Io, coretx::firmware::Hardware, hw::stock_inputs, hw::coherent_adc_snapshots>;
+        hw::Adc<Test::Io, chip::Hardware, chip::stock_inputs, hw::coherent_adc_snapshots>;
 
     Test::reset_registers();
     auto& io = Test::registers;
 
-    for (std::size_t i{0}; i < hw::stock_inputs.size(); ++i) {
+    for (std::size_t i{0}; i < chip::stock_inputs.size(); ++i) {
         io.input[i] = static_cast<std::uint16_t>(100U + i * 300U);
     }
     if ((initialize_adc<Adc>(io) != hw::AdcError::none) || (io.cell(adc_reg::chselr) != 0x3FFU) ||
@@ -716,7 +716,7 @@ bool stock_scan() {
         return false;
     }
     (void)Adc::service(coretx::TimestampUs{0});
-    for (std::uint32_t i{0}; i < hw::stock_inputs.size(); ++i) {
+    for (std::uint32_t i{0}; i < chip::stock_inputs.size(); ++i) {
         const auto event = Adc::service(coretx::TimestampUs{10U + i});
         if ((event != (i == 9 ? hw::ScanEvent::complete : hw::ScanEvent::pending)) ||
             (Adc::valid() != (i == 9))) {
@@ -734,13 +734,13 @@ bool stock_scan() {
 bool sender_battery_scan() {
     struct TestScenario {};
     using Test = coretx::test::RegisterFixture<TestScenario, FakeRegisters>;
-    using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, hw::adc_inputs,
+    using Adc = hw::Adc<Test::Io, chip::Hardware, chip::adc_inputs,
                         hw::coherent_adc_snapshots>;
 
     Test::reset_registers();
     auto& io = Test::registers;
 
-    for (std::size_t i{0}; i < hw::adc_inputs.size(); ++i) {
+    for (std::size_t i{0}; i < chip::adc_inputs.size(); ++i) {
         io.input[i] = static_cast<std::uint16_t>(100U + i * 300U);
     }
     io.input[hw::battery_index] = 2526;
@@ -756,7 +756,7 @@ bool sender_battery_scan() {
         }
     }
     hw::Diagnostics diagnostics{};
-    diagnostics.observe(std::span{Adc::samples()}.first<hw::stock_inputs.size()>(),
+    diagnostics.observe(std::span{Adc::samples()}.first<chip::stock_inputs.size()>(),
                         coretx::TimestampUs{21});
     for (std::size_t i{0}; i < hw::analog_indices.size(); ++i) {
         if (diagnostics.raw().analogs[i] != io.input[hw::analog_indices[i]]) {
@@ -783,8 +783,8 @@ bool sender_battery_scan() {
     }
     (void)Adc::service(coretx::TimestampUs{100});
     (void)Adc::service(coretx::TimestampUs{102});
-    for (std::uint32_t i{0}; i < hw::adc_inputs.size(); ++i) {
-        if (Adc::service(coretx::TimestampUs{110U + i}) != ((i + 1) == hw::adc_inputs.size()
+    for (std::uint32_t i{0}; i < chip::adc_inputs.size(); ++i) {
+        if (Adc::service(coretx::TimestampUs{110U + i}) != ((i + 1) == chip::adc_inputs.size()
                                                                 ? hw::ScanEvent::complete
                                                                 : hw::ScanEvent::pending)) {
             return false;
@@ -1000,7 +1000,7 @@ bool calibration_pages_include_configured_pots() {
     if (!state.set_input_setup(setup)) {
         return false;
     }
-    std::array<std::uint16_t, hw::adc_inputs.size()> samples{};
+    std::array<std::uint16_t, chip::adc_inputs.size()> samples{};
     samples.fill(2000);
     state.observe(samples, coretx::TimestampUs{0});
     state.begin_calibration();
@@ -1757,7 +1757,7 @@ bool adc_deferred_enable() {
     struct TestScenario {};
     using Test = coretx::test::RegisterFixture<TestScenario, FakeRegisters>;
     using Adc =
-        hw::Adc<Test::Io, coretx::firmware::Hardware, hw::stock_inputs, hw::coherent_adc_snapshots>;
+        hw::Adc<Test::Io, chip::Hardware, chip::stock_inputs, hw::coherent_adc_snapshots>;
 
     Test::reset_registers();
     auto& io = Test::registers;
@@ -1827,7 +1827,7 @@ bool lcd_irregular_timing() {
     auto& io = Test::registers;
     io.timer_stopped = true;
     io.cell(chip::TimerRegisters<TIM2_BASE>::cnt) = 0xFFFFF000U;
-    using Display = coretx::firmware::Lcd<Test::Io, coretx::firmware::Hardware>;
+    using Display = coretx::firmware::Lcd<Test::Io, chip::Hardware>;
     if ((Display::service() != LcdError::not_initialized) ||
         (Display::initialize() != LcdError::none)) {
         return false;
@@ -1869,7 +1869,7 @@ bool lcd_irregular_timing() {
 bool lcd_bounded_transfer() {
     struct Scenario {};
     using Test = coretx::test::RegisterFixture<Scenario, FakeRegisters>;
-    using Display = coretx::firmware::Lcd<Test::Io, coretx::firmware::Hardware>;
+    using Display = coretx::firmware::Lcd<Test::Io, chip::Hardware>;
     Test::reset_registers();
     auto& io = Test::registers;
     io.timer_stopped = true;
@@ -1921,7 +1921,7 @@ bool lcd_bus_and_board() {
         (io.cell(chip::Gpio::moder(GPIOB_BASE)) != 0xAAAAAAAAU)) {
         return false;
     }
-    using Display = coretx::firmware::Lcd<Test::Io, coretx::firmware::Hardware>;
+    using Display = coretx::firmware::Lcd<Test::Io, chip::Hardware>;
     if ((Display::initialize() != LcdError::none) ||
         ((io.cell(chip::Gpio::moder(GPIOB_BASE)) & GPIO_MODER_MODER15) !=
          (0xAAAAAAAAU & GPIO_MODER_MODER15)) ||
@@ -1995,8 +1995,8 @@ bool cooperative_adc_lcd() {
     using Test = coretx::test::RegisterFixture<TestScenario, FakeRegisters>;
     Test::reset_registers();
     auto& io = Test::registers;
-    using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, hw::stock_inputs>;
-    using Display = coretx::firmware::Lcd<Test::Io, coretx::firmware::Hardware>;
+    using Adc = hw::Adc<Test::Io, chip::Hardware, chip::stock_inputs>;
+    using Display = coretx::firmware::Lcd<Test::Io, chip::Hardware>;
     if ((Display::initialize() != LcdError::none) || (Adc::initialize(4) != hw::AdcError::none)) {
         return false;
     }
@@ -2023,7 +2023,7 @@ struct I2cRegisters : FakeRegisters {
     bool invalid_transfer{};
 
     constexpr void write(const std::uintptr_t address, const std::uint32_t value) {
-        using i2c = chip::I2cTraits<hw::Hardware::storage.peripheral>;
+        using i2c = chip::I2cTraits<chip::Hardware::storage.peripheral>;
         if (address == i2c::icr) {
             cell(i2c::isr) &= ~value;
             return;
@@ -2053,9 +2053,9 @@ struct I2cRegisters : FakeRegisters {
 bool storage_detection() {
     struct Scenario {};
     using Test = coretx::test::RegisterFixture<Scenario, I2cRegisters>;
-    using Probe = hw::StorageProbe<Test::Io, coretx::firmware::Hardware>;
+    using Probe = hw::StorageProbe<Test::Io, chip::Hardware>;
 
-    using i2c = chip::I2cTraits<hw::Hardware::storage.peripheral>;
+    using i2c = chip::I2cTraits<chip::Hardware::storage.peripheral>;
     for (const auto responders : std::array<std::uint8_t, 4>{0, 1, 0x80, 0xA5}) {
         Test::reset_registers();
         auto& io = Test::registers;
@@ -2138,7 +2138,7 @@ bool storage_detection() {
 bool storage_errors() {
     struct UninitializedScenario {};
     using UninitializedTest = coretx::test::RegisterFixture<UninitializedScenario, I2cRegisters>;
-    using Uninitialized = hw::StorageProbe<UninitializedTest::Io, coretx::firmware::Hardware>;
+    using Uninitialized = hw::StorageProbe<UninitializedTest::Io, chip::Hardware>;
     UninitializedTest::reset_registers();
     const auto untouched = UninitializedTest::registers.cell_count;
     Uninitialized::service(coretx::TimestampUs{0});
@@ -2149,9 +2149,9 @@ bool storage_errors() {
 
     struct Scenario {};
     using Test = coretx::test::RegisterFixture<Scenario, I2cRegisters>;
-    using Probe = hw::StorageProbe<Test::Io, coretx::firmware::Hardware>;
+    using Probe = hw::StorageProbe<Test::Io, chip::Hardware>;
 
-    using i2c = chip::I2cTraits<hw::Hardware::storage.peripheral>;
+    using i2c = chip::I2cTraits<chip::Hardware::storage.peripheral>;
     for (const auto flag :
          std::array<std::uint32_t, 5>{I2C_ISR_BUSY, 0, I2C_ISR_BERR, I2C_ISR_ARLO, I2C_ISR_OVR}) {
         Test::reset_registers();
@@ -2226,7 +2226,7 @@ struct EepromRegisters : FakeRegisters {
     constexpr EepromRegisters() { memory.fill(0xFF); }
 
     constexpr std::uint32_t read(const std::uintptr_t address) {
-        using i2c = chip::I2cTraits<hw::Hardware::storage.peripheral>;
+        using i2c = chip::I2cTraits<chip::Hardware::storage.peripheral>;
         if (address == i2c::rxdr) {
             const auto value = memory[pointer++];
             cell(i2c::isr) = --remaining == 0 ? I2C_ISR_STOPF : I2C_ISR_BUSY | I2C_ISR_RXNE;
@@ -2236,7 +2236,7 @@ struct EepromRegisters : FakeRegisters {
     }
 
     constexpr void write(const std::uintptr_t address, const std::uint32_t value) {
-        using i2c = chip::I2cTraits<hw::Hardware::storage.peripheral>;
+        using i2c = chip::I2cTraits<chip::Hardware::storage.peripheral>;
         if (address == i2c::icr) {
             cell(i2c::isr) &= ~value;
             return;
@@ -2303,7 +2303,7 @@ struct PersistenceFixture : coretx::test::RegisterFixture<Scenario, EepromRegist
     using Base = coretx::test::RegisterFixture<Scenario, EepromRegisters>;
     using Memory = TestMemory<PersistenceFixture>;
     using Storage = hw::CalibrationStorage<Memory>;
-    using Probe = hw::StorageProbe<typename Base::Io, coretx::firmware::Hardware>;
+    using Probe = hw::StorageProbe<typename Base::Io, chip::Hardware>;
 
     static void reset() noexcept {
         Base::reset_registers();
@@ -2610,7 +2610,7 @@ bool eeprom_transactions() {
     using Test = coretx::test::RegisterFixture<TestScenario, EepromRegisters>;
     Test::reset_registers();
     auto& io = Test::registers;
-    using Memory = hw::Eeprom<Test::Io, coretx::firmware::Hardware>;
+    using Memory = hw::Eeprom<Test::Io, chip::Hardware>;
     Memory::select(0x50);
     std::array<std::uint8_t, 4> bytes{1, 2, 3, 4};
     if (Memory::write(63, bytes) || (Memory::error() != hw::I2cError::invalid_request) ||
@@ -2653,7 +2653,7 @@ bool eeprom_transactions() {
     StalledTest::reset_registers();
     auto& stalled = StalledTest::registers;
     stalled.stalled = true;
-    using Waiting = hw::Eeprom<StalledTest::Io, coretx::firmware::Hardware>;
+    using Waiting = hw::Eeprom<StalledTest::Io, chip::Hardware>;
     Waiting::select(0x50);
     if (!Waiting::read(0x1234, bytes)) {
         return false;
@@ -2664,7 +2664,7 @@ bool eeprom_transactions() {
     return !Waiting::busy() && (Waiting::error() == hw::I2cError::timeout) &&
            (failure.address == 0x1234) && (failure.position == 0) && (failure.stage == 2) &&
            (failure.status == I2C_ISR_BUSY) &&
-           (stalled.cell(chip::I2cTraits<hw::Hardware::storage.peripheral>::isr) == 0);
+           (stalled.cell(chip::I2cTraits<chip::Hardware::storage.peripheral>::isr) == 0);
 }
 
 bool persistence_format_protection() {
@@ -2738,8 +2738,8 @@ bool cooperative_persistence() {
     using Probe = IoTest::Probe;
     IoTest::Storage storage{};
     hw::Diagnostics diagnostics{};
-    using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, hw::stock_inputs>;
-    using Display = coretx::firmware::Lcd<Test::Io, coretx::firmware::Hardware>;
+    using Adc = hw::Adc<Test::Io, chip::Hardware, chip::stock_inputs>;
+    using Display = coretx::firmware::Lcd<Test::Io, chip::Hardware>;
     if ((Adc::initialize(4) != hw::AdcError::none) || (Display::initialize() != LcdError::none)) {
         return false;
     }

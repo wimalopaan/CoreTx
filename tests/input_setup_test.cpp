@@ -3,7 +3,7 @@
 #include "boards/common/input_menu.hpp"
 #include "boards/common/input_storage.hpp"
 #include "boards/common/menu.hpp"
-#include "boards/common/radio_board.hpp"
+#include "platform/stm32f072/hardware.hpp"
 #include "boards/i6s/touch_navigation.hpp"
 #include "platform/stm32f072/eeprom.hpp"
 #include "platform/stm32f072/lcd.hpp"
@@ -607,7 +607,7 @@ using Hardware = test::RegisterFixture<HardwareScenario, Registers>;
 void hardware() {
     Hardware::reset_registers();
     auto& registers = Hardware::registers;
-    using Inputs = fw::ExtendedInputs<Hardware::Io, fw::Hardware>;
+    using Inputs = fw::ExtendedInputs<Hardware::Io, chip::Hardware>;
     Inputs::initialize();
     Inputs::configure(features::i6s ? 31 : 3);
     if constexpr (features::extended_inputs) {
@@ -615,7 +615,7 @@ void hardware() {
             CHECK((registers.read(chip::Gpio::moder(pin.port)) & (3U << (2U * pin.index))) == 0);
             CHECK(((registers.read(chip::Gpio::pupdr(pin.port)) >> (2U * pin.index)) & 3U) == 1);
         };
-        for (const auto input : fw::Hardware::digital_inputs) {
+        for (const auto input : chip::Hardware::digital_inputs) {
             check_pin(input.pin());
         }
     }
@@ -637,7 +637,7 @@ void hardware() {
     Inputs::configure(0);
     CHECK(Inputs::read() == 0);
     if constexpr (features::extended_inputs) {
-        for (const auto input : fw::Hardware::digital_inputs) {
+        for (const auto input : chip::Hardware::digital_inputs) {
             const auto pin = input.pin();
             const auto shift = 2U * pin.index;
             const auto mode = (registers.read(chip::Gpio::moder(pin.port)) >> shift) & 3U;
@@ -1022,7 +1022,7 @@ void digital_menu() {
         return menu.handle(pressed, diagnostics, fw::RadioOutput::off, true, false, nullptr);
     };
     const auto digital_row =
-        7 + (features::bluetooth ? fw::Hardware::extra_analog.size() + virtual_analog_count : 0);
+        7 + (features::bluetooth ? chip::Hardware::extra_analog.size() + virtual_analog_count : 0);
     for (std::size_t i{0}; i < digital_row; ++i) {
         (void)key(fw::Key::down);
     }
@@ -1062,7 +1062,7 @@ void bluetooth_analog_sources() {
     auto setup = diagnostics.input_setup();
     setup.modes.fill(InputMode::off);
     setup.bluetooth_virtual = 0x3F;
-    for (std::size_t i{0}; i < fw::Hardware::extra_analog.size(); ++i) {
+    for (std::size_t i{0}; i < chip::Hardware::extra_analog.size(); ++i) {
         setup.modes[6 + i] = InputMode::bluetooth;
     }
     CHECK(!setup.extra_analog && !setup.bluetooth);
@@ -1075,7 +1075,7 @@ void bluetooth_analog_sources() {
     values.back() = -resolution;
     diagnostics.observe_bluetooth(values);
     const auto mask =
-        (0x3FU << virtual_analog_base) | (((1U << fw::Hardware::extra_analog.size()) - 1U) << 10);
+        (0x3FU << virtual_analog_base) | (((1U << chip::Hardware::extra_analog.size()) - 1U) << 10);
     CHECK(diagnostics.bluetooth_analog_mask() == mask);
     CHECK(diagnostics.prepared().controls.active_analogs == (mask | 0xFU));
     CHECK(diagnostics.prepared().controls.active_switches == 0);
@@ -1116,7 +1116,7 @@ void bluetooth_analog_sources() {
     (void)key(features::extended_inputs ? fw::Key::down : fw::Key::up);
     CHECK(key(fw::Key::ok) == fw::InputMenuCommand::save);
     CHECK(diagnostics.input_setup().modes[6] == InputMode::bluetooth);
-    for (std::size_t i{0}; i < fw::Hardware::extra_analog.size(); ++i) {
+    for (std::size_t i{0}; i < chip::Hardware::extra_analog.size(); ++i) {
         (void)key(fw::Key::down);
     }
     for (std::size_t i{0}; i < virtual_analog_count; ++i) {

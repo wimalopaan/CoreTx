@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/dashboard.hpp"
-#include "boards/common/radio_board.hpp"
+#include "platform/stm32f072/hardware.hpp"
 #include "platform/stm32f072/radio/a7105.hpp"
 #include "platform/stm32f072/radio/radio_timer.hpp"
 #include "static_fixture.hpp"
@@ -15,7 +15,7 @@ namespace chip = coretx::firmware::stm32f072;
 
 namespace fw = coretx::firmware;
 using spi = fw::a7105_registers;
-constexpr auto pins = fw::i6x_radio_pins;
+constexpr auto pins = chip::i6x_radio_pins;
 
 struct Registers {
     struct Cell {
@@ -330,12 +330,12 @@ bool disabled_safety() {
 
     Test::reset_registers();
     auto& io = Test::registers;
-    fw::external_module_off<Test::Io, coretx::firmware::Hardware>();
+    fw::external_module_off<Test::Io, chip::Hardware>();
     fw::internal_front_end_off<Test::Io, pins>();
     return (io.spi_accesses == 0) && !io.glitch &&
            ((io.cell(chip::Gpio::odr(GPIOE_BASE)) & 0x300U) == 0x300U) &&
-           (((io.cell(chip::Gpio::odr(fw::external_module_power.port)) &
-              (1U << fw::external_module_power.index)) != 0) != fw::external_module_active_high) &&
+           (((io.cell(chip::Gpio::odr(chip::external_module_power.port)) &
+              (1U << chip::external_module_power.index)) != 0) != fw::external_module_active_high) &&
            ((io.cell(chip::Rcc::apb2enr) & RCC_APB2ENR_SPI1EN) == 0);
 }
 
@@ -661,7 +661,7 @@ bool timer_wrap_delay_and_stop() {
     struct Scenario {};
     using Test = coretx::test::RegisterFixture<Scenario, Registers>;
     using InterruptIo = InterruptBackend<Test>;
-    using TestTimer = fw::RadioTimer<InterruptIo, TestInterruptGuard, coretx::firmware::Hardware>;
+    using TestTimer = fw::RadioTimer<InterruptIo, TestInterruptGuard, chip::Hardware>;
 
     Test::reset_registers();
     auto& io = Test::registers;
@@ -753,7 +753,7 @@ bool interrupt_driven_radio() {
     using Test = coretx::test::RegisterFixture<Scenario, Registers>;
     using Driver = fw::A7105<Test::Io, pins>;
     using InterruptIo = InterruptBackend<Test>;
-    using TestTimer = fw::RadioTimer<InterruptIo, TestInterruptGuard, coretx::firmware::Hardware>;
+    using TestTimer = fw::RadioTimer<InterruptIo, TestInterruptGuard, chip::Hardware>;
     using InterruptBus = TimedBus<Test>;
 
     for (const std::uint32_t base : {0U, 0xFFFF0000U}) {
@@ -827,7 +827,7 @@ bool interrupt_driven_binding(const std::uint32_t access_cost = 0,
     using Test = coretx::test::RegisterFixture<Scenario, Registers>;
     using Driver = fw::A7105<Test::Io, pins>;
     using InterruptIo = InterruptBackend<Test>;
-    using TestTimer = fw::RadioTimer<InterruptIo, TestInterruptGuard, coretx::firmware::Hardware>;
+    using TestTimer = fw::RadioTimer<InterruptIo, TestInterruptGuard, chip::Hardware>;
     using InterruptBus = TimedBus<Test>;
 
     Test::reset_registers();
