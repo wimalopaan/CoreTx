@@ -829,7 +829,7 @@ bool inferred_taps() {
                 return false;
             }
             fw::TouchInput<Driver> input{};
-            const fw::SenderInputContext context{
+            const fw::InputContext context{
                 mode != 0, static_cast<std::uint8_t>(mode == 2 ? 1 : 0), mode == 0};
             const auto service = [&](const std::uint32_t now) {
                 io.clock = base + now;
@@ -1011,7 +1011,7 @@ bool report_taps() {
                 return false;
             }
             fw::TouchInput<Driver> input{};
-            const fw::SenderInputContext context{
+            const fw::InputContext context{
                 mode != 0, static_cast<std::uint8_t>(mode == 2 ? 1 : 0), mode == 0};
             io.clock = base + 90'000U;
             (void)input.service(coretx::TimestampUs{io.clock}, true, context);
@@ -1064,7 +1064,7 @@ bool polled_release_taps() {
                 return false;
             }
             fw::TouchInput<Driver> input{};
-            const fw::SenderInputContext context{
+            const fw::InputContext context{
                 mode != 0, static_cast<std::uint8_t>(mode == 2 ? 1 : 0), mode == 0};
             io.clock = base + 90'000U;
             (void)input.service(coretx::TimestampUs{io.clock}, true, context);

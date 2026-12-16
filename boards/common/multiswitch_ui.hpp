@@ -10,7 +10,7 @@ namespace coretx::firmware {
 
 inline constexpr int multiswitch_header_height = 8;
 
-struct SenderInputContext {
+struct InputContext {
     bool active{};
     std::uint8_t momentary{};
     bool taps{};
@@ -78,7 +78,7 @@ switch_condition_label(const Condition& condition,
 }
 
 // MultiSwitch controls encode physical switches and LS1 through LS8 only.
-#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD && CORETX_MULTISWITCH
+#if defined(CORETX_KL16_FLASH_OPTIMIZATIONS) && CORETX_KL16_FLASH_OPTIMIZATIONS && CORETX_MULTISWITCH
 [[gnu::used, gnu::section(".kl16_early_rodata")]]
 #endif
 inline constexpr auto multiswitch_source_names = [] {
@@ -89,7 +89,7 @@ inline constexpr auto multiswitch_source_names = [] {
     return names;
 }();
 
-#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD && CORETX_MULTISWITCH
+#if defined(CORETX_KL16_FLASH_OPTIMIZATIONS) && CORETX_KL16_FLASH_OPTIMIZATIONS && CORETX_MULTISWITCH
 [[gnu::used, gnu::section(".kl16_early_rodata")]]
 #endif
 inline constexpr char multiswitch_source_positions[] = "^-v123456";

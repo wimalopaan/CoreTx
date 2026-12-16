@@ -10,7 +10,7 @@ inline constexpr std::size_t battery_index = stock_input_count;
 inline constexpr std::size_t extra_analog_count = features::i6s ? 5 : 4;
 inline constexpr std::size_t extra_adc_count = features::x9e ? 4
     : features::extended_inputs ? extra_analog_count : 0;
-inline constexpr std::size_t sender_input_count = stock_input_count + 1 + extra_adc_count;
+inline constexpr std::size_t adc_input_count = stock_input_count + 1 + extra_adc_count;
 inline constexpr bool external_module_active_high = features::i6s;
 
 [[nodiscard]] constexpr std::int32_t battery_millivolts(const std::uint16_t raw) noexcept {

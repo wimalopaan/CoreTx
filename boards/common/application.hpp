@@ -11,7 +11,7 @@
 #include "boards/common/menu.hpp"
 #include "boards/common/multi_crsf_menu.hpp"
 #include "boards/common/radio_errors.hpp"
-#include "boards/common/sender_input.hpp"
+#include "boards/common/physical_input.hpp"
 #include "boards/common/storage_set.hpp"
 #include "boards/common/telemetry_adapters.hpp"
 
@@ -210,7 +210,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         backlight_on_ = true;
         return state_;
     }
-#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD
+#if defined(CORETX_KL16_FLASH_OPTIMIZATIONS) && CORETX_KL16_FLASH_OPTIMIZATIONS
     // Keep GCC LTO from inlining the service loop into main on the 64 KiB FS-i6.
     [[gnu::noinline]]
 #endif
@@ -771,7 +771,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
         }
     }
-#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD
+#if defined(CORETX_KL16_FLASH_OPTIMIZATIONS) && CORETX_KL16_FLASH_OPTIMIZATIONS
     [[gnu::noinline]]
 #endif
     constexpr void sample_inputs(const TimestampUs now) noexcept {
@@ -1157,8 +1157,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         return false;
     }
     [[no_unique_address]] std::conditional_t<has_touch_trace, Key, DisabledFeature> trace_key_{};
-    [[nodiscard]] constexpr SenderInputContext input_context() const noexcept {
-        SenderInputContext context{};
+    [[nodiscard]] constexpr InputContext input_context() const noexcept {
+        InputContext context{};
         if (model_transfer_active()) {
             context.taps = true;
             return context;
@@ -1630,7 +1630,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     [[nodiscard]] constexpr bool ready_to_enable_rf() const noexcept {
         return ready_with_rf_off() && diagnostics_.calibrated() && diagnostics_.output_valid();
     }
-#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD
+#if defined(CORETX_KL16_FLASH_OPTIMIZATIONS) && CORETX_KL16_FLASH_OPTIMIZATIONS
     [[gnu::noinline]]
 #endif
     constexpr void handle_menu(const Key key, const TimestampUs now) noexcept {

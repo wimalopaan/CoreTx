@@ -14,11 +14,11 @@
 namespace coretx::stm32f4 {
 
 struct Runtime {
-    using Board = f4_sender::Board<NativeIo>;
+    using Board = f4_board::Board<NativeIo>;
     using Sender = firmware::Application<Board>;
     static void prepare() noexcept {
         Board::power_off();
-        output<NativeIo>(f4_sender::Hardware::power_hold, true);
+        output<NativeIo>(f4_board::Hardware::power_hold, true);
         if (!Watchdog<NativeIo>::start() || !initialize_hsi<NativeIo>()) {
             halt();
         }

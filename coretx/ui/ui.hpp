@@ -231,7 +231,7 @@ template <bool SinglePage> class BasicFramebuffer {
 };
 
 using PageFramebuffer = BasicFramebuffer<true>;
-#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD
+#if defined(CORETX_PAGED_LCD) && CORETX_PAGED_LCD
 using Framebuffer = PageFramebuffer;
 #else
 using Framebuffer = BasicFramebuffer<false>;

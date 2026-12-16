@@ -13,7 +13,7 @@
 #include "platform/stm32f4/dac_tone.hpp"
 #include "platform/stm32f4/i2c.hpp"
 
-namespace coretx::f4_sender {
+namespace coretx::f4_board {
 using Hardware = x9e::Hardware;
 template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
     using Base = firmware::f4::Board<Io, Hardware>;
@@ -101,4 +101,4 @@ template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
         inline static firmware::I2cError volume_error_{firmware::I2cError::invalid_request};
     };
 };
-} // namespace coretx::f4_sender
+} // namespace coretx::f4_board

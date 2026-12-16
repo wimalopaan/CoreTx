@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "boards/common/sender_input.hpp"
+#include "boards/common/physical_input.hpp"
 #include "boards/i6s/multiswitch_touch.hpp"
 #include "boards/i6s/touch_errors.hpp"
 #include "boards/i6s/touch_navigation.hpp"
@@ -13,7 +13,7 @@
 
 namespace coretx::firmware {
 
-namespace sender_input_detail {
+namespace touch_input_detail {
 template <typename Touch, bool MultiSwitch = features::multiswitch> struct TouchState {
     i6s::TouchNavigation navigation{};
     bool ready{};
@@ -25,7 +25,7 @@ template <typename Touch> struct TouchState<Touch, true> {
     bool multiswitch_active{};
     bool ready{};
 };
-} // namespace sender_input_detail
+} // namespace touch_input_detail
 
 struct NoSetupControls {
     constexpr void initialize() noexcept {}
@@ -49,7 +49,7 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
         Touch::initialize();
     }
     [[nodiscard]] constexpr Key service(const TimestampUs now, const bool enabled,
-                                        const SenderInputContext context = {}) noexcept {
+                                        const InputContext context = {}) noexcept {
         const auto physical_key =
             controls_.service(now, enabled, context.vra, context.vrb, context.jog_enabled);
         const auto event = Touch::service(now);
@@ -190,7 +190,7 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
         std::uint32_t loop_gap{};
         bool contact{};
     };
-    sender_input_detail::TouchState<Touch> state_{};
+    touch_input_detail::TouchState<Touch> state_{};
     [[no_unique_address]] SetupControls controls_{};
     [[no_unique_address]]
     std::conditional_t<features::i6s_touch_trace, Trace, DisabledFeature> trace_{};

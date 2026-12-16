@@ -67,8 +67,8 @@ struct SystemLayout {
     static constexpr int label_x = 0;
     static constexpr int title_y = 0;
     static constexpr int row_spacing = 8;
-    static constexpr int sender_y = title_y + row_spacing;
-    static constexpr int storage_y = sender_y + row_spacing;
+    static constexpr int radio_board_y = title_y + row_spacing;
+    static constexpr int storage_y = radio_board_y + row_spacing;
     static constexpr int value_x = 32;
     static constexpr int address_columns = 4;
     static constexpr int address_spacing = coretx::ui::Framebuffer::width / address_columns;
@@ -134,15 +134,15 @@ constexpr void render_system(const SystemInfo& system, coretx::ui::Framebuffer& 
     display.text(Layout::board_name_x, Layout::title_y, "FW");
     display.unsigned_number(coretx::ui::Framebuffer::width - 1, Layout::title_y,
                             coretx::firmware_version);
-    display.text(Layout::label_x, Layout::sender_y, coretx::ui::tr::sender);
+    display.text(Layout::label_x, Layout::radio_board_y, coretx::ui::tr::radio_board);
     if (system.watchdog_fault != 0) {
         constexpr std::string_view digits{"0123456789ABCDEF"};
         const auto fault = system.watchdog_fault;
         const std::array<char, 6> code{'F', digits[(fault >> 12) & 15U], digits[(fault >> 8) & 15U],
                                        ':', digits[(fault >> 4) & 15U],  digits[fault & 15U]};
-        display.text(Layout::board_name_x, Layout::sender_y, {code.data(), code.size()});
+        display.text(Layout::board_name_x, Layout::radio_board_y, {code.data(), code.size()});
     } else {
-        display.text(Layout::board_name_x, Layout::sender_y, system.board_name);
+        display.text(Layout::board_name_x, Layout::radio_board_y, system.board_name);
     }
     display.text(Layout::label_x, Layout::storage_y, features::sd_storage ? "SD" : "EEPROM");
     switch (system.storage_state) {

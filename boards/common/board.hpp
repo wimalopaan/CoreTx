@@ -28,10 +28,10 @@ extern std::uint32_t __stack_limit;
 namespace coretx::firmware {
 
 template <typename Io, typename Assignment, bool Touch = requires { Assignment::touch; }>
-struct SenderInput {
+struct BoardInput {
     using Type = PhysicalInput<i6x::Keys<Io, Assignment>>;
 };
-template <typename Io, typename Assignment> struct SenderInput<Io, Assignment, true> {
+template <typename Io, typename Assignment> struct BoardInput<Io, Assignment, true> {
     using Type = TouchInput<i6s::Touch<Io, Assignment>, i6s::SetupControls<Io, Assignment>>;
 };
 
@@ -42,8 +42,8 @@ template <typename Io, typename Assignment = Hardware> struct SenderBoard {
                   "Buzzer must not reconfigure the system clock");
     inline static constexpr std::string_view name = Hardware::name;
     inline static constexpr bool sb_three_position = Hardware::sb_three_position;
-    using Adc = firmware::Adc<Io, Hardware, Hardware::sender_inputs, coherent_adc_snapshots>;
-    using Input = typename SenderInput<Io, Hardware>::Type;
+    using Adc = firmware::Adc<Io, Hardware, Hardware::adc_inputs, coherent_adc_snapshots>;
+    using Input = typename BoardInput<Io, Hardware>::Type;
     using Inputs = ExtendedInputs<Io, Hardware>;
     using Display = Lcd<Io, Hardware>;
     using Probe = StorageProbe<Io, Hardware>;

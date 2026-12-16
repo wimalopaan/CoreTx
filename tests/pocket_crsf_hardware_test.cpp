@@ -69,8 +69,8 @@ struct Io {
     static void delay_us(std::uint32_t us) { time += us; }
 };
 
-using Board = f4_sender::Board<Io>;
-using Pins = f4_sender::Hardware;
+using Board = f4_board::Board<Io>;
+using Pins = f4_board::Hardware;
 using Bay = Board::ExternalRFModule;
 using Internal = Board::InternalCrsfModule;
 using Modules = firmware::ActiveCrsfModules<Board>;

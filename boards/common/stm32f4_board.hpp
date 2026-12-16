@@ -105,7 +105,7 @@ template <typename Io, typename Pins> struct Board {
                 return inputs;
             }();
             static_assert(std::ranges::all_of(Pins::analogs, [](const auto& analog) {
-                return analog.slot < sender_input_count;
+                return analog.slot < adc_input_count;
             }));
             if constexpr (use_dma) {
                 if (const auto error = Dma::initialize(); error != AdcError::none) {
@@ -164,7 +164,7 @@ template <typename Io, typename Pins> struct Board {
 
       private:
         inline static constexpr std::array<std::size_t, 4> switch_slots{4, 5, 8, 9};
-        inline static std::array<std::uint16_t, sender_input_count> samples_{};
+        inline static std::array<std::uint16_t, adc_input_count> samples_{};
         inline static TimestampUs last_{};
         inline static AdcError error_{};
         inline static bool sampled_{};

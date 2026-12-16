@@ -34,7 +34,7 @@ inline constexpr auto extra_analog_count = fw::features::t12 ? 0U : fw::extra_ad
 struct Peripherals {
     std::array<std::uint8_t, fw::models::memory_size> eeprom{};
     fw::models::Record model_transfer{};
-    std::array<std::uint16_t, fw::sender_input_count> adc{};
+    std::array<std::uint16_t, fw::adc_input_count> adc{};
     std::array<std::uint8_t, 128 * 64> lcd{};
     coretx::firmware::CrsfClient crsf{};
     coretx::crsf::Telemetry telemetry{};

@@ -55,7 +55,7 @@ struct Reader {
     bool good{true};
     std::size_t error_offset{};
 
-#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD
+#if defined(CORETX_KL16_FLASH_OPTIMIZATIONS) && CORETX_KL16_FLASH_OPTIMIZATIONS
     [[gnu::noinline]]
 #endif
     constexpr void reject(const std::size_t offset) noexcept {

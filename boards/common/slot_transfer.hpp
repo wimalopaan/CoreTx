@@ -46,7 +46,7 @@ template <typename Memory> class SlotTransfer {
   public:
     enum class Result : std::uint8_t { busy, done, failed, mismatch };
 
-#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD
+#if defined(CORETX_KL16_FLASH_OPTIMIZATIONS) && CORETX_KL16_FLASH_OPTIMIZATIONS
     [[gnu::noinline]]
 #endif
     constexpr void read(const std::uint16_t address,

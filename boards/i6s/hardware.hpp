@@ -43,7 +43,7 @@ struct Hardware {
     static constexpr std::array extra_analog{Pin{GPIOC_BASE, 1}, Pin{GPIOC_BASE, 2},
                                              Pin{GPIOC_BASE, 3}, Pin{GPIOC_BASE, 4},
                                              Pin{GPIOC_BASE, 5}};
-    static constexpr auto sender_inputs = [] {
+    static constexpr auto adc_inputs = [] {
         std::array<AnalogInput,
                    stock_inputs.size() + 1 + (features::extended_inputs ? extra_analog.size() : 0)>
             inputs{};

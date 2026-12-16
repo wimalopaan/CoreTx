@@ -5,7 +5,7 @@
 
 namespace coretx::firmware {
 
-template <typename Runtime> [[noreturn, gnu::always_inline]] inline void run_sender() noexcept {
+template <typename Runtime> [[noreturn, gnu::always_inline]] inline void run_application() noexcept {
     Runtime::prepare();
     auto& application = Runtime::application();
     if (application.initialize() == ApplicationState::fatal) {

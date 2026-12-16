@@ -258,6 +258,8 @@ nicht lesen; das Modellformat bleibt unverändert.
 [[i6-sender]]
 == Originale FlySky FS-i6 (KL16)
 
+Das Preset `i6` wählt `CORETX_KL16=ON` und `CORETX_BOARD=I6`.
+
 [source,shell]
 ----
 cmake --preset i6 -DCORETX_A7105=ON

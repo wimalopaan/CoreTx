@@ -13,9 +13,9 @@ namespace coretx::firmware {
 using Hardware = std::conditional_t<features::i6s, i6s::Hardware, i6x::Hardware>;
 inline constexpr auto gimbal_inputs = Hardware::gimbal_inputs;
 inline constexpr auto stock_inputs = Hardware::stock_inputs;
-inline constexpr auto sender_inputs = Hardware::sender_inputs;
+inline constexpr auto adc_inputs = Hardware::adc_inputs;
 static_assert(stock_inputs.size() == stock_input_count);
-static_assert(sender_inputs.size() == sender_input_count);
+static_assert(adc_inputs.size() == adc_input_count);
 static_assert(Hardware::extra_analog.size() == extra_analog_count);
 static_assert(Hardware::trim_buttons == board::trim_buttons);
 static_assert(Hardware::external_module_active_high == external_module_active_high);

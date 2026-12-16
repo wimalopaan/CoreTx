@@ -537,8 +537,9 @@ as well as the calculations and EdgeTX reference behavior, on the host.
 == Sender application: link measurements
 
 The `i6` preset instantiates the shared sender application with the
-KL16 controls, minimal LCD interface and 24C128 EEPROM adapter. It enables
-LTO, external full-duplex CRSF on UART0 and MultiSwitch by default. To include
+KL16 controls, minimal LCD interface and 24C128 EEPROM adapter. It selects
+`CORETX_KL16=ON` and `CORETX_BOARD=I6`. The preset enables LTO, external
+full-duplex CRSF on UART0 and MultiSwitch by default. To include
 the internal AFHDS 2A radio, configure with `-DCORETX_A7105=ON`; add
 `-DCORETX_CRSF=OFF` for an internal-only build. `-DCORETX_MULTISWITCH=OFF`
 disables the MultiSwitch pages and SET4 without disabling CRSF configuration.

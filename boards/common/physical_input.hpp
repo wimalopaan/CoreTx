@@ -12,7 +12,7 @@ template <typename Keys> class PhysicalInput {
     inline static constexpr bool touch = false;
     constexpr void initialize() noexcept { Keys::initialize(); }
     [[nodiscard]] constexpr Key service(const TimestampUs now, const bool,
-                                        const SenderInputContext = {}) noexcept {
+                                        const InputContext = {}) noexcept {
         return Keys::service(now);
     }
     [[nodiscard]] constexpr bool ok_held() const noexcept {

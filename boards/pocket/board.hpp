@@ -11,7 +11,7 @@
 #include "platform/stm32f4/crsf_full_duplex.hpp"
 #endif
 
-namespace coretx::f4_sender {
+namespace coretx::f4_board {
 using Hardware = pocket::Hardware;
 template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
     using Base = firmware::f4::Board<Io, Hardware>;
@@ -75,4 +75,4 @@ template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
                                       Hardware::eeprom_wp, true>;
     using Eeprom = firmware::Eeprom24xx<EepromBus, Hardware::eeprom_address, 32 * 1024>;
 };
-} // namespace coretx::f4_sender
+} // namespace coretx::f4_board

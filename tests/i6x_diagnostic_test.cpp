@@ -734,13 +734,13 @@ bool stock_scan() {
 bool sender_battery_scan() {
     struct TestScenario {};
     using Test = coretx::test::RegisterFixture<TestScenario, FakeRegisters>;
-    using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, hw::sender_inputs,
+    using Adc = hw::Adc<Test::Io, coretx::firmware::Hardware, hw::adc_inputs,
                         hw::coherent_adc_snapshots>;
 
     Test::reset_registers();
     auto& io = Test::registers;
 
-    for (std::size_t i{0}; i < hw::sender_inputs.size(); ++i) {
+    for (std::size_t i{0}; i < hw::adc_inputs.size(); ++i) {
         io.input[i] = static_cast<std::uint16_t>(100U + i * 300U);
     }
     io.input[hw::battery_index] = 2526;
@@ -783,8 +783,8 @@ bool sender_battery_scan() {
     }
     (void)Adc::service(coretx::TimestampUs{100});
     (void)Adc::service(coretx::TimestampUs{102});
-    for (std::uint32_t i{0}; i < hw::sender_inputs.size(); ++i) {
-        if (Adc::service(coretx::TimestampUs{110U + i}) != ((i + 1) == hw::sender_inputs.size()
+    for (std::uint32_t i{0}; i < hw::adc_inputs.size(); ++i) {
+        if (Adc::service(coretx::TimestampUs{110U + i}) != ((i + 1) == hw::adc_inputs.size()
                                                                 ? hw::ScanEvent::complete
                                                                 : hw::ScanEvent::pending)) {
             return false;
@@ -1000,7 +1000,7 @@ bool calibration_pages_include_configured_pots() {
     if (!state.set_input_setup(setup)) {
         return false;
     }
-    std::array<std::uint16_t, hw::sender_inputs.size()> samples{};
+    std::array<std::uint16_t, hw::adc_inputs.size()> samples{};
     samples.fill(2000);
     state.observe(samples, coretx::TimestampUs{0});
     state.begin_calibration();
@@ -1731,7 +1731,7 @@ constexpr bool system_info_rendering() {
         expected.text(0, 0, coretx::ui::tr::system_info);
         expected.text(96, 0, "FW");
         expected.unsigned_number(127, 0, coretx::firmware_version);
-        expected.text(0, 8, coretx::ui::tr::sender);
+        expected.text(0, 8, coretx::ui::tr::radio_board);
         expected.text(96, 8, "I6S");
         expected.text(0, 39, coretx::ui::tr::calibration_status);
         expected.text(48, 39, coretx::ui::tr::ram_cal);
@@ -2107,7 +2107,7 @@ bool storage_detection() {
         expected.text(0, 0, coretx::ui::tr::system_info);
         expected.text(96, 0, "FW");
         expected.unsigned_number(127, 0, coretx::firmware_version);
-        expected.text(0, 8, coretx::ui::tr::sender);
+        expected.text(0, 8, coretx::ui::tr::radio_board);
         expected.text(96, 8, "I6X");
         expected.text(0, 16, "EEPROM");
         expected.text(0, 39, coretx::ui::tr::calibration_status);

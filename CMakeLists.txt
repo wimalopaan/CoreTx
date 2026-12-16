@@ -1,12 +1,12 @@
 cmake_minimum_required(VERSION 3.30)
 option(CORETX_WEB_SITE "Assemble the browser simulator for all boards and languages" OFF)
-option(CORETX_I6_SENDER "Build the original-FS-i6 sender application" OFF)
+option(CORETX_KL16 "Build the Kinetis KL16 bare-metal firmware targets" OFF)
 option(CORETX_I6_SWD_SWITCHES "Use FS-i6 SWDIO/SWCLK as fixed SE/SF switch inputs" OFF)
-if(CORETX_I6_SWD_SWITCHES AND (NOT CORETX_I6_SENDER OR CORETX_WEB_SITE))
+if(CORETX_I6_SWD_SWITCHES AND (NOT CORETX_KL16 OR CORETX_WEB_SITE))
     message(FATAL_ERROR "CORETX_I6_SWD_SWITCHES requires the FS-i6 sender target")
 endif()
 if(CORETX_WEB_SITE)
-    if(CORETX_I6_SENDER)
+    if(CORETX_KL16)
         message(FATAL_ERROR "FS-i6 targets require separate build directories")
     endif()
     if(CORETX_SD_STORAGE)
@@ -18,6 +18,14 @@ if(CORETX_WEB_SITE)
 endif()
 
 project(CoreTX LANGUAGES CXX)
+
+if(CORETX_KL16)
+    set(CORETX_BOARD "I6" CACHE STRING "Radio board for the KL16 firmware")
+    set_property(CACHE CORETX_BOARD PROPERTY STRINGS I6)
+    if(NOT CORETX_BOARD STREQUAL "I6")
+        message(FATAL_ERROR "CORETX_KL16 requires CORETX_BOARD=I6")
+    endif()
+endif()
 
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -152,18 +160,18 @@ target_compile_definitions(coretx INTERFACE
     CORETX_CRSF_CACHE_BYTES=${CORETX_CRSF_CACHE_BYTES}
     CORETX_I6S_TOUCH_THRESHOLD=${CORETX_I6S_TOUCH_THRESHOLD}
 )
-if(CORETX_I6_SENDER OR CORETX_STM32F072 OR CORETX_T12)
+if(CORETX_KL16 OR CORETX_STM32F072 OR CORETX_T12)
     # Keep the byte-sensitive legacy rendering, CRSF and storage implementations.
     target_compile_definitions(coretx INTERFACE CORETX_LEGACY_SENDER=1)
 endif()
-if(NOT CORETX_STM32F072 AND NOT CORETX_I6_SENDER AND TRANSLATION STREQUAL "DE")
+if(NOT CORETX_STM32F072 AND NOT CORETX_KL16 AND TRANSLATION STREQUAL "DE")
     target_compile_definitions(coretx INTERFACE CORETX_LANGUAGE_DE)
 endif()
 
 if(CORETX_WEB AND CORETX_STM32F072)
     message(FATAL_ERROR "Browser and STM32 firmware require separate build directories")
 endif()
-if(CORETX_I6_SENDER AND (CORETX_WEB OR CORETX_STM32F072 OR CORETX_T12 OR CORETX_SANITIZERS))
+if(CORETX_KL16 AND (CORETX_WEB OR CORETX_STM32F072 OR CORETX_T12 OR CORETX_SANITIZERS))
     message(FATAL_ERROR "FS-i6 sender requires a separate build directory")
 endif()
 
@@ -176,14 +184,14 @@ endif()
 
 include(cmake/memory_report.cmake)
 
-if(CORETX_I6_SENDER OR CORETX_STM32F072 OR CORETX_T12 OR CORETX_STM32F407)
+if(CORETX_KL16 OR CORETX_STM32F072 OR CORETX_T12 OR CORETX_STM32F407)
     add_library(coretx_arm_runtime INTERFACE)
     target_link_libraries(coretx_arm_runtime INTERFACE
         -Wl,--start-group c_nano gcc -Wl,--end-group)
 endif()
 
 if(CORETX_STM32F407)
-    if(CORETX_WEB OR CORETX_STM32F072 OR CORETX_T12 OR CORETX_I6_SENDER OR CORETX_SANITIZERS)
+    if(CORETX_WEB OR CORETX_STM32F072 OR CORETX_T12 OR CORETX_KL16 OR CORETX_SANITIZERS)
         message(FATAL_ERROR "STM32F407 requires a separate build directory")
     endif()
     include(cmake/stm32f407.cmake)
@@ -202,7 +210,7 @@ if(CORETX_T12)
     return()
 endif()
 
-if(CORETX_I6_SENDER)
+if(CORETX_KL16)
     if(NOT CMAKE_CROSSCOMPILING OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
        OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
         message(FATAL_ERROR "FS-i6 requires the Cortex-M0+ ARM GCC toolchain")

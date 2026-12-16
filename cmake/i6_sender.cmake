@@ -42,7 +42,8 @@ foreach(language IN ITEMS en de converter)
         -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,noexecstack -Wl,--fatal-warnings
         "-Wl,-Map=${PROJECT_BINARY_DIR}/${i6_target}.map" -Wl,--print-memory-usage)
     target_link_libraries(${i6_target} PRIVATE coretx coretx_kl16_cmsis coretx_arm_runtime)
-    target_compile_definitions(${i6_target} PRIVATE CORETX_MINIMAL_SENDER_UI=1 CORETX_I6_PAGE_LCD=1)
+    target_compile_definitions(${i6_target} PRIVATE
+        CORETX_MINIMAL_SENDER_UI=1 CORETX_PAGED_LCD=1 CORETX_KL16_FLASH_OPTIMIZATIONS=1)
     if(language STREQUAL "converter")
         set_property(TARGET ${i6_target} PROPERTY CORETX_CONVERTER TRUE)
     else()

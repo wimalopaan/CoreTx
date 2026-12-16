@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "platform/sender_vectors.h"
+#include "platform/interrupt_vectors.h"
 
 .syntax unified
 .cpu cortex-m0plus

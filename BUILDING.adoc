@@ -670,6 +670,7 @@ using Playwright/Chromium.
 |`sanitize` |`build-sanitize/` |Native Debug, simulator ON, sanitizers ON.
 |`i6x` |`build-i6x/` |ARM GCC, MinSizeRel, STM32 firmware, FS-i6X.
 |`i6s` |`build-i6s/` |ARM GCC, MinSizeRel, STM32 firmware, FS-i6S.
+|`i6` |`build-i6/` |ARM GCC, MinSizeRel, KL16 firmware, original FS-i6.
 |===
 
 Configure presets and build presets have the same names.
@@ -683,6 +684,8 @@ The following are project options and their defaults when not overridden by a pr
 |Host ASan/UBSan with GCC/Clang; incompatible with STM32 firmware.
 |`CORETX_WEB` |`OFF`
 |Emscripten browser simulator; a separate build directory per `CORETX_BOARD`.
+|`CORETX_KL16` |`OFF`
+|KL16 firmware; `CORETX_BOARD` defaults to `I6`.
 |`CORETX_STM32F072` |`OFF`
 |Bare-metal ARM firmware; enabled by the board presets, requires the ARM GCC toolchain.
 |`CORETX_LTO` |`OFF`

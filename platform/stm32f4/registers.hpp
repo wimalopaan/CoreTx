@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "platform/sender_vectors.h"
+#include "platform/interrupt_vectors.h"
 
 #include <stm32f407xx.h>
 #include <cstddef>

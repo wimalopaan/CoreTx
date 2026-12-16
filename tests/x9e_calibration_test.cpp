@@ -220,7 +220,7 @@ struct RfOffBoard {
         static auto error() noexcept { return fw::AdcError::none; }
         static auto service(coretx::TimestampUs) noexcept { return fw::ScanEvent::complete; }
         static auto samples() noexcept {
-            std::array<std::uint16_t, fw::sender_input_count> values{};
+            std::array<std::uint16_t, fw::adc_input_count> values{};
             values.fill(2048);
             return values;
         }
@@ -1119,7 +1119,7 @@ bool check_sliders() {
         return false;
     }
 
-    std::array<std::uint16_t, fw::sender_input_count> samples{};
+    std::array<std::uint16_t, fw::adc_input_count> samples{};
     samples.fill(2048);
     diagnostics.begin_calibration();
     diagnostics.observe(samples, {});

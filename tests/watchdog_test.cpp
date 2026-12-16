@@ -222,7 +222,7 @@ bool fault_history() {
     info.watchdog_fault = 0x0301;
     fw::render_system(info, display);
     expected.compact();
-    expected.text(fw::SystemLayout::board_name_x, fw::SystemLayout::sender_y, "F03:01");
+    expected.text(fw::SystemLayout::board_name_x, fw::SystemLayout::radio_board_y, "F03:01");
     for (int y{8}; y < 14; ++y) {
         for (int x{96}; x < 128; ++x) {
             if (display.pixel_at(x, y) != expected.pixel_at(x, y)) {

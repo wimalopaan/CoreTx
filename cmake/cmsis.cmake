@@ -20,7 +20,7 @@ FetchContent_Declare(coretx_cmsis_core
 )
 FetchContent_MakeAvailable(coretx_cmsis_core)
 
-if(NOT CORETX_T12 AND NOT CORETX_I6_SENDER)
+if(NOT CORETX_T12 AND NOT CORETX_KL16)
     if(EXISTS "${cmsis_f0_dir}/Include/stm32f072xb.h")
         set(FETCHCONTENT_SOURCE_DIR_CORETX_CMSIS_F0 "${cmsis_f0_dir}")
     endif()
@@ -54,7 +54,7 @@ if(CORETX_T12 OR (NOT CMAKE_CROSSCOMPILING AND BUILD_TESTING))
         "${coretx_cmsis_f2_SOURCE_DIR}/Include")
 endif()
 
-if(CORETX_I6_SENDER OR (NOT CMAKE_CROSSCOMPILING AND BUILD_TESTING))
+if(CORETX_KL16 OR (NOT CMAKE_CROSSCOMPILING AND BUILD_TESTING))
     set(cmsis_kl16_dir "${PROJECT_SOURCE_DIR}/deps/cmsis-kl16-1.15.1")
     if(NOT EXISTS "${cmsis_kl16_dir}/Device/Include/MKL16Z4.h" OR
        NOT EXISTS "${cmsis_kl16_dir}/Device/Include/system_MKL16Z4.h")

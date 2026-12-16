@@ -119,7 +119,8 @@
       "toolchainFile": "${sourceDir}/cmake/arm-none-eabi-gcc-m0plus.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "MinSizeRel",
-        "CORETX_I6_SENDER": "ON",
+        "CORETX_KL16": "ON",
+        "CORETX_BOARD": "I6",
         "CORETX_MODUL_TANKMIX": "OFF",
         "CORETX_A7105": "OFF",
         "CORETX_CRSF": "ON",

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
-/* Assembly equivalents; checked against the CMSIS declarations in registers.hpp. */
+/* Assembly equivalents checked against the CMSIS declarations in registers.hpp. */
 #define CORETX_SYSTICK_CTRL 0xE000E010
 #define CORETX_SCB_VTOR 0xE000ED08
 #define CORETX_NVIC_ICER 0xE000E180

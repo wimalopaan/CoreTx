@@ -12,7 +12,7 @@ namespace compact_crsf_menu_detail {
 namespace cfg = crsf::config;
 namespace tr = ui::tr;
 
-#if defined(CORETX_I6_PAGE_LCD) && CORETX_I6_PAGE_LCD && CORETX_CRSF
+#if defined(CORETX_KL16_FLASH_OPTIMIZATIONS) && CORETX_KL16_FLASH_OPTIMIZATIONS && CORETX_CRSF
 [[gnu::used, gnu::section(".kl16_early_rodata")]]
 #endif
 inline constexpr std::array<const char*, 8> errors{
