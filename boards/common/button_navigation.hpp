@@ -32,13 +32,11 @@ template <ButtonOrder Order> class Press {
             if (short_press && released == ok) {
                 return Key::ok;
             }
-#ifndef CORETX_LEGACY_SENDER
             if constexpr (Order == ButtonOrder::cancel_first_page) {
                 if (key == 8) {
                     return Key::page;
                 }
             }
-#endif
             return direction();
         }
         if (!long_sent_ && (held_ == back || held_ == ok) && (now - pressed_) >= 800'000_us) {

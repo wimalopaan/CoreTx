@@ -6,10 +6,7 @@
 namespace coretx::firmware {
 
 enum class Key : std::uint8_t {
-    none, down, up, ok, cancel, ok_long, cancel_long,
-#ifndef CORETX_LEGACY_SENDER
-    page,
-#endif
+    none, down, up, ok, cancel, ok_long, cancel_long, page,
 };
 
 } // namespace coretx::firmware
