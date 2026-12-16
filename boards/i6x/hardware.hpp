@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "coretx/features.hpp"
+#include "boards/common/input_profile.hpp"
 #include "platform/stm32f072/radio/radio_gpio.hpp"
 
 namespace coretx::firmware::i6x {
@@ -10,10 +10,6 @@ struct Hardware {
     static constexpr std::string_view name = "I6X";
     static constexpr bool sb_three_position = false;
     static constexpr bool power_latch = false;
-    // Trim buttons that can also act as switches; the i6S uses touch and rear buttons instead.
-    static constexpr bool trim_buttons = true;
-    // Digital inputs routed through the external module bay.
-    static constexpr std::uint8_t external_module_digital_mask = 0;
     static constexpr Pin hold_power{};
     static constexpr unsigned clock_timer = 2;
     static constexpr unsigned buzzer_timer = 1;
@@ -75,7 +71,7 @@ struct Hardware {
     static constexpr unsigned bluetooth_tx_dma = 2;
     static constexpr unsigned bluetooth_rx_dma = 3;
     static constexpr Pin external_module_power{GPIOC_BASE, 13};
-    static constexpr bool external_module_active_high = false;
+    static constexpr bool external_module_active_high = input_profiles::i6x.external_module_active_high;
     static constexpr A7105Pins radio{
         {GPIOE_BASE, 12}, {GPIOE_BASE, 13}, {GPIOE_BASE, 14}, {GPIOE_BASE, 15}, {GPIOE_BASE, 8},
         {GPIOE_BASE, 9},  {GPIOE_BASE, 10}, {GPIOE_BASE, 11}, {GPIOB_BASE, 2},  1};

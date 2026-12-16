@@ -788,13 +788,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
             const auto& samples = Adc::samples();
             diagnostics_.observe(std::span{samples}, now);
-            if constexpr (requires { Board::battery_millivolts(samples[battery_index]); }) {
-                telemetry_.publish(telemetry::transmitter_battery,
-                                   Board::battery_millivolts(samples[battery_index]), now);
-            } else {
-                telemetry_.publish(telemetry::transmitter_battery,
-                                   battery_millivolts(samples[battery_index]), now);
-            }
+            telemetry_.publish(telemetry::transmitter_battery,
+                               Board::battery_millivolts(samples[battery_index]), now);
             state_ = ApplicationState::running;
         }
         diagnostics_.observe_digital(Inputs::read(), now);
@@ -1813,7 +1808,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             const bool polarity = command == MenuCommand::external_module_polarity;
             if (polarity) {
                 setup.external_module_inverted =
-                    external_module_active_high != menu_.requested_module_positive();
+                    input_profile.external_module_active_high != menu_.requested_module_positive();
             } else {
                 setup.external_module = !setup.external_module;
             }

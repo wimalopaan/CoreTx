@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "boards/common/hardware.hpp"
+#include "boards/common/input_profile.hpp"
 #include "boards/common/switch_names.hpp"
 #include "boards/common/trims.hpp"
 #include "coretx/core/controls.hpp"
@@ -480,17 +480,17 @@ class Diagnostics {
         return {};
     }
     [[nodiscard]] constexpr bool auxiliary_enabled(const std::size_t index) const noexcept {
-        if constexpr (features::x9e) {
-            return index < 6 + extra_adc_count;
+        if constexpr (input_profile.fixed_analogs != 0) {
+            return index < 6 + input_profile.fixed_analogs;
         }
         if constexpr (features::bluetooth) {
-            if ((index >= 6) && (index < (6 + extra_analog_count)) &&
+            if ((index >= 6) && (index < (6 + input_profile.optional_analogs)) &&
                 (input_setup_.modes[index] == InputMode::bluetooth)) {
                 return true;
             }
         }
         return (index < 6) || (features::extended_inputs && input_setup_.extra_analog &&
-                               (index < (6 + extra_adc_count)));
+                               (index < (6 + input_profile.extra_adc_count())));
     }
     [[nodiscard]] constexpr bool extra_digital_enabled() const noexcept {
         return digital_pin_mask() != 0;
@@ -499,9 +499,9 @@ class Diagnostics {
         if constexpr (features::i6_swd_switches) {
             return index < 2;
         }
-        return (features::extended_inputs || features::t12) && (index < board::digital_inputs) &&
+        return (features::extended_inputs || features::t12) && (index < input_profile.digital_slots) &&
                (input_setup_.digital_mode(index) != DigitalInputMode::off) &&
-               !(board::external_module_input(index) && input_setup_.external_module);
+               !(input_profile.external_module_input(index) && input_setup_.external_module);
     }
     [[nodiscard]] constexpr DigitalInputMode digital_mode(const std::size_t index) const noexcept {
         if constexpr (features::i6_swd_switches) {
@@ -549,7 +549,7 @@ class Diagnostics {
     }
     constexpr void observe_digital(const std::uint8_t pressed, const TimestampUs now) noexcept {
         bool changed{};
-        for (std::size_t i{0}; i < board::digital_inputs; ++i) {
+        for (std::size_t i{0}; i < input_profile.digital_slots; ++i) {
             const auto previous = raw_.switches[11 + i];
             auto position = SwitchPosition::middle;
             if (digital_enabled(i)) {
@@ -592,7 +592,7 @@ class Diagnostics {
     [[nodiscard]] constexpr std::uint32_t bluetooth_analog_mask() const noexcept {
         std::uint32_t result{};
         if constexpr (features::bluetooth) {
-            for (std::size_t i{0}; i < extra_analog_count; ++i) {
+            for (std::size_t i{0}; i < input_profile.optional_analogs; ++i) {
                 if (input_setup_.modes[6 + i] == InputMode::bluetooth) {
                     result |= std::uint32_t{1} << (10 + i);
                 }
@@ -626,7 +626,7 @@ class Diagnostics {
         if (rear_inputs_) {
             result |= 3U << physical_switch_count;
         }
-        if constexpr (board::trim_buttons) {
+        if constexpr (input_profile.trim_buttons) {
             result |= std::uint32_t{model_->trim_switches} << physical_switch_count;
         }
         return result;
@@ -743,7 +743,7 @@ class Diagnostics {
         controls.trims = model_->trims;
         controls.multiswitch = multiswitch_;
         controls.multiswitch_available = multiswitch_available_;
-        if constexpr (board::trim_buttons) {
+        if constexpr (input_profile.trim_buttons) {
             controls.active_switches |= std::uint32_t{model_->trim_switches}
                                         << physical_switch_count;
             for (std::size_t i{0}; i < trim_count; ++i) {

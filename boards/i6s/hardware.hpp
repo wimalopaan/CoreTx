@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "coretx/features.hpp"
+#include "boards/common/input_profile.hpp"
 #include "platform/stm32f072/radio/radio_gpio.hpp"
 
 namespace coretx::firmware::i6s {
@@ -10,9 +10,6 @@ struct Hardware {
     static constexpr std::string_view name = "I6S";
     static constexpr bool sb_three_position = true;
     static constexpr bool power_latch = true;
-    static constexpr bool trim_buttons = false;
-    // PB6/PB7 share the external module bay and are unusable while a module is fitted.
-    static constexpr std::uint8_t external_module_digital_mask = (1U << 2) | (1U << 3);
     static constexpr Pin hold_power{GPIOB_BASE, 15};
     static constexpr Pin power_button{GPIOB_BASE, 14};
     static constexpr std::array power_leds{Pin{GPIOD_BASE, 10}, Pin{GPIOD_BASE, 11}};
@@ -79,7 +76,7 @@ struct Hardware {
     static constexpr unsigned bluetooth_tx_dma = 7;
     static constexpr unsigned bluetooth_rx_dma = 6;
     static constexpr Pin external_module_power{GPIOF_BASE, 6};
-    static constexpr bool external_module_active_high = true;
+    static constexpr bool external_module_active_high = input_profiles::i6s.external_module_active_high;
     static constexpr A7105Pins radio{
         {GPIOE_BASE, 12}, {GPIOE_BASE, 13}, {GPIOE_BASE, 14}, {GPIOE_BASE, 15}, {GPIOE_BASE, 8},
         {GPIOE_BASE, 9},  {GPIOE_BASE, 10}, {GPIOE_BASE, 11}, {GPIOB_BASE, 2},  1};

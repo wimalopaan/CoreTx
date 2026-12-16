@@ -168,8 +168,8 @@ template <typename Store>
         field.maximum = 1;
     };
     if (screen_ == MenuScreen::trims) {
-        const auto physical = board::trim_buttons ? selected_ / 2 : selected_;
-        const bool mode = board::trim_buttons && selected_ % 2 == 0;
+        const auto physical = input_profile.trim_buttons ? selected_ / 2 : selected_;
+        const bool mode = input_profile.trim_buttons && selected_ % 2 == 0;
         const auto axis = trim_axis(diagnostics.setup(), physical);
         if (axis == trim_count || (mode && features::secure_ui && output != RadioOutput::off)) {
             return {};
@@ -288,7 +288,7 @@ template <typename Store>
             }
             field.label = tr::menu_external_module_polarity;
             choices(std::array<std::string_view, 2>{"NEG", "POS"});
-            field.value = external_module_active_high !=
+            field.value = input_profile.external_module_active_high !=
                           diagnostics.input_setup().external_module_inverted;
         } else if (features::crsf && selected_ == menu_detail::crsf_baud_row) {
             if (output != RadioOutput::off) {

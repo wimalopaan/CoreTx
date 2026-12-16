@@ -227,6 +227,9 @@ template <typename Io, typename Assignment = stm32f072::Hardware> struct Board {
     [[nodiscard]] static afhds2a::TxId transmitter_id() noexcept {
         return firmware::transmitter_id<Io>();
     }
+    [[nodiscard]] static constexpr std::int32_t battery_millivolts(const std::uint16_t raw) noexcept {
+        return stm32f072::battery_millivolts(raw);
+    }
     static void power_off() noexcept {
         if constexpr (!std::is_void_v<RadioTimer>) {
             RadioTimer::stop();

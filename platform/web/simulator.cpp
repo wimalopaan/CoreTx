@@ -29,7 +29,7 @@ namespace {
 namespace fw = coretx::firmware;
 using coretx::TimestampUs;
 using coretx::web::translate;
-inline constexpr auto extra_analog_count = fw::features::t12 ? 0U : fw::extra_adc_count;
+inline constexpr auto extra_analog_count = fw::input_profile.extra_adc_count();
 
 struct Peripherals {
     std::array<std::uint8_t, fw::models::memory_size> eeprom{};
@@ -373,10 +373,12 @@ struct Board {
         return fw::features::t12 ? coretx::t12::input_defaults()
                                  : coretx::InputSetup{sb_three_position};
     }
-    template <bool T12 = fw::features::t12>
-        requires T12
     static std::int32_t battery_millivolts(const std::uint16_t raw) {
-        return coretx::t12::battery_millivolts(raw);
+        if constexpr (fw::features::t12) {
+            return coretx::t12::battery_millivolts(raw);
+        } else {
+            return fw::stm32f072::battery_millivolts(raw);
+        }
     }
     struct Watchdog {
         static std::uint32_t resets() { return 0; }
@@ -517,8 +519,8 @@ const char* sim_hardware_state() {
            ",\"extra\":" + std::to_string(setup.extra_analog) +
            ",\"extended\":" + std::to_string(fw::features::extended_inputs) +
            ",\"external\":" + std::to_string(setup.external_module) +
-           ",\"swd\":" + std::to_string(fw::board::swd_digital_mask) +
-           ",\"module\":" + std::to_string(fw::board::external_module_digital_mask);
+           ",\"swd\":" + std::to_string(fw::input_profile.swd_digital_mask) +
+           ",\"module\":" + std::to_string(fw::input_profile.external_module_digital_mask);
     if constexpr (fw::features::crsf) {
         json += ",\"crsfBaud\":" + std::to_string(fw::supported_crsf_baud(setup.crsf_baud)) +
                 ",\"crsfBaudCount\":" + std::to_string(fw::crsf_selectable_baudrates);
@@ -554,9 +556,9 @@ const char* sim_hardware_state() {
         json += "{\"name\":";
         coretx::web::editor_detail::quote(json, fw::switch_names[coretx::auxiliary_count + i]);
         json +=
-            ",\"available\":" + std::to_string(i < fw::board::digital_inputs) +
+            ",\"available\":" + std::to_string(i < fw::input_profile.digital_slots) +
             ",\"mode\":" + std::to_string(static_cast<unsigned>(setup.digital_mode(i))) +
-            ",\"pair\":" + std::to_string((i == 0 || i == 2) && i + 1 < fw::board::digital_inputs) +
+            ",\"pair\":" + std::to_string((i == 0 || i == 2) && i + 1 < fw::input_profile.digital_slots) +
             "}";
     }
     json += "]}";
@@ -607,8 +609,8 @@ int sim_hardware_apply(const std::uint32_t token, const int length) {
     for (std::size_t i{0}; i < coretx::digital_input_count; ++i) {
         const auto mode = values[2 + coretx::auxiliary_count + i];
         if (mode < 0 || mode > static_cast<int>(coretx::DigitalInputMode::three_position) ||
-            ((!fw::features::extended_inputs || i >= fw::board::digital_inputs ||
-              (setup.external_module && fw::board::external_module_input(i))) &&
+            ((!fw::features::extended_inputs || i >= fw::input_profile.digital_slots ||
+              (setup.external_module && fw::input_profile.external_module_input(i))) &&
              mode != static_cast<int>(original.digital_mode(i)))) {
             return hardware.fail(coretx::ui::tr::bad_request);
         }

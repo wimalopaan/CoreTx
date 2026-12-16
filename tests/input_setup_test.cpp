@@ -970,7 +970,7 @@ void extended_analog_sources() {
     InputSetup setup{features::i6s};
     setup.extra_analog = true;
     setup.modes.fill(InputMode::off);
-    for (std::size_t extra{0}; extra < fw::extra_adc_count; ++extra) {
+    for (std::size_t extra{0}; extra < fw::input_profile.extra_adc_count(); ++extra) {
         const auto index = 6 + extra;
         for (const auto mode : {InputMode::pot, InputMode::three_position, InputMode::off}) {
             setup.modes[index] = mode;

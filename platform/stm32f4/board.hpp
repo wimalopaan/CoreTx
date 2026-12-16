@@ -94,8 +94,9 @@ template <typename Io, typename Pins> struct Board {
                                                               : InputMode::two_position;
         }
         setup.modes[5] = Pins::second_pot ? InputMode::pot : InputMode::off;
-        if constexpr (firmware::features::x9e) {
-            std::fill_n(setup.modes.begin() + 6, firmware::extra_adc_count, InputMode::pot);
+        if constexpr (firmware::input_profile.fixed_analogs != 0) {
+            std::fill_n(setup.modes.begin() + 6, firmware::input_profile.fixed_analogs,
+                        InputMode::pot);
         }
         if constexpr (requires { Pins::extra_switch; }) {
             setup.set_digital_mode(0, DigitalInputMode::two_position);

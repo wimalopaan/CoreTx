@@ -208,6 +208,7 @@ struct RfOffBoard {
     static constexpr bool sb_three_position = true;
     static constexpr auto name = "X9E";
     inline static coretx::TimestampUs time{};
+    static constexpr std::int32_t battery_millivolts(const std::uint16_t raw) noexcept { return raw; }
     static auto now_us() noexcept { return time; }
     static auto transmitter_id() noexcept { return transmitter; }
     static fw::BoardInitResult initialize() noexcept { return fw::BoardInitResult::ok; }

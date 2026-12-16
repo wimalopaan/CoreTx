@@ -763,8 +763,8 @@ bool sender_battery_scan() {
             return false;
         }
     }
-    if ((hw::battery_millivolts(Adc::samples()[hw::battery_index]) != 6200) ||
-        (hw::battery_millivolts(421) != 1200)) {
+    if ((chip::battery_millivolts(Adc::samples()[hw::battery_index]) != 6200) ||
+        (chip::battery_millivolts(421) != 1200)) {
         return false;
     }
     for (std::size_t i{11}; i < Adc::samples().size(); ++i) {
@@ -775,7 +775,7 @@ bool sender_battery_scan() {
     if ((Adc::set_extended(true) != hw::AdcError::none) || Adc::valid()) {
         return false;
     }
-    const auto expected_mask = hw::extra_adc_count == 0          ? 0x7FFU
+    const auto expected_mask = hw::input_profile.extra_adc_count() == 0          ? 0x7FFU
                                : coretx::firmware::features::i6s ? 0xFFFFU
                                                                  : 0xF7FFU;
     if (io.cell(adc_reg::chselr) != expected_mask) {
@@ -1005,9 +1005,9 @@ bool calibration_pages_include_configured_pots() {
     state.observe(samples, coretx::TimestampUs{0});
     state.begin_calibration();
     state.handle(hw::Key::ok);
-    constexpr auto target = 6 + hw::extra_adc_count - 1;
+    constexpr auto target = 6 + hw::input_profile.extra_adc_count() - 1;
     const auto target_sample =
-        hw::extra_adc_count == 0 ? hw::analog_indices.back() : samples.size() - 1;
+        hw::input_profile.extra_adc_count() == 0 ? hw::analog_indices.back() : samples.size() - 1;
     samples.fill(400);
     samples[target_sample] = 2000;
     state.observe(samples, coretx::TimestampUs{5'000});

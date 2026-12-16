@@ -1727,7 +1727,7 @@ bool rf_ui_interlocks() {
             if (menu.editing()) {
                 (void)press(Key::up);
                 if (press(Key::ok) != fw::MenuCommand::external_module_polarity ||
-                    menu.requested_module_positive() == fw::external_module_active_high) {
+                    menu.requested_module_positive() == fw::input_profile.external_module_active_high) {
                     return false;
                 }
             }

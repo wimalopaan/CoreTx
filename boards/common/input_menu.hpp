@@ -195,7 +195,7 @@ class InputMenu {
         display.small_text(0, 58,
                            notice_ ? notice_
                            : editing_ && (selected.kind == Kind::digital) &&
-                                   board::swd_input(selected.index) && (draft_ != 0)
+                                   input_profile.swd_input(selected.index) && (draft_ != 0)
                                ? tr::inputs_swd_warning
                            : editing_ && (selected.kind == Kind::digital) &&
                                    (draft_ == static_cast<int>(DigitalInputMode::three_position))
@@ -212,16 +212,16 @@ class InputMenu {
     };
     [[nodiscard]] static constexpr std::size_t
     analog_entries(const Diagnostics& diagnostics) noexcept {
-        if constexpr (features::x9e) {
-            return 6 + extra_adc_count;
+        if constexpr (input_profile.fixed_analogs != 0) {
+            return 6 + input_profile.fixed_analogs;
         }
-        return 6 + (features::bluetooth                      ? extra_analog_count
-                    : diagnostics.input_setup().extra_analog ? extra_adc_count
+        return 6 + (features::bluetooth                      ? input_profile.optional_analogs
+                    : diagnostics.input_setup().extra_analog ? input_profile.extra_adc_count()
                                                              : 0);
     }
     [[nodiscard]] static constexpr bool digital_visible(const Diagnostics& diagnostics,
                                                         const std::size_t index) noexcept {
-        if (board::external_module_input(index) && diagnostics.input_setup().external_module) {
+        if (input_profile.external_module_input(index) && diagnostics.input_setup().external_module) {
             return false;
         }
         return ((index != 1) && (index != 3)) ||
@@ -248,7 +248,7 @@ class InputMenu {
             row -= virtual_analog_count;
         }
         if constexpr (features::extended_inputs) {
-            for (std::size_t i{0}; i < board::digital_inputs; ++i) {
+            for (std::size_t i{0}; i < input_profile.digital_slots; ++i) {
                 if (!digital_visible(diagnostics, i)) {
                     continue;
                 }
@@ -265,7 +265,7 @@ class InputMenu {
             1 + analog_entries(diagnostics) + (features::bluetooth ? virtual_analog_count : 0);
         if constexpr (features::extended_inputs) {
             ++result;
-            for (std::size_t i{0}; i < board::digital_inputs; ++i) {
+            for (std::size_t i{0}; i < input_profile.digital_slots; ++i) {
                 result += digital_visible(diagnostics, i) ? 1U : 0U;
             }
         }

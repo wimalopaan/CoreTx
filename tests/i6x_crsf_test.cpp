@@ -20,7 +20,7 @@ struct MetadataIo;
 using Limits =
     hw::detail::CrsfState<MetadataIo, chip::Hardware, coretx::firmware::CrsfClient>;
 constexpr auto power_pin = chip::external_module_power;
-constexpr bool power_on_level = coretx::firmware::external_module_active_high;
+constexpr bool power_on_level = coretx::firmware::input_profile.external_module_active_high;
 
 struct Registers {
     struct Cell {

@@ -420,8 +420,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 notice_ = store.message();
                 return {};
             }
-            const auto physical = board::trim_buttons ? selected_ / 2 : selected_;
-            const bool mode = board::trim_buttons && ((selected_ % 2) == 0);
+            const auto physical = input_profile.trim_buttons ? selected_ / 2 : selected_;
+            const bool mode = input_profile.trim_buttons && ((selected_ % 2) == 0);
             const auto axis = trim_axis(diagnostics.setup(), physical);
             if (axis == trim_count) {
                 notice_ = coretx::ui::tr::inputs_invalid;
@@ -439,7 +439,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                              : model.trims[axis].value();
                     editing_ = true;
                 } else {
-                    move_selection(key, board::trim_buttons ? (trim_count * 2) : trim_count);
+                    move_selection(key, input_profile.trim_buttons ? (trim_count * 2) : trim_count);
                 }
             } else if ((key == Key::up) || (key == Key::down)) {
                 draft_value_ = std::clamp(draft_value_ + (key == Key::up ? 1 : -1),
@@ -945,7 +945,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                         notice_ = coretx::ui::tr::menu_rf_off;
                         break;
                     }
-                    draft_value_ = external_module_active_high !=
+                    draft_value_ = input_profile.external_module_active_high !=
                                    diagnostics.input_setup().external_module_inverted;
                     editing_ = true;
                     break;
@@ -1101,8 +1101,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
         if (screen_ == MenuScreen::trims) {
             for (std::size_t i{first};
                  (i < row_count()) && (i < (first + menu_detail::visible_rows)); ++i) {
-                const auto physical = board::trim_buttons ? i / 2 : i;
-                const bool mode = board::trim_buttons && ((i % 2) == 0);
+                const auto physical = input_profile.trim_buttons ? i / 2 : i;
+                const bool mode = input_profile.trim_buttons && ((i % 2) == 0);
                 const auto axis = trim_axis(diagnostics.setup(), physical);
                 const int y =
                     menu_detail::list_y + static_cast<int>(i - first) * menu_detail::row_height;
@@ -1347,7 +1347,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     const bool positive =
                         editing_ && selected_ == i
                             ? draft_value_ != 0
-                            : external_module_active_high !=
+                            : input_profile.external_module_active_high !=
                                   diagnostics.input_setup().external_module_inverted;
                     display.text(109, y, positive ? "POS" : "NEG", ink);
                 }
@@ -1709,7 +1709,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                : screen_ == MenuScreen::setup  ? menu_detail::review_row + 1 + rx_voltage_menu
                : screen_ == MenuScreen::rx_voltage ? voltage_links * 2
                : screen_ == MenuScreen::curves ? curve_count
-               : screen_ == MenuScreen::trims  ? board::trim_buttons ? (trim_count * 2) : trim_count
+               : screen_ == MenuScreen::trims  ? input_profile.trim_buttons ? (trim_count * 2) : trim_count
                : screen_ == MenuScreen::multiswitch        ? multiswitch_page_count + 1
                : screen_ == MenuScreen::multiswitch_page   ? multiswitch_function_count + 2
                : screen_ == MenuScreen::multiswitch_button ? 5

@@ -303,7 +303,7 @@ int main() {
     require(sim_channels()[5] == -1024, "Output bars represent final channels, not mixer sums");
     if constexpr (fw::features::extended_inputs) {
         // The last additional input (VRF on i6X, VRG on i6S) is reachable from the browser.
-        const auto auxiliary = 6 + fw::extra_adc_count - 1;
+        const auto auxiliary = 6 + fw::input_profile.extra_adc_count() - 1;
         coretx::InputSetup setup{fw::stm32f072::Hardware::sb_three_position};
         setup.extra_analog = true;
         setup.modes[auxiliary] = coretx::InputMode::pot;
@@ -319,7 +319,7 @@ int main() {
         std::copy(record.begin(), record.end(), memory.begin() + fw::models::base);
         sim_init();
         settle();
-        require(sim_analog_count() == static_cast<int>(6 + fw::extra_adc_count),
+        require(sim_analog_count() == static_cast<int>(6 + fw::input_profile.extra_adc_count()),
                 "Browser exposes all additional analog inputs");
         sim_set_analog(sim_analog_count() - 1, 0);
         sim_step(100);

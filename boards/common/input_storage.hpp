@@ -2,7 +2,7 @@
 #pragma once
 
 #include "boards/common/crsf_link.hpp"
-#include "boards/common/hardware.hpp"
+#include "boards/common/input_profile.hpp"
 #include "boards/common/settings_storage.hpp"
 #include "coretx/core/input_setup.hpp"
 #include "coretx/storage/storage.hpp"
@@ -168,10 +168,10 @@ struct Decoded {
             return decoded;
         }
         if (digital != 0) {
-            for (std::size_t i{0}; i < board::digital_inputs; ++i) {
+            for (std::size_t i{0}; i < input_profile.digital_slots; ++i) {
                 decoded.setup.set_digital_mode(i, DigitalInputMode::two_position);
             }
-            decoded.setup.external_module = board::external_module_digital_mask == 0;
+            decoded.setup.external_module = input_profile.external_module_digital_mask == 0;
         }
     } else {
         decoded.setup.digital_modes = static_cast<std::uint16_t>(digital | ((flags >> 2U) << 8U));

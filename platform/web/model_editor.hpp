@@ -94,7 +94,7 @@ inline ui::detail::SwitchChoices model_switch_choices(const firmware::Diagnostic
                                                       const Model& model) {
     auto choices = firmware::menu_detail::switch_choices(
         diagnostics, firmware::features::multiswitch ? multiswitch::available(model) : 0);
-    if constexpr (firmware::board::trim_buttons) {
+    if constexpr (firmware::input_profile.trim_buttons) {
         choices.switches = (choices.switches & ((1U << physical_switch_count) - 1U)) |
                            (std::uint32_t{model.trim_switches} << physical_switch_count);
     }
@@ -459,7 +459,7 @@ class ModelEditor {
         if (status_ && app.diagnostics().output_valid()) {
             auto controls = app.diagnostics().prepared().controls;
             controls.trims = draft_.trims;
-            if constexpr (firmware::board::trim_buttons) {
+            if constexpr (firmware::input_profile.trim_buttons) {
                 controls.active_switches =
                     (controls.active_switches & ((1U << physical_switch_count) - 1U)) |
                     (std::uint32_t{draft_.trim_switches} << physical_switch_count);
@@ -653,7 +653,7 @@ class ModelEditor {
     static std::string template_availability(const firmware::Diagnostics& diagnostics,
                                              const Model& model) {
         const auto choices = editor_detail::model_switch_choices(diagnostics, model);
-        if constexpr (!firmware::board::trim_buttons) {
+        if constexpr (!firmware::input_profile.trim_buttons) {
             if (model.trim_switches != 0) {
                 return translate(
                     "Template verwendet Trimmschalter, die dieses Senderprofil nicht "

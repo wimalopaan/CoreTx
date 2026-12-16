@@ -258,6 +258,7 @@ template <typename Test> struct Platform {
         auto& c = Test::context;
         return c.board_init;
     }
+    static constexpr std::int32_t battery_millivolts(const std::uint16_t raw) { return 2 * raw; }
     static coretx::TimestampUs now_us() {
         auto& c = Test::context;
         return coretx::TimestampUs{c.now};
@@ -1943,7 +1944,7 @@ bool unified_sender_telemetry() {
     c.probe_state = fw::StorageProbeState::found;
     c.eeprom.fill(0xFF);
     c.samples.fill(2000);
-    c.samples[fw::battery_index] = 2526;
+    c.samples[fw::battery_index] = 3100;
     c.adc_event = fw::ScanEvent::complete;
     fw::Application<typename Test::Board> app{};
     (void)app.initialize();

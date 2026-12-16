@@ -335,7 +335,7 @@ bool disabled_safety() {
     return (io.spi_accesses == 0) && !io.glitch &&
            ((io.cell(chip::Gpio::odr(GPIOE_BASE)) & 0x300U) == 0x300U) &&
            (((io.cell(chip::Gpio::odr(chip::external_module_power.port)) &
-              (1U << chip::external_module_power.index)) != 0) != fw::external_module_active_high) &&
+              (1U << chip::external_module_power.index)) != 0) != fw::input_profile.external_module_active_high) &&
            ((io.cell(chip::Rcc::apb2enr) & RCC_APB2ENR_SPI1EN) == 0);
 }
 
