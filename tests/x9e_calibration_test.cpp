@@ -904,6 +904,17 @@ bool check_rf_off_dashboard() {
            diagnostics.evaluation().frame.channels[channel] > 0;
 }
 
+bool check_default_stick_channels() {
+    coretx::Controls controls{};
+    controls.analogs[0] = 400; // RH
+    controls.analogs[1] = 300; // RV
+    controls.analogs[2] = 200; // LV
+    controls.analogs[3] = 100; // LH
+    const auto evaluation = coretx::evaluate(fw::models::four_channel_model(), controls);
+    constexpr std::array<std::int16_t, 4> expected{100, 200, 300, 400};
+    return evaluation && std::ranges::equal(std::span{evaluation.frame.channels}.first<4>(), expected);
+}
+
 bool check_full_model() {
     namespace models = fw::models;
     models::Data data{models::empty_model};
@@ -1362,6 +1373,10 @@ int main() {
         return 1;
     }
 #endif
+    if (!check_default_stick_channels()) {
+        std::fputs("X9E default stick-to-channel assignment failed\n", stderr);
+        return 1;
+    }
     if (!check_full_model()) {
         std::fputs("X9E expanded model round trip failed\n", stderr);
         return 1;

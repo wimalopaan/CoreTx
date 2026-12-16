@@ -59,9 +59,10 @@ constexpr void four_channel_model(Model& model) noexcept {
     std::construct_at(&model);
     model.inputs.resize<4>();
     model.mixes.resize<4>();
+    constexpr std::array<std::uint8_t, 4> stick_sources{3, 2, 1, 0}; // LH, LV, RV, RH
     for (std::size_t i{0}; i < 4; ++i) {
         model.inputs[i].destination = static_cast<std::uint8_t>(i);
-        model.inputs[i].source.index = static_cast<std::uint8_t>(i);
+        model.inputs[i].source.index = features::x9e ? stick_sources[i] : static_cast<std::uint8_t>(i);
         model.inputs[i].trim = TrimSource::automatic;
         model.mixes[i].destination = static_cast<std::uint8_t>(i);
         model.mixes[i].source = {SourceKind::input, static_cast<std::uint8_t>(i), false};

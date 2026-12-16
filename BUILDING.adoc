@@ -185,6 +185,7 @@ SD operation and RF timing still need hardware verification.
 The X9E UI uses the full 212×64 main LCD. The four stick axes, F1/F2, S1/S2
 and the side sliders LS/RS can be calibrated. SA–SD, trims and the encoder
 are also mapped.
+New X9E models assign LH, LV, RV and RH to channels 1, 2, 3 and 4 respectively.
 The `x9e` preset builds in German. PAGE cycles the dashboard pages; the encoder
 selects items and ENTER confirms. MultiSwitch also works as a local mixer source.
 Each model supports 64 virtual inputs with 64 input lines, 64 mixer lines,

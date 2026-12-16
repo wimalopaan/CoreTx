@@ -191,6 +191,7 @@ SD-Betrieb und HF-Taktung müssen noch am Sender geprüft werden.
 Auf der X9E nutzt die Oberfläche das gesamte 212×64-Hauptdisplay.
 Die vier Stickachsen, F1/F2, S1/S2 und die seitlichen Schieber LS/RS sind
 kalibrierbar. SA–SD, Trimmungen und der Drehgeber sind ebenfalls zugeordnet.
+Neue X9E-Modelle belegen die Kanäle 1, 2, 3 und 4 mit LH, LV, RV bzw. RH.
 Das Preset `x9e` baut auf Deutsch. PAGE wechselt die Dashboard-Seite, der
 Drehgeber wählt Einträge, ENTER bestätigt. MultiSwitch arbeitet auch als lokale Mischerquelle.
 Pro Modell stehen 64 virtuelle Eingänge mit 64 Input-Zeilen, 64 Mischerzeilen,
