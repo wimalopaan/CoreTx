@@ -9,7 +9,7 @@ namespace coretx::firmware::models {
 [[nodiscard]] inline const char* upgrade_native_models(const std::span<const std::uint8_t> source,
                                                        const std::span<std::uint8_t> target,
                                                        afhds2a::TxId transmitter,
-                                                       const std::uint8_t old_version) noexcept {
+                                                       const std::uint8_t oldest_version) noexcept {
     std::ranges::copy(source, target.begin());
     Data data{empty_model};
     Record record{};
@@ -29,7 +29,7 @@ namespace coretx::firmware::models {
                 continue;
             }
             if (status == 3 || status == 4 ||
-                (status == 1 && record[4] != old_version && record[4] != format_version)) {
+                (status == 1 && record[4] < oldest_version)) {
                 return "Unsupported model format";
             }
             auto destination = target.subspan(offset, record.size());
@@ -39,7 +39,7 @@ namespace coretx::firmware::models {
                 continue;
             }
             transmitter = recorded;
-            if (record[4] == old_version) {
+            if (record[4] != format_version) {
                 if (!encode(data, slot, banks[bank].present, banks[bank].generation, record)) {
                     return "Model cannot be encoded";
                 }
@@ -57,7 +57,7 @@ namespace coretx::firmware::models {
             }
         }
     }
-    return converted ? nullptr : features::x9e ? "No format 17 models" : "No format 16 models";
+    return converted ? nullptr : "No older models found";
 }
 
 } // namespace coretx::firmware::models

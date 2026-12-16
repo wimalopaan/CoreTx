@@ -9,7 +9,7 @@ inline constexpr std::size_t legacy_record_size = 768;
 inline constexpr bool wide_layout = features::t12 || features::x9e;
 inline constexpr std::size_t record_size = wide_layout ? 1792 : legacy_record_size;
 // The native journal and the portable core snapshot have independent formats.
-inline constexpr std::uint8_t format_version = features::x9e ? 18 : wide_layout ? 17 : 16;
+inline constexpr std::uint8_t format_version = features::x9e ? 19 : wide_layout ? 17 : 16;
 inline constexpr std::uint16_t legacy_base = 2304;
 inline constexpr std::uint16_t base = wide_layout ? 2048 : legacy_base;
 inline constexpr std::size_t legacy_memory_size = 16'384;

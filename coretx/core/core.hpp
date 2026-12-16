@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -415,6 +416,12 @@ inline constexpr std::size_t multiswitch_page_count = 4;
 static_assert(multiswitch_page_count * multiswitch_function_count == multiswitch_switch_count);
 
 enum class RxVoltageSource : std::uint8_t { automatic, battery, cells_sum, cells_minimum };
+struct RxVoltageSelection {
+    RxVoltageSource source{};
+    std::uint8_t instance{};
+    constexpr bool operator==(const RxVoltageSelection&) const noexcept = default;
+};
+inline constexpr std::size_t auxiliary_rx_voltage_count = firmware::features::x9e ? 2 : 0;
 [[nodiscard]] constexpr bool valid_rx_voltage(const RxVoltageSource source,
                                                const std::uint8_t instance) noexcept {
     return source == RxVoltageSource::automatic ? instance == 0
@@ -449,6 +456,37 @@ struct Model {
     std::array<TrimSteps, trim_count> trims{};
     std::uint8_t trim_switches{};
     TankMixer tank{};
+    [[no_unique_address]] std::conditional_t<firmware::features::x9e,
+        std::array<RxVoltageSelection, auxiliary_rx_voltage_count>, firmware::DisabledFeature>
+        auxiliary_rx_voltage_storage{};
+
+    [[nodiscard]] constexpr auto auxiliary_rx_voltage(this auto& self) noexcept {
+        using Element = std::conditional_t<std::is_const_v<std::remove_reference_t<decltype(self)>>,
+                                           const RxVoltageSelection, RxVoltageSelection>;
+        if constexpr (firmware::features::x9e) {
+            return std::span<Element>{self.auxiliary_rx_voltage_storage};
+        } else {
+            return std::span<Element>{};
+        }
+    }
+
+    [[nodiscard]] constexpr RxVoltageSelection rx_voltage(const std::size_t link) const noexcept {
+        const auto auxiliary = auxiliary_rx_voltage();
+        if (link > 0 && link <= auxiliary.size()) {
+            return auxiliary[link - 1];
+        }
+        return {rx_voltage_source, rx_voltage_instance};
+    }
+
+    constexpr void set_rx_voltage(const std::size_t link, const RxVoltageSelection value) noexcept {
+        const auto auxiliary = auxiliary_rx_voltage();
+        if (link > 0 && link <= auxiliary.size()) {
+            auxiliary[link - 1] = value;
+            return;
+        }
+        rx_voltage_source = value.source;
+        rx_voltage_instance = value.instance;
+    }
 };
 
 struct Controls {

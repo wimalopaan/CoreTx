@@ -345,7 +345,8 @@ constexpr void render_overview_header(coretx::ui::Framebuffer& display,
                                       const std::string_view model_name,
                                       const RxVoltageSource rx_source = RxVoltageSource::automatic,
                                       const std::uint8_t rx_instance = 0,
-                                      const std::size_t crsf_links = 1) noexcept {
+                                      const std::size_t crsf_links = 1,
+                                      const std::span<const RxVoltageSelection> auxiliary = {}) noexcept {
     using Layout = OverviewLayout;
     const auto links = std::min(crsf_links, telemetry::crsf_link_limit);
     if (output == RadioOutput::external && links > 1) {
@@ -353,16 +354,24 @@ constexpr void render_overview_header(coretx::ui::Framebuffer& display,
         const auto first = ((now.count() / 5'000'000U) % ((links + visible - 1) / visible)) * visible;
         display.text(0, Layout::voltage_y, "TX");
         overview_voltage(pool, telemetry::transmitter_battery, display, 48, now);
-        const auto quantity = crsf_voltage_quantity(rx_source);
-        const auto automatic = rx_source == RxVoltageSource::automatic;
         for (std::size_t slot{}; slot < visible && first + slot < links; ++slot) {
             const auto i = first + slot;
             const auto source = telemetry::crsf_source(static_cast<std::uint8_t>(i));
             const auto left = 53 * static_cast<int>(slot + 1);
-            display.text(left, Layout::voltage_y, "M");
-            display.number(left + 18, Layout::voltage_y, static_cast<int>(i + 1));
-            overview_voltage(pool, {source, quantity, rx_instance},
-                             display, left + 48, now, automatic);
+            const auto selection = i > 0 && i <= auxiliary.size() ? auxiliary[i - 1]
+                                            : RxVoltageSelection{rx_source, rx_instance};
+            if constexpr (visible > 1) {
+                const auto prefix = selection.source == RxVoltageSource::cells_minimum
+                                        ? std::string_view{"MIN@"} : std::string_view{"RX@"};
+                display.text(left, Layout::voltage_y, prefix);
+                display.number(left + (static_cast<int>(prefix.size()) + 1) * Layout::character_width,
+                               Layout::voltage_y, static_cast<int>(i + 1));
+            } else {
+                display.text(left, Layout::voltage_y, "M");
+                display.number(left + 18, Layout::voltage_y, static_cast<int>(i + 1));
+            }
+            overview_voltage(pool, {source, crsf_voltage_quantity(selection.source), selection.instance},
+                             display, left + 48, now, selection.source == RxVoltageSource::automatic);
 
             const auto signal_x = 30 + 44 * static_cast<int>(slot);
             display.number(signal_x + 6, Layout::channel_heading_y, static_cast<int>(i + 1));
@@ -391,9 +400,13 @@ constexpr void render_overview_header(coretx::ui::Framebuffer& display,
     display.text(Layout::left, Layout::voltage_y, "TX");
     overview_voltage(pool, telemetry::transmitter_battery, display, Layout::tx_voltage_right, now);
     const bool external = output == RadioOutput::external;
-    display.text(Layout::rx_label_x, Layout::voltage_y,
-                 features::crsf_cells && external && rx_source == RxVoltageSource::cells_minimum
-                     ? "MIN" : "RX");
+    const bool minimum = features::crsf_cells && external && rx_source == RxVoltageSource::cells_minimum;
+    if constexpr (coretx::ui::Framebuffer::width >= 212) {
+        display.text(Layout::rx_label_x, Layout::voltage_y,
+                     external ? (minimum ? "MIN@1" : "RX@1") : "RX");
+    } else {
+        display.text(Layout::rx_label_x, Layout::voltage_y, minimum ? "MIN" : "RX");
+    }
     const auto source = output == RadioOutput::internal   ? telemetry::Source::afhds2a
                         : output == RadioOutput::external ? telemetry::Source::crsf
                                                           : telemetry::Source::local;
@@ -446,7 +459,8 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
     display.compact();
     if ((section == OverviewSection::all) || (section == OverviewSection::header)) {
         render_overview_header(display, pool, output, now, model_name, state.model().rx_voltage_source,
-                               state.model().rx_voltage_instance, crsf_links);
+                               state.model().rx_voltage_instance, crsf_links,
+                               state.model().auxiliary_rx_voltage());
     }
     if ((section == OverviewSection::all) || (section == OverviewSection::channel)) {
         if (model_error) {

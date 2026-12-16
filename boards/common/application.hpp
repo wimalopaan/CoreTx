@@ -1053,9 +1053,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                                         return nullptr;
                                     }
                                 }());
+                            const auto selection = model.rx_voltage(Index);
                             publish_telemetry(Module::telemetry(), telemetry_, Board::now_us(),
-                                              model.rx_voltage_source, model.rx_voltage_instance,
-                                              Source);
+                                              selection.source, selection.instance, Source);
                             if (error != CrsfError::none) {
                                 telemetry_.clear(Source);
                                 Module::config().transport_lost();
@@ -1379,19 +1379,19 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     }
                 }
                 for_each_auxiliary_crsf(
-                    [&]<typename Module, std::size_t, auto, auto Enabled, auto Baud>() {
+                    [&]<typename Module, std::size_t Index, auto, auto Enabled, auto Baud>() {
                         if (!(diagnostics_.input_setup().*Enabled)) {
                             return;
                         }
                         Module::initialize(now);
-                        const auto& model = diagnostics_.model();
+                        const auto selection = diagnostics_.model().rx_voltage(Index);
                         const auto type =
-                            crsf_voltage_quantity(model.rx_voltage_source) !=
+                            crsf_voltage_quantity(selection.source) !=
                                     telemetry::Quantity::flight_battery_voltage
                                 ? crsf::CRSF_FRAMETYPE_CELLS
-                            : model.rx_voltage_source == RxVoltageSource::battery
+                            : selection.source == RxVoltageSource::battery
                                 ? crsf::CRSF_FRAMETYPE_BATTERY_SENSOR : std::uint8_t{};
-                        Module::telemetry().select_voltage(type, model.rx_voltage_instance);
+                        Module::telemetry().select_voltage(type, selection.instance);
                         if (!Module::set_baud(
                                 supported_crsf_baud(diagnostics_.input_setup().*Baud), now)) {
                             radio_message_ = coretx::ui::tr::bad_request;

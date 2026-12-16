@@ -55,7 +55,8 @@ enum class MenuScreen : std::uint8_t {
     multiswitch_button,
     trims,
     curves,
-    model_review
+    model_review,
+    rx_voltage
 };
 
 namespace menu_detail {
@@ -100,6 +101,7 @@ inline constexpr std::size_t trim_row = crsf_dashboard_row + (features::crsf ? 1
 inline constexpr std::size_t curves_row = trim_row + 1;
 inline constexpr std::size_t tank_row = curves_row + 1;
 inline constexpr std::size_t review_row = tank_row + (features::tankmix ? 1U : 0U);
+inline constexpr std::size_t rx_voltage_row = review_row + 1;
 namespace tr = coretx::ui::tr;
 inline constexpr std::string_view name_characters =
     " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -213,6 +215,8 @@ constexpr int change_condition(const int choice, const int direction,
 
 template <typename CrsfModules = std::tuple<>> class Menu {
     static constexpr auto& auxiliary_crsf = menu_detail::auxiliary_crsf_settings<CrsfModules>;
+    static constexpr auto voltage_links = std::tuple_size_v<CrsfModules>;
+    static constexpr bool rx_voltage_menu = features::x9e && features::crsf && voltage_links > 0;
 
   public:
     static constexpr std::size_t bluetooth_row =
@@ -360,7 +364,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                             (screen_ == MenuScreen::logical_switches) ||
                             (screen_ == MenuScreen::multiswitch) ||
                             (screen_ == MenuScreen::trims) || (screen_ == MenuScreen::curves) ||
-                            (screen_ == MenuScreen::model_review)
+                            (screen_ == MenuScreen::model_review) || (screen_ == MenuScreen::rx_voltage)
                         ? MenuScreen::setup
                         : MenuScreen::root;
                 selected_ = from_model_actions ? model_slot_ : 0;
@@ -369,6 +373,48 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             return {};
         }
         notice_ = nullptr;
+        if (rx_voltage_menu && screen_ == MenuScreen::rx_voltage) {
+            if (output != RadioOutput::off || store.busy() || !store.editable()) {
+                notice_ = output != RadioOutput::off ? coretx::ui::tr::menu_rf_off : store.message();
+                return {};
+            }
+            notice_ = nullptr;
+            const auto link = selected_ / 2;
+            const bool id_field = selected_ % 2 != 0;
+            const auto old = model.rx_voltage(link);
+            if (!editing_) {
+                if (key == Key::ok) {
+                    if (!id_field || old.source != RxVoltageSource::automatic) {
+                        draft_value_ = id_field ? old.instance : static_cast<int>(old.source);
+                        editing_ = true;
+                    }
+                } else {
+                    move_selection(key, voltage_links * 2);
+                }
+            } else if (key == Key::up || key == Key::down) {
+                const int maximum = !id_field ? static_cast<int>(RxVoltageSource::cells_minimum)
+                                    : old.source == RxVoltageSource::battery ? 255 : 127;
+                draft_value_ = std::clamp(draft_value_ + (key == Key::up ? 1 : -1), 0, maximum);
+            } else if (key == Key::ok) {
+                auto selection = old;
+                if (id_field) {
+                    selection.instance = static_cast<std::uint8_t>(draft_value_);
+                } else {
+                    selection.source = static_cast<RxVoltageSource>(draft_value_);
+                    if (!valid_rx_voltage(selection.source, selection.instance)) {
+                        selection.instance = 0;
+                    }
+                }
+                model.set_rx_voltage(link, selection);
+                if (selection != old && !store.save()) {
+                    model.set_rx_voltage(link, old);
+                    notice_ = store.message();
+                } else {
+                    editing_ = false;
+                }
+            }
+            return {};
+        }
         if (screen_ == MenuScreen::trims) {
             if (!store.editable()) {
                 notice_ = store.message();
@@ -803,7 +849,11 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 selected_ = 0;
                 break;
             case MenuScreen::setup:
-                if (selected_ == menu_detail::review_row) {
+                if (rx_voltage_menu && selected_ == menu_detail::rx_voltage_row) {
+                    screen_ = MenuScreen::rx_voltage;
+                    selected_ = 0;
+                    editing_ = false;
+                } else if (selected_ == menu_detail::review_row) {
                     if (store.data().hardware_revision ==
                         diagnostics.input_setup().hardware_revision) {
                         notice_ = coretx::ui::tr::model_review_done;
@@ -1085,6 +1135,29 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             render_multiswitch_setup(store.data().model, display, first);
         } else if (screen_ == MenuScreen::editor) {
             render_editor(store.data().model, diagnostics, display);
+        } else if (rx_voltage_menu && screen_ == MenuScreen::rx_voltage) {
+            constexpr std::array sources{tr::menu_rx_voltage_auto, "BATT",
+                                         tr::menu_rx_voltage_sum, tr::menu_rx_voltage_minimum};
+            for (auto i = first; i < voltage_links * 2 && i < first + menu_detail::visible_rows; ++i) {
+                const int y = menu_detail::list_y + static_cast<int>(i - first) * menu_detail::row_height;
+                const bool ink = i != selected_;
+                const auto selection = store.data().model.rx_voltage(i / 2);
+                const bool preview = editing_ && !ink;
+                row(display, i, selected_, first, "");
+                coretx::ui::detail::indexed_label(display, 1, y, "M", i / 2, ink);
+                if (i % 2 == 0) {
+                    const auto source = preview ? static_cast<RxVoltageSource>(draft_value_)
+                                                : selection.source;
+                    display.text(25, y, sources[static_cast<std::size_t>(source)], ink);
+                } else {
+                    display.text(25, y, "ID", ink);
+                    if (selection.source == RxVoltageSource::automatic) {
+                        display.text(59, y, "--", ink);
+                    } else {
+                        display.number(71, y, preview ? draft_value_ : selection.instance, ink);
+                    }
+                }
+            }
         } else if ((screen_ == MenuScreen::dashboard_channels) ||
                    (screen_ == MenuScreen::logical_switches) ||
                    (screen_ == MenuScreen::logical_editor)) {
@@ -1147,7 +1220,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     label = labels[i];
                 } else if (screen_ == MenuScreen::setup) {
                     constexpr std::array labels{tr::menu_inputs, tr::menu_mixers, tr::menu_outputs};
-                    label = i == menu_detail::review_row                        ? tr::model_review
+                    label = rx_voltage_menu && i == menu_detail::rx_voltage_row ? tr::menu_rx_voltage
+                            : i == menu_detail::review_row                      ? tr::model_review
                             : features::tankmix && (i == menu_detail::tank_row) ? tr::menu_tank
                             : i == menu_detail::curves_row                      ? tr::menu_curves
                             : i == menu_detail::trim_row                        ? tr::menu_trims
@@ -1632,7 +1706,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                : screen_ == MenuScreen::radio
                    ? backlight_row + 1
                : screen_ == MenuScreen::models ? models::count
-               : screen_ == MenuScreen::setup  ? menu_detail::review_row + 1
+               : screen_ == MenuScreen::setup  ? menu_detail::review_row + 1 + rx_voltage_menu
+               : screen_ == MenuScreen::rx_voltage ? voltage_links * 2
                : screen_ == MenuScreen::curves ? curve_count
                : screen_ == MenuScreen::trims  ? board::trim_buttons ? (trim_count * 2) : trim_count
                : screen_ == MenuScreen::multiswitch        ? multiswitch_page_count + 1
@@ -1669,6 +1744,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             return tr::menu_initialize_title;
         case MenuScreen::model_review:
             return tr::model_review;
+        case MenuScreen::rx_voltage:
+            return tr::menu_rx_voltage;
         case MenuScreen::editor:
             return editor_.page() == coretx::ui::Page::inputs   ? tr::menu_inputs
                    : editor_.page() == coretx::ui::Page::mixes  ? tr::menu_mixers

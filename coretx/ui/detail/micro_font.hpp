@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "coretx/features.hpp"
+
 #include <array>
 #include <cstdint>
 
@@ -156,6 +158,11 @@ constexpr std::array<std::uint8_t, 3> micro_glyph_definition(const char ch) noex
     case '!':
         return {0, 23, 0};
     case '?':
+        return {1, 21, 3};
+    case '@':
+        if constexpr (firmware::features::x9e) {
+            return {30, 21, 14};
+        }
         return {1, 21, 3};
     case '%':
         return {25, 4, 19};

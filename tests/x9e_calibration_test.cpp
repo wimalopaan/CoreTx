@@ -115,6 +115,11 @@ bool check_two_and_three_link_dashboard() {
     pool.publish({tm::Source::crsf, tm::Quantity::flight_battery_voltage}, 5000, sampled_at);
     pool.publish({tm::Source::crsf2, tm::Quantity::flight_battery_voltage}, 6000, sampled_at);
     pool.publish({tm::Source::crsf3, tm::Quantity::flight_battery_voltage}, 7000, sampled_at);
+    pool.publish({tm::Source::crsf2, tm::Quantity::cell_voltage_sum, 7}, 12340, sampled_at);
+    pool.publish({tm::Source::crsf3, tm::Quantity::cell_voltage_minimum, 9}, 3850, sampled_at);
+    constexpr std::array auxiliary{
+        coretx::RxVoltageSelection{coretx::RxVoltageSource::cells_sum, 7},
+        coretx::RxVoltageSelection{coretx::RxVoltageSource::cells_minimum, 9}};
     for (const auto source : {tm::Source::crsf, tm::Source::crsf2, tm::Source::crsf3}) {
         pool.publish({source, tm::Quantity::link_quality}, 80, sampled_at);
         pool.publish({source, tm::Quantity::rssi, 1}, -75, sampled_at);
@@ -123,7 +128,7 @@ bool check_two_and_three_link_dashboard() {
         Display display{};
         display.compact();
         fw::render_overview_header(display, pool, fw::RadioOutput::external, now, "Test",
-                                   coretx::RxVoltageSource::automatic, 0, links);
+                                   coretx::RxVoltageSource::automatic, 0, links, auxiliary);
         return display;
     };
     const auto same_region = [](const Display& left, const Display& right, const int x0,
@@ -138,6 +143,17 @@ bool check_two_and_three_link_dashboard() {
         return true;
     };
     const auto fresh = render(sampled_at);
+    Display expected{};
+    expected.compact();
+    expected.text(53, 0, "RX@1");
+    expected.text(81, 0, "5.00V");
+    expected.text(106, 0, "RX@2");
+    expected.text(130, 0, "12.34V");
+    expected.text(159, 0, "MIN@3");
+    expected.text(187, 0, "3.85V");
+    if (!same_region(fresh, expected, 53, 212, 0, 6)) {
+        return false;
+    }
     const auto two_links = render(sampled_at, 2);
     const Display empty{};
     if (!same_region(two_links, fresh, 53, 159, 0, 6) ||
@@ -149,7 +165,7 @@ bool check_two_and_three_link_dashboard() {
     Display absent{};
     absent.compact();
     fw::render_overview_header(absent, no_third, fw::RadioOutput::external, sampled_at, "Test",
-                               coretx::RxVoltageSource::automatic, 0, 3);
+                               coretx::RxVoltageSource::automatic, 0, 3, auxiliary);
     if (same_region(fresh, absent, 159, 212, 0, 6)) {
         return false;
     }
@@ -872,6 +888,9 @@ bool check_full_model() {
     last_mix.condition = {true, static_cast<std::uint8_t>(coretx::switch_count + 63U),
                           coretx::SwitchPosition::down};
     data.model.outputs[31].reversed = true;
+    data.model.set_rx_voltage(0, {coretx::RxVoltageSource::battery, 255});
+    data.model.set_rx_voltage(1, {coretx::RxVoltageSource::cells_sum, 127});
+    data.model.set_rx_voltage(2, {coretx::RxVoltageSource::cells_minimum, 4});
     models::Record record{};
     models::Data decoded{models::empty_model};
     models::Info info{};
@@ -882,7 +901,10 @@ bool check_full_model() {
         decoded.model.mixes[63].condition.index() != last_mix.condition.index() ||
         decoded.model.dashboard_channels[15] != 32 ||
         decoded.model.logical_switches[62].threshold != coretx::resolution ||
-        decoded.model.logical_switches[63].threshold != -coretx::resolution) {
+        decoded.model.logical_switches[63].threshold != -coretx::resolution ||
+        decoded.model.rx_voltage(0) != data.model.rx_voltage(0) ||
+        decoded.model.rx_voltage(1) != data.model.rx_voltage(1) ||
+        decoded.model.rx_voltage(2) != data.model.rx_voltage(2)) {
         return false;
     }
     coretx::LogicalState state{};
@@ -892,18 +914,25 @@ bool check_full_model() {
            evaluation.frame.channels[31] == -coretx::resolution;
 }
 
-bool check_v17_conversion() {
+bool check_legacy_conversion(const std::uint8_t version) {
     namespace models = fw::models;
     namespace packed = coretx::storage::detail;
-    const auto legacy = [] {
+    const auto legacy = [version] {
         models::Data data{models::empty_model};
         models::four_channel_model(data.model);
         data.model.outputs[15].reversed = true;
         data.model.dashboard_channels[0] = 16;
+        if (version == 18) {
+            data.model.dashboard_channels[15] = 32;
+            data.model.outputs[31].reversed = true;
+        }
+        data.model.set_rx_voltage(0, {coretx::RxVoltageSource::battery, 34});
         data.model.mixes[0].source = {coretx::SourceKind::switch_position,
                                      coretx::multiswitch_switch_base, false};
         data.model.mixes[0].condition = {
-            true, coretx::switch_count + coretx::legacy_logical_switch_count,
+            true, static_cast<std::uint8_t>(version == 18
+                ? coretx::multiswitch_switch_base
+                : coretx::switch_count + coretx::legacy_logical_switch_count),
             coretx::SwitchPosition::down};
         return data;
     }();
@@ -911,7 +940,7 @@ bool check_v17_conversion() {
     record.fill(0xFF);
     packed::Writer out{record};
     out.word(models::magic);
-    constexpr std::uint8_t header[]{17, 7, 1, 1};
+    const std::uint8_t header[]{version, 7, 1, 1};
     for (const auto byte : header) {
         out.field(byte);
     }
@@ -920,17 +949,18 @@ bool check_v17_conversion() {
     out.word(0);
     out.field(std::uint8_t{0});
     out.field(std::uint8_t{0});
-    for (const auto ch : legacy.name) {
+    for (const auto ch : std::span{legacy.name}.first(legacy.name.size() - 1)) {
         out.field(static_cast<std::uint8_t>(ch));
     }
+    out.field(legacy.model.rx_voltage_instance);
     if (!packed::transfer_model_counts(out, legacy.model) ||
-        !packed::transfer_model_lines(out, legacy.model, true, true, 17) ||
-        !packed::transfer_model_extension(out, legacy.model, 17) ||
+        !packed::transfer_model_lines(out, legacy.model, true, true, version) ||
+        !packed::transfer_model_extension(out, legacy.model, version) ||
         !packed::transfer_multiswitch(out, legacy.model, true, true) ||
         !packed::transfer_dashboard_options(out, legacy.model, true, true) ||
         !packed::transfer_multiswitch_controls(out, legacy.model) ||
         !models::transfer_curves(out, legacy.model, true) ||
-        !packed::transfer_tank(out, legacy.model, true, true, false)) {
+        !packed::transfer_tank(out, legacy.model, true, true, version >= 18)) {
         return false;
     }
     packed::Writer crc{std::span{record}.last(4)};
@@ -948,8 +978,12 @@ bool check_v17_conversion() {
     }
     std::copy_n(upgraded.begin() + address, record.size(), record.begin());
     return models::decode(record, 7, transmitter, decoded, info) == 1 && info.generation == 42 &&
-           decoded.model.outputs[15].reversed && !decoded.model.outputs[31].reversed &&
-           decoded.model.dashboard_channels[0] == 16 && decoded.model.dashboard_channels[15] == 16 &&
+           decoded.model.outputs[15].reversed && decoded.model.outputs[31].reversed == (version == 18) &&
+           decoded.model.dashboard_channels[0] == 16 &&
+           decoded.model.dashboard_channels[15] == (version == 18 ? 32 : 16) &&
+           decoded.model.rx_voltage(0) == legacy.model.rx_voltage(0) &&
+           decoded.model.rx_voltage(1) == legacy.model.rx_voltage(0) &&
+           decoded.model.rx_voltage(2) == legacy.model.rx_voltage(0) &&
            decoded.model.mixes[0].source.index == coretx::multiswitch_switch_base &&
            decoded.model.mixes[0].condition.index() == coretx::multiswitch_switch_base;
 }
@@ -1072,6 +1106,42 @@ bool check_second_crsf_settings() {
     station.initialize(transmitter);
     if (!run_until_ready(station, diagnostics)) return false;
     fw::Menu<fw::ActiveCrsfModules<TripleRfBoard>> menu{};
+    menu.open();
+    const auto rx_key = [&](fw::Key key, fw::RadioOutput output = fw::RadioOutput::off) {
+        (void)menu.handle(key, station.models, diagnostics, output);
+    };
+    rx_key(fw::Key::down);
+    rx_key(fw::Key::ok);
+    for (std::size_t i = 0; i < fw::menu_detail::rx_voltage_row; ++i) {
+        rx_key(fw::Key::down);
+    }
+    rx_key(fw::Key::ok);
+    if (menu.screen() != fw::MenuScreen::rx_voltage) return false;
+    rx_key(fw::Key::down);
+    rx_key(fw::Key::down);
+    rx_key(fw::Key::ok, fw::RadioOutput::external);
+    if (menu.editing()) return false;
+    rx_key(fw::Key::ok);
+    rx_key(fw::Key::up);
+    rx_key(fw::Key::up);
+    rx_key(fw::Key::ok);
+    if (menu.editing() || !run_until_ready(station, diagnostics)) return false;
+    rx_key(fw::Key::down);
+    rx_key(fw::Key::ok);
+    rx_key(fw::Key::up);
+    rx_key(fw::Key::ok, fw::RadioOutput::external);
+    if (!menu.editing() || station.models.data().model.rx_voltage(1).instance != 0) return false;
+    rx_key(fw::Key::ok);
+    if (menu.editing() || !run_until_ready(station, diagnostics)) return false;
+    Store reloaded{InputSetup{true}};
+    reloaded.initialize(transmitter);
+    if (!run_until_ready(reloaded, diagnostics) ||
+        reloaded.models.data().model.rx_voltage(0) != coretx::RxVoltageSelection{} ||
+        reloaded.models.data().model.rx_voltage(1) !=
+            coretx::RxVoltageSelection{coretx::RxVoltageSource::cells_sum, 1} ||
+        reloaded.models.data().model.rx_voltage(2) != coretx::RxVoltageSelection{}) {
+        return false;
+    }
     for (const auto output : {fw::RadioOutput::internal, fw::RadioOutput::external}) {
         for (std::size_t row = 0; row < 4; ++row) {
             menu.open();
@@ -1256,9 +1326,15 @@ int main() {
         return 1;
     }
 #endif
-    if (!check_full_model() || !check_v17_conversion()) {
-        std::fputs("X9E expanded model or format 17 conversion failed\n", stderr);
+    if (!check_full_model()) {
+        std::fputs("X9E expanded model round trip failed\n", stderr);
         return 1;
+    }
+    for (const auto version : {std::uint8_t{17}, std::uint8_t{18}}) {
+        if (!check_legacy_conversion(version)) {
+            std::fprintf(stderr, "X9E format %u conversion failed\n", static_cast<unsigned>(version));
+            return 1;
+        }
     }
     if (!check_rf_off_dashboard()) {
         std::fputs("X9E System Info or RF-off MultiSwitch failed\n", stderr);

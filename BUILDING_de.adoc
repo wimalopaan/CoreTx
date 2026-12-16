@@ -221,9 +221,13 @@ standardmäßig ausgeschaltet und auf 400 kBaud eingestellt. Zum Bearbeiten oder
 Speichern dieser Einstellungen muss HF ausgeschaltet sein, auch wenn die
 Bearbeitung bereits bei HF AUS begann.
 Bei aktivierter Mehrmodul-Option senden die aktiven Module Kanal 1–16. Die
-gemeinsame CRSF-Geräteliste und Telemetrieanzeige kennzeichnen sie mit
-M1/M2/M3; `1:`, `2:` und `3:` zeigen
-jeweils Linkqualität/RSSI. MultiSwitch-SET4-Broadcasts werden über alle
+gemeinsame CRSF-Geräteliste kennzeichnet sie mit M1/M2/M3. Das Dashboard zeigt
+`RX@1` bis `RX@3` und Linkqualität/RSSI je Strecke. Unter *Modell-Setup → RX-Spannung*
+lassen sich pro eingebauter CRSF-Strecke Auto, BATT, Zellensumme oder die niedrigste
+Zellspannung und bei fester Quelle die Sensor- bzw. Zellgruppen-ID einstellen.
+Die niedrigste Zellspannung erscheint als `MIN@1` usw. Zum Ändern HF ausschalten;
+fehlt der gewählte Messwert oder ist er veraltet, erscheint `--`.
+MultiSwitch-SET4-Broadcasts werden über alle
 aktiven Funkstrecken gesendet. Gleiche MultiSwitch-Adressen auf mehreren
 Funkstrecken reagieren gemeinsam. Bei einem Linkausfall ist die Zustellung,
 auch eines OFF-Befehls, nicht garantiert.
@@ -232,10 +236,13 @@ ADC1 und ADC3. HF-Verbindung und Kalibrierung zuerst am Prüfstand kontrollieren
 Das Preset `x9e-rf-off` baut die Variante ohne HF nach `build-x9e-rf-off/`.
 
 Die acht Modellspeicher behalten ihre A/B-Journale. Vor einem Update von
-X9E-Modellformat 17 das gesamte EEPROM sichern, dann
+X9E-Modellformat 17 oder 18 das gesamte EEPROM sichern, dann
 `build-x9e/coretx-x9e-converter.bin` flashen und am Sender ENTER halten.
-Nach erfolgreicher Konvertierung auf Format 18 die Hauptfirmware flashen.
-Bei einer unterbrochenen Konvertierung das EEPROM-Backup wiederherstellen.
+Format 19 übernimmt die bisher gemeinsame RX-Auswahl für jede Strecke.
+Nach erfolgreicher Konvertierung die Hauptfirmware flashen. Bei einer
+unterbrochenen Konvertierung das EEPROM-Backup wiederherstellen. Der Konverter
+greift nicht auf Dateien auf der SD-Karte zu; die alte Datei sichern, da
+eine SD-Konvertierung nicht verfügbar ist.
 
 Die Anwendung beginnt bei `0x08008000`, die ersten 32 KiB bleiben für den
 Bootloader reserviert. Die Abbilder sind keine EdgeTX-Updatedateien. Vor

@@ -213,19 +213,24 @@ select each baud rate independently in radio setup; both default off and to
 400 kbaud.
 RF must be off to edit or save these settings, even if editing began with RF off.
 With multi-link support enabled, active modules transmit channels 1–16. The
-combined CRSF device list and telemetry identify M1/M2/M3; `1:`, `2:` and `3:`
-show link quality/RSSI for each
-link. MultiSwitch SET4 broadcasts go over all enabled links. Matching
+combined CRSF device list identifies M1/M2/M3. The dashboard shows `RX@1` to
+`RX@3` and link quality/RSSI per link. In *Model setup → RX voltage*, choose
+Auto, BATT, Cells sum or Cells lowest for each built link and set the sensor or
+cell-group ID for fixed sources. Cells lowest is labelled `MIN@1` and so on.
+Edit with RF off; a missing or stale selected value shows `--`.
+MultiSwitch SET4 broadcasts go over all enabled links. Matching
 MultiSwitch addresses on multiple links respond together. Delivery, including
 an OFF command, cannot be guaranteed when a link fails.
 Both X9E presets use DMA scans for ADC1 and ADC3.
 Check the link and calibration on the bench before operating a model.
 The `x9e-rf-off` preset builds the RF-off variant in `build-x9e-rf-off/`.
 
-All eight model slots retain A/B journals. To upgrade X9E model format 17,
+All eight model slots retain A/B journals. To upgrade X9E EEPROM models in format 17 or 18,
 back up the entire EEPROM, flash `build-x9e/coretx-x9e-converter.bin`, and hold ENTER
-on the radio. After conversion to format 18 succeeds, flash the main firmware.
-Restore the EEPROM backup if conversion is interrupted.
+on the radio. Format 19 copies the old shared RX selection to each link.
+After successful conversion, flash the main firmware. Restore the EEPROM backup
+if conversion is interrupted. The converter does not access files on SD;
+keep the original SD file backed up, as SD migration is not available.
 
 The application starts at `0x08008000`, leaving the first 32 KiB for the
 bootloader. These are not EdgeTX updater images. Back up the original flash

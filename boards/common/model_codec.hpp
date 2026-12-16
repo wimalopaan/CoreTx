@@ -18,7 +18,7 @@ static_assert((34 + 2 + (max_input_lines * coretx::storage::detail::packed_model
                coretx::storage::detail::packed_model::logical_bytes + (multiswitch_page_count * 45) + 1 +
                (multiswitch_page_count * multiswitch_function_count * sizeof(MultiSwitchControl)) +
                trim_count + 1 + curve_count * 8 + (max_mix_lines + 7) / 8 + 5 + features::x9e +
-               (max_mix_lines + 3) / 4) <= (record_size - 4));
+               (max_mix_lines + 3) / 4 + (features::x9e ? 4 : 0)) <= (record_size - 4));
 using Record = std::array<std::uint8_t, record_size>;
 using Name = std::array<char, 12>;
 inline constexpr std::uint32_t review_required = unchecked_hardware_revision;
@@ -84,6 +84,11 @@ constexpr bool valid_data(const Data& data, const afhds2a::TxId transmitter) noe
         ((data.radio.receiver.value != 0) && !afhds2a::valid_id(data.radio.receiver.value)) ||
         (data.name[0] == 0) || (data.name.back() != 0)) {
         return false;
+    }
+    for (const auto selection : data.model.auxiliary_rx_voltage()) {
+        if (!valid_rx_voltage(selection.source, selection.instance)) {
+            return false;
+        }
     }
     bool ended{};
     for (const char ch : data.name) {
@@ -163,6 +168,10 @@ constexpr bool encode(const Data& data, const std::size_t index, const bool pres
         !coretx::storage::detail::transfer_tank(out, data.model)) {
         return false;
     }
+    for (const auto selection : data.model.auxiliary_rx_voltage()) {
+        out.field(static_cast<std::uint8_t>(selection.source));
+        out.field(selection.instance);
+    }
     coretx::storage::detail::Writer crc{std::span{record}.last(4)};
     crc.word(coretx::storage::crc32(std::span{record}.first(record_size - 4)));
     return out.good && (out.position <= (record_size - 4));
@@ -214,7 +223,7 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     }
 #ifndef CORETX_LEGACY_RADIO
     if constexpr (Historical && features::x9e) {
-        if (source_format < format_version) {
+        if (!coretx::storage::detail::expanded_model(source_format)) {
             std::ranges::fill(std::span{data.model.outputs}.subspan(16), Output{});
             for (std::size_t bar = 8; bar < data.model.dashboard_channels.size(); ++bar) {
                 data.model.dashboard_channels[bar] = static_cast<std::uint8_t>(bar + 1U);
@@ -254,7 +263,7 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     const bool rx_voltage = source_format == format_version && !LegacyT12;
 #else
     const bool rx_voltage = (source_format == format_version ||
-                             (features::x9e && source_format == 17)) && !LegacyT12;
+                             (features::x9e && source_format >= 17)) && !LegacyT12;
 #endif
     for (auto& ch : std::span{data.name}.first<Name{}.size() - 1>()) {
         ch = static_cast<char>(in.byte());
@@ -292,6 +301,16 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
             coretx::storage::detail::expanded_model(source_format))) {
 #endif
         return 2;
+    }
+    if constexpr (features::x9e) {
+        for (auto& selection : data.model.auxiliary_rx_voltage()) {
+            if (!Historical || source_format >= 19) {
+                selection.source = static_cast<RxVoltageSource>(in.byte());
+                selection.instance = in.byte();
+            } else {
+                selection = data.model.rx_voltage(0);
+            }
+        }
     }
     if (!in.good || !std::all_of(record.begin() + static_cast<std::ptrdiff_t>(in.position),
                                  record.end() - 4, [](auto b) { return b == 0xFF; })) {
