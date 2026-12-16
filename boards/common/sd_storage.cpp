@@ -15,7 +15,8 @@ namespace coretx::firmware {
 namespace {
 using firmware::I2cError;
 using firmware::StorageProbeState;
-constexpr char path[] = "0:/CORETX.BIN";
+constexpr char path[] = "0:/CORETX.DAT";
+constexpr char old_path[] = "0:/CORETX.BIN";
 constexpr auto signature = SdStorage::signature;
 constexpr auto sector_size = SdStorage::sector_size;
 constexpr std::size_t page_count = firmware::models::memory_size / SdStorage::page_size;
@@ -25,7 +26,7 @@ FATFS volume{};
 FIL file{};
 std::array<std::uint8_t, sector_size> sector{};
 std::size_t created{};
-enum class Stage : std::uint8_t { mounting, creating, ready, missing, invalid, failed };
+enum class Stage : std::uint8_t { mounting, creating, ready, missing, rename_required, invalid, failed };
 Stage stage{};
 bool was_ready{};
 I2cError operation_error{};
@@ -89,13 +90,19 @@ void SdStorage::probe(TimestampUs) noexcept {
             ready();
             return;
         }
-        case FR_NO_FILE:
+        case FR_NO_FILE: {
+            const auto old_file = f_stat(old_path, nullptr);
+            if (old_file != FR_NO_FILE) {
+                failure(old_file == FR_OK ? Stage::rename_required : Stage::failed);
+                return;
+            }
             if (f_open(&file, path, FA_READ | FA_WRITE | FA_CREATE_NEW) == FR_OK) {
                 stage = Stage::creating;
             } else {
                 failure();
             }
             return;
+        }
         default:
             failure();
             return;
@@ -148,6 +155,8 @@ const char* SdStorage::message() noexcept {
         return ui::tr::storage_sd_creating;
     case Stage::missing:
         return ui::tr::storage_sd_missing;
+    case Stage::rename_required:
+        return ui::tr::storage_sd_rename_required;
     case Stage::invalid:
         return ui::tr::storage_sd_invalid;
     case Stage::failed:

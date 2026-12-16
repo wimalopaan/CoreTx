@@ -132,7 +132,7 @@ cmake --workflow --preset t12
 `build-t12/coretx-t12.{elf,bin,hex}` provides the normal menu and saves
 calibration, settings and models in the onboard I²C EEPROM. Back up any OpenTX
 models before using the EEPROM build; it does not import them. To use
-`CORETX.BIN` on the SD card instead, configure with
+`CORETX.DAT` on the SD card instead, configure with
 `cmake --preset t12 -DCORETX_SD_STORAGE=ON` before building (default `OFF`).
 The firmware still needs a hardware test. It starts with RF off and supports
 only an external CRSF module. To exclude CRSF entirely, configure with
@@ -174,8 +174,11 @@ using CoreTX's journaled format. Back up the entire EEPROM separately before the
 first start: CoreTX does not import OpenTX/EdgeTX data and may overwrite it.
 To use the SD card instead, configure the `pocket` or `x9e` preset with
 `-DCORETX_SD_STORAGE=ON` before building. Use a FAT16/FAT32-formatted SDHC/SDXC
-card. CoreTX creates `CORETX.BIN` in the root directory and does not migrate
+card. CoreTX creates `CORETX.DAT` in the root directory and does not migrate
 EEPROM data or fall back to EEPROM or RAM if the card is missing or invalid.
+If only `CORETX.BIN` exists, CoreTX asks you to rename it instead of creating
+an empty file. Back it up and rename it to `CORETX.DAT` on a PC. Renaming does
+not convert older model formats.
 The file is specific to the transmitter type; back it up before using the card in
 a different transmitter. Change cards only with the transmitter off.
 SD operation and RF timing still need hardware verification.

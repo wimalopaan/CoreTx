@@ -165,7 +165,7 @@ constexpr void render_system(const SystemInfo& system, coretx::ui::Framebuffer& 
         break;
     case StorageProbeState::found:
         if constexpr (features::sd_storage) {
-            display.text(Layout::value_x, Layout::storage_y, "CORETX.BIN");
+            display.text(Layout::value_x, Layout::storage_y, "CORETX.DAT");
             break;
         }
         display.text(Layout::value_x, Layout::storage_y, coretx::ui::tr::eeprom_found);

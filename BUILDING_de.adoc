@@ -138,7 +138,7 @@ cmake --workflow --preset t12
 `build-t12/coretx-t12.{elf,bin,hex}` bietet das normale Menü und speichert
 Kalibrierung, Einstellungen und Modelle im eingebauten I²C-EEPROM. Vor der
 Nutzung des EEPROM-Builds vorhandene OpenTX-Modelle sichern; sie werden nicht
-importiert. Für `CORETX.BIN` auf der SD-Karte stattdessen vor dem Build mit
+importiert. Für `CORETX.DAT` auf der SD-Karte stattdessen vor dem Build mit
 `cmake --preset t12 -DCORETX_SD_STORAGE=ON` konfigurieren (Standard `OFF`).
 Die Firmware wurde noch nicht am Sender geprüft. Sie startet mit HF aus und
 unterstützt nur ein externes CRSF-Modul. Für einen Build ganz ohne CRSF
@@ -180,9 +180,12 @@ im CoreTX-Journalformat. Vor dem ersten Start das gesamte EEPROM separat sichern
 CoreTX importiert keine OpenTX-/EdgeTX-Daten und kann sie überschreiben.
 Für SD-Speicherung das Preset `pocket` oder `x9e` vor dem Build mit
 `-DCORETX_SD_STORAGE=ON` konfigurieren. Eine FAT16/FAT32-formatierte SDHC/SDXC-Karte
-verwenden. CoreTX legt `CORETX.BIN` im Hauptverzeichnis an, übernimmt keine
+verwenden. CoreTX legt `CORETX.DAT` im Hauptverzeichnis an, übernimmt keine
 EEPROM-Daten und weicht bei fehlender oder ungültiger Karte nicht auf EEPROM
-oder RAM aus. Die Datei ist sendertypspezifisch; vor Nutzung der Karte in einem
+oder RAM aus. Ist nur `CORETX.BIN` vorhanden, fordert CoreTX zum Umbenennen auf,
+statt eine leere Datei anzulegen. Die Datei sichern und am PC in `CORETX.DAT`
+umbenennen. Das Umbenennen konvertiert keine älteren Modellformate.
+Die Datei ist sendertypspezifisch; vor Nutzung der Karte in einem
 anderen Sendertyp die Datei sichern. Die Karte nur bei ausgeschaltetem Sender wechseln.
 SD-Betrieb und HF-Taktung müssen noch am Sender geprüft werden.
 Auf der X9E nutzt die Oberfläche das gesamte 212×64-Hauptdisplay.

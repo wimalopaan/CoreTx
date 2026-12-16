@@ -109,10 +109,13 @@ The deprecated `CORETX_T12_SD_STORAGE` only supplies a default when
 The application uses only the selected backend; it does not copy data between
 them. Back up the SD card before the first hardware test. Insert a FAT16/FAT32-formatted
 SDHC/SDXC card (not exFAT) before turning on the radio. The application creates
-`CORETX.BIN` in the root directory. It uses the T12 storage layout for calibration,
+`CORETX.DAT` in the root directory. It uses the T12 storage layout for calibration,
 input settings and eight model slots, but never opens EdgeTX model
-or radio files. An existing `CORETX.BIN` with invalid size or signature is not
-overwritten. If initialization of a new file is interrupted, back up or rename
+or radio files. An existing `CORETX.DAT` with invalid size or signature is not
+overwritten. If only `CORETX.BIN` exists, CoreTX asks you to rename it instead
+of creating an empty file. Back it up and rename it to `CORETX.DAT` on a PC.
+Renaming does not convert older model formats.
+If initialization of a new file is interrupted, back up or rename
 the incomplete file on a PC before trying again. Do not remove the card while
 the radio is on; restart after changing cards.
 
@@ -135,7 +138,7 @@ writing, restore the original EEPROM backup before retrying. Do not run older
 firmware against the converted EEPROM.
 
 This converter does not access the SD card. There is currently no conversion
-for older SD `CORETX.BIN` files.
+for older SD model formats.
 
 === USB model transfer
 

@@ -3,6 +3,7 @@
 #include "boards/common/eeprom24xx.hpp"
 #include "boards/common/sd_storage.hpp"
 #include "boards/t12/hardware.hpp"
+#include "coretx/ui/translation.hpp"
 
 #include "ff.h"
 
@@ -176,6 +177,7 @@ void model_and_calibration_survive_remount() {
     host_write("0:/RADIO.YML", "Original EdgeTX settings");
     model_and_calibration_survive_restart<StorageSet<SdStorage, SdProbe>>();
     CHECK(f_mount(&host_fs, "0:", 1) == FR_OK);
+    CHECK(f_stat("0:/CORETX.DAT", nullptr) == FR_OK);
     FIL original{};
     CHECK(f_open(&original, "0:/RADIO.YML", FA_READ) == FR_OK);
     std::array<char, 24> data{};
@@ -247,9 +249,34 @@ void occupied_eeprom_uses_model_recovery() {
     run_until_ready(store, diagnostics);
 }
 
+void require_manual_rename() {
+    format_test_volume();
+    const auto size = (1 + models::memory_size / SdStorage::page_size) * sector_size;
+    std::string file(size, '\xFF');
+    std::memcpy(file.data(), SdStorage::signature.data(), SdStorage::signature.size());
+    file[sector_size] = 0x42;
+    host_write("0:/CORETX.BIN", file);
+    const auto before = media;
+    SdStorage::initialize();
+    SdStorage::probe({});
+    CHECK(SdStorage::state() == StorageProbeState::failed);
+    CHECK(SdStorage::unavailable_since_startup());
+    const auto message = SdStorage::message();
+    CHECK(message && std::string_view(message) == ui::tr::storage_sd_rename_required);
+    CHECK(f_stat("0:/CORETX.DAT", nullptr) == FR_NO_FILE);
+    CHECK(media == before);
+
+    CHECK(f_rename("0:/CORETX.BIN", "0:/CORETX.DAT") == FR_OK);
+    SdStorage::initialize();
+    SdStorage::probe({});
+    CHECK(SdStorage::state() == StorageProbeState::found);
+    std::array<std::uint8_t, 1> data{};
+    CHECK(SdStorage::read(0, data) && data[0] == 0x42);
+}
+
 void reject_unknown_file_and_stop_on_media_error() {
     format_test_volume();
-    host_write("0:/CORETX.BIN", "not a CoreTX storage file");
+    host_write("0:/CORETX.DAT", "not a CoreTX storage file");
     const auto before = media;
     SdStorage::initialize();
     SdStorage::probe({});
@@ -282,7 +309,7 @@ void reject_foreign_signature() {
     constexpr auto foreign = features::t12 ? std::string_view{"CTXX9E\2\0", 8}
                                            : std::string_view{"CTXT12\2\0", 8};
     file.replace(0, foreign.size(), foreign);
-    host_write("0:/CORETX.BIN", file);
+    host_write("0:/CORETX.DAT", file);
     const auto before = media;
     SdStorage::initialize();
     SdStorage::probe({});
@@ -323,6 +350,7 @@ int main() {
         occupied_eeprom_uses_model_recovery();
     }
     model_and_calibration_survive_remount();
+    require_manual_rename();
     reject_foreign_signature();
     reject_unknown_file_and_stop_on_media_error();
 }
