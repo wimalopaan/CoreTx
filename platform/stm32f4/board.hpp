@@ -76,6 +76,7 @@ struct VolatileMemory {
 };
 
 template <typename Io, typename Pins> struct Board {
+    using Hardware = Pins;
     using Memory = VolatileMemory;
     using Probe = VolatileMemory;
     using Display = stm32f4::Lcd<Io, Pins>;

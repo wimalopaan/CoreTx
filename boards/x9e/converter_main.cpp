@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/slot_transfer.hpp"
 #include "boards/x9e/model_conversion.hpp"
-#include "platform/stm32f4/runtime.hpp"
+#include "boards/x9e/runtime.hpp"
 
 namespace {
 namespace fw = coretx::firmware;
 namespace models = fw::models;
 namespace migration = fw::model_migration;
-using coretx::stm32f4::Runtime;
+using fw::Runtime;
 using Board = Runtime::Board;
 using Memory = Board::EepromMemory;
 using Transfer = fw::SlotTransfer<Memory>;

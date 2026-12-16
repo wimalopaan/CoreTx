@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "platform/stm32f4/crsf_irq.hpp"
-#include "platform/stm32f4/runtime.hpp"
+#include CORETX_RUNTIME_HEADER
 
-using coretx::stm32f4::Runtime;
+using coretx::firmware::Runtime;
 
 extern "C" [[noreturn]] void coretx_stm32f4_fault() noexcept { Runtime::halt(); }
 

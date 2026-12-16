@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include <board.hpp> // Selected by the board target's include path.
 #include "boards/common/application.hpp"
 #include "platform/stm32f4/clock.hpp"
 #include "platform/stm32f4/native_io.hpp"
@@ -13,12 +12,12 @@
 
 namespace coretx::stm32f4 {
 
-struct Runtime {
-    using Board = f4_board::Board<NativeIo>;
+template <typename RadioBoard> struct Runtime {
+    using Board = RadioBoard;
     using Sender = firmware::Application<Board>;
     static void prepare() noexcept {
         Board::power_off();
-        output<NativeIo>(f4_board::Hardware::power_hold, true);
+        output<NativeIo>(Board::Hardware::power_hold, true);
         if (!Watchdog<NativeIo>::start() || !initialize_hsi<NativeIo>()) {
             halt();
         }
@@ -50,7 +49,3 @@ struct Runtime {
 };
 
 } // namespace coretx::stm32f4
-
-namespace coretx::firmware {
-using coretx::stm32f4::Runtime;
-}

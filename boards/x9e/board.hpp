@@ -13,8 +13,7 @@
 #include "platform/stm32f4/dac_tone.hpp"
 #include "platform/stm32f4/i2c.hpp"
 
-namespace coretx::f4_board {
-using Hardware = x9e::Hardware;
+namespace coretx::x9e {
 template <typename Io> struct Board : stm32f4::Board<Io, Hardware> {
     using Base = stm32f4::Board<Io, Hardware>;
     using EepromBus = stm32f4::GpioI2c<Io, Hardware::eeprom_scl, Hardware::eeprom_sda,
@@ -101,4 +100,4 @@ template <typename Io> struct Board : stm32f4::Board<Io, Hardware> {
         inline static firmware::I2cError volume_error_{firmware::I2cError::invalid_request};
     };
 };
-} // namespace coretx::f4_board
+} // namespace coretx::x9e

@@ -28,7 +28,7 @@ add_executable(coretx-${board}
     platform/stm32f4/runtime.cpp
     platform/stm32f4/startup.S)
 target_compile_definitions(coretx-${board} PRIVATE
-    CORETX_RUNTIME_HEADER="platform/stm32f4/runtime.hpp")
+    CORETX_RUNTIME_HEADER="boards/${board}/runtime.hpp")
 if(CORETX_SD_STORAGE)
     include(cmake/sd_storage.cmake)
     coretx_enable_sd_storage(coretx-${board})
@@ -45,7 +45,6 @@ foreach(target IN LISTS firmware_targets)
         set(target_rf "converter; RF OFF")
         set(target_crsf OFF)
     endif()
-    target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/boards/${board}")
     target_compile_definitions(${target} PRIVATE CORETX_STM32F407=1)
     if(CORETX_BOARD STREQUAL "X9E")
         target_compile_definitions(${target} PRIVATE CORETX_X9E=1)
