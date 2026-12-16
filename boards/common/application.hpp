@@ -250,6 +250,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         // Loading input settings can restart the ADC with a newer initialization timestamp.
         now = Board::now_us();
         sample_inputs(now);
+        if constexpr (features::x9e && has_second_external_rf) {
+            // Menu work can consume the auxiliary window between channel frames.
+            // Poll once before it as well, using the transport's normal timing and freshness guards.
+            if (crsf_menu_visible() && output_ == RadioOutput::external && !shutting_down()) {
+                service_rf();
+            }
+        }
         service_keys(now);
         if constexpr (has_external_rf) {
             sync_crsf_dashboard(now);

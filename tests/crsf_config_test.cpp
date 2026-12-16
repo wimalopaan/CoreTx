@@ -651,6 +651,30 @@ void write_verification_and_folder_refresh() {
     link.request(0);
 }
 
+void deferred_write_verification_read() {
+    Link link{};
+    link.start(1);
+    link.entry(0, folder(0, {1}));
+    link.request(1);
+    link.entry(1, number(0));
+    require(link.client.write(1, 23), "queue value write");
+    const auto request_write = [&] {
+        require(link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 8 &&
+                    link.outbound[2] == c::CRSF_FRAMETYPE_PARAMETER_WRITE,
+                "send value write");
+    };
+    request_write();
+    link.client.defer_frame();
+    request_write();
+    link.clock += 500'000;
+    link.request(1);
+    link.client.defer_frame();
+    link.request(1);
+    link.entry(1, number(0, 23));
+    require(!link.client.pending_write() && link.client.error() == cfg::Error::none,
+            "deferred read verifies the value without resending the write");
+}
+
 void timeout_and_legacy() {
     for (const std::uint32_t initial : {0U, 0xFFF00000U}) {
         Link link{};
@@ -1914,6 +1938,7 @@ int main() {
     expanded_cache_retains_parameters();
     revisiting_device_menus();
     write_verification_and_folder_refresh();
+    deferred_write_verification_read();
     timeout_and_legacy();
     remote_retries();
     fixed_point_and_command();

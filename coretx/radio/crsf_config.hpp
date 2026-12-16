@@ -553,7 +553,7 @@ class BasicClient {
             if (!cached) {
                 owner = reserve_routed(observed, link);
             }
-            routed_owner_ = owner;
+            activate_routed_owner(owner);
             auto& tree = routed_trees_[owner - 1U];
             tree.use = ++cache_clock_;
             devices_[0] = observed;
@@ -862,8 +862,8 @@ class BasicClient {
         if (write_pending_) {
             return write_size_ + 7U;
         }
-        return ((!writing_ && (command_ == Command::idle) && (needed() != 0xFFFF)) ||
-                (chunk_ != 0) || (retry_ != 0))
+        return ((chunk_ != 0) || (retry_ != 0) ||
+                (!writing_ && (command_ == Command::idle) && (needed() != 0xFFFF)))
                    ? 8
                    : 0;
     }
@@ -871,7 +871,8 @@ class BasicClient {
         waiting_ = false;
         if (mode_ == Mode::devices) {
             ping_sent_ = false;
-        } else if (writing_) {
+        } else if (writing_ && (chunk_ == 0) && (retry_ == 0)) {
+            // Only a deferred WRITE needs requeuing; verification READs retain their state.
             writing_ = false;
             write_pending_ = true;
         }
@@ -1129,7 +1130,7 @@ class BasicClient {
                 tree.complete = !waiting_ && chunk_ == 0 && !pending_write() &&
                                 command_ == Command::idle && !tree.stale && tree_missing() == 0xFFFF;
                 tree.use = ++cache_clock_;
-                routed_owner_ = no_owner;
+                activate_routed_owner(no_owner);
             }
         }
     }
@@ -1147,6 +1148,16 @@ class BasicClient {
     }
     [[nodiscard]] bool owned(const Slot& slot) const noexcept {
         return !routed_cache || slot.owner == routed_owner_;
+    }
+
+    void activate_routed_owner(const std::uint8_t owner) noexcept {
+        routed_owner_ = owner;
+        slot_by_id_.fill(0);
+        for (std::size_t i{}; i < slots_.size(); ++i) {
+            if (slots_[i].length != 0 && owned(slots_[i])) {
+                slot_by_id_[slots_[i].id] = static_cast<std::uint16_t>(i + 1U);
+            }
+        }
     }
 
     void forget_device_trees() noexcept {
@@ -1219,6 +1230,10 @@ class BasicClient {
     [[nodiscard]] const Slot* cached_slot(const std::uint8_t id) const noexcept {
         if constexpr (direct_cache) {
             return (id < parameter_ids && slots_[id].length != 0) ? &slots_[id] : nullptr;
+        }
+        if constexpr (routed_cache) {
+            const auto index = id < parameter_ids ? slot_by_id_[id] : 0U;
+            return index != 0 ? &slots_[index - 1U] : nullptr;
         }
         for (const auto& slot : slots_) {
             if (slot.length != 0 && slot.id == id && owned(slot)) {
@@ -1516,6 +1531,9 @@ class BasicClient {
         slots_[index] = {};
 #ifndef CORETX_LEGACY_RADIO
         if constexpr (routed_cache) {
+            if (owned(removed)) {
+                slot_by_id_[removed.id] = 0;
+            }
             slot_use_[index] = 0;
         }
 #endif
@@ -1525,6 +1543,12 @@ class BasicClient {
 #ifndef CORETX_LEGACY_RADIO
         if constexpr (direct_cache) {
             slots_[id] = {};
+            return;
+        }
+        if constexpr (routed_cache) {
+            if (const auto* slot = cached_slot(id)) {
+                evict(static_cast<std::size_t>(slot - slots_.data()));
+            }
             return;
         }
 #endif
@@ -1655,6 +1679,7 @@ class BasicClient {
         slots_[slot] = {static_cast<std::uint16_t>(offset), static_cast<std::uint16_t>(size), id};
         if constexpr (routed_cache) {
             slots_[slot].owner = routed_owner_;
+            slot_by_id_[id] = static_cast<std::uint16_t>(slot + 1U);
             slot_use_[slot] = ++cache_clock_;
         }
 #endif
@@ -1882,6 +1907,8 @@ class BasicClient {
     std::array<SavedTree, direct_cache ? maximum_devices : 0> saved_trees_{};
     std::array<RoutedTree, routed_cache ? L.cache_devices : 0> routed_trees_{};
     std::array<std::uint32_t, routed_cache ? cache_slots : 0> slot_use_{};
+    // One-based packed slot indices for the active owner; compaction only moves payloads.
+    std::array<std::uint16_t, routed_cache ? parameter_ids : 0> slot_by_id_{};
     std::uint32_t cache_clock_{};
     std::uint8_t routed_owner_{no_owner};
     bool prefetch_{};
