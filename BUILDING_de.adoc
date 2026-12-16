@@ -225,8 +225,9 @@ gemeinsame CRSF-Geräteliste kennzeichnet sie mit M1/M2/M3. Das Dashboard zeigt
 `RX@1` bis `RX@3` und Linkqualität/RSSI je Strecke. Unter *Modell-Setup → RX-Spannung*
 lassen sich pro eingebauter CRSF-Strecke Auto, BATT, Zellensumme oder die niedrigste
 Zellspannung und bei fester Quelle die Sensor- bzw. Zellgruppen-ID einstellen.
-Die niedrigste Zellspannung erscheint als `MIN@1` usw. Zum Ändern HF ausschalten;
-fehlt der gewählte Messwert oder ist er veraltet, erscheint `--`.
+Die niedrigste Zellspannung erscheint als `MIN@1` usw. Die Auswahl wird auch
+bei eingeschalteter HF wirksam. Fehlt der gewählte Messwert oder ist er veraltet,
+erscheint `--`.
 MultiSwitch-SET4-Broadcasts werden über alle
 aktiven Funkstrecken gesendet. Gleiche MultiSwitch-Adressen auf mehreren
 Funkstrecken reagieren gemeinsam. Bei einem Linkausfall ist die Zustellung,

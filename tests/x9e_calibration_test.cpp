@@ -694,6 +694,45 @@ bool check_triple_rf_application(const bool third_only) {
         const auto* first = app.telemetry().find(first_lq);
         const auto* second = app.telemetry().find(second_lq);
         if (!first || !second || first->value != 97 || second->value != 51) return false;
+
+        step(fw::Key::ok_long);
+        step(fw::Key::down);
+        step(fw::Key::ok);
+        for (std::size_t row = 0; row < fw::menu_detail::rx_voltage_row; ++row) {
+            step(fw::Key::down);
+        }
+        step(fw::Key::ok);
+        step(fw::Key::down);
+        step(fw::Key::down);
+        step(fw::Key::ok);
+        step(fw::Key::up);
+        step(fw::Key::up);
+        step(fw::Key::ok);
+        for (unsigned i = 0; i < 100 && app.storage_pending(); ++i) step();
+        step(fw::Key::down);
+        step(fw::Key::ok);
+        step(fw::Key::up);
+        step(fw::Key::ok);
+
+        std::array<std::uint8_t, 9> cells{0xEA, 7, crsf::CRSF_FRAMETYPE_CELLS,
+                                           1, 0x0F, 0xA0, 0x10, 0x04};
+        const auto receive_cells = [&]<typename Module>() {
+            cells.back() = crsf::crc8(std::span{cells}.subspan(2, 6));
+            for (const auto byte : cells) Module::telemetry().push(byte, TripleRfBoard::time);
+        };
+        receive_cells.template operator()<Second>();
+        receive_cells.template operator()<Third>();
+        cells[3] = 0;
+        receive_cells.template operator()<Second>();
+        step();
+        const auto* voltage = app.telemetry().find({tm::Source::crsf2, tm::Quantity::cell_voltage_sum, 1});
+        if (app.output() != fw::RadioOutput::external || First::starts != 1 ||
+            Second::starts != 1 || Third::starts != 1 ||
+            app.models().data().model.rx_voltage(1) != RxVoltageSelection{RxVoltageSource::cells_sum, 1} ||
+            !voltage || !voltage->valid || voltage->value != 8100 || Third::telemetry().cells().valid) {
+            return false;
+        }
+        step(fw::Key::cancel_long);
     }
 
     for (unsigned i = 0; i < 10 && app.diagnostics().page() != fw::Diagnostics::page_count; ++i)
@@ -1108,8 +1147,8 @@ bool check_second_crsf_settings() {
     if (!run_until_ready(station, diagnostics)) return false;
     fw::Menu<fw::ActiveCrsfModules<TripleRfBoard>> menu{};
     menu.open();
-    const auto rx_key = [&](fw::Key key, fw::RadioOutput output = fw::RadioOutput::off) {
-        (void)menu.handle(key, station.models, diagnostics, output);
+    const auto rx_key = [&](fw::Key key) {
+        return menu.handle(key, station.models, diagnostics, fw::RadioOutput::external);
     };
     rx_key(fw::Key::down);
     rx_key(fw::Key::ok);
@@ -1120,19 +1159,15 @@ bool check_second_crsf_settings() {
     if (menu.screen() != fw::MenuScreen::rx_voltage) return false;
     rx_key(fw::Key::down);
     rx_key(fw::Key::down);
-    rx_key(fw::Key::ok, fw::RadioOutput::external);
-    if (menu.editing()) return false;
     rx_key(fw::Key::ok);
     rx_key(fw::Key::up);
     rx_key(fw::Key::up);
-    rx_key(fw::Key::ok);
+    if (rx_key(fw::Key::ok) != fw::MenuCommand::rx_voltage_changed) return false;
     if (menu.editing() || !run_until_ready(station, diagnostics)) return false;
     rx_key(fw::Key::down);
     rx_key(fw::Key::ok);
     rx_key(fw::Key::up);
-    rx_key(fw::Key::ok, fw::RadioOutput::external);
-    if (!menu.editing() || station.models.data().model.rx_voltage(1).instance != 0) return false;
-    rx_key(fw::Key::ok);
+    if (rx_key(fw::Key::ok) != fw::MenuCommand::rx_voltage_changed) return false;
     if (menu.editing() || !run_until_ready(station, diagnostics)) return false;
     Store reloaded{InputSetup{true}};
     reloaded.initialize(transmitter);

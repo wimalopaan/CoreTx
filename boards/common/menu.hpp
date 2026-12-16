@@ -33,7 +33,8 @@ enum class MenuCommand : std::uint8_t {
     bluetooth_baud,
     initialize_models,
     model_review,
-    serial_model_transfer
+    serial_model_transfer,
+    rx_voltage_changed
 };
 enum class MenuScreen : std::uint8_t {
     dashboard,
@@ -266,6 +267,9 @@ template <typename CrsfModules = std::tuple<>> class Menu {
     [[nodiscard]] constexpr bool requested_auxiliary_crsf_baud() const noexcept {
         return auxiliary_crsf_baud(selected_);
     }
+    [[nodiscard]] constexpr std::size_t changed_rx_voltage_link() const noexcept {
+        return selected_ / 2;
+    }
     [[nodiscard]] constexpr std::uint8_t requested_backlight_timeout() const noexcept {
         return static_cast<std::uint8_t>(draft_value_);
     }
@@ -374,11 +378,10 @@ template <typename CrsfModules = std::tuple<>> class Menu {
         }
         notice_ = nullptr;
         if (rx_voltage_menu && screen_ == MenuScreen::rx_voltage) {
-            if (output != RadioOutput::off || store.busy() || !store.editable()) {
-                notice_ = output != RadioOutput::off ? coretx::ui::tr::menu_rf_off : store.message();
+            if (store.busy() || !store.editable()) {
+                notice_ = store.message();
                 return {};
             }
-            notice_ = nullptr;
             const auto link = selected_ / 2;
             const bool id_field = selected_ % 2 != 0;
             const auto old = model.rx_voltage(link);
@@ -405,13 +408,16 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                         selection.instance = 0;
                     }
                 }
-                model.set_rx_voltage(link, selection);
-                if (selection != old && !store.save()) {
-                    model.set_rx_voltage(link, old);
-                    notice_ = store.message();
-                } else {
-                    editing_ = false;
+                if (selection != old) {
+                    model.set_rx_voltage(link, selection);
+                    if (!store.save()) {
+                        model.set_rx_voltage(link, old);
+                        notice_ = store.message();
+                        return {};
+                    }
                 }
+                editing_ = false;
+                return selection != old ? MenuCommand::rx_voltage_changed : MenuCommand::none;
             }
             return {};
         }

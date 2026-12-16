@@ -217,7 +217,7 @@ combined CRSF device list identifies M1/M2/M3. The dashboard shows `RX@1` to
 `RX@3` and link quality/RSSI per link. In *Model setup → RX voltage*, choose
 Auto, BATT, Cells sum or Cells lowest for each built link and set the sensor or
 cell-group ID for fixed sources. Cells lowest is labelled `MIN@1` and so on.
-Edit with RF off; a missing or stale selected value shows `--`.
+The selection takes effect without turning RF off. A missing or stale selected value shows `--`.
 MultiSwitch SET4 broadcasts go over all enabled links. Matching
 MultiSwitch addresses on multiple links respond together. Delivery, including
 an OFF command, cannot be guaranteed when a link fails.

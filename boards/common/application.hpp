@@ -1287,6 +1287,18 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             radio_message_ = storage_.models.message();
         }
     }
+    template <typename Module>
+    static constexpr void select_crsf_voltage(const RxVoltageSelection selection) noexcept {
+        if constexpr (requires { Module::telemetry().select_voltage(0, 0); }) {
+            const auto type =
+                crsf_voltage_quantity(selection.source) != telemetry::Quantity::flight_battery_voltage
+                    ? crsf::CRSF_FRAMETYPE_CELLS
+                : selection.source == RxVoltageSource::battery
+                    ? crsf::CRSF_FRAMETYPE_BATTERY_SENSOR : std::uint8_t{};
+            Module::telemetry().select_voltage(type, selection.instance);
+        }
+    }
+
     constexpr void select_output(const RadioOutput output, const TimestampUs now) noexcept {
         if constexpr (requires { Watchdog::forget_rf(); }) {
             Watchdog::forget_rf();
@@ -1362,16 +1374,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             if (output == RadioOutput::external) {
                 if (!has_second_external_rf || diagnostics_.input_setup().external_module) {
                     ExternalRFModule::initialize(now);
-                    if constexpr (requires { ExternalRFModule::telemetry().select_voltage(0, 0); }) {
-                        const auto& model = diagnostics_.model();
-                        const auto type =
-                            crsf_voltage_quantity(model.rx_voltage_source) !=
-                                    telemetry::Quantity::flight_battery_voltage
-                                ? crsf::CRSF_FRAMETYPE_CELLS
-                            : model.rx_voltage_source == RxVoltageSource::battery
-                                ? crsf::CRSF_FRAMETYPE_BATTERY_SENSOR : std::uint8_t{};
-                        ExternalRFModule::telemetry().select_voltage(type, model.rx_voltage_instance);
-                    }
+                    select_crsf_voltage<ExternalRFModule>(diagnostics_.model().rx_voltage(0));
                 }
                 for_each_auxiliary_crsf(
                     [&]<typename Module, std::size_t Index, auto, auto Enabled, auto Baud>() {
@@ -1379,14 +1382,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                             return;
                         }
                         Module::initialize(now);
-                        const auto selection = diagnostics_.model().rx_voltage(Index);
-                        const auto type =
-                            crsf_voltage_quantity(selection.source) !=
-                                    telemetry::Quantity::flight_battery_voltage
-                                ? crsf::CRSF_FRAMETYPE_CELLS
-                            : selection.source == RxVoltageSource::battery
-                                ? crsf::CRSF_FRAMETYPE_BATTERY_SENSOR : std::uint8_t{};
-                        Module::telemetry().select_voltage(type, selection.instance);
+                        select_crsf_voltage<Module>(diagnostics_.model().rx_voltage(Index));
                         if (!Module::set_baud(
                                 supported_crsf_baud(diagnostics_.input_setup().*Baud), now)) {
                             radio_message_ = coretx::ui::tr::bad_request;
@@ -1721,6 +1717,24 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
 
     constexpr void handle_full_menu(const MenuCommand command, const TimestampUs now) noexcept {
         switch (command) {
+        case MenuCommand::rx_voltage_changed:
+            if constexpr (features::x9e && has_external_rf) {
+                if (output_ == RadioOutput::external) {
+                    const auto link = menu_.changed_rx_voltage_link();
+                    const auto selection = diagnostics_.model().rx_voltage(link);
+                    const auto& setup = diagnostics_.input_setup();
+                    if (link == 0 && (!has_second_external_rf || setup.external_module)) {
+                        select_crsf_voltage<ExternalRFModule>(selection);
+                    }
+                    for_each_auxiliary_crsf([&]<typename Module, std::size_t Index, auto,
+                                               auto Enabled, auto>() {
+                        if (link == Index && setup.*Enabled) {
+                            select_crsf_voltage<Module>(selection);
+                        }
+                    });
+                }
+            }
+            break;
         case MenuCommand::output:
             select_output(menu_.requested_output(), now);
             settings_.output = output_;
