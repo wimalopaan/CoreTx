@@ -259,14 +259,14 @@ class CrsfFullDuplex {
             return fail(Error::timeout);
         }
         Receiver receiver;
+        receive(now, receiver);
+        if (error_ != Error::none) {
+            return error_;
+        }
         link_.telemetry.service(now, receiver);
         config().service(now);
         if (parameters_ != nullptr) {
             parameters_->service(now);
-        }
-        receive(now, receiver);
-        if (error_ != Error::none) {
-            return error_;
         }
         const auto status = Io::read32(sr);
         if ((status & (USART_SR_ORE | USART_SR_FE | USART_SR_NE)) != 0 &&
@@ -302,11 +302,19 @@ class CrsfFullDuplex {
         const bool use_parameters = parameters_size != 0 &&
                                     (discovery_size == 0 || !last_aux_parameters_);
         const auto config_size = use_parameters ? parameters_size : discovery_size;
-        const auto slot = pages != nullptr && (config_size == 0 || !last_aux_pages_)
-                              ? due(*pages, now) : std::nullopt;
+        auto slot = pages != nullptr && (config_size == 0 || !last_aux_pages_)
+                        ? due(*pages, now) : std::nullopt;
+        const auto fits = [sampled_at](const TimestampUs at, const std::size_t size,
+                                       const bool sends_switches) {
+            // Only MultiSwitch frames contain sampled controls.
+            return (!sends_switches || fresh(at, sampled_at, size)) &&
+                   link_.since_channels(at) + wire_time(size) + DurationUs{300} < baud().period_us;
+        };
+        if (slot && config_size != 0 && !fits(now, multiswitch::Frame{}.size(), true)) {
+            slot.reset();
+        }
         const auto size = slot ? multiswitch::Frame{}.size() : config_size;
-        if (size == 0 || !fresh(now, sampled_at, size) ||
-            link_.since_channels(now) + wire_time(size) + DurationUs{300} >= baud().period_us) {
+        if (size == 0 || !fits(now, size, slot.has_value())) {
             return error_;
         }
         if (slot) {
@@ -321,9 +329,7 @@ class CrsfFullDuplex {
             }
         }
         now = TimestampUs{Io::now_us()};
-        if (!fresh(now, sampled_at, size) ||
-            link_.since_channels(now) + wire_time(size) + DurationUs{300} >= baud().period_us ||
-            !send(now, size)) {
+        if (!fits(now, size, slot.has_value()) || !send(now, size)) {
             if (!slot) {
                 if (use_parameters) parameters_->defer_frame();
                 else config().defer_frame();
@@ -402,7 +408,7 @@ class CrsfFullDuplex {
             return;
         }
         for (std::size_t i = 0; i < crsf::CRSF_MAX_PACKET_LEN && consumed_ != head; ++i) {
-            link_.telemetry.push(ring_[consumed_++ % ring_size], now, receiver);
+            link_.telemetry.push_buffered(ring_[consumed_++ % ring_size], now, receiver);
         }
     }
 

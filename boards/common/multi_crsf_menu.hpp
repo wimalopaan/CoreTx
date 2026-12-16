@@ -37,7 +37,10 @@ template <std::size_t N> class MultiCrsfMenu {
     [[nodiscard]] bool visible() const noexcept { return visible_; }
     [[nodiscard]] bool editing() const noexcept { return active_ && menu_.editing(); }
     [[nodiscard]] std::optional<std::size_t> selected_link() const noexcept {
-        return active_ ? std::optional<std::size_t>{active_->link} : std::nullopt;
+        if (background_) {
+            return background_->link;
+        }
+        return active_ && !parked_view_ ? std::optional<std::size_t>{active_->link} : std::nullopt;
     }
     [[nodiscard]] std::optional<Identity> selected_device() const noexcept { return focus_; }
     [[nodiscard]] std::size_t device_count() const noexcept { return count_; }
@@ -48,9 +51,27 @@ template <std::size_t N> class MultiCrsfMenu {
     // All calls in a menu session must supply the same discovery clients in link order.
     // The application alone routes shared frames to/from selected_link().
     void open(CrsfClient& shared, const Discoveries& clients, const TimestampUs now) noexcept {
+#ifndef CORETX_LEGACY_RADIO
+        if constexpr (CrsfClient::routed_cache) {
+            stop_background(shared);
+            leave(shared);
+            focus_.reset();
+            selected_ = first_ = 0;
+            visible_ = true;
+            for (auto* client : clients) {
+                if (client) {
+                    restart(*client, now);
+                }
+            }
+            sync(shared, clients);
+            return;
+        }
+#endif
+        const auto cache_link = cache_link_;
         *this = {};
+        cache_link_ = cache_link;
         visible_ = true;
-        shared.close();
+        park(shared);
         for (auto* client : clients) {
             if (client) {
                 client->open(now);
@@ -58,15 +79,20 @@ template <std::size_t N> class MultiCrsfMenu {
         }
     }
     void close(CrsfClient& shared, const Discoveries& clients) noexcept {
-        visible_ = false;
-        active_.reset();
-        menu_ = {};
-        shared.close();
-        for (auto* client : clients) {
-            if (client) {
-                client->close();
+#ifndef CORETX_LEGACY_RADIO
+        if constexpr (CrsfClient::routed_cache) {
+            prefetch_enabled_ = false;
+            stop_background(shared);
+            for (std::size_t link{}; link < link_count; ++link) {
+                shared.mark_routed_stale(link);
+                if (clients[link]) {
+                    clients[link]->close();
+                }
             }
         }
+#endif
+        cache_link_ = link_count;
+        dismiss(shared, clients);
     }
     void finish_edit(CrsfClient& shared) noexcept {
         if (active_ && !connecting_) {
@@ -75,6 +101,20 @@ template <std::size_t N> class MultiCrsfMenu {
     }
     void suspend(CrsfClient& shared, const Discoveries& clients) noexcept {
         visible_ = false;
+#ifndef CORETX_LEGACY_RADIO
+        if constexpr (CrsfClient::routed_cache) {
+            finish_edit(shared);
+            if (active_ && !connecting_ && !shared.pending_write() &&
+                shared.command() == crsf_menu_detail::cfg::Command::idle) {
+                suspended_folder_ = shared.folder();
+                park(shared);
+                parked_view_ = true;
+            }
+            if (prefetch_enabled_) {
+                return;
+            }
+        }
+#endif
         if (active_ && !connecting_) {
             menu_.suspend(shared);
         } else if (active_) {
@@ -88,6 +128,24 @@ template <std::size_t N> class MultiCrsfMenu {
     }
     void resume(CrsfClient& shared, const Discoveries& clients, const TimestampUs now) noexcept {
         visible_ = true;
+#ifndef CORETX_LEGACY_RADIO
+        if constexpr (CrsfClient::routed_cache) {
+            if (active_) {
+                stop_background(shared);
+            }
+            if (active_ && parked_view_) {
+                parked_view_ = false;
+                if (const auto* device = find_device(clients, *active_);
+                    device && recent(*device, now) &&
+                        shared.select_routed(*device, active_->link, true)) {
+                    shared.enter(suspended_folder_);
+                    connecting_ = false;
+                } else {
+                    begin_connection(shared, now);
+                }
+            }
+        }
+#endif
         if (active_ && !connecting_) {
             menu_.resume(shared, now);
         } else if (active_) {
@@ -99,8 +157,72 @@ template <std::size_t N> class MultiCrsfMenu {
                 restart(*client, now);
             }
         }
-        sync(clients);
+        sync(shared, clients);
     }
+#ifndef CORETX_LEGACY_RADIO
+    void service_background(CrsfClient& shared, const Discoveries& clients, const TimestampUs now,
+                            const bool enabled) noexcept {
+        if constexpr (CrsfClient::routed_cache) {
+            if (!enabled) {
+                if (prefetch_enabled_) {
+                    prefetch_enabled_ = false;
+                    stop_background(shared);
+                    if (!visible_) {
+                        for (auto* client : clients) {
+                            if (client) pause(*client);
+                        }
+                    }
+                }
+                return;
+            }
+            prefetch_enabled_ = true;
+            for (auto* client : clients) {
+                if (client) {
+                    restart(*client, now);
+                }
+            }
+            if (active_ && !visible_ && !parked_view_ && !shared.pending_write() &&
+                shared.command() == crsf_menu_detail::cfg::Command::idle) {
+                suspended_folder_ = connecting_ ? 0 : shared.folder();
+                park(shared);
+                parked_view_ = true;
+            }
+            if ((active_ && (visible_ || !parked_view_)) ||
+                shared.pending_write() || shared.command() != crsf_menu_detail::cfg::Command::idle) {
+                return;
+            }
+            if (background_) {
+                const auto* device = find_device(clients, *background_);
+                const auto* selected = shared.selected_device();
+                if (!device || !selected || !selected->same_identity(*device)) {
+                    shared.transport_lost();
+                } else if (shared.busy()) {
+                    return;
+                }
+                stop_background(shared);
+            }
+            if (now - background_scan_ < DurationUs{50'000} && count_ != 0) {
+                return;
+            }
+            background_scan_ = now;
+            sync(shared, clients);
+            for (std::size_t i{}; i < count_; ++i) {
+                background_cursor_ %= count_;
+                const auto identity = devices_[background_cursor_++];
+                const auto* device = find_device(clients, identity);
+                if (!device || !recent(*device, now) ||
+                    shared.routed_complete(*device, identity.link)) {
+                    continue;
+                }
+                if (shared.select_routed(*device, identity.link, false, true)) {
+                    shared.prefetch(true);
+                    background_ = identity;
+                    return;
+                }
+            }
+        }
+    }
+#endif
     [[nodiscard]] bool at_device_root() const noexcept { return visible_ && !active_; }
     [[nodiscard]] bool at_device_root(const CrsfClient&, const Discoveries&) const noexcept {
         return at_device_root();
@@ -120,7 +242,7 @@ template <std::size_t N> class MultiCrsfMenu {
                 leave(shared);
             }
         }
-        sync(clients);
+        sync(shared, clients);
     }
     void handle(const Key key, CrsfClient& shared, const Discoveries& clients,
                 const TimestampUs now) noexcept {
@@ -128,7 +250,7 @@ template <std::size_t N> class MultiCrsfMenu {
         if (!visible_) {
             return;
         }
-        sync(clients);
+        sync(shared, clients);
         if (active_) {
             if (connecting_) {
                 if (key == Key::cancel || key == Key::cancel_long) {
@@ -140,11 +262,17 @@ template <std::size_t N> class MultiCrsfMenu {
                 }
                 for (std::size_t i{}; i < shared.device_count(); ++i) {
                     if (shared.device(i).address == active_->address) {
-                        shared.select(i);
+#ifndef CORETX_LEGACY_RADIO
+                        if constexpr (CrsfClient::routed_cache) {
+                            (void)shared.select_routed(shared.device(i), active_->link);
+                        } else
+#endif
+                        {
+                            shared.select(i);
+                        }
                         if (shared.mode() == cfg::Mode::parameters) {
-                            connecting_ = false;
-                            menu_ = {};
-                            menu_.resume(shared, now);
+                            cache_link_ = active_->link;
+                            show_parameters(shared, now);
                         }
                         break;
                     }
@@ -156,6 +284,24 @@ template <std::size_t N> class MultiCrsfMenu {
                 leave(shared);
                 return;
             }
+#ifndef CORETX_LEGACY_RADIO
+            if constexpr (CrsfClient::routed_cache) {
+                if (const auto* selected = shared.selected_device()) {
+                    if (const auto* device = find_device(clients, *active_);
+                        device && recent(*device, now) && !selected->same_identity(*device) &&
+                            device->seen - selected->seen < DurationUs{0x80000000U}) {
+                        shared.mark_routed_stale(active_->link, active_->address);
+                        begin_connection(shared, now);
+                        return;
+                    }
+                }
+            }
+#endif
+            if (key == Key::cancel_long && !menu_.editing() && !shared.pending_write() &&
+                shared.command() == cfg::Command::idle) {
+                dismiss(shared, clients);
+                return;
+            }
             menu_.handle(key, shared, now);
             if (!menu_.visible()) {
                 close(shared, clients);
@@ -165,7 +311,7 @@ template <std::size_t N> class MultiCrsfMenu {
             return;
         }
         if (key == Key::cancel || key == Key::cancel_long) {
-            close(shared, clients);
+            dismiss(shared, clients);
         } else if (key == Key::up && selected_ != 0) {
             --selected_;
         } else if (key == Key::down && selected_ + 1U < count_) {
@@ -180,9 +326,28 @@ template <std::size_t N> class MultiCrsfMenu {
             const auto identity = devices_[selected_];
             if (clients[identity.link] && clients[identity.link]->error() != cfg::Error::link) {
                 active_ = identity;
-                connecting_ = true;
-                connecting_at_ = now;
-                shared.open(now);
+#ifndef CORETX_LEGACY_RADIO
+                if constexpr (CrsfClient::routed_cache) {
+                    const auto* device = find_device(clients, identity);
+                    if (device && recent(*device, now) &&
+                        shared.select_routed(*device, identity.link, true)) {
+                        background_.reset();
+                        shared.prefetch(false);
+                        show_parameters(shared, now);
+                    } else {
+                        stop_background(shared);
+                        begin_connection(shared, now);
+                    }
+                } else
+#endif
+                {
+                    if (identity.link == cache_link_ && use_cached(shared, *clients[identity.link])) {
+                        show_parameters(shared, now);
+                    } else {
+                        cache_link_ = link_count;
+                        begin_connection(shared, now);
+                    }
+                }
             }
         }
         focus_ = count_ == 0 ? std::nullopt : std::optional{devices_[selected_]};
@@ -203,9 +368,13 @@ template <std::size_t N> class MultiCrsfMenu {
                 const bool active_header = false, const char* const navigation_help = nullptr,
                 const bool touch = false) const noexcept {
         namespace md = crsf_menu_detail;
+        const auto label = active_ ? link_name(active_->link) : LinkName{};
+        const int badge_width = active_
+            ? std::max(19, 1 + static_cast<int>(label.view().size()) * 6) : 0;
+        const int badge_left = coretx::ui::Framebuffer::width - badge_width;
         if (active_ && !connecting_) {
-            menu_.render(shared, display, now, active_header, navigation_help, touch);
-            badge(display, active_->link, active_header);
+            menu_.render(shared, display, now, active_header, navigation_help, touch, badge_width);
+            badge(display, label.view(), badge_left, active_header);
             return;
         }
         display.compact(false);
@@ -215,12 +384,15 @@ template <std::size_t N> class MultiCrsfMenu {
         }
         display.text(0, md::header_y, md::tr::crsf_devices, !active_header);
         if (active_) {
-            badge(display, active_->link, active_header);
-            display.small_text(0, md::list_y,
-                               shared.error() == md::cfg::Error::link ? md::tr::crsf_link
-                               : (now - connecting_at_).count() >= 3'000'000U
-                                   ? md::tr::crsf_timeout
-                                   : md::tr::crsf_loading);
+            badge(display, label.view(), badge_left, active_header);
+            const bool lost = shared.error() == md::cfg::Error::link;
+            const bool timed_out = (now - connecting_at_).count() >= 3'000'000U;
+            if (!lost && !timed_out) {
+                md::draw_spinner(display, now, badge_left, !active_header);
+            }
+            display.small_text(0, md::list_y, lost ? md::tr::crsf_link
+                                             : timed_out ? md::tr::crsf_timeout
+                                                         : md::tr::crsf_loading);
             if (touch) {
                 display.small_text_centered(md::footer_split,
                                             coretx::ui::Framebuffer::width - md::footer_split,
@@ -372,22 +544,102 @@ template <std::size_t N> class MultiCrsfMenu {
             current.resume(now);
         }
     }
-    static void badge(coretx::ui::Framebuffer& display, const std::size_t link,
+    static void badge(coretx::ui::Framebuffer& display, const std::string_view label, const int x,
                       const bool active_header) noexcept {
-        const auto name = link_name(link);
-        const auto width = std::max(19, 1 + static_cast<int>(name.view().size()) * 6);
-        const auto x = coretx::ui::Framebuffer::width - width;
-        display.rectangle(x, crsf_menu_detail::header_y, width, crsf_menu_detail::row_height,
-                          !active_header);
-        display.text(x + 1, crsf_menu_detail::header_y, name.view(), active_header);
+        display.rectangle(x, crsf_menu_detail::header_y, coretx::ui::Framebuffer::width - x,
+                          crsf_menu_detail::row_height, !active_header);
+        display.text(x + 1, crsf_menu_detail::header_y, label, active_header);
     }
-    void leave(CrsfClient& shared) noexcept {
-        shared.close();
-        active_.reset();
+    [[nodiscard]] bool use_cached(CrsfClient& shared,
+                                  const CrsfDiscoveryClient& discovery) const noexcept {
+        for (std::size_t i{}; i < discovery.device_count(); ++i) {
+            const auto& device = discovery.device(i);
+            if (device.address == active_->address) {
+                return shared.select_cached(device);
+            }
+        }
+        return false;
+    }
+    void show_parameters(CrsfClient& shared, const TimestampUs now) noexcept {
         connecting_ = false;
         menu_ = {};
+        menu_.resume(shared, now);
     }
-    void sync(const Discoveries& clients) noexcept {
+    void begin_connection(CrsfClient& shared, const TimestampUs now) noexcept {
+        connecting_ = true;
+        connecting_at_ = now;
+        shared.open(now);
+    }
+    [[nodiscard]] static bool recent(const crsf::config::Device& device,
+                                     const TimestampUs now) noexcept {
+        // The RF service can timestamp a reply after the current UI tick began.
+        return now - device.seen < DurationUs{3'000'000} ||
+               device.seen - now < DurationUs{50'000};
+    }
+    [[nodiscard]] static const crsf::config::Device* find_device(const Discoveries& clients,
+                                                              const Identity identity) noexcept {
+        const auto* client = clients[identity.link];
+        if (client && client->error() != crsf::config::Error::link) {
+            for (std::size_t i{}; i < client->device_count(); ++i) {
+                if (client->device(i).address == identity.address) {
+                    return &client->device(i);
+                }
+            }
+        }
+        return nullptr;
+    }
+    void stop_background(CrsfClient& shared) noexcept {
+#ifndef CORETX_LEGACY_RADIO
+        if constexpr (CrsfClient::routed_cache) {
+            if (background_) {
+                shared.close();
+                shared.prefetch(false);
+                background_.reset();
+            }
+        }
+#else
+        (void)shared;
+#endif
+    }
+    void park(CrsfClient& shared) noexcept {
+        if constexpr (CrsfClient::routed_cache) {
+            shared.close();
+            return;
+        }
+        if (cache_link_ == link_count || shared.pending_write() ||
+            shared.command() != crsf_menu_detail::cfg::Command::idle ||
+            shared.error() == crsf_menu_detail::cfg::Error::link) {
+            cache_link_ = link_count;
+            shared.close();
+        } else {
+            shared.suspend();
+        }
+    }
+    void leave(CrsfClient& shared) noexcept {
+        park(shared);
+        active_.reset();
+        connecting_ = false;
+        parked_view_ = false;
+        menu_ = {};
+    }
+    void dismiss(CrsfClient& shared, const Discoveries& clients) noexcept {
+        visible_ = false;
+        if (active_) {
+            leave(shared);
+        } else if (!prefetch_enabled_) {
+            shared.close();
+        }
+        for (auto* client : clients) {
+            if (client && !prefetch_enabled_) {
+                if constexpr (CrsfClient::routed_cache) {
+                    pause(*client);
+                } else {
+                    client->close();
+                }
+            }
+        }
+    }
+    void sync(CrsfClient& shared, const Discoveries& clients) noexcept {
         std::array<Identity, CrsfDiscoveryClient::maximum_devices * link_count> next{};
         std::size_t count{};
         for (std::size_t link{}; link < link_count; ++link) {
@@ -399,6 +651,24 @@ template <std::size_t N> class MultiCrsfMenu {
                 next[count++] = {link, current.device(i).address};
             }
         }
+#ifndef CORETX_LEGACY_RADIO
+        if constexpr (CrsfClient::routed_cache) {
+            if (count != count_ || next != devices_) {
+                const auto current = std::span{next}.first(count);
+                for (const auto& previously : std::span{devices_}.first(count_)) {
+                    if (std::ranges::find(current, previously) == current.end()) {
+                        shared.mark_routed_stale(previously.link, previously.address);
+                        if (background_ ? background_ == previously
+                                        : active_ == previously && !parked_view_) {
+                            shared.transport_lost();
+                        }
+                    }
+                }
+            }
+        }
+#else
+        (void)shared;
+#endif
         devices_ = next;
         count_ = count;
         selected_ = count_ == 0 ? 0 : std::min(selected_, count_ - 1);
@@ -426,12 +696,19 @@ template <std::size_t N> class MultiCrsfMenu {
     std::array<Identity, CrsfDiscoveryClient::maximum_devices * link_count> devices_{};
     std::optional<Identity> focus_{};
     std::optional<Identity> active_{};
+    std::optional<Identity> background_{};
     TimestampUs connecting_at_{};
+    TimestampUs background_scan_{};
     std::size_t count_{};
     std::size_t selected_{};
     std::size_t first_{};
+    std::size_t cache_link_{link_count};
+    std::size_t background_cursor_{};
+    std::uint8_t suspended_folder_{};
     bool visible_{};
     bool connecting_{};
+    bool prefetch_enabled_{};
+    bool parked_view_{};
 };
 
 } // namespace coretx::firmware

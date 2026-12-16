@@ -114,6 +114,14 @@ class Telemetry {
     constexpr void push(const std::uint8_t byte, const TimestampUs now,
                         Receiver& receiver) noexcept {
         service(now, receiver);
+        push_buffered(byte, now, receiver);
+    }
+
+    // DMA callers drain currently available bytes before calling service: elapsed CPU time
+    // between reads does not imply a gap on the wire.
+    template <typename Receiver>
+    constexpr void push_buffered(const std::uint8_t byte, const TimestampUs now,
+                                 Receiver& receiver) noexcept {
         bytes_[(head_ + size_) % bytes_.size()] = byte;
         ++size_;
         last_byte_ = now;

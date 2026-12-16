@@ -47,14 +47,20 @@ struct Pins {
 
 struct Client {
     int received{}, serviced{}, lost{};
+    bool read_pending{};
     void close() {}
     void transport_lost() { ++lost; }
     void service(TimestampUs) { ++serviced; }
     void reset_stream() {}
     void on_frame(std::span<const std::uint8_t>, TimestampUs) { ++received; }
-    std::size_t next_frame_size() const { return 0; }
-    std::size_t next_frame(TimestampUs, crsf::config::Frame&) { return 0; }
-    void defer_frame() {}
+    std::size_t next_frame_size() const { return read_pending ? 8 : 0; }
+    std::size_t next_frame(TimestampUs, crsf::config::Frame& frame) {
+        if (!read_pending) return 0;
+        read_pending = false;
+        frame[2] = crsf::CRSF_FRAMETYPE_PARAMETER_READ;
+        return 8;
+    }
+    void defer_frame() { read_pending = true; }
 };
 
 using Full = CrsfFullDuplex<Io, Pins, Client, Client>;
@@ -137,6 +143,14 @@ void full_duplex_and_independence() {
           (USART_CR1_RE | USART_CR1_TCIE));
     Io::regs[USART6_BASE + offsetof(USART_TypeDef, SR)] = USART_SR_TC;
     Full::usart_interrupt();
+    inject(rx, 4);
+    Io::regs[rx + offsetof(DMA_Stream_TypeDef, NDTR)] = 506;
+    Full::service(TimestampUs{Io::time}, channels, false, TimestampUs{Io::time}, nullptr);
+    CHECK(shared.received == 1);
+    Io::regs[rx + offsetof(DMA_Stream_TypeDef, NDTR)] = 504;
+    Io::time += 11'000;
+    Full::service(TimestampUs{Io::time}, channels, false, TimestampUs{Io::time}, nullptr);
+    CHECK(Full::config().received == 2 && shared.received == 2);
     CHECK(Full::set_baud(0, TimestampUs{Io::time}));
     Full::service(TimestampUs{Io::time}, channels, true, TimestampUs{Io::time}, nullptr);
     CHECK(Io::regs[USART6_BASE + offsetof(USART_TypeDef, BRR)] == 139);
@@ -146,6 +160,54 @@ void full_duplex_and_independence() {
     CHECK(Full::service(TimestampUs{Io::time}, channels, true, TimestampUs{Io::time}, nullptr) ==
           firmware::CrsfError::dma);
     CHECK(shared.lost == 1 && Full::config().lost == 1);
+    Full::bind_config(nullptr);
+    Full::power_off();
+}
+
+void full_duplex_config_uses_gap_unavailable_to_multiswitch() {
+    Io::regs.clear();
+    Io::time = 0;
+    Client shared;
+    Full::initialize(TimestampUs{0});
+    Full::bind_config(&shared);
+    Model model{};
+    model.multiswitch[0].address = 42;
+    multiswitch::Pages pages{};
+    pages.configure(model);
+    const auto service = [&](const std::uint32_t time, const std::uint32_t sampled_at) {
+        Io::time = time;
+        CHECK(Full::service(TimestampUs{time}, {}, true, TimestampUs{sampled_at}, &pages) ==
+              firmware::CrsfError::none);
+    };
+    const auto finish_tx = [] {
+        Io::regs[DMA2_BASE + offsetof(DMA_TypeDef, HISR)] = DMA_HISR_TCIF6;
+        Io::regs[tx + offsetof(DMA_Stream_TypeDef, CR)] = 0;
+        Full::tx_interrupt();
+        Io::regs[DMA2_BASE + offsetof(DMA_TypeDef, HISR)] = 0;
+        Io::regs[USART6_BASE + offsetof(USART_TypeDef, SR)] = USART_SR_TC;
+        Full::usart_interrupt();
+    };
+    service(300'000, 291'650);
+    CHECK(Io::regs[tx + offsetof(DMA_Stream_TypeDef, NDTR)] == crsf::ChannelsFrame{}.size());
+    finish_tx();
+
+    Full::config().read_pending = true;
+    shared.read_pending = true;
+    service(301'500, 291'650);
+    CHECK(Full::config().read_pending && !shared.read_pending);
+    CHECK(Io::regs[tx + offsetof(DMA_Stream_TypeDef, NDTR)] == 8);
+    finish_tx();
+
+    service(302'000, 292'150);
+    CHECK(!Full::config().read_pending);
+    CHECK(Io::regs[tx + offsetof(DMA_Stream_TypeDef, NDTR)] == 8);
+    CHECK(pages.due(TimestampUs{302'000}).has_value());
+    finish_tx();
+
+    service(302'500, 302'500);
+    CHECK(Io::regs[tx + offsetof(DMA_Stream_TypeDef, NDTR)] == multiswitch::Frame{}.size());
+    CHECK(!pages.due(TimestampUs{302'500}).has_value());
+    finish_tx();
     Full::bind_config(nullptr);
     Full::power_off();
 }
@@ -177,6 +239,96 @@ void shared_client_exclusive_on_usart2() {
     CHECK(Half::service(TimestampUs{0}, channels, false, TimestampUs{0}, nullptr) ==
           firmware::CrsfError::dma);
     CHECK(Half::config().lost == 1);
+    Half::power_off();
+}
+
+void buffered_parameter_reply_survives_service_gap() {
+    constexpr auto bay_rx = DMA1_Stream5_BASE;
+    constexpr auto ndtr = bay_rx + offsetof(DMA_Stream_TypeDef, NDTR);
+    Io::regs.clear();
+    Half::initialize(TimestampUs{0});
+    Half::bind_config(true);
+    const auto received = Half::config().received;
+    const auto ring_size = Io::regs[ndtr];
+    auto* ring = reinterpret_cast<volatile std::uint8_t*>(
+        Io::regs[bay_rx + offsetof(DMA_Stream_TypeDef, M0AR)]);
+    std::array<std::uint8_t, 16> reply{crsf::CRSF_ADDRESS_FLIGHT_CONTROLLER, 14,
+                                      crsf::CRSF_FRAMETYPE_PARAMETER_SETTINGS_ENTRY,
+                                      crsf::CRSF_ADDRESS_RADIO_TRANSMITTER,
+                                      crsf::CRSF_ADDRESS_CRSF_RECEIVER, 1, 0};
+    for (const auto byte : std::span{reply}.subspan(2, reply.size() - 3)) {
+        reply.back() = crsf::crc8_byte(reply.back(), byte);
+    }
+    const auto service = [](const std::uint32_t time) {
+        Io::time = time;
+        CHECK(Half::service(TimestampUs{time}, {}, false, TimestampUs{time}, nullptr) ==
+              firmware::CrsfError::none);
+    };
+    for (std::size_t i{}; i < reply.size(); ++i) {
+        ring[i] = reply[i];
+    }
+    Io::regs[ndtr] = ring_size - 8;
+    service(1'000);
+    CHECK(Half::config().received == received);
+    Io::regs[ndtr] = ring_size - reply.size();
+    service(12'000);
+    CHECK(Half::config().received == received + 1);
+
+    // With no new DMA bytes, a genuinely incomplete frame still expires.
+    for (std::size_t i{}; i < reply.size(); ++i) {
+        ring[reply.size() + i] = reply[i];
+    }
+    Io::regs[ndtr] = ring_size - reply.size() - 8;
+    service(13'000);
+    service(24'000);
+    Io::regs[ndtr] = ring_size - 2 * reply.size();
+    service(25'000);
+    CHECK(Half::config().received == received + 1);
+    Half::bind_config(false);
+    Half::power_off();
+}
+
+void parameter_read_uses_gap_unavailable_to_multiswitch() {
+    constexpr auto bay_tx = DMA1_Stream6_BASE;
+    constexpr auto bay_status = USART2_BASE + offsetof(USART_TypeDef, SR);
+    Io::regs.clear();
+    Io::time = 0;
+    Half::initialize(TimestampUs{0});
+    Half::bind_config(true);
+    coretx::Model model{};
+    model.multiswitch[0].address = 42;
+    multiswitch::Pages pages{};
+    pages.configure(model);
+    crsf::Channels channels{};
+    const auto service = [&](const std::uint32_t now, const std::uint32_t sample) {
+        Io::time = now;
+        CHECK(Half::service(TimestampUs{now}, channels, true, TimestampUs{sample}, &pages) ==
+              firmware::CrsfError::none);
+    };
+    const auto finish_tx = [&] {
+        Io::regs[bay_tx + offsetof(DMA_Stream_TypeDef, CR)] = 0;
+        Io::regs[DMA1_BASE + offsetof(DMA_TypeDef, HISR)] = DMA_HISR_TCIF6;
+        Half::tx_interrupt();
+        Io::regs[DMA1_BASE + offsetof(DMA_TypeDef, HISR)] = 0;
+        Io::regs[bay_status] = USART_SR_TC;
+        Half::usart_interrupt();
+        Io::regs[bay_status] = 0;
+    };
+    service(300'000, 291'650);
+    CHECK(Io::regs[bay_tx + offsetof(DMA_Stream_TypeDef, NDTR)] == crsf::ChannelsFrame{}.size());
+    finish_tx();
+    Half::config().read_pending = true;
+    CHECK(pages.due(TimestampUs{301'500}).has_value());
+    service(301'500, 291'650);
+    CHECK(!Half::config().read_pending);
+    CHECK(Io::regs[bay_tx + offsetof(DMA_Stream_TypeDef, NDTR)] == 8);
+    CHECK(pages.due(TimestampUs{301'500}).has_value());
+    finish_tx();
+
+    service(302'000, 302'000);
+    CHECK(Io::regs[bay_tx + offsetof(DMA_Stream_TypeDef, NDTR)] == multiswitch::Frame{}.size());
+    CHECK(!pages.due(TimestampUs{302'000}).has_value());
+    finish_tx();
     Half::power_off();
 }
 
@@ -252,7 +404,10 @@ void receive_overflow_stops_transmission() {
 
 int main() {
     full_duplex_and_independence();
+    full_duplex_config_uses_gap_unavailable_to_multiswitch();
     shared_client_exclusive_on_usart2();
+    buffered_parameter_reply_survives_service_gap();
+    parameter_read_uses_gap_unavailable_to_multiswitch();
     aux_usart3_full_duplex_dma();
     receive_overflow_stops_transmission();
 }

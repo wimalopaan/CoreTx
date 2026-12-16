@@ -1414,15 +1414,32 @@ void two_link_menu_discovery_and_isolation() {
     handle(Key::ok);
     require(menu.selected_link() == 1 && shared.client.mode() == cfg::Mode::devices,
             "selection binds shared client before starting discovery");
+    const auto spinner_moves = [&] {
+        coretx::ui::Framebuffer first{}, next{};
+        menu.render(shared.client, discoveries, first, now);
+        menu.render(shared.client, discoveries, next, coretx::TimestampUs{200'000});
+        constexpr int right = coretx::ui::Framebuffer::width - 19;
+        for (int y{}; y < 10; ++y) {
+            for (int x{right - 6}; x < right; ++x) {
+                if (first.pixel_at(x, y) != next.pixel_at(x, y)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    require(spinner_moves(), "connecting spinner is visible to the left of the link badge");
     require(shared.client.next_frame(now, shared.outbound) == 6, "selected link pings shared client");
     info(shared, "Second", address);
     handle(Key::none);
     require(shared.client.mode() == cfg::Mode::parameters && menu.selected_link() == 1,
             "matching reply enters parameters on selected link");
+    require(spinner_moves(), "parameter loading spinner is visible to the left of the link badge");
     shared.request(0);
     shared.entry(0, folder(0, {1}));
     shared.request(1);
     shared.entry(1, number(0, 23));
+    require(!spinner_moves(), "loaded parameters do not animate the spinner");
     coretx::ui::Framebuffer display{}, badge{};
     menu.render(shared.client, discoveries, display, now);
     badge.rectangle(coretx::ui::Framebuffer::width - 19, 0, 19, 10);
@@ -1446,15 +1463,52 @@ void two_link_menu_discovery_and_isolation() {
                 shared.outbound[6] == 24,
             "selected device write remains on the bound client");
     shared.reply(c::CRSF_FRAMETYPE_PARAMETER_WRITE, {1, 24}, address);
+    shared.request(0);
+    shared.entry(0, folder(0, {1}));
+    shared.request(1);
+    shared.entry(1, number(0, 24));
     menu.back(shared.client, discoveries, now);
     require(!menu.selected_link() && menu.selected_device() == Menu::Identity{1, address},
             "back releases shared client and retains selected identity");
+    handle(Key::ok);
+    require(menu.selected_link() == 1 && shared.client.mode() == cfg::Mode::parameters &&
+                shared.client.parameter(1) && shared.client.parameter(1)->value == 24 &&
+                shared.client.next_frame(now, shared.outbound) == 0,
+            "reselecting the same device shows cached parameters without a read");
+    handle(Key::cancel_long);
+    require(!menu.visible() && !menu.selected_link(), "long back exits parameters");
+    menu.open(shared.client, discoveries, now);
+    info(m1, "Second", address);
+    info(m2, "Second", address);
+    handle(Key::none);
+    handle(Key::down);
+    handle(Key::down);
+    handle(Key::ok);
+    require(menu.selected_link() == 1, "reopened menu selects M2");
+    require(shared.client.mode() == cfg::Mode::parameters, "M2 opens its cached tree");
+    require(shared.client.parameter(1).has_value(), "M2 keeps its cached parameter");
+    require(shared.client.next_frame(now, shared.outbound) == 0,
+            "reopening the menu does not reread unchanged parameters");
+    menu.back(shared.client, discoveries, now);
+    info(m2, "Replacement", address);
+    handle(Key::ok);
+    require(shared.client.next_frame(now, shared.outbound) == 6,
+            "identity change at the same address invalidates the parameter cache");
+    info(shared, "Replacement", address);
+    handle(Key::none);
+    shared.request(0);
+    shared.entry(0, folder(0, {1}));
+    shared.request(1);
+    shared.entry(1, number(0, 25));
+    menu.back(shared.client, discoveries, now);
+    info(m1, "Replacement", address);
+    info(m1, "Another", 0xC0);
     handle(Key::up);
     handle(Key::up);
     handle(Key::ok);
     require(menu.selected_link() == 0, "same address can subsequently bind the other link");
     require(shared.client.next_frame(now, shared.outbound) == 6, "new link starts fresh discovery");
-    info(shared, "First", address);
+    info(shared, "Replacement", address);
     handle(Key::none);
     require(!shared.client.parameter(1), "parameter cache is not reused across links");
     shared.client.transport_lost();
@@ -1466,7 +1520,13 @@ void two_link_menu_discovery_and_isolation() {
     handle(Key::down);
     handle(Key::down);
     handle(Key::ok);
-    require(menu.selected_link() == 1, "other link remains selectable after a link failure");
+    require(menu.selected_link() == 1 && shared.client.parameter(1) &&
+                shared.client.parameter(1)->value == 25 &&
+                shared.client.next_frame(now, shared.outbound) == 0,
+            "other link keeps its cached parameters after switching links and losing M1");
+    menu.back(shared.client, discoveries, now);
+    info(m2, "Unresponsive", address);
+    handle(Key::ok);
     now = coretx::TimestampUs{3'000'000};
     coretx::ui::Framebuffer timeout{}, expected_timeout{};
     menu.render(shared.client, discoveries, timeout, now);
@@ -1480,6 +1540,117 @@ void two_link_menu_discovery_and_isolation() {
     }
     menu.back(shared.client, discoveries, now);
     require(menu.at_device_root(shared.client, discoveries), "cancel releases stalled selection");
+}
+
+void dashboard_prefetch_uses_the_configuration_cache() {
+    using coretx::firmware::Key;
+    using coretx::firmware::CrsfDiscoveryClient;
+    using Menu = coretx::firmware::MultiCrsfMenu<2>;
+    ClientLink<CrsfDiscoveryClient> m1{}, m2{};
+    Link shared{};
+    Menu menu{};
+    const Menu::Discoveries discoveries{&m1.client, &m2.client};
+    coretx::TimestampUs now{100'000};
+    const auto background = [&](const bool enabled) {
+        menu.service_background(shared.client, discoveries, now, enabled);
+    };
+    background(false);
+    require(m1.client.next_frame(now, m1.outbound) == 0 && !menu.selected_link(),
+            "disabled dashboard does not start CRSF discovery");
+    background(true);
+    require(m1.client.next_frame(now, m1.outbound) == 6 &&
+                m2.client.next_frame(now, m2.outbound) == 6 && !menu.visible(),
+            "enabled dashboard discovers both links without an open menu");
+    const auto address = c::CRSF_ADDRESS_CRSF_TRANSMITTER;
+    const auto info = [&](auto& link, const std::uint8_t source) {
+        Bytes data{};
+        string(data, "Module");
+        data.resize(data.size() + 14);
+        data[data.size() - 2] = 1;
+        link.reply(c::CRSF_FRAMETYPE_DEVICE_INFO, data, source);
+    };
+    info(m1, address);
+    info(m2, address);
+    for (std::size_t link{}; link < 2; ++link) {
+        now = coretx::TimestampUs{now.count() + 100'000U};
+        background(true);
+        require(menu.selected_link() == link, "one background parameter client rotates across links");
+        shared.request(0);
+        shared.entry(0, folder(0, {1}));
+        shared.request(1);
+        shared.entry(1, number(0, static_cast<std::uint8_t>(17U + link)));
+    }
+    now = coretx::TimestampUs{now.count() + 100'000U};
+    background(true);
+    require(!menu.selected_link(), "prefetch stops when both cached trees are complete");
+    info(m2, 0xC0);
+    now = coretx::TimestampUs{now.count() + 100'000U};
+    background(true);
+    require(menu.selected_link() == 1, "new device starts background loading");
+    shared.request(0);
+    menu.open(shared.client, discoveries, now);
+    menu.handle(Key::ok, shared.client, discoveries, now);
+    require(menu.selected_link() == 0 && shared.client.parameter(1) &&
+                shared.client.parameter(1)->value == 17 &&
+                shared.client.next_frame(now, shared.outbound) == 0,
+            "configuration preempts background loading and immediately uses cached parameters");
+    menu.back(shared.client, discoveries, now);
+    menu.handle(Key::cancel, shared.client, discoveries, now);
+    background(false);
+    require(!menu.visible() && !menu.selected_link() &&
+                m2.client.next_frame(now, m2.outbound) == 0,
+            "disabling the dashboard stops discovery after closing the configuration");
+}
+
+void routed_write_refreshes_only_its_folder() {
+    Link link{};
+    cfg::Device device{};
+    device.address = c::CRSF_ADDRESS_CRSF_TRANSMITTER;
+    device.parameters = 4;
+    require(link.client.select_routed(device, 0), "open routed tree");
+    link.request(0);
+    link.entry(0, folder(0, {1, 2}));
+    link.request(1);
+    link.entry(1, folder(0, {3, 4}));
+    link.request(2);
+    link.entry(2, number(0, 7));
+    link.request(3);
+    link.entry(3, number(1, 5));
+    link.request(4);
+    link.entry(4, number(1, 6));
+    require(link.client.write(3, 9), "write nested parameter from outside its folder");
+    (void)link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound);
+    link.reply(c::CRSF_FRAMETYPE_PARAMETER_WRITE, {3, 9}, device.address);
+    require(link.client.parameter(2) && link.client.parameter(2)->value == 7,
+            "a write keeps parameters in other folders");
+    link.client.enter(1);
+    link.request(1);
+    link.entry(1, folder(0, {3}));
+    link.request(3);
+    link.entry(3, number(1, 9));
+    require(link.client.count() == 1 && !link.client.parameter(4) &&
+                link.client.next_frame(coretx::TimestampUs{link.clock}, link.outbound) == 0,
+            "folder refresh removes disappeared entries and does not reload the rest of the tree");
+    link.client.transport_lost();
+    link.client.close();
+    require(link.client.select_routed(device, 0, true) && link.client.parameter(3) &&
+                !link.client.write(3, 8),
+            "reconnected values remain readable but must be refreshed before writing");
+    link.request(0);
+    link.entry(0, folder(0, {1, 2}));
+    link.client.enter(1);
+    link.request(1);
+    link.entry(1, folder(0, {3}));
+    link.request(3);
+    while (!link.client.failed(3) && link.clock < 20'000'000U) {
+        link.clock += 1'000'000U;
+        link.client.service(coretx::TimestampUs{link.clock});
+        if (!link.client.failed(3)) {
+            link.request(3);
+        }
+    }
+    require(link.client.failed(3) && !link.client.write(3, 8),
+            "a failed revalidation cannot make a stale value writable");
 }
 
 void three_link_menu() {
@@ -1523,7 +1694,7 @@ void three_link_menu() {
     handle(Key::ok);
     require(menu.selected_link() == 2 && shared.client.next_frame(now, shared.outbound) == 6,
             "third link binds the exclusive shared client despite another link failing");
-    info(shared, "Third", address);
+    info(shared, "Device", address);
     handle(Key::none);
     shared.request(0);
     shared.entry(0, folder(0, {1}));
@@ -1634,7 +1805,7 @@ void four_link_menu() {
     handle(Key::ok);
     require(menu.selected_link() == 3 && shared.client.next_frame(now, shared.outbound) == 6,
             "fourth link binds shared client");
-    info(shared, "Fourth", address);
+    info(shared, "Device", address);
     handle(Key::none);
     shared.request(0);
     shared.entry(0, folder(0, {1}));
@@ -1662,7 +1833,7 @@ void four_link_menu() {
     handle(Key::ok);
     require(menu.selected_link() == 0 && shared.client.next_frame(now, shared.outbound) == 6,
             "first link can bind after fourth");
-    info(shared, "First", address);
+    info(shared, "Device", address);
     handle(Key::none);
     require(!shared.client.parameter(1), "same-address parameter caches are isolated by link");
     shared.client.transport_lost();
@@ -1727,6 +1898,8 @@ int main() {
     many_link_error_label();
     three_link_menu();
     two_link_menu_discovery_and_isolation();
+    dashboard_prefetch_uses_the_configuration_cache();
+    routed_write_refreshes_only_its_folder();
     compact_device_list();
     compact_folders_and_command();
     compact_parameter_rows();

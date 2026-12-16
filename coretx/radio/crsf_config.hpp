@@ -215,6 +215,14 @@ struct Device {
     std::uint8_t address{};
     std::uint8_t parameters{};
     std::uint8_t name_length{};
+#ifndef CORETX_LEGACY_RADIO
+    [[nodiscard]] bool same_identity(const Device& other) const noexcept {
+        return address == other.address && parameters == other.parameters &&
+               identity == other.identity &&
+               std::string_view{name.data(), name_length} ==
+                   std::string_view{other.name.data(), other.name_length};
+    }
+#endif
 };
 
 // Capacity and remote-link timing of a client; the firmware derives them from its CMake options.
@@ -227,6 +235,7 @@ struct Limits {
     std::uint8_t remote_retries{9};
 #ifndef CORETX_LEGACY_RADIO
     std::size_t cache_slots{16};
+    std::size_t cache_devices{1};
 #endif
 };
 
@@ -236,8 +245,10 @@ class BasicClient {
     inline static constexpr std::size_t maximum_devices = 4;
 #ifdef CORETX_LEGACY_RADIO
     inline static constexpr std::size_t cache_slots = 16;
+    inline static constexpr bool routed_cache = false;
 #else
     inline static constexpr std::size_t cache_slots = L.cache_slots;
+    inline static constexpr bool routed_cache = L.cache_devices > 1;
 #endif
     inline static constexpr std::size_t parameter_ids = L.parameter_ids;
     inline static constexpr std::size_t cache_bytes = L.cache_bytes;
@@ -248,6 +259,7 @@ class BasicClient {
 #ifndef CORETX_LEGACY_RADIO
     static_assert(cache_bytes <= 65'536, "cache offsets are two bytes");
     static_assert(cache_slots > 0 && cache_slots <= 256, "the cache cursor is one byte");
+    static_assert(L.cache_devices > 0 && L.cache_devices < 255, "the cache owner is one byte");
 #endif
 
     void open(const TimestampUs now) noexcept {
@@ -260,6 +272,7 @@ class BasicClient {
     }
     void close() noexcept {
 #ifndef CORETX_LEGACY_RADIO
+        save_routed();
         stop();
         forget_device_trees();
     }
@@ -326,6 +339,11 @@ class BasicClient {
     }
     void transport_lost() noexcept {
 #ifndef CORETX_LEGACY_RADIO
+        if constexpr (routed_cache) {
+            if (routed_owner_ != no_owner) {
+                routed_trees_[routed_owner_ - 1U].stale = true;
+            }
+        }
         forget_device_trees();
 #endif
         if (mode_ != Mode::closed) {
@@ -420,7 +438,17 @@ class BasicClient {
     void window(const std::size_t first) noexcept {
         window_first_ = static_cast<std::uint8_t>(first);
         for (std::size_t i{0}; i < window_.size(); ++i) {
-            window_[i] = item(first + i);
+            const auto id = item(first + i);
+#ifndef CORETX_LEGACY_RADIO
+            if constexpr (routed_cache) {
+                if (!prefetch_ && id != window_[i]) {
+                    if (const auto* slot = cached_slot(id)) {
+                        slot_use_[static_cast<std::size_t>(slot - slots_.data())] = ++cache_clock_;
+                    }
+                }
+            }
+#endif
+            window_[i] = id;
         }
     }
     [[nodiscard]] bool busy() const noexcept {
@@ -466,6 +494,110 @@ class BasicClient {
         active_tree_ = true;
 #endif
     }
+    // The caller must supply a freshly discovered device from the same physical link.
+    [[nodiscard]] bool select_cached(const Device& observed) noexcept {
+#ifndef CORETX_LEGACY_RADIO
+        if (active_tree_ && destination_ == observed.address && error_ != Error::link) {
+            for (std::size_t i{}; i < device_count_; ++i) {
+                const auto& device = devices_[i];
+                if (device.same_identity(observed)) {
+                    select(i);
+                    return true;
+                }
+            }
+        }
+#else
+        (void)observed;
+#endif
+        return false;
+    }
+#ifndef CORETX_LEGACY_RADIO
+    [[nodiscard]] bool routed_complete(const Device& observed, const std::size_t link) const noexcept {
+        const auto owner = routed_index(observed, link);
+        return owner != no_owner && routed_trees_[owner - 1U].complete &&
+               !routed_trees_[owner - 1U].stale;
+    }
+    // A caller may use a freshly discovered device directly, or require a resident tree.
+    [[nodiscard]] bool select_routed(const Device observed, const std::size_t link,
+                                     const bool cached_only = false,
+                                     const bool background = false) noexcept {
+        if constexpr (!routed_cache) {
+            (void)observed;
+            (void)link;
+            (void)cached_only;
+            (void)background;
+            return false;
+        } else {
+            auto owner = routed_index(observed, link);
+            if (owner == no_owner && cached_only) {
+                return false;
+            }
+            // A background scan must not cycle endlessly through a full set of device banks.
+            if (owner == no_owner && background &&
+                std::ranges::all_of(routed_trees_, [&](const auto& tree) {
+                    return tree.valid &&
+                           (tree.link != link || tree.device.address != observed.address);
+                })) {
+                return false;
+            }
+            if (owner != no_owner && owner == routed_owner_ &&
+                mode_ == Mode::parameters && error_ != Error::link) {
+                if (routed_trees_[owner - 1U].stale) {
+                    validate_routed();
+                }
+                return true;
+            }
+            save_routed();
+            stop();
+            const bool cached = owner != no_owner;
+            if (!cached) {
+                owner = reserve_routed(observed, link);
+            }
+            routed_owner_ = owner;
+            auto& tree = routed_trees_[owner - 1U];
+            tree.use = ++cache_clock_;
+            devices_[0] = observed;
+            device_count_ = 1;
+            destination_ = observed.address;
+            total_ = observed.parameters;
+            focus_ = 0;
+            mode_ = Mode::parameters;
+            if (cached) {
+                restore_metadata(tree);
+                folder_only_ = false;
+                if (tree.stale) {
+                    validate_routed();
+                }
+                window(0);
+            } else {
+                legacy_ = false;
+                reset_tree();
+            }
+            return true;
+        }
+    }
+    void mark_routed_stale(const std::size_t link,
+                           const std::optional<std::uint8_t> address = {}) noexcept {
+        if constexpr (routed_cache) {
+            for (auto& tree : routed_trees_) {
+                if (tree.valid && tree.link == link && (!address || tree.device.address == *address)) {
+                    tree.stale = true;
+                }
+            }
+        }
+    }
+    void prefetch(const bool enabled) noexcept {
+        if constexpr (routed_cache) {
+            if (prefetch_ && !enabled) {
+                window_.fill(0);
+            }
+            prefetch_ = enabled;
+            if (!enabled) {
+                window(window_first_);
+            }
+        }
+    }
+#endif
     void enter(const std::uint8_t id) noexcept {
         if ((mode_ != Mode::parameters) || (writing_ || write_pending_) ||
             (command_ != Command::idle) || (error_ == Error::link) || (id >= parameter_ids)) {
@@ -490,6 +622,11 @@ class BasicClient {
         parent_[focus_] = parent;
     }
     void refresh_folder() noexcept {
+        invalidate_folder(focus_);
+    }
+
+  private:
+    void invalidate_folder(const std::uint8_t folder) noexcept {
         if ((mode_ != Mode::parameters) || writing_ || write_pending_ ||
             (command_ != Command::idle) || (error_ == Error::link)) {
             return;
@@ -499,17 +636,18 @@ class BasicClient {
         retry_ = 0;
         assembly_size_ = 0;
         set_error(Error::none);
-        folder_only_ = true;
+        folder_only_ = (folder == focus_);
         for (unsigned id{1}; id < parent_.size(); ++id) {
-            if (member(static_cast<std::uint8_t>(id)) && (parent_[id] == focus_)) {
+            if (member(static_cast<std::uint8_t>(id)) && (parent_[id] == folder)) {
                 invalidate_parameter(static_cast<std::uint8_t>(id));
             }
         }
-        if (!(legacy_ && (focus_ == 0))) {
-            invalidate_parameter(focus_);
+        if (!(legacy_ && (folder == 0))) {
+            invalidate_parameter(folder);
         }
     }
 
+  public:
     [[nodiscard]] bool write(const std::uint8_t id, const std::int64_t value) noexcept {
         if (error_ == Error::link) {
             return false;
@@ -656,7 +794,7 @@ class BasicClient {
                 retry_ = 0;
                 assembly_size_ = 0;
                 if (written) {
-                    refresh();
+                    refresh_after_write(id);
                 }
                 set_error(Error::timeout, id);
             }
@@ -895,20 +1033,121 @@ class BasicClient {
         std::uint16_t offset{};
         std::uint16_t length{};
         std::uint8_t id{};
+#ifndef CORETX_LEGACY_RADIO
+        std::uint8_t owner{};
+#endif
     };
 #ifndef CORETX_LEGACY_RADIO
     // A full cache gives each wire ID its own fixed-size block, so nothing needs to be evicted.
     static constexpr bool direct_cache =
-        cache_slots >= parameter_ids && cache_bytes >= parameter_ids * maximum_parameter_bytes;
+        !routed_cache && cache_slots >= parameter_ids &&
+        cache_bytes >= parameter_ids * maximum_parameter_bytes;
     using PoolSize = std::conditional_t<(cache_bytes == 65'536), std::uint32_t, std::uint16_t>;
-    struct SavedTree {
+    struct TreeState {
         std::array<std::uint8_t, parameter_ids> parent, first, next, flags, queue;
         std::array<std::uint8_t, (parameter_ids + 7) / 8> members;
-        std::array<std::uint8_t, 4096> definitions;
-        std::uint16_t queue_head, queue_size, legacy_next, bytes;
-        std::uint8_t address;
-        bool legacy, valid;
+        std::uint16_t queue_head, queue_size, legacy_next;
+        bool legacy;
     };
+    struct SavedTree : TreeState {
+        std::array<std::uint8_t, 4096> definitions;
+        std::uint16_t bytes;
+        std::uint8_t address;
+        bool valid;
+    };
+    struct RoutedTree : TreeState {
+        Device device;
+        std::size_t link;
+        std::uint32_t use;
+        bool valid, stale, complete;
+    };
+    inline static constexpr std::uint8_t no_owner = 0;
+
+    void save_metadata(TreeState& tree) noexcept {
+        tree.parent = parent_;
+        tree.first = first_;
+        tree.next = next_;
+        tree.flags = flags_;
+        tree.queue = queue_;
+        tree.members = members_;
+        tree.queue_head = queue_head_;
+        tree.queue_size = queue_size_;
+        tree.legacy_next = legacy_next_;
+        tree.legacy = legacy_;
+    }
+    void restore_metadata(const TreeState& tree) noexcept {
+        parent_ = tree.parent;
+        first_ = tree.first;
+        next_ = tree.next;
+        flags_ = tree.flags;
+        queue_ = tree.queue;
+        members_ = tree.members;
+        queue_head_ = tree.queue_head;
+        queue_size_ = tree.queue_size;
+        legacy_next_ = tree.legacy_next;
+        legacy_ = tree.legacy;
+    }
+    [[nodiscard]] std::uint8_t routed_index(const Device& device,
+                                          const std::size_t link) const noexcept {
+        for (std::size_t i{}; i < routed_trees_.size(); ++i) {
+            const auto& tree = routed_trees_[i];
+            if (tree.valid && tree.link == link && tree.device.same_identity(device)) {
+                return static_cast<std::uint8_t>(i + 1U);
+            }
+        }
+        return no_owner;
+    }
+    [[nodiscard]] std::uint8_t reserve_routed(const Device& device, const std::size_t link) noexcept {
+        std::size_t victim{};
+        bool free{};
+        for (std::size_t i{}; i < routed_trees_.size(); ++i) {
+            const auto& tree = routed_trees_[i];
+            if (tree.valid && tree.link == link && tree.device.address == device.address) {
+                victim = i;
+                break;
+            }
+            if (!tree.valid || (!free &&
+                cache_clock_ - tree.use > cache_clock_ - routed_trees_[victim].use)) {
+                victim = i;
+                free = !tree.valid;
+            }
+        }
+        auto& tree = routed_trees_[victim];
+        tree.device = device;
+        tree.link = link;
+        tree.valid = true;
+        tree.stale = false;
+        tree.complete = false;
+        return static_cast<std::uint8_t>(victim + 1U);
+    }
+    void save_routed() noexcept {
+        if constexpr (routed_cache) {
+            if (routed_owner_ != no_owner) {
+                auto& tree = routed_trees_[routed_owner_ - 1U];
+                tree.stale = tree.stale || pending_write() || command_ != Command::idle;
+                save_metadata(tree);
+                tree.complete = !waiting_ && chunk_ == 0 && !pending_write() &&
+                                command_ == Command::idle && !tree.stale && tree_missing() == 0xFFFF;
+                tree.use = ++cache_clock_;
+                routed_owner_ = no_owner;
+            }
+        }
+    }
+    void validate_routed() noexcept {
+        for (auto& f : flags_) {
+            f = static_cast<std::uint8_t>(f & ~loaded_flag);
+        }
+        if (legacy_) {
+            flags_[0] = loaded_flag | CRSF_FOLDER;
+            legacy_next_ = 1;
+        }
+        auto& tree = routed_trees_[routed_owner_ - 1U];
+        tree.stale = false;
+        tree.complete = false;
+    }
+    [[nodiscard]] bool owned(const Slot& slot) const noexcept {
+        return !routed_cache || slot.owner == routed_owner_;
+    }
 
     void forget_device_trees() noexcept {
         active_tree_ = false;
@@ -934,16 +1173,7 @@ class BasicClient {
                 free = saved_trees_.begin();
             }
             auto& tree = *free;
-            tree.parent = parent_;
-            tree.first = first_;
-            tree.next = next_;
-            tree.flags = flags_;
-            tree.queue = queue_;
-            tree.members = members_;
-            tree.queue_head = queue_head_;
-            tree.queue_size = queue_size_;
-            tree.legacy_next = legacy_next_;
-            tree.legacy = legacy_;
+            save_metadata(tree);
             tree.address = destination_;
             tree.valid = true;
             // Save compact records in ID order, prioritizing the root and early parameters.
@@ -972,16 +1202,7 @@ class BasicClient {
                 return;
             }
             auto& tree = *saved;
-            parent_ = tree.parent;
-            first_ = tree.first;
-            next_ = tree.next;
-            flags_ = tree.flags;
-            queue_ = tree.queue;
-            members_ = tree.members;
-            queue_head_ = tree.queue_head;
-            queue_size_ = tree.queue_size;
-            legacy_next_ = tree.legacy_next;
-            legacy_ = tree.legacy;
+            restore_metadata(tree);
             for (std::size_t used{}; used < tree.bytes;) {
                 const auto id = tree.definitions[used++];
                 const auto length = static_cast<std::uint16_t>(tree.definitions[used++] + 1U);
@@ -1000,7 +1221,7 @@ class BasicClient {
             return (id < parameter_ids && slots_[id].length != 0) ? &slots_[id] : nullptr;
         }
         for (const auto& slot : slots_) {
-            if ((slot.length != 0) && (slot.id == id)) {
+            if (slot.length != 0 && slot.id == id && owned(slot)) {
                 return &slot;
             }
         }
@@ -1045,10 +1266,21 @@ class BasicClient {
         next_.fill(0);
         parent_.fill(0);
         members_.fill(0);
-        slots_.fill({});
+#ifndef CORETX_LEGACY_RADIO
+        if constexpr (routed_cache) {
+            for (std::size_t i{}; i < slots_.size(); ++i) {
+                if (owned(slots_[i])) {
+                    evict(i);
+                }
+            }
+        } else
+#endif
+        {
+            slots_.fill({});
+            pool_size_ = 0;
+        }
         pinned_ = 0;
         window_.fill(0);
-        pool_size_ = 0;
         queue_head_ = 0;
         queue_size_ = 0;
         window_first_ = 0;
@@ -1108,6 +1340,13 @@ class BasicClient {
             }
         }
         if (!legacy_) {
+#ifndef CORETX_LEGACY_RADIO
+            if constexpr (routed_cache) {
+                if (routed_owner_ != no_owner) {
+                    prune_children(folder, seen);
+                }
+            }
+#endif
             first_[folder] = 0;
             std::uint8_t previous{};
             for (const auto child : children) {
@@ -1127,6 +1366,45 @@ class BasicClient {
         }
         return true;
     }
+#ifndef CORETX_LEGACY_RADIO
+    void prune_children(const std::uint8_t folder,
+                        const std::array<std::uint8_t, (parameter_ids + 7) / 8>& seen) noexcept {
+        std::array<bool, parameter_ids> removed{};
+        bool any{};
+        for (auto id = first_[folder]; id != 0; id = next_[id]) {
+            if ((seen[id / 8U] & (1U << (id % 8U))) == 0) {
+                removed[id] = true;
+                any = true;
+            }
+        }
+        if (!any) {
+            return;
+        }
+        for (std::size_t id{1}; id < parameter_ids; ++id) {
+            if (!member(static_cast<std::uint8_t>(id))) {
+                continue;
+            }
+            for (auto current = static_cast<std::uint8_t>(id); current != 0;
+                 current = parent_[current]) {
+                if (removed[current]) {
+                    invalidate_parameter(static_cast<std::uint8_t>(id));
+                    flags_[id] = 0;
+                    members_[id / 8U] &= static_cast<std::uint8_t>(~(1U << (id % 8U)));
+                    first_[id] = next_[id] = 0;
+                    break;
+                }
+            }
+        }
+        std::uint16_t size{};
+        for (std::size_t i{}; i < queue_size_; ++i) {
+            const auto id = queue_[(queue_head_ + i) % queue_.size()];
+            if (id == 0 || member(id)) {
+                queue_[(queue_head_ + size++) % queue_.size()] = id;
+            }
+        }
+        queue_size_ = size;
+    }
+#endif
     void enqueue(const std::uint8_t id) noexcept {
         for (unsigned i{0}; i < queue_size_; ++i) {
             if (queue_[(queue_head_ + i) % queue_.size()] == id) {
@@ -1155,11 +1433,32 @@ class BasicClient {
         }
         return 0xFFFF;
     }
+    [[nodiscard]] std::uint16_t tree_missing() const noexcept {
+        if (legacy_ && legacy_next_ <= total_) {
+            return legacy_next_;
+        }
+        for (unsigned i{0}; i < queue_size_; ++i) {
+            const auto folder = queue_[(queue_head_ + i) % queue_.size()];
+            if (folder == 0 || member(folder)) {
+                if (const auto id = missing(folder); id != 0xFFFF) {
+                    return id;
+                }
+            }
+        }
+        return 0xFFFF;
+    }
     [[nodiscard]] std::uint16_t needed() const noexcept {
         if ((mode_ != Mode::parameters) || writing_ || write_pending_ ||
             (command_ != Command::idle)) {
             return 0xFFFF;
         }
+#ifndef CORETX_LEGACY_RADIO
+        if constexpr (routed_cache) {
+            if (prefetch_) {
+                return tree_missing();
+            }
+        }
+#endif
         if ((flags_[focus_] & loaded_flag) == 0) {
             return focus_;
         }
@@ -1185,16 +1484,7 @@ class BasicClient {
         if (folder_only_) {
             return 0xFFFF;
         }
-        if (legacy_ && (legacy_next_ <= total_)) {
-            return legacy_next_;
-        }
-        for (unsigned i{0}; i < queue_size_; ++i) {
-            const auto folder = queue_[(queue_head_ + i) % queue_.size()];
-            if (const auto id = missing(folder); id != 0xFFFF) {
-                return id;
-            }
-        }
-        return 0xFFFF;
+        return tree_missing();
     }
     [[nodiscard]] bool protected_slot(const std::uint8_t id) const noexcept {
         return (id == focus_) || ((id == command_id_) && (command_ != Command::idle)) ||
@@ -1224,6 +1514,11 @@ class BasicClient {
             }
         }
         slots_[index] = {};
+#ifndef CORETX_LEGACY_RADIO
+        if constexpr (routed_cache) {
+            slot_use_[index] = 0;
+        }
+#endif
     }
     void invalidate_parameter(const std::uint8_t id) noexcept {
         flags_[id] = static_cast<std::uint8_t>(flags_[id] & ~loaded_flag);
@@ -1234,7 +1529,11 @@ class BasicClient {
         }
 #endif
         for (std::size_t i{0}; i < slots_.size(); ++i) {
-            if ((slots_[i].length != 0) && (slots_[i].id == id)) {
+            if ((slots_[i].length != 0) && (slots_[i].id == id)
+#ifndef CORETX_LEGACY_RADIO
+                && owned(slots_[i])
+#endif
+            ) {
                 evict(i);
             }
         }
@@ -1253,7 +1552,11 @@ class BasicClient {
                                                   const std::size_t size) noexcept {
 #endif
         for (std::size_t i{0}; i < slots_.size(); ++i) {
-            if ((slots_[i].length != 0) && (slots_[i].id == id)) {
+            if ((slots_[i].length != 0) && (slots_[i].id == id)
+#ifndef CORETX_LEGACY_RADIO
+                && owned(slots_[i])
+#endif
+            ) {
                 evict(i);
             }
         }
@@ -1273,6 +1576,24 @@ class BasicClient {
 #endif
             }
             bool removed{};
+#ifndef CORETX_LEGACY_RADIO
+            if constexpr (routed_cache) {
+                auto oldest = slots_.size();
+                for (std::size_t i{}; i < slots_.size(); ++i) {
+                    const auto& slot = slots_[i];
+                    if (slot.length && (!owned(slot) || !protected_slot(slot.id)) &&
+                        (oldest == slots_.size() ||
+                         cache_clock_ - slot_use_[i] > cache_clock_ - slot_use_[oldest])) {
+                        oldest = i;
+                    }
+                }
+                if (oldest != slots_.size()) {
+                    evict(oldest);
+                    removed = true;
+                }
+            } else
+#endif
+            {
             for (std::size_t i{0}; i < slots_.size(); ++i) {
                 const auto candidate = (victim_ + i) % slots_.size();
                 if ((slots_[candidate].length != 0) && !protected_slot(slots_[candidate].id)) {
@@ -1281,6 +1602,7 @@ class BasicClient {
                     removed = true;
                     break;
                 }
+            }
             }
             if (!removed) {
 #ifndef CORETX_LEGACY_RADIO
@@ -1331,6 +1653,10 @@ class BasicClient {
         pool_size_ = static_cast<std::uint16_t>(pool_size_ + size);
 #else
         slots_[slot] = {static_cast<std::uint16_t>(offset), static_cast<std::uint16_t>(size), id};
+        if constexpr (routed_cache) {
+            slots_[slot].owner = routed_owner_;
+            slot_use_[slot] = ++cache_clock_;
+        }
 #endif
         return true;
     }
@@ -1343,6 +1669,15 @@ class BasicClient {
             (!command && (command_ != Command::idle))) {
             return reject(Error::verification, id);
         }
+#ifndef CORETX_LEGACY_RADIO
+        if constexpr (routed_cache) {
+            if (routed_owner_ != no_owner &&
+                ((flags_[id] & loaded_flag) == 0 || failed(id) ||
+                 routed_trees_[routed_owner_ - 1U].stale)) {
+                return reject(Error::verification, id);
+            }
+        }
+#endif
         waiting_ = false;
         loading_ = id;
         assembly_size_ = 0;
@@ -1396,8 +1731,21 @@ class BasicClient {
         const auto id = loading_;
         writing_ = false;
         waiting_ = false;
-        refresh();
+        refresh_after_write(id);
         set_error(error, id);
+    }
+    void refresh_after_write(const std::uint8_t id) noexcept {
+#ifndef CORETX_LEGACY_RADIO
+        if constexpr (routed_cache) {
+            if (routed_owner_ != no_owner) {
+                invalidate_folder(parent_[id]);
+                return;
+            }
+        }
+#else
+        (void)id;
+#endif
+        refresh();
     }
     void command_status(const Parameter& entry, const std::span<const std::uint8_t> bytes,
                         const TimestampUs now) noexcept {
@@ -1532,6 +1880,11 @@ class BasicClient {
     }
 #ifndef CORETX_LEGACY_RADIO
     std::array<SavedTree, direct_cache ? maximum_devices : 0> saved_trees_{};
+    std::array<RoutedTree, routed_cache ? L.cache_devices : 0> routed_trees_{};
+    std::array<std::uint32_t, routed_cache ? cache_slots : 0> slot_use_{};
+    std::uint32_t cache_clock_{};
+    std::uint8_t routed_owner_{no_owner};
+    bool prefetch_{};
 #endif
     // Reassembles one parameter response from its CRSF chunks before parsing/caching.
     std::array<std::uint8_t, maximum_chunks_bytes> assembly_{};

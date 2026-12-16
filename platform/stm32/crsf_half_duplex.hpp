@@ -87,6 +87,18 @@ class CrsfHalfDuplex {
             dma_fault_ = Io::read32(dma_status) & DMA_HISR_FEIF6;
             return fail(dma_fault_ != 0 ? Error::dma : Error::timeout);
         }
+        const bool discard_rx =
+            Bay::discard_on_uart_error && !transmitting_ && acknowledge_rx_errors();
+        if (discard_rx) {
+            drop_rx(now, produced());
+        } else {
+            receive(now);
+        }
+        if constexpr (!Bay::discard_on_uart_error) {
+            if (!transmitting_) {
+                (void)acknowledge_rx_errors();
+            }
+        }
         if constexpr (Multi) {
             Receiver receiver;
             link_.telemetry.service(now, receiver);
@@ -95,17 +107,8 @@ class CrsfHalfDuplex {
         } else {
             link_.service(now);
         }
-        if constexpr (Bay::discard_on_uart_error) {
-            if (!transmitting_ && acknowledge_rx_errors()) {
-                drop_rx(now, produced());
-                return error_;
-            }
-            receive(now);
-        } else {
-            receive(now);
-            if (!transmitting_) {
-                (void)acknowledge_rx_errors();
-            }
+        if (discard_rx) {
+            return error_;
         }
         now = TimestampUs{Io::now_us()};
         if (transmitting_) {
@@ -250,19 +253,30 @@ class CrsfHalfDuplex {
                 return link_.config.next_frame_size();
             }
         }();
-        const auto slot = Bay::send_multiswitch && pages != nullptr &&
-                          (config_size == 0 || !last_aux_multiswitch_)
+        auto slot = Bay::send_multiswitch && pages != nullptr &&
+                    (config_size == 0 || !last_aux_multiswitch_)
             ? pages->due(now) : std::nullopt;
-        const auto size = slot ? multiswitch::Frame{}.size() : config_size;
-        const auto fits = [sample, size](const TimestampUs at) {
-            return fresh(at, sample, size) &&
+        constexpr auto multiswitch_size = multiswitch::Frame{}.size();
+        const auto quiet_at = received_at_ + rx_quiet;
+        const bool wait_for_quiet = now - received_at_ < rx_quiet;
+        const auto fits_frame = [sample](const TimestampUs at, const std::size_t size,
+                                         const bool sends_switches) {
+            // Configuration frames do not carry sampled controls.
+            return ((!sends_switches && Bay::reserve_tx_wire_time) || fresh(at, sample, size)) &&
                    link_.since_channels(at) + wire_time(size) + DurationUs{300} < baud().period_us;
         };
+        if constexpr (Bay::send_multiswitch && Bay::reserve_tx_wire_time) {
+            if (slot && config_size != 0 &&
+                !fits_frame(wait_for_quiet ? quiet_at : now, multiswitch_size, true)) {
+                slot.reset();
+            }
+        }
+        const auto size = slot ? multiswitch_size : config_size;
+        const auto fits = [&](const TimestampUs at) { return fits_frame(at, size, slot.has_value()); };
         if (size == 0) {
             return;
         }
-        const auto quiet_at = received_at_ + rx_quiet;
-        if (now - received_at_ < rx_quiet) {
+        if (wait_for_quiet) {
             if (!Bay::wait_for_rx_quiet || !fits(quiet_at)) {
                 return;
             }
@@ -399,9 +413,10 @@ class CrsfHalfDuplex {
         for (std::size_t i = 0; i < crsf::CRSF_MAX_PACKET_LEN && consumed_ != head; ++i) {
             if constexpr (Multi) {
                 Receiver receiver;
-                link_.telemetry.push(ring_[consumed_++ % ring_size], now, receiver);
+                link_.telemetry.push_buffered(ring_[consumed_++ % ring_size], now, receiver);
             } else {
-                link_.receive(ring_[consumed_++ % ring_size], now);
+                link_.telemetry.push_buffered(ring_[consumed_++ % ring_size], now,
+                                              link_.configuration());
             }
             received_at_ = now;
         }

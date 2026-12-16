@@ -229,6 +229,13 @@ Zellspannung und bei fester Quelle die Sensor- bzw. Zellgruppen-ID einstellen.
 Die niedrigste Zellspannung erscheint als `MIN@1` usw. Die Auswahl wird auch
 bei eingeschalteter HF wirksam. Fehlt der gewählte Messwert oder ist er veraltet,
 erscheint `--`.
+Ist das CRSF-Dashboard im Modell aktiviert, werden Geräte und Parameter bei
+eingeschalteter externer HF auch auf anderen Seiten im Hintergrund eingelesen.
+Andernfalls beginnt die Suche erst beim Öffnen der *CRSF-Konfiguration*. Beide
+Ansichten teilen sich einen 32 KiB großen Parameter-Cache im RAM über alle
+Strecken. Nach dem Schreiben eines Parameters wird sein Ordner neu eingelesen.
+ENTER im Gerät gedrückt halten, um den gesamten Parameterbaum neu zu laden.
+Bei Platzmangel verdrängte Einträge werden bei Bedarf nachgeladen.
 MultiSwitch-SET4-Broadcasts werden über alle
 aktiven Funkstrecken gesendet. Gleiche MultiSwitch-Adressen auf mehreren
 Funkstrecken reagieren gemeinsam. Bei einem Linkausfall ist die Zustellung,

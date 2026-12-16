@@ -48,6 +48,12 @@ inline constexpr std::string_view characters =
                                            const std::size_t size) noexcept {
     return {text.data(), std::min(text.size(), size)};
 }
+inline void draw_spinner(coretx::ui::Framebuffer& display, const TimestampUs now,
+                         const int right, const bool ink) noexcept {
+    constexpr std::string_view frames = "|/-\\";
+    display.text(right - display.character_width(), header_y,
+                 frames.substr((now.count() / 200'000U) % frames.size(), 1), ink);
+}
 [[nodiscard]] inline std::string_view option(const std::string_view options,
                                              const std::int64_t value) noexcept {
     std::size_t start{};
@@ -281,7 +287,7 @@ class CrsfMenu {
     }
     void render(const CrsfClient& client, coretx::ui::Framebuffer& display, const TimestampUs now,
                 const bool active_header = false, const char* const navigation_help = nullptr,
-                const bool touch = false) const noexcept {
+                const bool touch = false, const int header_inset = 0) const noexcept {
         namespace md = crsf_menu_detail;
         namespace cfg = coretx::crsf::config;
         display.compact(false);
@@ -299,20 +305,20 @@ class CrsfMenu {
         const bool confirm =
             touch && (editing_ || (client.command() == cfg::Command::confirmation));
         const bool footer_confirm = editing_ || (client.command() == cfg::Command::confirmation);
-        display.text(0, md::header_y, md::head(title, 19), !active_header);
 #ifdef CORETX_LEGACY_RADIO
-        if (client.busy() && !confirm) {
+        const bool loading = client.busy() && !confirm;
+        constexpr int header_width = 128;
 #else
-        if (client.busy() && !confirm && (!devices || client.device_count() == 0)) {
+        const bool loading = client.busy() && !confirm && (!devices || client.device_count() == 0);
+        constexpr int header_width = coretx::ui::Framebuffer::width;
 #endif
-            constexpr std::string_view spinner = "|/-\\";
-#ifdef CORETX_LEGACY_RADIO
-            display.text(122, md::header_y, {spinner.data() + (now.count() / 200'000U) % 4U, 1},
-#else
-            display.text(coretx::ui::Framebuffer::width - display.character_width(), md::header_y,
-                         {spinner.data() + (now.count() / 200'000U) % 4U, 1},
-#endif
-                         !active_header);
+        const int right = header_width - header_inset;
+        const int columns = right / display.character_width() - (loading ? 1 : 0);
+        display.text(0, md::header_y,
+                     md::head(title, static_cast<std::size_t>(std::clamp(columns, 0, 19))),
+                     !active_header);
+        if (loading) {
+            md::draw_spinner(display, now, right, !active_header);
         }
         const auto count = devices ? client.device_count() : client.count();
         if (count == 0) {

@@ -985,6 +985,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if constexpr (has_external_rf) {
             if (output_ == RadioOutput::external) {
                 if constexpr (has_second_external_rf) {
+#ifndef CORETX_LEGACY_RADIO
+                    with_crsf_discoveries([&](auto& discovery) {
+                        multi_crsf_menu_.service_background(
+                            ExternalRFModule::config(), discovery, Board::now_us(),
+                            diagnostics_.model().crsf_dashboard);
+                    });
+#endif
                     const auto selected = multi_crsf_menu_.selected_link();
                     ExternalRFModule::bind_config(selected && *selected == 0);
                     for_each_auxiliary_crsf(
@@ -1054,6 +1061,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                             if (error != CrsfError::none) {
                                 telemetry_.clear(Source);
                                 Module::config().transport_lost();
+#ifndef CORETX_LEGACY_RADIO
+                                ExternalRFModule::config().mark_routed_stale(Index);
+#endif
                                 if (multi_crsf_menu_.selected_link() == Index) {
                                     ExternalRFModule::config().transport_lost();
                                 }
@@ -1062,6 +1072,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     if (diagnostics_.input_setup().external_module &&
                         ExternalRFModule::error() != CrsfError::none) {
                         ExternalRFModule::discovery().transport_lost();
+#ifndef CORETX_LEGACY_RADIO
+                        ExternalRFModule::config().mark_routed_stale(0);
+#endif
                         if (multi_crsf_menu_.selected_link() == 0) {
                             ExternalRFModule::config().transport_lost();
                         }
