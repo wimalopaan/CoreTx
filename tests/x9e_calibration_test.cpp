@@ -768,6 +768,10 @@ bool check_rf_off_dashboard() {
     auto model = fw::models::Data{};
     model.radio.transmitter = transmitter;
     model.model.multiswitch[0].address = 42;
+    model.model.logical_switches[8].function = coretx::LogicalFunction::greater;
+    model.model.logical_switches[8].threshold = coretx::resolution;
+    model.model.logical_switches[15].function = coretx::LogicalFunction::greater_equal;
+    model.model.logical_switches[15].threshold = -coretx::resolution;
     auto& mix = model.model.mixes[model.model.mixes.size() - 1];
     mix.source = {coretx::SourceKind::switch_position,
                   static_cast<std::uint8_t>(coretx::multiswitch_switch_base), false};
@@ -809,6 +813,22 @@ bool check_rf_off_dashboard() {
         const auto x = slot * Layout::channel_spacing + Layout::bar_left;
         if (!RfOffBoard::Display::presented.pixel_at(x, Layout::bar_top)) {
             return false;
+        }
+    }
+    using Layout = fw::OverviewLayout;
+    coretx::ui::Framebuffer expected{};
+    expected.compact();
+    expected.text(0, Layout::logical_switches_y, "01.");
+    expected.text(8 * Layout::channel_spacing, Layout::logical_switches_y, "09-");
+    expected.text(15 * Layout::channel_spacing, Layout::logical_switches_y, "16+");
+    for (const int slot : {0, 8, 15}) {
+        const int left = slot * Layout::channel_spacing;
+        for (int x = left; x < left + Layout::channel_spacing; ++x) {
+            for (int y = Layout::logical_switches_y; y < coretx::ui::Framebuffer::height; ++y) {
+                if (RfOffBoard::Display::presented.pixel_at(x, y) != expected.pixel_at(x, y)) {
+                    return false;
+                }
+            }
         }
     }
     step(fw::Key::down);

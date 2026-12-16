@@ -510,18 +510,22 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
                                  state.output_valid() ? state.prepared().controls.switches
                                                       : state.raw().switches,
                                  active, state.valid() ? active : std::uint16_t{0});
-        for (std::size_t i{0}; i < legacy_logical_switch_count; ++i) {
+        constexpr bool wide = coretx::ui::Framebuffer::width > 128;
+        constexpr auto switch_count = wide ? overview_channel_count : legacy_logical_switch_count;
+        constexpr auto spacing = wide ? Layout::channel_spacing : Layout::logical_switch_spacing;
+        for (std::size_t i{0}; i < switch_count; ++i) {
             const auto bit = logical_bit(i);
             const auto logical = state.evaluation().frame.logical;
             const bool disabled =
                 state.model().logical_switches[i].function == LogicalFunction::disabled;
             const std::array<char, 3> label{
-                'L', static_cast<char>('1' + i),
-                disabled                                                    ? '-'
+                wide ? static_cast<char>('0' + (i + 1) / 10) : 'L',
+                wide ? static_cast<char>('0' + (i + 1) % 10) : static_cast<char>('1' + i),
+                disabled                                                    ? (wide ? '.' : '-')
                 : !state.output_valid() || ((logical.available & bit) == 0) ? '?'
-                : ((logical.active & bit) != 0)                             ? '1'
-                                                                            : '0'};
-            display.text(static_cast<int>(i) * Layout::logical_switch_spacing,
+                : ((logical.active & bit) != 0)                             ? (wide ? '+' : '1')
+                                                                            : (wide ? '-' : '0')};
+            display.text(static_cast<int>(i) * spacing,
                          Layout::logical_switches_y, {label.data(), label.size()});
         }
     }
