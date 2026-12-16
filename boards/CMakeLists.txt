@@ -5,7 +5,7 @@ set(sender_sources common/main.cpp "${PROJECT_SOURCE_DIR}/platform/stm32f072/run
 set(runtime_header CORETX_RUNTIME_HEADER="platform/stm32f072/runtime.hpp")
 # Without A7105, retain startup's Default_Handler aliases for the radio IRQs.
 if(CORETX_A7105)
-    list(APPEND sender_sources common/rf_interrupts.cpp)
+    list(APPEND sender_sources "${PROJECT_SOURCE_DIR}/platform/stm32f072/rf_interrupts.cpp")
 endif()
 set(firmware_targets)
 foreach(language IN ITEMS en de)
@@ -37,7 +37,7 @@ foreach(language IN ITEMS en de)
     list(APPEND firmware_targets ${firmware})
 endforeach()
 
-add_executable(coretx-${board_name}-converter common/converter_main.cpp
+add_executable(coretx-${board_name}-converter "${PROJECT_SOURCE_DIR}/platform/stm32f072/converter_main.cpp"
     "${PROJECT_SOURCE_DIR}/platform/stm32f072/startup.S")
 set_property(TARGET coretx-${board_name}-converter PROPERTY CORETX_CONVERTER TRUE)
 list(APPEND firmware_targets coretx-${board_name}-converter)

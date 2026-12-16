@@ -343,7 +343,7 @@ Siehe link:BUILDING_de.adoc#dfu-update[Einschalt-DFU und Wiederherstellung].
 
 In der normalen Firmware sind bei aktiviertem A7105 nur
 `TIM2_IRQHandler` und `EXTI2_3_IRQHandler` als Anwendungs-ISRs vorhanden,
-beide mit Priorität 0 (`boards/common/rf_interrupts.cpp`).
+beide mit Priorität 0 (`platform/stm32f072/rf_interrupts.cpp`).
 Gemeinsamer HF-Zustand wird über geschützte Übergaben ausgetauscht.
 ADC/DMA, UART, EEPROM, Tasten, LCD und Buzzer werden aus der Main-Loop bedient.
 
@@ -640,7 +640,7 @@ Siehe link:BUILDING_de.adoc#dfu-update[Einschalt-DFU und Wiederherstellung].
 
 In der normalen Firmware sind bei aktiviertem A7105 nur
 `TIM2_IRQHandler` und `EXTI2_3_IRQHandler` als Anwendungs-ISRs vorhanden,
-beide mit Priorität 0 (`boards/common/rf_interrupts.cpp`).
+beide mit Priorität 0 (`platform/stm32f072/rf_interrupts.cpp`).
 Gemeinsamer HF-Zustand wird über geschützte Übergaben ausgetauscht.
 Touch-EXTI12 ist nur eine gepollte Flankenmerker-Funktion, keine weitere ISR.
 ADC/DMA, UART, Touch-I2C, EEPROM, Tasten, LCD und Buzzer laufen aus der Main-Loop.

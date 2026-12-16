@@ -334,7 +334,7 @@ See link:BUILDING.adoc#dfu-update[power-on DFU and recovery].
 
 In normal firmware, with A7105 support enabled, the only application ISRs are
 `TIM2_IRQHandler` and `EXTI2_3_IRQHandler`, both at priority 0
-(`boards/common/rf_interrupts.cpp`). Shared RF state uses guarded handoff.
+(`platform/stm32f072/rf_interrupts.cpp`). Shared RF state uses guarded handoff.
 ADC/DMA, UART, EEPROM, keys, LCD and buzzer are serviced by the main loop.
 
 DMA1 channel 1 is ADC, channels 6/7 are CRSF RX/TX.
@@ -622,7 +622,7 @@ See link:BUILDING.adoc#dfu-update[power-on DFU and recovery].
 
 In normal firmware, with A7105 support enabled, the only application ISRs are
 `TIM2_IRQHandler` and `EXTI2_3_IRQHandler`, both at priority 0
-(`boards/common/rf_interrupts.cpp`). Shared RF state uses guarded handoff.
+(`platform/stm32f072/rf_interrupts.cpp`). Shared RF state uses guarded handoff.
 Touch EXTI12 is only a polled latch, not another ISR.
 ADC/DMA, UART, touch I2C, EEPROM, buttons, LCD and buzzer run from the main loop.
 

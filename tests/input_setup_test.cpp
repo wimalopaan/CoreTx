@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "boards/common/extended_inputs.hpp"
+#include "platform/stm32f072/extended_inputs.hpp"
 #include "boards/common/input_menu.hpp"
 #include "boards/common/input_storage.hpp"
 #include "boards/common/menu.hpp"
@@ -607,7 +607,7 @@ using Hardware = test::RegisterFixture<HardwareScenario, Registers>;
 void hardware() {
     Hardware::reset_registers();
     auto& registers = Hardware::registers;
-    using Inputs = fw::ExtendedInputs<Hardware::Io, chip::Hardware>;
+    using Inputs = chip::ExtendedInputs<Hardware::Io, chip::Hardware>;
     Inputs::initialize();
     Inputs::configure(features::i6s ? 31 : 3);
     if constexpr (features::extended_inputs) {

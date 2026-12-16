@@ -7,7 +7,7 @@
 
 #include <array>
 
-namespace coretx::firmware {
+namespace coretx::firmware::stm32f072 {
 
 template <typename Io, typename Assignment> class ExtendedInputs {
     using Sound = Buzzer<Io, Assignment::buzzer_timer, Assignment::buzzer>;
@@ -103,4 +103,4 @@ template <typename Io, typename Assignment> class ExtendedInputs {
     inline static std::uint8_t enabled_{};
 };
 
-} // namespace coretx::firmware
+} // namespace coretx::firmware::stm32f072

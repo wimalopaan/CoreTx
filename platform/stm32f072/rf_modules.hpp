@@ -7,7 +7,7 @@
 #include "platform/stm32f072/radio/a7105.hpp"
 #include "platform/stm32f072/radio/radio_timer.hpp"
 
-namespace coretx::firmware {
+namespace coretx::firmware::stm32f072 {
 
 template <typename Io, typename Assignment, bool Enabled = features::a7105>
 struct InternalRFModules;
@@ -37,4 +37,4 @@ template <typename Io, typename Assignment> struct RfModules : InternalRFModules
     using ExternalRFModule = typename ExternalRFModules<Io, Assignment>::ExternalRFModule;
 };
 
-} // namespace coretx::firmware
+} // namespace coretx::firmware::stm32f072

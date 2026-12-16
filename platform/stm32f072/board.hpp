@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "boards/common/extended_inputs.hpp"
+#include "platform/stm32f072/extended_inputs.hpp"
 #include "platform/stm32f072/hardware.hpp"
-#include "boards/common/rf_modules.hpp"
+#include "platform/stm32f072/rf_modules.hpp"
 #include "boards/i6s/power.hpp"
 #include "boards/i6s/setup_controls.hpp"
 #include "boards/i6s/touch_input.hpp"
