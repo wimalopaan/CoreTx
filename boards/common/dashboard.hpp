@@ -459,7 +459,7 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
                          : !state.prepared() ? coretx::ui::tr::control_error
                                              : error_message(state.evaluation().status.code));
         } else {
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
             for (std::size_t slot{0}; slot < overview_channel_count; ++slot) {
                 if ((section == OverviewSection::channel) && (slot != selected_slot)) {
                     continue;
@@ -603,7 +603,7 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
             if (!row) {
                 break;
             }
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
             const auto y = Layout::range_first_y + static_cast<int>(i) * Layout::range_row_spacing;
             display.text(Layout::range_label_x, y, row->name);
             display.number(Layout::sample_right, y, row->sample);

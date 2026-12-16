@@ -217,7 +217,7 @@ class CrsfMenu {
         }
         if (key == Key::cancel) {
             if (client.folder() == 0) {
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
                 client.open(now);
 #else
                 client.return_to_devices();
@@ -300,13 +300,13 @@ class CrsfMenu {
             touch && (editing_ || (client.command() == cfg::Command::confirmation));
         const bool footer_confirm = editing_ || (client.command() == cfg::Command::confirmation);
         display.text(0, md::header_y, md::head(title, 19), !active_header);
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
         if (client.busy() && !confirm) {
 #else
         if (client.busy() && !confirm && (!devices || client.device_count() == 0)) {
 #endif
             constexpr std::string_view spinner = "|/-\\";
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
             display.text(122, md::header_y, {spinner.data() + (now.count() / 200'000U) % 4U, 1},
 #else
             display.text(coretx::ui::Framebuffer::width - display.character_width(), md::header_y,
@@ -326,7 +326,7 @@ class CrsfMenu {
             const int y = md::list_y + static_cast<int>(row - first_) * md::row_height;
             const bool ink = row != selected_;
             if (!ink) {
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
                 display.rectangle(0, y - 1, 128, md::row_height);
 #else
                 display.rectangle(0, y - 1, coretx::ui::Framebuffer::width, md::row_height);
@@ -348,7 +348,7 @@ class CrsfMenu {
                                    y + 2, text, ink);
                 continue;
             }
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
             display.text(1, y, md::head(parameter->name, md::label_columns), ink);
 #endif
             std::array<char, 24> buffer{};
@@ -386,7 +386,7 @@ class CrsfMenu {
             text = md::head(text, md::value_columns);
             const auto columns = text.size() + (string_edit && (position_ == length_) ? 1U : 0U);
             const int x = md::value_right - static_cast<int>(columns) * md::value_character_width;
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
             const auto label_columns = coretx::ui::Framebuffer::width > 128
                 ? static_cast<std::size_t>((x - 3) / display.character_width())
                 : md::label_columns;

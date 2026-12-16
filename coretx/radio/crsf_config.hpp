@@ -5,7 +5,7 @@
 
 #include <optional>
 #include <string_view>
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
 #include <type_traits>
 #endif
 
@@ -208,7 +208,7 @@ class Reader {
 
 struct Device {
     std::array<char, 24> name{};
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
     std::array<std::uint8_t, 12> identity{};
 #endif
     TimestampUs seen{};
@@ -225,7 +225,7 @@ struct Limits {
     // Read timeout and repetitions for devices behind the RF link; the TX module keeps 500 ms / 2.
     std::uint32_t remote_timeout_ms{1000};
     std::uint8_t remote_retries{9};
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
     std::size_t cache_slots{16};
 #endif
 };
@@ -234,7 +234,7 @@ template <Limits L, std::array<std::uint8_t, L.cache_bytes>* ExternalPool = null
 class BasicClient {
   public:
     inline static constexpr std::size_t maximum_devices = 4;
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
     inline static constexpr std::size_t cache_slots = 16;
 #else
     inline static constexpr std::size_t cache_slots = L.cache_slots;
@@ -245,7 +245,7 @@ class BasicClient {
     inline static constexpr std::size_t maximum_chunks_bytes = 512;
     static_assert((parameter_ids > 0) && (parameter_ids <= 256), "CRSF IDs are one byte");
     static_assert(cache_bytes >= maximum_parameter_bytes, "the cache must hold one parameter");
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
     static_assert(cache_bytes <= 65'536, "cache offsets are two bytes");
     static_assert(cache_slots > 0 && cache_slots <= 256, "the cache cursor is one byte");
 #endif
@@ -259,7 +259,7 @@ class BasicClient {
         ping_sent_ = false;
     }
     void close() noexcept {
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
         stop();
         forget_device_trees();
     }
@@ -292,7 +292,7 @@ class BasicClient {
         chunk_ = 0;
         assembly_size_ = 0;
     }
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
     void suspend() noexcept {
         const auto previous = mode_;
         close();
@@ -313,7 +313,7 @@ class BasicClient {
         if (mode_ == Mode::devices) {
             ping_at_ = now;
             ping_sent_ = false;
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
         } else {
 #else
         } else if constexpr (!direct_cache) {
@@ -325,7 +325,7 @@ class BasicClient {
         return mode_ == Mode::closed ? suspended_mode_ : mode_;
     }
     void transport_lost() noexcept {
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
         forget_device_trees();
 #endif
         if (mode_ != Mode::closed) {
@@ -369,7 +369,7 @@ class BasicClient {
     [[nodiscard]] std::uint8_t parent() const noexcept { return parent_[focus_]; }
     void pin(const std::uint8_t id) noexcept { pinned_ = id; }
     [[nodiscard]] std::optional<Parameter> parameter(const std::uint8_t id) const noexcept {
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
         for (const auto& slot : slots_) {
             if ((slot.length != 0) && (slot.id == id)) {
                 return parse(std::span{pool()}.subspan(slot.offset, slot.length));
@@ -436,7 +436,7 @@ class BasicClient {
             set_error(Error::malformed);
             return;
         }
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
         destination_ = devices_[index].address;
         total_ = devices_[index].parameters;
 #else
@@ -450,7 +450,7 @@ class BasicClient {
 #endif
         mode_ = Mode::parameters;
         focus_ = 0;
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
         legacy_ = false;
         reset_tree();
 #else
@@ -616,7 +616,7 @@ class BasicClient {
             ping_sent_ = false;
             for (std::size_t i{0}; i < device_count_;) {
                 if ((now - devices_[i].seen) >= 3'000'000_us) {
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
                     forget_device_tree(devices_[i].address);
 #endif
                     devices_[i] = devices_[--device_count_];
@@ -896,7 +896,7 @@ class BasicClient {
         std::uint16_t length{};
         std::uint8_t id{};
     };
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
     // A full cache gives each wire ID its own fixed-size block, so nothing needs to be evicted.
     static constexpr bool direct_cache =
         cache_slots >= parameter_ids && cache_bytes >= parameter_ids * maximum_parameter_bytes;
@@ -1163,7 +1163,7 @@ class BasicClient {
         if ((flags_[focus_] & loaded_flag) == 0) {
             return focus_;
         }
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
         if (!failed(focus_) && !(legacy_ && (focus_ == 0)) && !parameter(focus_)) {
 #else
         if (!failed(focus_) && !(legacy_ && (focus_ == 0)) && !cached_slot(focus_)) {
@@ -1171,7 +1171,7 @@ class BasicClient {
             return focus_;
         }
         for (const auto id : window_) {
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
             if ((id != 0) && !failed(id) && !parameter(id)) {
 #else
             if ((id != 0) && !failed(id) && !cached_slot(id)) {
@@ -1206,14 +1206,14 @@ class BasicClient {
         if (removed.length == 0) {
             return;
         }
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
         std::move(pool().begin() + removed.offset + removed.length, pool().begin() + pool_size_,
 #else
         std::move(pool().begin() + removed.offset + removed.length,
                   pool().begin() + static_cast<std::ptrdiff_t>(pool_size_),
 #endif
                   pool().begin() + removed.offset);
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
         pool_size_ = static_cast<std::uint16_t>(pool_size_ - removed.length);
 #else
         pool_size_ = static_cast<PoolSize>(pool_size_ - removed.length);
@@ -1227,7 +1227,7 @@ class BasicClient {
     }
     void invalidate_parameter(const std::uint8_t id) noexcept {
         flags_[id] = static_cast<std::uint8_t>(flags_[id] & ~loaded_flag);
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
         if constexpr (direct_cache) {
             slots_[id] = {};
             return;
@@ -1239,7 +1239,7 @@ class BasicClient {
             }
         }
     }
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
     [[nodiscard]] bool cache(const std::uint8_t id, const std::span<const std::uint8_t> bytes,
                              const Parameter& entry) noexcept {
         const auto size = entry.type == CRSF_FOLDER
@@ -1266,7 +1266,7 @@ class BasicClient {
                 }
             }
             if ((free != slots_.size()) && (size <= (cache_bytes - pool_size_))) {
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
                 break;
 #else
                 return free;
@@ -1283,7 +1283,7 @@ class BasicClient {
                 }
             }
             if (!removed) {
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
                 return slots_.size();
             }
         }
@@ -1304,12 +1304,12 @@ class BasicClient {
 #endif
                 return false;
             }
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
             offset = pool_size_;
             pool_size_ = static_cast<PoolSize>(pool_size_ + size);
 #endif
         }
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
         auto output = pool().begin() + pool_size_;
 #else
         auto output = pool().begin() + static_cast<std::ptrdiff_t>(offset);
@@ -1326,7 +1326,7 @@ class BasicClient {
         } else {
             std::copy(bytes.begin(), bytes.end(), output);
         }
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
         slots_[free] = {pool_size_, static_cast<std::uint16_t>(size), id};
         pool_size_ = static_cast<std::uint16_t>(pool_size_ + size);
 #else
@@ -1448,7 +1448,7 @@ class BasicClient {
         std::size_t slot{};
         while ((slot < device_count_) && (devices_[slot].address != address))
             ++slot;
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
         const auto identity = bytes.subspan(reader.position(), 12);
         const auto parameters = bytes[reader.position() + 12];
         const auto visible_name = name.substr(0, devices_.front().name.size());
@@ -1459,7 +1459,7 @@ class BasicClient {
                 return;
             }
             ++device_count_;
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
         } else if (const auto& previous = devices_[slot];
                    previous.parameters != parameters ||
                    !std::ranges::equal(previous.identity, identity) ||
@@ -1469,14 +1469,14 @@ class BasicClient {
         }
         auto& device = devices_[slot];
         device.address = address;
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
         device.parameters = bytes[reader.position() + 12];
 #else
         device.parameters = parameters;
         std::copy(identity.begin(), identity.end(), device.identity.begin());
 #endif
         device.seen = now;
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
         device.name_length = static_cast<std::uint8_t>(std::min(name.size(), device.name.size()));
         std::copy_n(name.begin(), device.name_length, device.name.begin());
 #else
@@ -1530,7 +1530,7 @@ class BasicClient {
             return *ExternalPool;
         }
     }
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
     std::array<SavedTree, direct_cache ? maximum_devices : 0> saved_trees_{};
 #endif
     // Reassembles one parameter response from its CRSF chunks before parsing/caching.
@@ -1548,7 +1548,7 @@ class BasicClient {
     DurationUs command_poll_interval_{};
     std::uint16_t queue_head_{};
     std::uint16_t queue_size_{};
-#ifdef CORETX_LEGACY_SENDER
+#ifdef CORETX_LEGACY_RADIO
     std::uint16_t pool_size_{};
 #else
     PoolSize pool_size_{};
@@ -1575,7 +1575,7 @@ class BasicClient {
     Command command_{};
     bool legacy_{};
     bool folder_only_{};
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
     bool active_tree_{};
 #endif
     bool ping_sent_{};

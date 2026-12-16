@@ -162,7 +162,7 @@ target_compile_definitions(coretx INTERFACE
 )
 if(CORETX_KL16 OR CORETX_STM32F072 OR CORETX_T12)
     # Keep the byte-sensitive legacy rendering, CRSF and storage implementations.
-    target_compile_definitions(coretx INTERFACE CORETX_LEGACY_SENDER=1)
+    target_compile_definitions(coretx INTERFACE CORETX_LEGACY_RADIO=1)
 endif()
 if(NOT CORETX_STM32F072 AND NOT CORETX_KL16 AND TRANSLATION STREQUAL "DE")
     target_compile_definitions(coretx INTERFACE CORETX_LANGUAGE_DE)

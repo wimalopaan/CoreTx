@@ -12,7 +12,7 @@ namespace coretx::firmware {
 // Discovery never selects parameters; non-legacy clients need only one cache slot.
 using CrsfDiscoveryClient = crsf::config::BasicClient<crsf::config::Limits{
     2, 256, tuning::crsf_remote_timeout_ms, tuning::crsf_remote_retries
-#ifndef CORETX_LEGACY_SENDER
+#ifndef CORETX_LEGACY_RADIO
     , 1
 #endif
     }>;
