@@ -2,6 +2,7 @@
 #pragma once
 
 #include "boards/common/driver_types.hpp"
+#include "platform/stm32f4/clock.hpp"
 #include "platform/stm32f4/gpio.hpp"
 #include <algorithm>
 
@@ -27,8 +28,8 @@ template <typename Io, Pin Output> struct DacTone {
         if (hz == 0 || duration == DurationUs{}) {
             return;
         }
-        // TIM6 triggers each step of the DAC's 0..127 triangle, with APB1 at 16 MHz.
-        constexpr std::uint32_t wave_clock = 16'000'000U / (2U * 127U);
+        // TIM6 triggers each step of the DAC's 0..127 triangle.
+        constexpr auto wave_clock = apb1_timer_clock_hz / (2U * 127U);
         const auto period =
             std::clamp<std::uint32_t>((wave_clock + hz / 2U) / hz, 2U, 65'536U);
         Io::write32(TIM6_BASE + offsetof(TIM_TypeDef, ARR), period - 1U);

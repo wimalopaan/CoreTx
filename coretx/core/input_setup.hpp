@@ -2,6 +2,7 @@
 #pragma once
 
 #include "coretx/core/controls.hpp"
+#include "coretx/radio/crsf_baud.hpp"
 #include <algorithm>
 #include <string_view>
 
@@ -55,9 +56,9 @@ struct InputSetup {
     std::uint8_t crsf_baud{unset_crsf_baud};
 #if (defined(CORETX_X9E) && CORETX_X9E) || (defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF)
     bool crsf2_enabled{};
-    std::uint8_t crsf2_baud{1};
+    std::uint8_t crsf2_baud{crsf::crsf_default_baudrate_index};
     bool crsf3_enabled{};
-    std::uint8_t crsf3_baud{1};
+    std::uint8_t crsf3_baud{crsf::crsf_default_baudrate_index};
 #endif
     // Two bits per GPIO keep the sender-wide setup copies small on the F072.
     std::uint16_t digital_modes{};
@@ -94,7 +95,8 @@ struct InputSetup {
 }
 [[nodiscard]] constexpr bool valid_input_setup(const InputSetup& setup) noexcept {
 #if (defined(CORETX_X9E) && CORETX_X9E) || (defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF)
-    if ((setup.crsf2_baud >= 4) || (setup.crsf3_baud >= 4)) {
+    if ((setup.crsf2_baud >= crsf::stm32_baudrate_count) ||
+        (setup.crsf3_baud >= crsf::stm32_baudrate_count)) {
         return false;
     }
 #endif

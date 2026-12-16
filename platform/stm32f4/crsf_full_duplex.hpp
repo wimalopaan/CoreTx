@@ -3,6 +3,8 @@
 
 #include "boards/common/crsf_link.hpp"
 #include "coretx/radio/multiswitch.hpp"
+#include "platform/stm32/usart_baud.hpp"
+#include "platform/stm32f4/clock.hpp"
 #include "platform/stm32f4/gpio.hpp"
 
 #include <initializer_list>
@@ -27,7 +29,7 @@ struct CrsfUsart1 {
     static constexpr auto tx_flags = tx_faults | DMA_HISR_TCIF7 | DMA_HISR_HTIF7 | DMA_HISR_FEIF7;
     static constexpr auto rx_complete = DMA_LISR_TCIF2, tx_complete = DMA_HISR_TCIF7;
     static constexpr auto dma_channel = DMA_SxCR_CHSEL_2;
-    static constexpr std::uint32_t pclk = 16'000'000U;
+    static constexpr auto pclk = apb2_clock_hz;
     static constexpr std::uint8_t alternate_function = 7;
     template <typename Pins> static constexpr Pin tx_pin() noexcept { return Pins::internal_module_tx; }
     template <typename Pins> static constexpr Pin rx_pin() noexcept { return Pins::internal_module_rx; }
@@ -51,7 +53,7 @@ struct CrsfUsart6 {
     static constexpr auto tx_flags = tx_faults | DMA_HISR_TCIF6 | DMA_HISR_HTIF6 | DMA_HISR_FEIF6;
     static constexpr auto rx_complete = DMA_LISR_TCIF1, tx_complete = DMA_HISR_TCIF6;
     static constexpr auto dma_channel = DMA_SxCR_CHSEL_2 | DMA_SxCR_CHSEL_0;
-    static constexpr std::uint32_t pclk = 16'000'000U;
+    static constexpr auto pclk = apb2_clock_hz;
     static constexpr std::uint8_t alternate_function = 8;
     template <typename Pins> static constexpr Pin tx_pin() noexcept { return Pins::second_module_tx; }
     template <typename Pins> static constexpr Pin rx_pin() noexcept { return Pins::second_module_rx; }
@@ -75,7 +77,7 @@ struct CrsfUsart3 {
     static constexpr auto tx_flags = tx_faults | DMA_LISR_TCIF3 | DMA_LISR_HTIF3 | DMA_LISR_FEIF3;
     static constexpr auto rx_complete = DMA_LISR_TCIF1, tx_complete = DMA_LISR_TCIF3;
     static constexpr auto dma_channel = DMA_SxCR_CHSEL_2;
-    static constexpr std::uint32_t pclk = 16'000'000U;
+    static constexpr auto pclk = apb1_clock_hz;
     static constexpr std::uint8_t alternate_function = 7;
     template <typename Pins> static constexpr Pin tx_pin() noexcept { return Pins::third_module_tx; }
     template <typename Pins> static constexpr Pin rx_pin() noexcept { return Pins::third_module_rx; }
@@ -197,13 +199,13 @@ class CrsfFullDuplex {
             dma_fault_ = flags & tx_faults;
         } else if ((flags & Port::tx_complete) != 0 && transmitting_) {
             Io::write32(cr3, USART_CR3_DMAR);
-            Io::write32(cr1, listening | USART_CR1_TCIE);
+            Io::write32(cr1, listening() | USART_CR1_TCIE);
         }
     }
 
     static void usart_interrupt() noexcept {
         if ((Io::read32(cr1) & USART_CR1_TCIE) != 0 && (Io::read32(sr) & USART_SR_TC) != 0) {
-            Io::write32(cr1, listening);
+            Io::write32(cr1, listening());
             transmitting_ = false;
         }
     }
@@ -219,7 +221,9 @@ class CrsfFullDuplex {
     static constexpr auto tx_status = Port::tx_status, tx_clear = Port::tx_clear;
     static constexpr auto rx_faults = Port::rx_faults, tx_faults = Port::tx_faults;
     static constexpr auto rx_flags = Port::rx_flags, tx_flags = Port::tx_flags;
-    static constexpr auto listening = USART_CR1_UE | USART_CR1_TE | USART_CR1_RE;
+    static std::uint32_t listening() noexcept {
+        return USART_CR1_UE | USART_CR1_TE | USART_CR1_RE | oversampling_;
+    }
     static constexpr auto dma_channel = Port::dma_channel | DMA_SxCR_MINC | DMA_SxCR_TCIE |
                                         DMA_SxCR_TEIE | DMA_SxCR_DMEIE;
     static constexpr std::uint32_t pclk = Port::pclk, ring_size = 512;
@@ -231,6 +235,7 @@ class CrsfFullDuplex {
     inline static volatile bool transmitting_{};
     inline static std::uint32_t consumed_{};
     inline static std::size_t active_{}, requested_{};
+    inline static std::uint32_t oversampling_{};
     inline static TimestampUs powered_at_{}, transmit_started_{};
     inline static bool last_aux_pages_{}, last_aux_parameters_{};
     inline static Error error_{Error::not_initialized};
@@ -361,7 +366,10 @@ class CrsfFullDuplex {
             Io::clear_pending_irq(irq);
         }
         active_ = requested_;
-        Io::write32(Port::base + offsetof(Usart, BRR), divisor());
+        const auto uart = stm32::usart_baud(pclk, baud().rate);
+        oversampling_ = uart.over8 ? USART_CR1_OVER8 : 0U;
+        Io::write32(cr1, oversampling_);
+        Io::write32(Port::base + offsetof(Usart, BRR), uart.brr());
         Io::write32(Port::base + offsetof(Usart, CR2), 0);
         (void)Io::read32(sr);
         (void)Io::read32(dr);
@@ -380,7 +388,7 @@ class CrsfFullDuplex {
         Io::write32(rx_dma + offsetof(Stream, NDTR), ring_size);
         Io::write32(rx_dma + offsetof(Stream, CR), dma_channel | DMA_SxCR_CIRC | DMA_SxCR_EN);
         Io::write32(cr3, USART_CR3_DMAR);
-        Io::write32(cr1, listening);
+        Io::write32(cr1, listening());
         for (const auto irq : {usart_irq, rx_irq, tx_irq}) {
             Io::enable_irq(irq);
         }

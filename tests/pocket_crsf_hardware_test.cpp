@@ -120,9 +120,16 @@ void independent_links() {
           (DMA_SxCR_CHSEL_2 | DMA_SxCR_CIRC | DMA_SxCR_EN));
     CHECK((Io::regs[GPIOB_BASE + offsetof(GPIO_TypeDef, AFR)] >> 24) == 0x77);
 
+    const crsf::Channels channels{};
+    Io::time = 299'600;
+    const TimestampUs configure_at{Io::time};
+    CHECK(Bay::set_baud(6, configure_at) && Internal::set_baud(6, configure_at));
+    CHECK(Bay::service(configure_at, channels, false, configure_at, nullptr) == CrsfError::none);
+    CHECK(Internal::service(configure_at, channels, false, configure_at, nullptr) == CrsfError::none);
+    CHECK((Io::regs[USART2_BASE + usart_cr1] & USART_CR1_OVER8) != 0);
+    CHECK((Io::regs[USART1_BASE + usart_cr1] & USART_CR1_OVER8) == 0);
     Io::time = 300'000;
     const TimestampUs sent{Io::time};
-    const crsf::Channels channels{};
     CHECK(Bay::service(sent, channels, true, sent, nullptr) == CrsfError::none);
     CHECK(Internal::service(sent, channels, true, sent, nullptr) == CrsfError::none);
     CHECK((Io::regs[int_tx + dma_cr] & (DMA_SxCR_CHSEL | DMA_SxCR_DIR | DMA_SxCR_EN)) ==
@@ -145,6 +152,7 @@ void independent_links() {
     Io::regs[USART2_BASE + offsetof(USART_TypeDef, SR)] = USART_SR_TC;
     Bay::usart_interrupt();
     CHECK(!high(Pins::module_direction));
+    CHECK((Io::regs[USART2_BASE + usart_cr1] & USART_CR1_OVER8) != 0);
     inject_link_stats(ext_rx, 97);
     CHECK(Bay::service(TimestampUs{Io::time}, channels, false, sent, nullptr) == CrsfError::none);
     CHECK(Bay::telemetry().link().quality == 97 && Internal::telemetry().link().quality == 93);

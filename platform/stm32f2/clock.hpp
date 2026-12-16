@@ -2,6 +2,7 @@
 #pragma once
 
 #include "platform/stm32f2/registers.hpp"
+#include "platform/stm32/pll_clock.hpp"
 
 namespace coretx::stm32f2 {
 

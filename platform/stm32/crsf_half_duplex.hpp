@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "platform/stm32/usart_baud.hpp"
+
 #include "boards/common/crsf_link.hpp"
 #include "coretx/radio/multiswitch.hpp"
 
@@ -156,14 +158,14 @@ class CrsfHalfDuplex {
             dma_fault_ = flags & tx_faults;
         } else if ((flags & DMA_HISR_TCIF6) != 0 && transmitting_) {
             Io::write32(cr3, USART_CR3_DMAR);
-            Io::write32(cr1, enabled | USART_CR1_TCIE);
+            Io::write32(cr1, enabled() | USART_CR1_TCIE);
         }
     }
 
     static void usart_interrupt() noexcept {
         if ((Io::read32(cr1) & USART_CR1_TCIE) != 0 && (Io::read32(sr) & USART_SR_TC) != 0) {
             Bay::direction(false);
-            Io::write32(cr1, listening);
+            Io::write32(cr1, listening());
             transmitting_ = false;
         }
     }
@@ -188,11 +190,11 @@ class CrsfHalfDuplex {
     static constexpr auto tx_flags = tx_faults | DMA_HISR_TCIF6 | DMA_HISR_HTIF6 | DMA_HISR_FEIF6;
     static constexpr auto rx_errors = USART_SR_ORE | USART_SR_FE | USART_SR_NE |
                                       (Bay::discard_on_uart_error ? USART_SR_PE : 0U);
-    static constexpr auto enabled = USART_CR1_UE | USART_CR1_TE;
-    static constexpr auto listening = enabled | USART_CR1_RE;
+    static std::uint32_t enabled() noexcept { return USART_CR1_UE | USART_CR1_TE | oversampling_; }
+    static std::uint32_t listening() noexcept { return enabled() | USART_CR1_RE; }
     static constexpr auto dma_channel = DMA_SxCR_CHSEL_2 | DMA_SxCR_MINC |
                                         DMA_SxCR_TCIE | DMA_SxCR_TEIE | DMA_SxCR_DMEIE;
-    static constexpr std::uint32_t pclk = 16'000'000U;
+    static constexpr auto pclk = Bay::uart_clock_hz;
     static constexpr auto ring_size = Bay::ring_size;
     static constexpr DurationUs rx_quiet{300};
 
@@ -203,6 +205,7 @@ class CrsfHalfDuplex {
     inline static bool last_aux_multiswitch_{};
     inline static std::uint32_t consumed_{};
     inline static std::size_t active_{}, requested_{};
+    inline static std::uint32_t oversampling_{};
     inline static TimestampUs powered_at_{}, transmit_started_{}, received_at_{};
     inline static Error error_{Error::not_initialized};
 
@@ -344,7 +347,10 @@ class CrsfHalfDuplex {
             Io::clear_pending_irq(irq);
         }
         active_ = requested_;
-        Io::write32(USART2_BASE + offsetof(Usart, BRR), divisor());
+        const auto uart = usart_baud(pclk, baud().rate);
+        oversampling_ = uart.over8 ? USART_CR1_OVER8 : 0U;
+        Io::write32(cr1, oversampling_);
+        Io::write32(USART2_BASE + offsetof(Usart, BRR), uart.brr());
         Io::write32(USART2_BASE + offsetof(Usart, CR2), 0);
         (void)Io::read32(sr);
         (void)Io::read32(dr);
@@ -371,7 +377,7 @@ class CrsfHalfDuplex {
         Io::write32(rx_dma + offsetof(Stream, NDTR), ring_size);
         Io::write32(rx_dma + offsetof(Stream, CR), dma_channel | DMA_SxCR_CIRC | DMA_SxCR_EN);
         Io::write32(cr3, USART_CR3_DMAR);
-        Io::write32(cr1, listening);
+        Io::write32(cr1, listening());
         for (const auto irq : {usart_irq, rx_irq, tx_irq}) {
             Io::enable_irq(irq);
         }
@@ -432,11 +438,11 @@ class CrsfHalfDuplex {
     }
 
     static bool send(const TimestampUs now, const std::size_t size) noexcept {
-        Io::write32(cr1, enabled);
+        Io::write32(cr1, enabled());
         const auto status = Io::read32(sr);
         constexpr auto rx_pending = USART_SR_RXNE | (Bay::discard_on_uart_error ? rx_errors : 0U);
         if ((status & rx_pending) != 0 || produced() != consumed_ || dma_fault_ != 0) {
-            Io::write32(cr1, listening);
+            Io::write32(cr1, listening());
             return false;
         }
         transmit_started_ = now;

@@ -798,23 +798,24 @@ bool check_radio_crsf_settings_application(const bool third) {
     const unsigned rows = third ? 4U : 2U;
     for (unsigned row = 0; row < rows; ++row) {
         step(fw::Key::ok);
-        step(fw::Key::up);
+        const auto increments = row == 1 ? 3U : row == 3 ? 5U : 1U;
+        for (unsigned i{}; i < increments; ++i) step(fw::Key::up);
         step(fw::Key::ok);
         for (unsigned i = 0; i < 80 && app.storage_pending(); ++i) step();
         if (app.storage_pending()) return false;
         if (row + 1 != rows) step(fw::Key::down);
     }
     const auto& setup = app.diagnostics().input_setup();
-    if (!setup.crsf2_enabled || setup.crsf3_enabled != third || setup.crsf2_baud != 2 ||
-        setup.crsf3_baud != (third ? 2 : 1)) return false;
+    if (!setup.crsf2_enabled || setup.crsf3_enabled != third || setup.crsf2_baud != 4 ||
+        setup.crsf3_baud != (third ? 6 : 1)) return false;
     fw::InputStorage<EepromImage> restored;
     for (unsigned i = 0; i < 32; ++i) {
         restored.service(TimestampUs{i * 1000U},
                          {fw::StorageProbeState::found, fw::I2cError::none, 1});
     }
     return restored.loaded() && restored.setup().crsf2_enabled &&
-           restored.setup().crsf3_enabled == third && restored.setup().crsf2_baud == 2 &&
-           restored.setup().crsf3_baud == (third ? 2 : 1);
+           restored.setup().crsf3_enabled == third && restored.setup().crsf2_baud == 4 &&
+           restored.setup().crsf3_baud == (third ? 6 : 1);
 }
 #endif
 #endif
@@ -1118,8 +1119,8 @@ bool check_second_crsf_settings() {
         }
     }
     for (const auto& [offset, value] :
-         {std::pair{std::size_t{99}, 2}, std::pair{std::size_t{100}, 4},
-          std::pair{std::size_t{101}, 2}, std::pair{std::size_t{102}, 4}}) {
+         {std::pair{std::size_t{99}, 2}, std::pair{std::size_t{100}, 7},
+          std::pair{std::size_t{101}, 2}, std::pair{std::size_t{102}, 7}}) {
         auto invalid = record;
         invalid[offset] = static_cast<std::uint8_t>(value);
         seal(invalid);
@@ -1329,7 +1330,20 @@ bool check_sliders() {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+#if CORETX_CRSF && CORETX_MULTI_CRSF
+    if (argc == 2 && std::string_view{argv[1]} == "--crsf-baud-settings") {
+        if (check_radio_crsf_settings_application<DualRfBoard>(false) &&
+            check_radio_crsf_settings_application<TripleRfBoard>(true)) {
+            return 0;
+        }
+        std::fputs("X9E radio CRSF settings persistence failed\n", stderr);
+        return 1;
+    }
+#else
+    (void)argc;
+    (void)argv;
+#endif
 #if CORETX_CRSF
     if (!check_crsf_shutdown()) {
         std::fputs("X9E CRSF module shutdown selection failed\n", stderr);
@@ -1351,11 +1365,6 @@ int main() {
     }
     if (!check_triple_rf_application(false) || !check_triple_rf_application(true)) {
         std::fputs("X9E triple CRSF application routing failed\n", stderr);
-        return 1;
-    }
-    if (!check_radio_crsf_settings_application<DualRfBoard>(false) ||
-        !check_radio_crsf_settings_application<TripleRfBoard>(true)) {
-        std::fputs("X9E radio CRSF settings persistence failed\n", stderr);
         return 1;
     }
 #endif

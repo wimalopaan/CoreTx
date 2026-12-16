@@ -19,30 +19,12 @@ struct Io {
 
 extern "C" void OTG_FS_IRQHandler() { tud_int_handler(0); }
 extern "C" {
-constinit std::uint32_t SystemCoreClock = 16'000'000;
+constinit std::uint32_t SystemCoreClock = coretx::stm32::core_clock_hz;
 }
 
 namespace coretx::firmware::usb {
 bool initialize() noexcept {
     using namespace coretx::stm32f2;
-    constexpr auto rcc_cr = RCC_BASE + offsetof(RCC_TypeDef, CR);
-    modify<Io>(rcc_cr, RCC_CR_PLLON, 0);
-    if (!wait_for<Io>(rcc_cr, RCC_CR_PLLRDY, 0)) {
-        return false;
-    }
-    modify<Io>(rcc_cr, 0, RCC_CR_HSEON);
-    if (!wait_for<Io>(rcc_cr, RCC_CR_HSERDY, RCC_CR_HSERDY)) {
-        return false;
-    }
-    // Keep SYSCLK on HSI. Only USB uses the 12 MHz crystal via PLLQ (192 / 4).
-    Io::write32(RCC_BASE + offsetof(RCC_TypeDef, PLLCFGR),
-                (t12::hse_mhz << RCC_PLLCFGR_PLLM_Pos) | (192U << RCC_PLLCFGR_PLLN_Pos) |
-                    (1U << RCC_PLLCFGR_PLLP_Pos) | RCC_PLLCFGR_PLLSRC_HSE |
-                    (4U << RCC_PLLCFGR_PLLQ_Pos));
-    modify<Io>(rcc_cr, 0, RCC_CR_PLLON);
-    if (!wait_for<Io>(rcc_cr, RCC_CR_PLLRDY, RCC_CR_PLLRDY)) {
-        return false;
-    }
     using namespace registers;
     constexpr auto usb_alternate_function = 10U;
     for (const auto pin : {t12::usb_dm, t12::usb_dp}) {

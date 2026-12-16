@@ -153,7 +153,7 @@ void full_duplex_and_independence() {
     CHECK(Full::config().received == 2 && shared.received == 2);
     CHECK(Full::set_baud(0, TimestampUs{Io::time}));
     Full::service(TimestampUs{Io::time}, channels, true, TimestampUs{Io::time}, nullptr);
-    CHECK(Io::regs[USART6_BASE + offsetof(USART_TypeDef, BRR)] == 139);
+    CHECK(Io::regs[USART6_BASE + offsetof(USART_TypeDef, BRR)] == 521);
     CHECK((Io::regs[cr1] & USART_CR1_RE) != 0);
     Io::regs[DMA2_BASE + offsetof(DMA_TypeDef, LISR)] = DMA_LISR_TEIF1;
     Full::rx_interrupt();
@@ -356,6 +356,9 @@ void aux_usart3_full_duplex_dma() {
     CHECK(Io::regs[DMA1_Stream6_BASE + offsetof(DMA_Stream_TypeDef, CR)] == 0xDEF0);
     Io::time = 300'000;
     crsf::Channels channels{};
+    CHECK(Aux::set_baud(6U, TimestampUs{Io::time}));
+    CHECK(Aux::service(TimestampUs{Io::time}, channels, true, TimestampUs{Io::time}, nullptr) ==
+          firmware::CrsfError::none);
     CHECK(Aux::service(TimestampUs{Io::time}, channels, true, TimestampUs{Io::time}, nullptr) ==
           firmware::CrsfError::none);
     CHECK((Io::regs[aux_tx + offsetof(DMA_Stream_TypeDef, CR)] & DMA_SxCR_EN) != 0);
@@ -371,11 +374,38 @@ void aux_usart3_full_duplex_dma() {
     Io::regs[DMA1_BASE + offsetof(DMA_TypeDef, LISR)] = DMA_LISR_TCIF3;
     Io::regs[aux_tx + offsetof(DMA_Stream_TypeDef, CR)] = 0;
     Aux::tx_interrupt();
-    CHECK((Io::regs[aux_cr1] & (USART_CR1_RE | USART_CR1_TCIE)) ==
-          (USART_CR1_RE | USART_CR1_TCIE));
+    CHECK((Io::regs[aux_cr1] & (USART_CR1_RE | USART_CR1_TCIE | USART_CR1_OVER8)) ==
+          (USART_CR1_RE | USART_CR1_TCIE | USART_CR1_OVER8));
     Io::regs[USART3_BASE + offsetof(USART_TypeDef, SR)] = USART_SR_TC;
     Aux::usart_interrupt();
+    CHECK((Io::regs[aux_cr1] & USART_CR1_OVER8) != 0);
     Aux::power_off();
+}
+
+void high_baudrates_on_all_x9e_ports() {
+    const auto check_port = []<typename Module>(const std::uintptr_t base, const bool apb2) {
+        Io::regs.clear();
+        Io::time = 300'000;
+        const auto control = base + offsetof(USART_TypeDef, CR1);
+        const auto brr = base + offsetof(USART_TypeDef, BRR);
+        Module::initialize(TimestampUs{0});
+        for (const auto index : {4U, 5U, 6U, 1U}) {
+            const auto select = TimestampUs{Io::time};
+            CHECK(Module::set_baud(index, select));
+            CHECK(Module::service(select, {}, false, select, nullptr) == firmware::CrsfError::none);
+            constexpr std::array apb1_divisors{33U, 16U, 0x10U, 75U};
+            constexpr std::array apb2_divisors{65U, 32U, 16U, 150U};
+            const auto row = index == 1U ? 3U : index - 4U;
+            CHECK(Io::regs[brr] == (apb2 ? apb2_divisors[row] : apb1_divisors[row]));
+            CHECK(((Io::regs[control] & USART_CR1_OVER8) != 0) == (!apb2 && index == 6U));
+            CHECK((Io::regs[control] & USART_CR1_RE) != 0);
+        }
+        CHECK(!Module::set_baud(7U, TimestampUs{Io::time}));
+        Module::power_off();
+    };
+    check_port.operator()<Half>(USART2_BASE, false);
+    check_port.operator()<Full>(USART6_BASE, true);
+    check_port.operator()<Aux>(USART3_BASE, false);
 }
 
 void receive_overflow_stops_transmission() {
@@ -409,5 +439,6 @@ int main() {
     buffered_parameter_reply_survives_service_gap();
     parameter_read_uses_gap_unavailable_to_multiswitch();
     aux_usart3_full_duplex_dma();
+    high_baudrates_on_all_x9e_ports();
     receive_overflow_stops_transmission();
 }

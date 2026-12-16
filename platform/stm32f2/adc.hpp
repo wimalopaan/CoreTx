@@ -15,7 +15,7 @@ template <typename Io> struct Adc {
             mode<Io>(input.pin, GPIO_MODER_MODER0_Msk);
             modify<Io>(gpio(input.pin) + gpio_pupdr, GPIO_PUPDR_PUPD0 << (input.pin.number * 2U), 0);
         }
-        Io::write32(adc_common + offsetof(ADC_Common_TypeDef, CCR), 0); // PCLK2 / 2 = 8 MHz.
+        Io::write32(adc_common + offsetof(ADC_Common_TypeDef, CCR), ADC_CCR_ADCPRE); // 60 MHz / 8.
         Io::write32(adc1 + offsetof(ADC_TypeDef, CR1), 0);
         Io::write32(adc1 + offsetof(ADC_TypeDef, CR2), ADC_CR2_ADON);
         Io::write32(adc1 + offsetof(ADC_TypeDef, SQR1), 0); // One conversion per sequence.

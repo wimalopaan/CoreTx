@@ -18,7 +18,8 @@ template <typename RadioBoard> struct Runtime {
     static void prepare() noexcept {
         Board::power_off();
         output<NativeIo>(Board::Hardware::power_hold, true);
-        if (!Watchdog<NativeIo>::start() || !initialize_hsi<NativeIo>()) {
+        if (!Watchdog<NativeIo>::start() ||
+            !initialize_clock<NativeIo, Board::Hardware::hse_mhz>()) {
             halt();
         }
         NativeIo::initialize_timebase();

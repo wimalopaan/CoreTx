@@ -32,7 +32,8 @@ template <typename Io> struct Driver {
     }
 
     [[nodiscard]] static bool initialize_clock() noexcept {
-        return stm32f2::initialize_hsi<Io>();
+        return stm32f2::initialize_hsi<Io>() &&
+               stm32::initialize_pll_clock<Io, hse_mhz>([] { return true; });
     }
 
     static void initialize_inputs() noexcept {

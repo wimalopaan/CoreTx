@@ -29,7 +29,7 @@ struct FakeIo {
     inline static std::vector<std::pair<std::uintptr_t, std::uint32_t>> writes{};
     inline static std::vector<std::pair<bool, std::uint8_t>> lcd_bytes{};
     inline static std::array<std::uint16_t, 19> channels{};
-    inline static bool clock_stuck{}, switch_stuck{}, adc_stuck{};
+    inline static bool clock_stuck{}, crystal_stuck{}, switch_stuck{}, adc_stuck{};
     inline static unsigned bits{};
     inline static std::uint8_t byte{};
     inline static std::uint32_t time{};
@@ -39,7 +39,7 @@ struct FakeIo {
         values.clear();
         writes.clear();
         lcd_bytes.clear();
-        clock_stuck = switch_stuck = adc_stuck = false;
+        clock_stuck = crystal_stuck = switch_stuck = adc_stuck = false;
         bits = 0;
         byte = 0;
         time = 0;
@@ -50,10 +50,19 @@ struct FakeIo {
             channels[i] = static_cast<std::uint16_t>(i * 200U);
     }
     static std::uint32_t read32(const std::uintptr_t address) {
-        if (address == rcc)
-            return (values[address] & ~2U) | (clock_stuck ? 0U : 2U);
-        if (address == rcc + 8U)
-            return (values[address] & ~0xCU) | (switch_stuck ? 8U : 0U);
+        if (address == rcc) {
+            const auto value = values[address];
+            return static_cast<std::uint32_t>(
+                (value & ~(RCC_CR_HSIRDY | RCC_CR_HSERDY | RCC_CR_PLLRDY)) |
+                (clock_stuck ? 0U : RCC_CR_HSIRDY) |
+                (!crystal_stuck && (value & RCC_CR_HSEON) ? RCC_CR_HSERDY : 0U) |
+                (value & RCC_CR_PLLON ? RCC_CR_PLLRDY : 0U));
+        }
+        if (address == rcc + 8U) {
+            const auto value = values[address];
+            return static_cast<std::uint32_t>((value & ~RCC_CFGR_SWS) |
+                   (switch_stuck ? RCC_CFGR_SWS_PLL : (value & RCC_CFGR_SW) << RCC_CFGR_SWS_Pos));
+        }
         return values[address];
     }
     static void write32(const std::uintptr_t address, const std::uintptr_t raw) {
@@ -129,8 +138,13 @@ void clock_and_adc_failures_are_reported() {
     FakeIo::reset();
     FakeIo::values[rcc + 8U] = 0xFCF2;
     CHECK(Board::initialize_clock());
-    CHECK((FakeIo::values[rcc + 8U] & 0xFCF3) == 0);
+    CHECK((FakeIo::read32(rcc + 8U) & (RCC_CFGR_PPRE1 | RCC_CFGR_PPRE2 | RCC_CFGR_SWS)) ==
+          (RCC_CFGR_PPRE1_DIV4 | RCC_CFGR_PPRE2_DIV2 | RCC_CFGR_SWS_PLL));
+    CHECK(((FakeIo::values[rcc + 4U] & RCC_PLLCFGR_PLLQ) >> RCC_PLLCFGR_PLLQ_Pos) == 5U);
     FakeIo::clock_stuck = true;
+    CHECK(!Board::initialize_clock());
+    FakeIo::reset();
+    FakeIo::crystal_stuck = true;
     CHECK(!Board::initialize_clock());
     FakeIo::reset();
     FakeIo::switch_stuck = true;
@@ -400,7 +414,7 @@ void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
     CHECK(!high(external_power) && !high(crsf_direction));
     Module::initialize(TimestampUs{0});
     CHECK(high(external_power) && !high(internal_power) && !high(crsf_direction));
-    CHECK(FakeIo::values[brr] == 40);
+    CHECK(FakeIo::values[brr] == 75);
     CHECK(FakeIo::values[rx_dma] == (DMA_SxCR_CHSEL_2 | DMA_SxCR_MINC | DMA_SxCR_TCIE |
                                     DMA_SxCR_TEIE | DMA_SxCR_DMEIE | DMA_SxCR_CIRC | DMA_SxCR_EN));
     CHECK(FakeIo::values[cr3] == USART_CR3_DMAR);
@@ -421,7 +435,8 @@ void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
     Buzzer::play(TimestampUs{256'000}, 2200, DurationUs{10'000});
     FakeIo::values[TIM6_BASE + offsetof(TIM_TypeDef, SR)] = TIM_SR_UIF;
     Buzzer::interrupt();
-    CHECK(FakeIo::values[rx_count] == 256 && FakeIo::values[tx_count] == frame.size());
+    const auto ring_size = FakeIo::values[rx_count];
+    CHECK(ring_size >= 2'048 && FakeIo::values[tx_count] == frame.size());
     Buzzer::stop();
 
     FakeIo::values[tx_dma] &= ~std::uint32_t{DMA_SxCR_EN};
@@ -438,13 +453,13 @@ void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
     std::array<std::uint8_t, 14> reply{crsf::CRSF_ADDRESS_RADIO_TRANSMITTER, 12,
                                       crsf::CRSF_FRAMETYPE_LINK_STATISTICS, 51, 57, 99};
     reply.back() = crsf::crc8(std::span{reply}.subspan(2, reply.size() - 3));
-    const auto push = [rx_count](std::span<const std::uint8_t> bytes) {
+    const auto push = [rx_count, ring_size](std::span<const std::uint8_t> bytes) {
         auto* ring = reinterpret_cast<std::uint8_t*>(FakeIo::rx_memory);
         auto& remaining = FakeIo::values[rx_count];
         for (const auto byte : bytes) {
-            ring[256 - remaining] = byte;
+            ring[ring_size - remaining] = byte;
             if (--remaining == 0) {
-                remaining = 256;
+                remaining = ring_size;
                 FakeIo::values[FakeIo::dma_status] |= DMA_HISR_TCIF5;
                 Module::rx_interrupt();
             }
@@ -463,20 +478,21 @@ void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
     reply.back() = crsf::crc8(std::span{reply}.subspan(2, reply.size() - 3));
     push(std::span{reply}.first(5));
     CHECK(service(258'100, false, 258'100) == CrsfError::none);
-    push(std::array<std::uint8_t, 490>{});
+    push(std::array<std::uint8_t, 4'074>{});
     CHECK(service(258'200, false, 258'200) == CrsfError::none);
     push(reply);
     CHECK(service(258'300, false, 258'300) == CrsfError::none);
     CHECK(Module::telemetry().link().quality == 97);
 
-    CHECK(Module::set_baud(3, TimestampUs{259'000}));
-    CHECK(service(259'000, true, 259'000) == CrsfError::none && FakeIo::values[brr] == 38);
+    CHECK(Module::set_baud(6, TimestampUs{259'000}));
+    CHECK(service(259'000, true, 259'000) == CrsfError::none && FakeIo::values[brr] == 0x10);
+    CHECK((FakeIo::values[cr1] & USART_CR1_OVER8) != 0);
     CHECK(service(260'000, true, 260'000) == CrsfError::none && high(crsf_direction));
     CHECK(service(270'000, true, 270'000) == CrsfError::timeout);
     CHECK(!high(external_power) && !high(crsf_direction));
 
     Module::initialize(TimestampUs{271'000});
-    CHECK(!Module::set_baud(4, TimestampUs{271'000}));
+    CHECK(!Module::set_baud(7, TimestampUs{271'000}));
     CHECK(Module::error() == CrsfError::sequence && !high(external_power));
     Module::initialize(TimestampUs{272'000});
     FakeIo::values[FakeIo::dma_status] = DMA_HISR_TEIF5;

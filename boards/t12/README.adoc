@@ -155,7 +155,8 @@ The external bay supports only CRSF. The internal module output and the bay
 PPM pin are unused. First enable the external module in the radio settings,
 then select CRSF in the RF menu with a calibrated, reviewed model. Bay power
 returns to off after reboot or a model change. The default is 400 kbaud;
-115200, 416666 and 420000 baud are also selectable.
+115200, 416666, 420000, 921600, 1870000 and 3750000 baud are also selectable.
+Use only a rate supported by the external module and bay wiring.
 
 Channel output, telemetry and parameter access still require a bench check on
 the original T12. Check the channel failsafe and link continuity during model

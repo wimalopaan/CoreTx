@@ -25,7 +25,7 @@ template <typename Io, typename Pins> struct Lcd {
         (void)Io::read32(clock);
         Io::write32(SPI3_BASE + offsetof(SPI_TypeDef, CR1),
                     SPI_CR1_MSTR | SPI_CR1_SSM | SPI_CR1_SSI | SPI_CR1_CPOL | SPI_CR1_CPHA |
-                    SPI_CR1_BIDIMODE | SPI_CR1_BIDIOE | SPI_CR1_BR_0 | SPI_CR1_SPE);
+                    SPI_CR1_BIDIMODE | SPI_CR1_BIDIOE | SPI_CR1_BR_1 | SPI_CR1_SPE);
         alternate<Io>(Pins::lcd_clock, 6);
         alternate<Io>(Pins::lcd_data, 6);
         Io::delay_us(Pins::lcd_reset_us);

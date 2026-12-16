@@ -2,25 +2,21 @@
 #pragma once
 
 #include "coretx/features.hpp"
+#include "coretx/radio/crsf_baud.hpp"
 #include "coretx/radio/crsf_config.hpp"
 
 namespace coretx::firmware {
 
 using coretx::literals::operator""_us;
 
-struct CrsfBaud {
-    std::uint32_t rate{};
-    DurationUs period_us{};
-};
+using crsf::CrsfBaud;
+using crsf::crsf_baudrates;
+using crsf::crsf_default_baudrate_index;
 
-inline constexpr std::array crsf_baudrates{
-    CrsfBaud{115'200, 16'000_us},  CrsfBaud{400'000, 4'000_us},  CrsfBaud{416'666, 4'000_us},
-    CrsfBaud{420'000, 4'000_us},   CrsfBaud{921'600, 2'000_us},  CrsfBaud{1'870'000, 2'000_us},
-    CrsfBaud{3'750'000, 2'000_us}, CrsfBaud{5'250'000, 2'000_us}};
-inline constexpr std::size_t crsf_default_baudrate_index = 1; // 400 kbaud RC-to-TX default.
 inline constexpr auto i6_crsf_baud_count = crsf_baudrates.size();
 inline constexpr auto crsf_selectable_baudrates =
-    (features::t12 || features::x9e) ? 4U : crsf_baudrates.size();
+    (features::x9e || features::pocket || features::t12) ? crsf::stm32_baudrate_count
+                                                        : crsf_baudrates.size();
 
 [[nodiscard]] constexpr std::uint8_t supported_crsf_baud(const std::uint8_t index) noexcept {
     return index < crsf_selectable_baudrates ? index : crsf_default_baudrate_index;

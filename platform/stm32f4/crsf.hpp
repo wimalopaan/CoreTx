@@ -2,11 +2,13 @@
 #pragma once
 
 #include "platform/stm32f4/gpio.hpp"
+#include "platform/stm32f4/clock.hpp"
 #include "platform/stm32/crsf_half_duplex.hpp"
 
 namespace coretx::stm32f4 {
 
 template <typename Io, typename Pins> struct CrsfBay {
+    static constexpr auto uart_clock_hz = apb1_clock_hz;
     static constexpr std::uint32_t ring_size = 512;
     static constexpr bool fail_on_invalid_baud = false;
     static constexpr bool reserve_tx_wire_time = true;

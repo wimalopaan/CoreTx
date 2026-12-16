@@ -2,8 +2,14 @@
 #pragma once
 
 #include "platform/stm32f4/registers.hpp"
+#include "platform/stm32/pll_clock.hpp"
 
 namespace coretx::stm32f4 {
+
+using stm32::core_clock_hz;
+using stm32::apb1_clock_hz;
+using stm32::apb2_clock_hz;
+using stm32::apb1_timer_clock_hz;
 
 template <typename Io> [[nodiscard]] bool initialize_hsi() noexcept {
     constexpr auto cr = RCC_BASE + offsetof(RCC_TypeDef, CR);
@@ -28,6 +34,20 @@ template <typename Io> [[nodiscard]] bool initialize_hsi() noexcept {
     Io::write32(apb2_reset, RCC_APB2RSTR_ADCRST);
     Io::write32(apb2_reset, 0);
     return true;
+}
+
+template <typename Io, std::uint32_t CrystalMHz>
+[[nodiscard]] bool initialize_clock() noexcept {
+    constexpr auto apb1 = RCC_BASE + offsetof(RCC_TypeDef, APB1ENR);
+    if (!initialize_hsi<Io>()) {
+        return false;
+    }
+    modify<Io>(apb1, 0, RCC_APB1ENR_PWREN);
+    (void)Io::read32(apb1);
+    modify<Io>(PWR_BASE + offsetof(PWR_TypeDef, CR), 0, PWR_CR_VOS);
+    return stm32::initialize_pll_clock<Io, CrystalMHz>([] {
+        return wait_for<Io>(PWR_BASE + offsetof(PWR_TypeDef, CSR), PWR_CSR_VOSRDY, PWR_CSR_VOSRDY);
+    });
 }
 
 } // namespace coretx::stm32f4

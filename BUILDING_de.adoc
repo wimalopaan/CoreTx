@@ -170,7 +170,8 @@ getrennt aktivierbare CRSF-Links. Im Radio-Setup M1 für den externen Modulschac
 oder M2 (ELRS) für das eingebaute ELRS-Modul freigeben, dann im HF-Setup externe HF
 auswählen. Beide Links sind anfangs aus. Auf einer Pocket mit eingebautem CC2500
 M2 nicht aktivieren. M1 nutzt S.Port an USART2 (Halbduplex mit RX- und TX-DMA);
-M2 nutzt USART1 (Vollduplex mit RX- und TX-DMA).
+M2 nutzt USART1 (Vollduplex mit RX- und TX-DMA). Beide bieten dieselben
+Baudraten wie die X9E bis 3,75 MBaud. Die Rate muss zum jeweiligen Modul passen.
 
 Bei der Pocket liegen Kalibrierung, Einstellungen und Modelle nur im RAM.
 Die Systemseite zeigt, ob beim Start ein Baustein auf der möglichen EEPROM-Adresse
@@ -218,7 +219,9 @@ Signalrichtung prüfen, geeignete separate Modulversorgung, gemeinsame Masse
 und kompatible 3,3-V-Logik sicherstellen sowie Rückspeisung verhindern. Die
 Firmware steuert die Versorgung von M2 und M3 nicht. `CRSF 2 BT`/`CRSF 3 P12` aktivieren und
 die Baudraten im Radio-Setup unabhängig wählen; beide sind
-standardmäßig ausgeschaltet und auf 400 kBaud eingestellt. Zum Bearbeiten oder
+standardmäßig ausgeschaltet und auf 400 kBaud eingestellt. Alle drei Anschlüsse
+bieten auch 921,6 kBaud, 1,87 MBaud und 3,75 MBaud; nur vom Modul und der
+Verkabelung unterstützte Raten wählen. Zum Bearbeiten oder
 Speichern dieser Einstellungen muss HF ausgeschaltet sein, auch wenn die
 Bearbeitung bereits bei HF AUS begann.
 Bei aktivierter Mehrmodul-Option senden die aktiven Module Kanal 1–16. Die

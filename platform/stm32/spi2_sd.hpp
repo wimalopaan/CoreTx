@@ -6,7 +6,7 @@
 
 namespace coretx::stm32 {
 
-template <typename Io> struct Spi2SdBus {
+template <typename Io, std::uint32_t ClockHz> struct Spi2SdBus {
     static void initialize() noexcept {
         constexpr auto gpio_clocks = RCC_BASE + offsetof(RCC_TypeDef, AHB1ENR);
         constexpr auto spi_clocks = RCC_BASE + offsetof(RCC_TypeDef, APB1ENR);
@@ -30,9 +30,9 @@ template <typename Io> struct Spi2SdBus {
         }
         modify(spi_clocks, 0, RCC_APB1ENR_SPI2EN);
         (void)Io::read32(spi_clocks);
-        speed(5); // 16 MHz / 64 for card initialization.
+        speed(divider_for(400'000U));
     }
-    static void fast() noexcept { speed(2); } // 2 MHz data transfers.
+    static void fast() noexcept { speed(divider_for(2'000'000U)); }
     static void select(const bool selected) noexcept {
         Io::write32(GPIOB_BASE + offsetof(GPIO_TypeDef, BSRR),
                     1U << (select_pin + (selected ? 16U : 0U)));
@@ -59,6 +59,14 @@ template <typename Io> struct Spi2SdBus {
     inline static constexpr auto control = SPI2_BASE + offsetof(SPI_TypeDef, CR1);
     inline static constexpr auto status = SPI2_BASE + offsetof(SPI_TypeDef, SR);
     inline static constexpr auto data = SPI2_BASE + offsetof(SPI_TypeDef, DR);
+
+    static constexpr unsigned divider_for(const std::uint32_t maximum_hz) noexcept {
+        unsigned setting{};
+        while (setting < 7U && ClockHz > (maximum_hz << (setting + 1U))) {
+            ++setting;
+        }
+        return setting;
+    }
 
     static void modify(const std::uintptr_t address, const std::uint32_t clear,
                        const std::uint32_t set) noexcept {

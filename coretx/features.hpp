@@ -41,6 +41,11 @@ inline constexpr bool t12 = true;
 #else
 inline constexpr bool t12 = false;
 #endif
+#if defined(CORETX_POCKET) && CORETX_POCKET
+inline constexpr bool pocket = true;
+#else
+inline constexpr bool pocket = false;
+#endif
 #if defined(CORETX_SD_STORAGE) && CORETX_SD_STORAGE
 inline constexpr bool sd_storage = true;
 #else

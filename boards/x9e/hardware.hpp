@@ -11,6 +11,7 @@ using enum stm32f4::Port;
 
 struct Hardware {
     inline static constexpr auto name = "X9E";
+    inline static constexpr std::uint32_t hse_mhz = 12;
     inline static constexpr Pin power_hold{d, 0}, power_button{d, 1};
     inline static constexpr Pin eeprom_scl{b, 6}, eeprom_sda{b, 7}, eeprom_wp{b, 9};
     inline static constexpr std::uint8_t eeprom_address = 0x51;

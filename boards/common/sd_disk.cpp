@@ -14,7 +14,7 @@ using SdIo = coretx::stm32f4::NativeIo;
 #include "platform/stm32/spi2_sd.hpp"
 
 namespace {
-using Bus = coretx::stm32::Spi2SdBus<SdIo>;
+using Bus = coretx::stm32::Spi2SdBus<SdIo, coretx::stm32::apb1_clock_hz>;
 using Disk = coretx::firmware::SdSpiDisk<Bus>;
 } // namespace
 

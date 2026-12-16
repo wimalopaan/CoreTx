@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "platform/stm32f4/registers.hpp"
+#include "platform/stm32f4/clock.hpp"
 
 namespace coretx::stm32f4 {
 
@@ -33,8 +33,9 @@ struct NativeIo {
         const auto elapsed = (previous_ - current) & SysTick_VAL_CURRENT_Msk;
         previous_ = current;
         const auto ticks = elapsed + remainder_;
-        micros_ += ticks / 16U;
-        remainder_ = ticks % 16U;
+        constexpr auto ticks_per_us = core_clock_hz / 1'000'000U;
+        micros_ += ticks / ticks_per_us;
+        remainder_ = ticks % ticks_per_us;
         return micros_;
     }
     static void delay_us(const std::uint32_t delay) noexcept {

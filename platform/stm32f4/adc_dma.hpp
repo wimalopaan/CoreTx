@@ -41,7 +41,8 @@ template <typename Io, const auto& Inputs> class AdcDma {
         modify<Io>(ahb1, 0, RCC_AHB1ENR_DMA2EN);
         (void)Io::read32(apb2);
         (void)Io::read32(ahb1);
-        Io::write32(ADC123_COMMON_BASE + offsetof(ADC_Common_TypeDef, CCR), 0);
+        // Keep X9E sample-and-hold timing close to the previous 8 MHz ADC clock.
+        Io::write32(ADC123_COMMON_BASE + offsetof(ADC_Common_TypeDef, CCR), ADC_CCR_ADCPRE);
         active_ = sampled_ = false;
         for (const auto& g : groups) {
             Io::write32(g.adc + offsetof(Adc, CR1), ADC_CR1_SCAN);

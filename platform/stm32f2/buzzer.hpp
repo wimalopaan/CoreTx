@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "platform/stm32f2/clock.hpp"
+
 #include "coretx/utility/time.hpp"
 #include "platform/stm32f2/gpio.hpp"
 
@@ -14,7 +16,8 @@ template <typename Io, Pin Output, Pin Mute> struct DacBuzzer {
         modify<Io>(registers::rcc_apb1enr, 0, RCC_APB1ENR_DACEN | RCC_APB1ENR_TIM6EN);
         static_cast<void>(Io::read32(registers::rcc_apb1enr));
         stop();
-        Io::write32(TIM6_BASE + offsetof(TIM_TypeDef, PSC), 15U); // 16 MHz HSI / 16.
+        Io::write32(TIM6_BASE + offsetof(TIM_TypeDef, PSC),
+                    stm32::apb1_timer_clock_hz / timer_hz - 1U);
         Io::enable_irq(TIM6_DAC_IRQn);
         Io::delay_us(20);
         drive<Io>(Mute, false);

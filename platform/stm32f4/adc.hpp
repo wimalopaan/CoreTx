@@ -19,7 +19,7 @@ template <typename Io> struct Adc {
         constexpr auto clock = RCC_BASE + offsetof(RCC_TypeDef, APB2ENR);
         modify<Io>(clock, 0, RCC_APB2ENR_ADC1EN | RCC_APB2ENR_ADC3EN);
         (void)Io::read32(clock);
-        Io::write32(ADC123_COMMON_BASE + offsetof(ADC_Common_TypeDef, CCR), 0);
+        Io::write32(ADC123_COMMON_BASE + offsetof(ADC_Common_TypeDef, CCR), ADC_CCR_ADCPRE);
         for (const auto& input : inputs) {
             configure<Io>(input.pin, 3);
         }

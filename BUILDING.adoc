@@ -165,7 +165,8 @@ In radio setup, enable M1 for the external module bay or M2 (ELRS)
 for the built-in ELRS module, then select external RF in RF setup. Both links
 start disabled. Do not enable M2 on a Pocket with a built-in CC2500 module.
 M1 uses S.Port on USART2 (half duplex with RX and TX DMA); M2 uses USART1
-(full duplex with RX and TX DMA).
+(full duplex with RX and TX DMA). Both offer the same baud rates as the X9E,
+up to 3.75 Mbaud. Match each rate to the connected module.
 
 Pocket keeps calibration, settings and models in RAM. Its System dashboard shows whether
 the possible EEPROM at I²C address `0x51` acknowledged at startup; the probe sends no
@@ -211,7 +212,8 @@ verify pin levels and signal direction, provide suitable separate module power,
 common ground and compatible 3.3 V logic, and prevent back-powering. The
 firmware does not control power to M2 or M3. Enable `CRSF 2 BT`/`CRSF 3 P12` and
 select each baud rate independently in radio setup; both default off and to
-400 kbaud.
+400 kbaud. All three ports also offer 921.6 kbaud, 1.87 Mbaud and 3.75 Mbaud;
+select only rates supported by the connected module and wiring.
 RF must be off to edit or save these settings, even if editing began with RF off.
 With multi-link support enabled, active modules transmit channels 1–16. The
 combined CRSF device list identifies M1/M2/M3. The dashboard shows `RX@1` to

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "platform/stm32f2/registers.hpp"
+#include "platform/stm32f2/clock.hpp"
 
 namespace coretx::stm32f2 {
 
@@ -33,13 +33,14 @@ struct NativeIo {
         micros_ = remainder_ = 0;
     }
 
-    // HSI = 16 MHz; poll at least once per 1.048-second SysTick period.
+    // At 120 MHz, the 24-bit counter wraps approximately every 140 ms.
     [[nodiscard]] static std::uint32_t now_us() noexcept {
         const auto current = read32(systick_value);
         const auto elapsed = ((previous_ticks_ - current) & tick_mask) + remainder_;
         previous_ticks_ = current;
-        micros_ += elapsed / 16U;
-        remainder_ = elapsed % 16U;
+        constexpr auto ticks_per_us = stm32::core_clock_hz / 1'000'000U;
+        micros_ += elapsed / ticks_per_us;
+        remainder_ = elapsed % ticks_per_us;
         return micros_;
     }
     static void delay_us(const std::uint32_t delay) noexcept {
