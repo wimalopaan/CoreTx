@@ -172,6 +172,8 @@ bool board_initialization() {
 
 bool hardware_failures() {
     using Test = Fixture<HardwareFailures>;
+    using Board = chip::Board<Test::Io>;
+    using coretx::firmware::BoardInitResult;
     for (const auto failure : {hw::HardwareError::hsi_ready, hw::HardwareError::hsi_switch,
                                hw::HardwareError::oscillators_off, hw::HardwareError::hse_ready,
                                hw::HardwareError::flash_latency, hw::HardwareError::pll_ready,
@@ -183,7 +185,13 @@ bool hardware_failures() {
             return false;
         }
     }
-    return true;
+    Test::reset_registers();
+    Test::registers.failure = hw::HardwareError::pll_ready;
+    if (Board::initialize() != BoardInitResult::failed) {
+        return false;
+    }
+    Test::reset_registers();
+    return Board::initialize() == BoardInitResult::ok;
 }
 
 bool sender_power_preparation() {

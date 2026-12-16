@@ -40,7 +40,9 @@ extern "C" [[noreturn]] void coretx_stm32f4_fault() noexcept { Runtime::halt(); 
 
 extern "C" [[noreturn]] int main() noexcept {
     Runtime::prepare();
-    (void)Board::initialize();
+    if (Board::initialize() != fw::BoardInitResult::ok) {
+        Runtime::halt();
+    }
     Board::Keys::initialize();
     if (Board::Display::initialize() != fw::LcdError::none) {
         Runtime::halt();

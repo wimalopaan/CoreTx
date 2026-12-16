@@ -170,11 +170,11 @@ template <typename Io> struct Board {
         static constexpr std::uint32_t last_fault() noexcept { return 0; }
     };
 
-    static constexpr fw::stm32f072::HardwareError initialize() noexcept {
+    [[nodiscard]] static constexpr fw::BoardInitResult initialize() noexcept {
         if constexpr (fw::features::crsf) {
             kl16::input<Io>(ExternalRFModule::rx, true);
         }
-        return fw::stm32f072::HardwareError::none;
+        return fw::BoardInitResult::ok;
     }
     static constexpr std::int32_t battery_millivolts(const std::uint16_t raw) noexcept {
         return static_cast<std::int32_t>((static_cast<std::uint32_t>(raw) * 6600U + 2047U) / 4095U);

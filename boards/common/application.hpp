@@ -162,7 +162,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if constexpr (has_bluetooth) {
             bluetooth_.stop();
         }
-        if (Board::initialize() != stm32f072::HardwareError::none) {
+        if (Board::initialize() != BoardInitResult::ok) {
             return fail(ApplicationFailure::hardware);
         }
         if (Display::initialize() != LcdError::none) {

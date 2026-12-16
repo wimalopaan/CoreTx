@@ -6,6 +6,21 @@
 
 namespace coretx::firmware::stm32f072 {
 
+enum class HardwareError : std::uint8_t {
+    none,
+    hsi_ready,
+    hsi_switch,
+    oscillators_off,
+    hse_ready,
+    flash_latency,
+    pll_ready,
+    pll_switch,
+    timer_stopped,
+    stack_guard,
+    watchdog,
+    bootloader
+};
+
 inline constexpr std::uint32_t cpu_hz = 48'000'000;
 inline constexpr std::uint32_t timer_hz = 1'000'000;
 

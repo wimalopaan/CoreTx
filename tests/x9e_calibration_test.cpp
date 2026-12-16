@@ -210,7 +210,7 @@ struct RfOffBoard {
     inline static coretx::TimestampUs time{};
     static auto now_us() noexcept { return time; }
     static auto transmitter_id() noexcept { return transmitter; }
-    static auto initialize() noexcept { return fw::stm32f072::HardwareError::none; }
+    static fw::BoardInitResult initialize() noexcept { return fw::BoardInitResult::ok; }
     static bool stack_intact() noexcept { return true; }
     static void power_off() noexcept {}
 

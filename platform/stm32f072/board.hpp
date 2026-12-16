@@ -241,14 +241,14 @@ template <typename Io, typename Assignment = stm32f072::Hardware> struct Board {
             Radio::power_off();
         }
     }
-    [[nodiscard]] static stm32f072::HardwareError initialize() noexcept {
-        const auto error = Clock<Io, Hardware::clock_timer>::initialize();
-        if constexpr (Hardware::power_latch) {
-            if (error == stm32f072::HardwareError::none) {
-                i6s::initialize_power_button<Io, Hardware>();
-            }
+    [[nodiscard]] static BoardInitResult initialize() noexcept {
+        if (Clock<Io, Hardware::clock_timer>::initialize() != HardwareError::none) {
+            return BoardInitResult::failed;
         }
-        return error;
+        if constexpr (Hardware::power_latch) {
+            i6s::initialize_power_button<Io, Hardware>();
+        }
+        return BoardInitResult::ok;
     }
     [[nodiscard]] static bool power_button_pressed() noexcept
         requires(Hardware::power_latch)

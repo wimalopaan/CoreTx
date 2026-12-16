@@ -201,7 +201,7 @@ extern "C" [[noreturn]] int main() noexcept {
     Board::power_off();
     const auto boot_ready = Board::bootloader_startup();
     if ((Watchdog::initialize() != fw::WatchdogError::none) || !boot_ready ||
-        (Board::initialize() != fw::stm32f072::HardwareError::none) ||
+        (Board::initialize() != fw::BoardInitResult::ok) ||
         (Display::initialize() != fw::LcdError::none)) {
         halt();
     }

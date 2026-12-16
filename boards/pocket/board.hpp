@@ -20,15 +20,15 @@ template <typename Io> struct Board : stm32f4::Board<Io, Hardware> {
     using Probe = std::conditional_t<firmware::features::sd_storage, firmware::SdProbe,
                                      typename Base::Probe>;
 
-    static firmware::stm32f072::HardwareError initialize() noexcept {
-        const auto error = Base::initialize();
+    [[nodiscard]] static firmware::BoardInitResult initialize() noexcept {
+        const auto result = Base::initialize();
         if constexpr (!firmware::features::sd_storage) {
-            if (error == firmware::stm32f072::HardwareError::none) {
+            if (result == firmware::BoardInitResult::ok) {
                 Eeprom::initialize();
                 Eeprom::probe();
             }
         }
-        return error;
+        return result;
     }
     struct EepromDashboardProbe {
         static auto state() noexcept { return Eeprom::state(); }

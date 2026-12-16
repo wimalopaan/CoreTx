@@ -272,9 +272,9 @@ template <typename Io, typename Pins> struct Board {
         static constexpr std::uint32_t last_fault() noexcept { return 0; }
     };
 
-    static firmware::stm32f072::HardwareError initialize() noexcept {
+    [[nodiscard]] static firmware::BoardInitResult initialize() noexcept {
         stm32f4::configure<Io>(Pins::power_button, 0, 1);
-        return firmware::stm32f072::HardwareError::none;
+        return firmware::BoardInitResult::ok;
     }
     static TimestampUs now_us() noexcept { return TimestampUs{Io::now_us()}; }
     static bool power_button_pressed() noexcept { return pressed(Pins::power_button); }

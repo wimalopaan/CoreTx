@@ -383,9 +383,9 @@ struct Board {
         static std::uint32_t last_fault() { return 0; }
         static void mark(std::uint8_t) {}
     };
-    static fw::stm32f072::HardwareError initialize() {
+    static fw::BoardInitResult initialize() {
         External::baud_ = fw::crsf_default_baudrate_index;
-        return {};
+        return fw::BoardInitResult::ok;
     }
     static TimestampUs now_us() { return TimestampUs{io.now}; }
     static bool stack_intact() { return true; }

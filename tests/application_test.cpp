@@ -20,12 +20,12 @@ namespace fw = coretx::firmware;
 using coretx::firmware::CrsfError;
 using coretx::firmware::Key;
 using coretx::firmware::LcdError;
-using coretx::firmware::stm32f072::HardwareError;
+using coretx::firmware::BoardInitResult;
 
 struct Context {
     std::uint32_t now{};
     bool backlight_on{true};
-    HardwareError hardware_error{};
+    BoardInitResult board_init{BoardInitResult::ok};
     LcdError lcd_init_error{};
     LcdError lcd_error{};
     bool stack_ok{true};
@@ -254,9 +254,9 @@ template <typename Test> struct Platform {
         bool receiver_changed_{};
     };
     static coretx::afhds2a::TxId transmitter_id() { return {0x12345678}; }
-    static HardwareError initialize() {
+    static BoardInitResult initialize() {
         auto& c = Test::context;
-        return c.hardware_error;
+        return c.board_init;
     }
     static coretx::TimestampUs now_us() {
         auto& c = Test::context;
@@ -1226,7 +1226,7 @@ template <template <typename> typename BoardPolicy> bool sender_fatal_priority()
         auto& c = Test::context;
         fw::Application<typename Test::Board, typename Test::Board::Input> app{};
         if (kind == 0) {
-            c.hardware_error = HardwareError::pll_ready;
+            c.board_init = BoardInitResult::failed;
         }
         if (kind == 1) {
             c.lcd_init_error = LcdError::frame_busy;

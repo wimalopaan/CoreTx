@@ -152,8 +152,8 @@ template <typename Io> struct Board {
         static constexpr std::uint32_t last_fault() noexcept { return 0; }
     };
 
-    static fw::stm32f072::HardwareError initialize() noexcept {
-        return fw::stm32f072::HardwareError::none;
+    [[nodiscard]] static fw::BoardInitResult initialize() noexcept {
+        return fw::BoardInitResult::ok;
     }
     [[nodiscard]] static constexpr std::int32_t battery_millivolts(std::uint16_t raw) noexcept {
 #ifdef CORETX_T12_BATTERY_OFFSET_MV

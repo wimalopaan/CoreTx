@@ -201,7 +201,7 @@ void uart0_sends_fresh_crsf_frames_and_receives_during_tx() {
     constexpr std::uint8_t idle = 0xC0;
     const auto powered = [&] { return (FakeIo::values[gpio(Port::d)] & mask(power)) != 0; };
     FakeIo::reset();
-    CHECK(coretx::i6::Board<FakeIo>::initialize() == fw::stm32f072::HardwareError::none);
+    CHECK(coretx::i6::Board<FakeIo>::initialize() == fw::BoardInitResult::ok);
     if constexpr (fw::features::crsf) {
         CHECK(FakeIo::values[pcr(Module::rx)] == 0x103);
     }
@@ -505,7 +505,7 @@ void sender_reaches_eeprom_without_bind_at_boot() {
     using Error = coretx::firmware::I2cError;
     FakeIo::reset();
     FakeIo::values[gpio(Port::a) + 0x10U] = mask(coretx::i6::bind);
-    CHECK(Sender::initialize() == coretx::firmware::stm32f072::HardwareError::none);
+    CHECK(Sender::initialize() == coretx::firmware::BoardInitResult::ok);
     Sender::Memory::initialize();
     FakeIo::values[gpio(Port::e) + 0x10U] = (1U << 24) | (1U << 25);
     // ACK the probe's address byte, but not the following write transaction.
