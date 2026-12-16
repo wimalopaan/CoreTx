@@ -6,6 +6,9 @@
 namespace coretx::stm32f4 {
 
 struct NativeIo {
+    static std::uint8_t read8(const std::uintptr_t address) noexcept {
+        return *reinterpret_cast<volatile std::uint8_t*>(address);
+    }
     static std::uint32_t read32(const std::uintptr_t address) noexcept {
         return *reinterpret_cast<volatile std::uint32_t*>(address);
     }

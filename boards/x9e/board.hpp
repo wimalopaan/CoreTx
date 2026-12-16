@@ -2,6 +2,7 @@
 #pragma once
 
 #include "boards/common/eeprom24xx.hpp"
+#include "boards/common/sd_storage.hpp"
 #include "boards/common/crsf_modules.hpp"
 #if CORETX_CRSF
 #include "boards/common/crsf_client.hpp"
@@ -18,10 +19,13 @@ template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
     using Base = firmware::f4::Board<Io, Hardware>;
     using EepromBus = stm32f4::GpioI2c<Io, Hardware::eeprom_scl, Hardware::eeprom_sda,
                                       Hardware::eeprom_wp>;
-    using Memory = firmware::Eeprom24xx<EepromBus, Hardware::eeprom_address,
-                                        Hardware::eeprom_capacity>;
-    using Probe = firmware::FixedEepromProbe<Memory>;
-    static_assert(firmware::models::memory_size == Memory::capacity);
+    using EepromMemory = firmware::Eeprom24xx<EepromBus, Hardware::eeprom_address,
+                                              Hardware::eeprom_capacity>;
+    static_assert(firmware::models::memory_size == EepromMemory::capacity);
+    using Memory = std::conditional_t<firmware::features::sd_storage, firmware::SdStorage,
+                                      EepromMemory>;
+    using Probe = std::conditional_t<firmware::features::sd_storage, firmware::SdProbe,
+                                     firmware::FixedEepromProbe<EepromMemory>>;
 
 #if CORETX_CRSF
     using ExternalRFModule = stm32f4::Crsf<Io, Hardware, firmware::CrsfClient,

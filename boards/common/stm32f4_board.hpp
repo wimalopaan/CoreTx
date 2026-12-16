@@ -23,7 +23,7 @@ struct AnalogSlot {
     std::size_t slot;
 };
 
-// No accesses to the radio's EEPROM or SD card until the storage layout is verified.
+// In-memory settings for boards without a selected persistent backend.
 struct VolatileMemory {
     inline static constexpr std::size_t page_size = 64;
     static void initialize() noexcept {

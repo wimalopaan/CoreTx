@@ -29,6 +29,10 @@ add_executable(coretx-${board}
     platform/stm32f4/startup.S)
 target_compile_definitions(coretx-${board} PRIVATE
     CORETX_RUNTIME_HEADER="platform/stm32f4/runtime.hpp")
+if(CORETX_SD_STORAGE)
+    include(cmake/sd_storage.cmake)
+    coretx_enable_sd_storage(coretx-${board})
+endif()
 if(CORETX_BOARD STREQUAL "X9E")
     add_executable(coretx-x9e-converter boards/x9e/converter_main.cpp platform/stm32f4/startup.S)
     list(APPEND firmware_targets coretx-x9e-converter)

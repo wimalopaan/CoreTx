@@ -11,9 +11,13 @@ namespace coretx::firmware {
 struct SdStorage {
     inline static constexpr std::size_t page_size = 64;
     inline static constexpr std::size_t sector_size = 512;
-    inline static constexpr std::array<std::uint8_t, 8> legacy_signature{'C', 'T', 'X', 'T', '1',
-                                                                         '2', 1, 0};
+#if defined(CORETX_X9E) && CORETX_X9E
+    inline static constexpr std::array<std::uint8_t, 8> signature{'C', 'T', 'X', 'X', '9', 'E', 2, 0};
+#elif defined(CORETX_POCKET) && CORETX_POCKET
+    inline static constexpr std::array<std::uint8_t, 8> signature{'C', 'T', 'X', 'P', 'K', 'T', 2, 0};
+#else
     inline static constexpr std::array<std::uint8_t, 8> signature{'C', 'T', 'X', 'T', '1', '2', 2, 0};
+#endif
     static void initialize() noexcept;
     static void probe(TimestampUs now) noexcept;
     static firmware::StorageProbeResult result() noexcept;

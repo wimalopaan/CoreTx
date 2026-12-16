@@ -102,8 +102,10 @@ not imported, and CoreTX writes may overwrite them. If CoreTX offers to reset
 the models, confirm only after backing them up.
 
 To use the SD card *instead* of the EEPROM, configure with
-`cmake --preset t12 -DCORETX_T12_SD_STORAGE=ON` (default `OFF`), then run
+`cmake --preset t12 -DCORETX_SD_STORAGE=ON` (default `OFF`), then run
 `cmake --build --preset t12`.
+The deprecated `CORETX_T12_SD_STORAGE` only supplies a default when
+`CORETX_SD_STORAGE` has not been set.
 The application uses only the selected backend; it does not copy data between
 them. Back up the SD card before the first hardware test. Insert a FAT16/FAT32-formatted
 SDHC/SDXC card (not exFAT) before turning on the radio. The application creates
@@ -120,29 +122,20 @@ ranges and confirm again. Hold ENTER to open the normal menu; UP/LEFT and
 DOWN/RIGHT navigate, ENTER confirms and EXIT goes back. The power button requests
 normal shutdown and waits for storage to finish.
 
-=== Keep existing CoreTX models when upgrading from format 15 or 16
+=== Upgrade EEPROM models from format 15 or 16
 
-Back up the complete EEPROM or SD `CORETX.BIN` before upgrading. Do not confirm
-a model reset in the new firmware if you want to keep your old models.
+Back up the complete EEPROM before upgrading. Do not confirm a model reset in
+the new firmware if you want to keep your old models.
 
-* *Onboard EEPROM:* Flash `build-t12/coretx-t12-converter.hex` at the same
-  application address as the main image. It keeps RF off and validates the old
-  records before offering conversion. Hold ENTER to confirm. Wait for
-  `Conversion complete`, switch off and flash the new main firmware.
-  If conversion is interrupted after it starts writing, restore the original
-  EEPROM backup before retrying. Do not run older firmware against the converted EEPROM.
-* *SD card:* On the PC, keep the old `CORETX.BIN` as a backup and run:
-+
-[source,shell]
-----
-cmake --preset build
-cmake --build --preset build --target coretx-t12-convert-storage
-build/coretx-t12-convert-storage CORETX-old.BIN CORETX-v17.BIN
-----
-+
-  Copy the resulting file to the card as `CORETX.BIN`. The same tool accepts a
-  complete raw 32 KiB EEPROM dump and creates a converted raw dump. It never
-  overwrites the input or an existing output file.
+Flash `build-t12/coretx-t12-converter.hex` at the same application address as
+the main image. It keeps RF off and validates the old records before offering
+conversion. Hold ENTER to confirm. Wait for `Conversion complete`, switch off
+and flash the new main firmware. If conversion is interrupted after it starts
+writing, restore the original EEPROM backup before retrying. Do not run older
+firmware against the converted EEPROM.
+
+This converter does not access the SD card. There is currently no conversion
+for older SD `CORETX.BIN` files.
 
 === USB model transfer
 

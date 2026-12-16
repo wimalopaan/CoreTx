@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -156,7 +157,7 @@ template <typename Store> void model_and_calibration_survive_restart() {
     ControlSetup setup = diagnostics.setup();
     setup.calibration.fill({100, 2000, 3900});
     CHECK(first.calibration.save(setup));
-    CHECK(first.models.rename(first.models.active(), models::Name{"Test T12"}));
+    CHECK(first.models.rename(first.models.active(), models::Name{"Test model"}));
     run_until_ready(first, diagnostics);
 
     Store after_restart{true};
@@ -167,7 +168,7 @@ template <typename Store> void model_and_calibration_survive_restart() {
     for (const auto& axis : restored.setup().calibration) {
         CHECK(axis.minimum == 100 && axis.center == 2000 && axis.maximum == 3900);
     }
-    CHECK(std::string_view(after_restart.models.data().name.data()) == "Test T12");
+    CHECK(std::string_view(after_restart.models.data().name.data()) == "Test model");
 }
 
 void model_and_calibration_survive_remount() {
@@ -182,6 +183,17 @@ void model_and_calibration_survive_remount() {
     CHECK(f_read(&original, data.data(), data.size(), &done) == FR_OK);
     CHECK(std::string_view(data.data(), done) == "Original EdgeTX settings");
     CHECK(f_close(&original) == FR_OK);
+
+    SdStorage::initialize();
+    SdStorage::probe({});
+    CHECK(SdStorage::state() == StorageProbeState::found);
+    present = false;
+    SdStorage::probe({});
+    CHECK(SdStorage::state() == StorageProbeState::failed);
+    CHECK(!SdStorage::unavailable_since_startup());
+    present = true;
+    SdStorage::probe({});
+    CHECK(SdStorage::state() == StorageProbeState::failed);
 }
 
 void eeprom_probe_and_write_failures() {
@@ -262,6 +274,21 @@ void reject_unknown_file_and_stop_on_media_error() {
     SdStorage::probe({});
     CHECK(SdStorage::state() == StorageProbeState::not_found);
 }
+
+void reject_foreign_signature() {
+    format_test_volume();
+    const auto size = (1 + models::memory_size / SdStorage::page_size) * sector_size;
+    std::string file(size, '\0');
+    constexpr auto foreign = features::t12 ? std::string_view{"CTXX9E\2\0", 8}
+                                           : std::string_view{"CTXT12\2\0", 8};
+    file.replace(0, foreign.size(), foreign);
+    host_write("0:/CORETX.BIN", file);
+    const auto before = media;
+    SdStorage::initialize();
+    SdStorage::probe({});
+    CHECK(SdStorage::state() == StorageProbeState::failed);
+    CHECK(media == before);
+}
 } // namespace
 
 extern "C" DSTATUS disk_status(const BYTE drive) {
@@ -289,10 +316,13 @@ extern "C" DRESULT disk_ioctl(const BYTE drive, const BYTE command, void*) {
 extern "C" DWORD get_fattime() { return 0x00210000; }
 
 int main() {
-    TestEepromBus::bytes.fill(0xFF);
-    model_and_calibration_survive_restart<EepromStore>();
-    eeprom_probe_and_write_failures();
-    occupied_eeprom_uses_model_recovery();
+    if constexpr (features::t12) {
+        TestEepromBus::bytes.fill(0xFF);
+        model_and_calibration_survive_restart<EepromStore>();
+        eeprom_probe_and_write_failures();
+        occupied_eeprom_uses_model_recovery();
+    }
     model_and_calibration_survive_remount();
+    reject_foreign_signature();
     reject_unknown_file_and_stop_on_media_error();
 }

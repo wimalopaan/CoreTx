@@ -141,7 +141,7 @@ endforeach()
 set(build_dir "${CORETX_REPORT_BINARY_DIR}/t12")
 message(STATUS "Building t12 / external CRSF / EN")
 run_checked("${CMAKE_COMMAND}" --preset t12 -S "${source_dir}" -B "${build_dir}"
-    -DTRANSLATION=EN -DCORETX_T12_SD_STORAGE=OFF)
+    -DTRANSLATION=EN -DCORETX_SD_STORAGE=OFF)
 run_checked("${CMAKE_COMMAND}" --build "${build_dir}" --target coretx-t12 --parallel 2)
 format_report_row(row "${build_dir}/coretx-t12-resource-report.txt" "T12" "-" "EN")
 string(APPEND summary "${row}\n${separator}\n")

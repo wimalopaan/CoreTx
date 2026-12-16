@@ -9,7 +9,7 @@ namespace models = fw::models;
 namespace migration = fw::model_migration;
 using coretx::stm32f4::Runtime;
 using Board = Runtime::Board;
-using Memory = Board::Memory;
+using Memory = Board::EepromMemory;
 using Transfer = fw::SlotTransfer<Memory>;
 using Watchdog = coretx::stm32f4::Watchdog<coretx::stm32f4::NativeIo>;
 

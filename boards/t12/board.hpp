@@ -43,8 +43,8 @@ template <typename Io> struct Board {
     using EepromBus = stm32f2::GpioI2c<Io, eeprom_scl, eeprom_sda, eeprom_wp>;
     using EepromMemory = fw::Eeprom24xx<EepromBus, eeprom_address, eeprom_capacity>;
     static_assert(fw::models::memory_size <= EepromMemory::capacity);
-    using Memory = std::conditional_t<fw::features::t12_sd_storage, fw::SdStorage, EepromMemory>;
-    using Probe = std::conditional_t<fw::features::t12_sd_storage, fw::SdProbe,
+    using Memory = std::conditional_t<fw::features::sd_storage, fw::SdStorage, EepromMemory>;
+    using Probe = std::conditional_t<fw::features::sd_storage, fw::SdProbe,
                                      fw::FixedEepromProbe<EepromMemory>>;
     using Power = fw::PowerButton;
     using InternalRFModule = void;

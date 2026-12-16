@@ -28,10 +28,6 @@ struct CrsfPins {
     inline static constexpr auto power = external_power;
     inline static constexpr bool active_high = true;
 };
-struct SdPins {
-    inline static constexpr Pin detect{d, 9}, select{b, 12};
-    inline static constexpr std::array<Pin, 3> spi{{{b, 13}, {b, 14}, {b, 15}}};
-};
 inline constexpr Pin backlight{d, 13}; // Active high.
 inline constexpr Pin haptic{b, 8};
 inline constexpr Pin audio_mute{e, 12};

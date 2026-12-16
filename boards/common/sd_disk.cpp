@@ -1,11 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/sd_spi_disk.hpp"
-#include "boards/t12/hardware.hpp"
+
+#if defined(CORETX_T12)
 #include "platform/stm32f2/native_io.hpp"
-#include "platform/stm32f2/spi.hpp"
+using SdIo = coretx::stm32f2::NativeIo;
+#elif defined(CORETX_STM32F407)
+#include "platform/stm32f4/native_io.hpp"
+using SdIo = coretx::stm32f4::NativeIo;
+#else
+#error "Select a platform for the SD disk"
+#endif
+
+#include "platform/stm32/spi2_sd.hpp"
 
 namespace {
-using Bus = coretx::stm32f2::Spi2SdBus<coretx::stm32f2::NativeIo, coretx::t12::SdPins>;
+using Bus = coretx::stm32::Spi2SdBus<SdIo>;
 using Disk = coretx::firmware::SdSpiDisk<Bus>;
 } // namespace
 

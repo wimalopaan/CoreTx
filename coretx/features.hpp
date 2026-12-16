@@ -41,10 +41,10 @@ inline constexpr bool t12 = true;
 #else
 inline constexpr bool t12 = false;
 #endif
-#if defined(CORETX_T12_SD_STORAGE) && CORETX_T12_SD_STORAGE
-inline constexpr bool t12_sd_storage = t12;
+#if defined(CORETX_SD_STORAGE) && CORETX_SD_STORAGE
+inline constexpr bool sd_storage = true;
 #else
-inline constexpr bool t12_sd_storage = false;
+inline constexpr bool sd_storage = false;
 #endif
 inline constexpr bool extended_inputs = CORETX_EXTENDED_INPUTS != 0;
 inline constexpr bool secure_ui = CORETX_SECURE_UI != 0;

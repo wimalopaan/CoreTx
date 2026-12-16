@@ -22,7 +22,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Install C++26 host and Cortex-M3 toolchains
+      - name: Install C++26 host and Cortex-M toolchains
         run: |
           pacman -Syu --noconfirm --needed \
             arm-none-eabi-gcc arm-none-eabi-newlib gcc cmake git ninja python
@@ -31,20 +31,25 @@ jobs:
         run: |
           cmake -S . -B build-t12-host -G Ninja -DCORETX_T12_STORAGE_TEST=ON
           cmake --build build-t12-host \
-            --target coretx_t12_hardware_tests coretx_t12_storage_tests \
-                     coretx-t12-convert-storage coretx_tests coretx_controls_tests --parallel 2
+            --target coretx_t12_hardware_tests coretx_t12_storage_tests coretx_pocket_sd_tests coretx_x9e_sd_tests \
+                     coretx_tests coretx_controls_tests --parallel 2
           ctest --test-dir build-t12-host \
-            -R '^(coretx_t12_hardware|coretx_t12_storage|coretx|coretx_controls)$' --output-on-failure
+            -R '^(coretx_t12_hardware|coretx_t12_storage|coretx_(pocket|x9e)_sd_storage|coretx|coretx_controls)$' --output-on-failure
       - name: Build CRSF application and check bootloader reservation
         run: |
           cmake --preset t12
           cmake --build --preset t12 --parallel 2
           ctest --test-dir build-t12 --output-on-failure
-      - name: Build and check the optional SD-card application
+      - name: Build and check the optional SD-card applications
         run: |
-          cmake --preset t12 -B build-t12-sd -DCORETX_T12_SD_STORAGE=ON
+          cmake --preset t12 -B build-t12-sd -DCORETX_SD_STORAGE=ON
           cmake --build build-t12-sd --parallel 2
           ctest --test-dir build-t12-sd -R '^coretx_t12_application_image$' --output-on-failure
+          for board in pocket x9e; do
+            cmake --preset "$board" -B "build-$board-sd" -DCORETX_SD_STORAGE=ON
+            cmake --build "build-$board-sd" --parallel 2
+            ctest --test-dir "build-$board-sd" --output-on-failure
+          done
       - name: Build and check the optional USB model transfer
         run: |
           cmake --preset t12 -B build-t12-usb -DCORETX_USB=ON

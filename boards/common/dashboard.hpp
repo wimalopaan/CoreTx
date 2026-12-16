@@ -144,7 +144,7 @@ constexpr void render_system(const SystemInfo& system, coretx::ui::Framebuffer& 
     } else {
         display.text(Layout::board_name_x, Layout::sender_y, system.board_name);
     }
-    display.text(Layout::label_x, Layout::storage_y, features::t12_sd_storage ? "SD" : "EEPROM");
+    display.text(Layout::label_x, Layout::storage_y, features::sd_storage ? "SD" : "EEPROM");
     switch (system.storage_state) {
     case StorageProbeState::idle:
         display.text(Layout::value_x, Layout::storage_y, coretx::ui::tr::not_started);
@@ -157,13 +157,14 @@ constexpr void render_system(const SystemInfo& system, coretx::ui::Framebuffer& 
         break;
     case StorageProbeState::failed:
         display.text(Layout::value_x, Layout::storage_y,
-                     features::t12_sd_storage ? "SD ERROR" : coretx::ui::tr::i2c_error);
-        if constexpr (!features::t12_sd_storage) {
+                     features::sd_storage ? coretx::ui::tr::storage_sd_error_short
+                                          : coretx::ui::tr::i2c_error);
+        if constexpr (!features::sd_storage) {
             display.text(Layout::label_x, Layout::address_y, error_message(system.storage_error));
         }
         break;
     case StorageProbeState::found:
-        if constexpr (features::t12_sd_storage) {
+        if constexpr (features::sd_storage) {
             display.text(Layout::value_x, Layout::storage_y, "CORETX.BIN");
             break;
         }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "boards/common/eeprom24xx.hpp"
+#include "boards/common/sd_storage.hpp"
 #include "boards/pocket/hardware.hpp"
 #include "platform/stm32f4/i2c.hpp"
 #if CORETX_CRSF
@@ -14,20 +15,28 @@ namespace coretx::f4_sender {
 using Hardware = pocket::Hardware;
 template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
     using Base = firmware::f4::Board<Io, Hardware>;
+    using Memory = std::conditional_t<firmware::features::sd_storage, firmware::SdStorage,
+                                      typename Base::Memory>;
+    using Probe = std::conditional_t<firmware::features::sd_storage, firmware::SdProbe,
+                                     typename Base::Probe>;
 
     static firmware::stm32f072::HardwareError initialize() noexcept {
         const auto error = Base::initialize();
-        if (error == firmware::stm32f072::HardwareError::none) {
-            Eeprom::initialize();
-            Eeprom::probe();
+        if constexpr (!firmware::features::sd_storage) {
+            if (error == firmware::stm32f072::HardwareError::none) {
+                Eeprom::initialize();
+                Eeprom::probe();
+            }
         }
         return error;
     }
-    struct DashboardProbe {
+    struct EepromDashboardProbe {
         static auto state() noexcept { return Eeprom::state(); }
         static auto error() noexcept { return Eeprom::error(); }
         static auto acknowledged() noexcept { return Eeprom::acknowledged(); }
     };
+    using DashboardProbe = std::conditional_t<firmware::features::sd_storage, Probe,
+                                              EepromDashboardProbe>;
 
 #if CORETX_CRSF
     using ExternalRFModule = stm32f4::Crsf<Io, Hardware, firmware::CrsfClient,

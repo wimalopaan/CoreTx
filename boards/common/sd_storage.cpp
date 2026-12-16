@@ -2,6 +2,7 @@
 #include "boards/common/sd_storage.hpp"
 
 #include "boards/common/model_format.hpp"
+#include "coretx/ui/translation.hpp"
 
 #include "ff.h"
 
@@ -28,16 +29,6 @@ enum class Stage : std::uint8_t { mounting, creating, ready, missing, invalid, f
 Stage stage{};
 bool was_ready{};
 I2cError operation_error{};
-
-const char* tr(const char* const en, const char* const de) noexcept {
-#ifdef CORETX_LANGUAGE_DE
-    (void)en;
-    return de;
-#else
-    (void)de;
-    return en;
-#endif
-}
 
 void failure(const Stage cause = Stage::failed) noexcept {
     operation_error = I2cError::bus;
@@ -152,15 +143,15 @@ StorageProbeState SdStorage::state() noexcept {
 const char* SdStorage::message() noexcept {
     switch (stage) {
     case Stage::mounting:
-        return tr("Checking SD card...", "SD-Karte wird geprueft...");
+        return ui::tr::storage_sd_checking;
     case Stage::creating:
-        return tr("Creating CORETX.BIN...", "Erstelle CORETX.BIN...");
+        return ui::tr::storage_sd_creating;
     case Stage::missing:
-        return tr("Insert SD, restart", "SD einlegen, Neustart");
+        return ui::tr::storage_sd_missing;
     case Stage::invalid:
-        return tr("SD/CORETX.BIN invalid", "SD/CORETX.BIN ungueltig");
+        return ui::tr::storage_sd_invalid;
     case Stage::failed:
-        return tr("SD error; check card", "SD-Fehler: Karte pruefen");
+        return ui::tr::storage_sd_error;
     default:
         return nullptr;
     }
