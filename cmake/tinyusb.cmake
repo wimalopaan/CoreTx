@@ -15,7 +15,7 @@ FetchContent_Declare(coretx_tinyusb
 )
 FetchContent_MakeAvailable(coretx_tinyusb)
 
-if(CORETX_T12)
+if(CORETX_T12 OR CORETX_STM32F407)
     set(usb_driver
         "${coretx_tinyusb_SOURCE_DIR}/src/portable/synopsys/dwc2/dcd_dwc2.c"
         "${coretx_tinyusb_SOURCE_DIR}/src/portable/synopsys/dwc2/dwc2_common.c")
@@ -36,6 +36,9 @@ target_include_directories(coretx_usb_stack SYSTEM PUBLIC "${coretx_tinyusb_SOUR
 if(CORETX_T12)
     target_link_libraries(coretx_usb_stack PRIVATE coretx_stm32f205_cmsis)
     target_compile_definitions(coretx_usb_stack PUBLIC CFG_TUSB_MCU=OPT_MCU_STM32F2 STM32F205xx)
+elseif(CORETX_STM32F407)
+    target_link_libraries(coretx_usb_stack PRIVATE coretx_stm32f407_cmsis)
+    target_compile_definitions(coretx_usb_stack PUBLIC CFG_TUSB_MCU=OPT_MCU_STM32F4 STM32F407xx)
 else()
     target_link_libraries(coretx_usb_stack PRIVATE coretx_stm32f072_cmsis)
     target_compile_definitions(coretx_usb_stack PUBLIC CFG_TUSB_MCU=OPT_MCU_STM32F0 STM32F072xB)

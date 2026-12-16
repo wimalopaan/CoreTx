@@ -234,6 +234,14 @@ Both X9E presets use DMA scans for ADC1 and ADC3.
 Check the link and calibration on the bench before operating a model.
 The `x9e-rf-off` preset builds the RF-off variant in `build-x9e-rf-off/`.
 
+For USB model transfer, configure with
+`cmake --preset x9e -B build-x9e-usb -DCORETX_USB=ON` and build with
+`cmake --build build-x9e-usb`. In the web simulator's expert mode, select
+*FrSky X9E USB (model file)*. With RF off and menus closed, the active model can
+be saved or replaced as a native file (1792 bytes, format 19). Confirm replacement
+on the transmitter. This requires Web Serial; it does not add a virtual X9E
+profile or browser flashing.
+
 All eight model slots retain A/B journals. To upgrade X9E EEPROM models in format 17 or 18,
 back up the entire EEPROM, flash `build-x9e/coretx-x9e-converter.bin`, and hold ENTER
 on the radio. Format 19 copies the old shared RX selection to each link.

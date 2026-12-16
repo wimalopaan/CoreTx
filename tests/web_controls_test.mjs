@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
 const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs, inputRawValue,
   modelCRC32, encodeUSBFrame, ModelSerial, receiveUSBModel, sendUSBModel,
-  readTransmitterInfo, Stm32Dfu, releaseFirmwareEntry,
+  readTransmitterInfo, validateX9eModelRecord, Stm32Dfu, releaseFirmwareEntry,
   gamepadAnalog, defaultGamepadSettings, validateGamepadSettings, GamepadInput,
   parseModelTemplate, encodeModelTemplate, decodeModelTemplate, stringifyModelTemplate, validateTemplateCatalog, translate } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
@@ -168,6 +168,34 @@ test("sender detection decodes the physical board and selects only its released 
   await assert.rejects(readTransmitterInfo({
     ...link, async expect() { return Uint8Array.of(3, 2, 23, 1, 1); },
   }, { i6Uart: true }), /Senderkennung/);
+});
+
+test("X9E file transfer requires X9E firmware and a native format 19 record", async () => {
+  const link = {
+    async write(command) { assert.equal(command, 7); },
+    async expect(type, _timeout, length) {
+      assert.equal(type, 0x86);
+      assert.equal(length, 5);
+      return Uint8Array.of(4, 1, 23, 0, 0);
+    },
+  };
+  assert.equal((await readTransmitterInfo(link, { x9eTransfer: true })).board, "x9e");
+  await assert.rejects(readTransmitterInfo(link), /Senderkennung/);
+  await assert.rejects(readTransmitterInfo({
+    ...link, async expect() { return Uint8Array.of(2, 1, 23, 0, 0); },
+  }, { x9eTransfer: true }), /Senderkennung/);
+  const bytes = new Uint8Array(1792);
+  const fields = new DataView(bytes.buffer);
+  fields.setUint32(0, 0x314c444d, true);
+  bytes[4] = 17;
+  const seal = () => fields.setUint32(bytes.length - 4, modelCRC32(bytes.subarray(0, -4)), true);
+  seal();
+  assert.throws(() => validateX9eModelRecord(bytes), /Format 19/);
+  bytes[4] = 19;
+  seal();
+  validateX9eModelRecord(bytes);
+  bytes[100] = 1;
+  assert.throws(() => validateX9eModelRecord(bytes), /CRC/);
 });
 
 test("STM32 DFU erases only touched pages and writes and verifies a partial final block", async (test) => {

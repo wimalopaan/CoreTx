@@ -237,6 +237,7 @@ export class SerialLink {
 
 export const MODEL_RECORD_SIZE = 768;
 export const T12_MODEL_RECORD_SIZE = 1792;
+const X9E_MODEL_RECORD_SIZE = 1792;
 const modelRecordSize = profile => profile === "t12" ? T12_MODEL_RECORD_SIZE : MODEL_RECORD_SIZE;
 
 export function modelCRC32(bytes) {
@@ -342,14 +343,15 @@ const DFU_ERASE_WARNING_MS = 60000;
 const DFU_WRITE_TIMEOUT_MS = 120000;
 const DFU_VERIFY_ADDRESS_TIMEOUT_MS = 120000;
 
-export async function readTransmitterInfo(link, { i6Uart = false } = {}) {
+export async function readTransmitterInfo(link, { i6Uart = false, x9eTransfer = false } = {}) {
   await link.write(7);
   const info = await link.expect(0x86, undefined, 5);
-  const board = i6Uart ? (info[0] === 3 ? "i6" : null) : [null, "i6x", "i6s"][info[0]];
+  const board = x9eTransfer ? (info[0] === 4 ? "x9e" : null) :
+    i6Uart ? (info[0] === 3 ? "i6" : null) : [null, "i6x", "i6s"][info[0]];
   const language = [null, "de", "en"][info[1]];
   const version = info[2] | (info[3] << 8);
   const dfu = info[4];
-  if (!board || !language || !version || (dfu !== 0 && (i6Uart || dfu !== 1)))
+  if (!board || !language || !version || (dfu !== 0 && (i6Uart || x9eTransfer || dfu !== 1)))
     throw new Error(t("Ungueltige Senderkennung"));
   return { board, language, version, dfu: dfu === 1 };
 }
@@ -709,6 +711,16 @@ export async function receiveUSBModel(link, slot, size = MODEL_RECORD_SIZE) {
   if (offset !== bytes.length || modelCRC32(bytes) !== view.getUint32(2, true))
     throw new Error(t("Transfermodell unvollstaendig oder CRC falsch"));
   return bytes;
+}
+
+export function validateX9eModelRecord(bytes) {
+  if (bytes.length !== X9E_MODEL_RECORD_SIZE)
+    throw new Error(t("Ungueltige Modellgroesse"));
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0, true) !== 0x314c444d || bytes[4] !== 19)
+    throw new Error(t("Keine gueltige X9E-Modelldatei (Format 19)."));
+  if (modelCRC32(bytes.subarray(0, -4)) !== view.getUint32(bytes.length - 4, true))
+    throw new Error(t("Transfermodell unvollstaendig oder CRC falsch"));
 }
 
 export async function sendUSBModel(link, slot, bytes, onConfirm = () => {}) {
@@ -1471,6 +1483,10 @@ const ENGLISH = {
   "T12-Modell herunterladen": "Download T12 model",
   "T12-Modell heruntergeladen.": "T12 model downloaded.",
   "Datei → T12": "File → T12",
+  "Datei → X9E": "File → X9E",
+  "X9E-Modell herunterladen": "Download X9E model",
+  "X9E-Modell heruntergeladen.": "X9E model downloaded.",
+  "Keine gueltige X9E-Modelldatei (Format 19).": "Not a valid X9E model file (format 19).",
   "Sender → Simulator": "Transmitter → Simulator",
   "Simulator → Sender": "Simulator → Transmitter",
   "Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten.": "Model transfer: turn simulator RF off, close menus and wait for saving.",
@@ -2119,15 +2135,17 @@ function startBrowser() {
     elements.restore.disabled = !module || changing || usbBusy;
     const usbUnavailable = !serialSupported || !active || serialTransition || Boolean(serialLink);
     elements["usb-read-model"].disabled = usbUnavailable;
-    const t12FileMode = elements["usb-transport"].value === "t12" && profile !== "t12";
+    const usbTransport = elements["usb-transport"].value;
+    const x9eFileMode = usbTransport === "x9e";
+    const fileMode = x9eFileMode || (usbTransport === "t12" && profile !== "t12");
     const modelFile = $("usb-model-file");
-    modelFile.hidden = !t12FileMode;
+    modelFile.hidden = !fileMode;
     modelFile.disabled = usbUnavailable;
-    elements["usb-write-model"].disabled = usbUnavailable || (t12FileMode && !modelFile.files.length);
-    elements["usb-read-model"].textContent = t12FileMode ?
-      t("T12-Modell herunterladen") : t("Sender → Simulator");
-    elements["usb-write-model"].textContent = t12FileMode ?
-      t("Datei → T12") : t("Simulator → Sender");
+    elements["usb-write-model"].disabled = usbUnavailable || (fileMode && !modelFile.files.length);
+    elements["usb-read-model"].textContent = x9eFileMode ? t("X9E-Modell herunterladen") :
+      fileMode ? t("T12-Modell herunterladen") : t("Sender → Simulator");
+    elements["usb-write-model"].textContent = x9eFileMode ? t("Datei → X9E") :
+      fileMode ? t("Datei → T12") : t("Simulator → Sender");
     elements["usb-slot"].disabled = usbUnavailable;
     elements["usb-transport"].disabled = usbUnavailable;
     $("i6-live-connect").hidden = elements["usb-transport"].value !== "i6-uart";
@@ -4453,29 +4471,32 @@ function startBrowser() {
     if (usbBusy || !initialized || changing || failed || serialLink || serialOpening || serialClosing)
       return;
     const transport = elements["usb-transport"].value;
-    const t12FileMode = transport === "t12" && profile !== "t12";
-    const recordSize = modelRecordSize(profile);
-    if (!t12FileMode && (staged || protectedStorage)) {
+    const x9eFileMode = transport === "x9e";
+    const fileMode = x9eFileMode || (transport === "t12" && profile !== "t12");
+    const recordSize = x9eFileMode ? X9E_MODEL_RECORD_SIZE :
+      fileMode ? T12_MODEL_RECORD_SIZE : modelRecordSize(profile);
+    if (!fileMode && (staged || protectedStorage)) {
       notice(t("Modelltransfer gesperrt: Teststand erst uebernehmen oder Browser-Stand wiederherstellen."), true);
       return;
     }
-    if (!t12FileMode && module._sim_model_export() !== 0) {
+    if (!fileMode && module._sim_model_export() !== 0) {
       notice(t("Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten."), true);
       return;
     }
-    const target = t12FileMode ? null : module._sim_model_slot();
+    const target = fileMode ? null : module._sim_model_slot();
     const senderSlot = Number(elements["usb-slot"].value);
     const rawSerial = transport === "raw";
     const i6Uart = transport === "i6-uart";
     const activeModule = module;
     const activeProfile = profile;
-    const source = t12FileMode ? null : module.HEAPU8.slice(module._sim_model_buffer(),
+    const source = fileMode ? null : module.HEAPU8.slice(module._sim_model_buffer(),
       module._sim_model_buffer() + recordSize);
-    const t12File = t12FileMode && toSender ? $("usb-model-file").files[0] : null;
+    const modelFile = fileMode && toSender ? $("usb-model-file").files[0] : null;
     const action = toSender ? t("Das aktive Sender-Modell ersetzen") :
-      t12FileMode ? t("T12-Modell herunterladen") : t("Das aktive Simulator-Modell ersetzen");
+      x9eFileMode ? t("X9E-Modell herunterladen") :
+        fileMode ? t("T12-Modell herunterladen") : t("Das aktive Simulator-Modell ersetzen");
     if (!window.confirm(t`${action}?\n\nVorher das EEPROM sichern. HF muss ausgeschaltet sein. ` +
-      (t12FileMode ? "" : t("Sender und Simulator muessen jeweils das gewuenschte Modell aktiv haben.")))) return;
+      (fileMode ? "" : t("Sender und Simulator muessen jeweils das gewuenschte Modell aktiv haben.")))) return;
     usbBusy = true;
     releaseAll();
     updateEnabled();
@@ -4485,10 +4506,11 @@ function startBrowser() {
     let error = null;
     try {
       let upload = source;
-      if (t12FileMode && toSender) {
-        if (!t12File || t12File.size !== T12_MODEL_RECORD_SIZE)
+      if (fileMode && toSender) {
+        if (!modelFile || modelFile.size !== recordSize)
           throw new Error(t("Ungueltige Modellgroesse"));
-        upload = new Uint8Array(await t12File.arrayBuffer());
+        upload = new Uint8Array(await modelFile.arrayBuffer());
+        if (x9eFileMode) validateX9eModelRecord(upload);
       }
       elements["usb-model-status"].textContent = rawSerial
         ? t("UART-Adapter auswaehlen (300 Baud) ...")
@@ -4502,15 +4524,18 @@ function startBrowser() {
       elements["usb-model-status"].textContent = rawSerial
         ? t("Modelltransfer mit 300 Baud; bitte etwa eine Minute warten ...") : t("Modelltransfer ...");
       link = new ModelSerial(port);
+      if (x9eFileMode) await readTransmitterInfo(link, { x9eTransfer: true });
       if (toSender) {
         await sendUSBModel(link, senderSlot, upload, () => {
           elements["usb-model-status"].textContent = t("Am Sender das Ersetzen des Modells bestaetigen.");
         });
         elements["usb-model-status"].textContent = t("Modell auf dem Sender gespeichert; HF bleibt aus.");
-      } else if (t12FileMode) {
-        const received = await receiveUSBModel(link, senderSlot, T12_MODEL_RECORD_SIZE);
-        downloadModel(received, `coretx-t12-model-${senderSlot + 1}.bin`);
-        elements["usb-model-status"].textContent = t("T12-Modell heruntergeladen.");
+      } else if (fileMode) {
+        const received = await receiveUSBModel(link, senderSlot, recordSize);
+        if (x9eFileMode) validateX9eModelRecord(received);
+        downloadModel(received, `coretx-${transport}-model-${senderSlot + 1}.bin`);
+        elements["usb-model-status"].textContent = x9eFileMode ?
+          t("X9E-Modell heruntergeladen.") : t("T12-Modell heruntergeladen.");
       } else {
         const received = await receiveUSBModel(link, senderSlot, recordSize);
         if (module !== activeModule || profile !== activeProfile || module._sim_model_slot() !== target ||

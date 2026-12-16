@@ -41,9 +41,11 @@ vector_table:
     .endr
     .word DMA2_Stream1_IRQHandler /* IRQ 57 */
     .word DMA2_Stream2_IRQHandler /* IRQ 58 */
-    .rept 10 /* IRQ 59 through 68. */
+    .rept 8 /* IRQ 59 through 66. */
     .word Default_Handler
     .endr
+    .word OTG_FS_IRQHandler /* IRQ 67 */
+    .word Default_Handler /* IRQ 68 */
     .word DMA2_Stream6_IRQHandler /* IRQ 69 */
     .word DMA2_Stream7_IRQHandler /* IRQ 70 */
     .word USART6_IRQHandler /* IRQ 71 */
@@ -124,7 +126,7 @@ Default_Handler:
     b Default_Handler
 .size Default_Handler, . - Default_Handler
 
-.irp handler, DMA1_Stream1, DMA1_Stream3, DMA1_Stream5, DMA1_Stream6, USART1, USART2, USART3, DMA2_Stream1, DMA2_Stream2, DMA2_Stream6, DMA2_Stream7, USART6
+.irp handler, DMA1_Stream1, DMA1_Stream3, DMA1_Stream5, DMA1_Stream6, USART1, USART2, USART3, DMA2_Stream1, DMA2_Stream2, OTG_FS, DMA2_Stream6, DMA2_Stream7, USART6
     .weak \handler\()_IRQHandler
     .thumb_set \handler\()_IRQHandler, Default_Handler
 .endr

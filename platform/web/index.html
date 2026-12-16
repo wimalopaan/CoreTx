@@ -341,6 +341,7 @@
         <select id="usb-transport">
           <option value="usb">USB CDC</option>
           <option value="t12" data-en="Jumper T12 USB (model file)">Jumper T12 USB (Modelldatei)</option>
+          <option value="x9e" data-en="FrSky X9E USB (model file)">FrSky X9E USB (Modelldatei)</option>
           <option value="raw" data-en="Raw Serial (300 baud, special cable)">Raw Serial (300 Baud, Spezialkabel)</option>
           <option value="i6-uart" data-en="FS-i6 UART2 (115200 baud, 3.3 V adapter)">FS-i6 UART2 (115200 Baud, 3,3-V-Adapter)</option>
         </select>
@@ -354,7 +355,7 @@
         <button id="usb-write-model" type="button" data-en="Simulator &rarr; Transmitter" disabled>Simulator &rarr; Sender</button>
         <button id="i6-live-connect" type="button" data-en="Edit live on FS-i6" hidden disabled>FS-i6 live bearbeiten</button>
         <button id="i6-cal-connect" type="button" data-en="Configure FS-i6" hidden disabled>FS-i6 konfigurieren</button>
-        <input id="usb-model-file" type="file" accept=".bin" aria-label="T12 model file" hidden>
+        <input id="usb-model-file" type="file" accept=".bin" aria-label="Model file" hidden>
       </div>
       <p class="hint" data-en="Raw Serial requires compatible firmware and a 3.3 V UART adapter: TX to D-/PA11, RX to D+/PA12, common ground; leave VBUS disconnected. Not a normal USB cable to the PC! A transfer takes about one minute.">Raw Serial braucht passende Firmware und einen 3,3-V-UART-Adapter:
         TX an D-/PA11, RX an D+/PA12, gemeinsame Masse; VBUS bleibt frei.

@@ -175,8 +175,9 @@ if(CORETX_KL16 AND (CORETX_WEB OR CORETX_STM32F072 OR CORETX_T12 OR CORETX_SANIT
     message(FATAL_ERROR "FS-i6 sender requires a separate build directory")
 endif()
 
-if(CORETX_USB AND NOT (CORETX_STM32F072 OR CORETX_T12))
-    message(FATAL_ERROR "CORETX_USB requires an STM32F072 or Jumper T12 firmware build")
+if(CORETX_USB AND NOT (CORETX_STM32F072 OR CORETX_T12 OR
+                     (CORETX_STM32F407 AND CORETX_BOARD STREQUAL "X9E")))
+    message(FATAL_ERROR "CORETX_USB requires an STM32F072, Jumper T12 or FrSky X9E firmware build")
 endif()
 if(CORETX_RAW_SERIAL AND NOT CORETX_STM32F072)
     message(FATAL_ERROR "CORETX_RAW_SERIAL requires an STM32F072 firmware build")

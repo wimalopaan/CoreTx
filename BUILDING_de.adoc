@@ -247,6 +247,14 @@ Beide X9E-Presets verwenden DMA-Scans für
 ADC1 und ADC3. HF-Verbindung und Kalibrierung zuerst am Prüfstand kontrollieren.
 Das Preset `x9e-rf-off` baut die Variante ohne HF nach `build-x9e-rf-off/`.
 
+Für den USB-Modelltransfer optional mit
+`cmake --preset x9e -B build-x9e-usb -DCORETX_USB=ON` konfigurieren und mit
+`cmake --build build-x9e-usb` bauen. Im Expertenmodus des Web-Simulators
+*FrSky X9E USB (Modelldatei)* wählen. Bei ausgeschalteter HF und geschlossenen
+Menüs lässt sich das aktive Modell als native Datei (1792 Byte, Format 19)
+sichern oder ersetzen. Das Ersetzen am Sender bestätigen. Der Transfer benötigt
+Web Serial; ein virtuelles X9E-Profil oder Browser-Flashen ist nicht enthalten.
+
 Die acht Modellspeicher behalten ihre A/B-Journale. Vor einem Update von
 X9E-Modellformat 17 oder 18 das gesamte EEPROM sichern, dann
 `build-x9e/coretx-x9e-converter.bin` flashen und am Sender ENTER halten.

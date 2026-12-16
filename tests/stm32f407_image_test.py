@@ -6,7 +6,7 @@ import sys
 
 
 def main():
-    nm, elf, firmware, crsf, internal_crsf, cache_bytes, discovery_count = sys.argv[1:]
+    nm, elf, firmware, crsf, internal_crsf, cache_bytes, discovery_count, usb = sys.argv[1:]
     entries = {
         fields[2]: (int(fields[0], 16), fields[1])
         for line in subprocess.check_output([nm, "--defined-only", "-C", elf], text=True).splitlines()
@@ -53,10 +53,11 @@ def main():
         (16, "DMA1_Stream5"), (17, "DMA1_Stream6"), (38, "USART2"),
         (57, "DMA2_Stream1"), (69, "DMA2_Stream6"), (71, "USART6"),
         (37, "USART1"), (58, "DMA2_Stream2"), (70, "DMA2_Stream7"),
+        (67, "OTG_FS"),
     ):
         symbol = f"{name}_IRQHandler"
         assert vectors[16 + irq] == symbols[symbol] | 1
-        enabled = internal_crsf if irq in (37, 58, 70) else crsf
+        enabled = usb if irq == 67 else internal_crsf if irq in (37, 58, 70) else crsf
         if enabled == "1":
             assert entries[symbol][1] == "T"
             assert symbols[symbol] != symbols["Default_Handler"]

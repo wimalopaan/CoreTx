@@ -5,6 +5,10 @@
 #include "platform/stm32f4/clock.hpp"
 #include "platform/stm32f4/native_io.hpp"
 #include "platform/stm32f4/watchdog.hpp"
+#if CORETX_USB
+#include "boards/common/usb_session.hpp"
+#include "platform/usb/device.hpp"
+#endif
 
 #if !defined(__ARM_ARCH_7EM__) || !defined(__thumb__) || __STDC_HOSTED__
 #error "The F4 application requires a freestanding Cortex-M4 Thumb build"
@@ -27,11 +31,23 @@ template <typename RadioBoard> struct Runtime {
     }
     static Sender& application() noexcept { return sender_; }
     static void start() noexcept {
+#if CORETX_USB
+        if (!firmware::usb::Link::initialize()) {
+            halt();
+        }
+        __enable_irq();
+#else
         if constexpr (std::tuple_size_v<firmware::ActiveCrsfModules<Board>> != 0) {
             __enable_irq();
         }
+#endif
     }
-    static void before_service(Sender&) noexcept {}
+    static void before_service([[maybe_unused]] Sender& sender) noexcept {
+#if CORETX_USB
+        firmware::usb::Link::service();
+        usb_session_.service(sender, Board::now_us());
+#endif
+    }
     static void after_service(Sender&) noexcept { Watchdog<NativeIo>::feed(); }
     [[noreturn]] static void halt(firmware::ApplicationFailure = {}) noexcept {
         Board::power_off();
@@ -47,6 +63,17 @@ template <typename RadioBoard> struct Runtime {
 
   private:
     inline static constinit Sender sender_{};
+#if CORETX_USB
+    struct UsbIdentity {
+        static constexpr std::uint8_t board = 4;
+#ifdef CORETX_LANGUAGE_DE
+        static constexpr std::uint8_t language = 1;
+#else
+        static constexpr std::uint8_t language = 2;
+#endif
+    };
+    inline static constinit firmware::usb::Session<firmware::usb::Link, UsbIdentity> usb_session_{};
+#endif
 };
 
 } // namespace coretx::stm32f4
