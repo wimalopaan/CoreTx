@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "boards/common/board.hpp"
+#include "platform/stm32f072/board.hpp"
 #include "boards/i6s/power.hpp"
 #include "platform/stm32f072/bluetooth.hpp"
 #include "platform/stack_usage.hpp"
@@ -190,7 +190,7 @@ bool sender_power_preparation() {
     using Test = Fixture<PowerPreparation>;
     Test::reset_registers();
     auto& io = Test::registers;
-    coretx::firmware::SenderBoard<Test::Io>::prepare_power();
+    chip::Board<Test::Io>::prepare_power();
     if constexpr (!coretx::firmware::features::i6s) {
         return io.write_count == 0;
     }
@@ -496,8 +496,8 @@ struct PowerStartup {};
 
 bool power_on_startup() {
     using Test = coretx::test::RegisterFixture<PowerStartup, BootRegisters>;
-    using I6S = coretx::firmware::SenderBoard<Test::Io, coretx::firmware::i6s::Hardware>;
-    using I6X = coretx::firmware::SenderBoard<Test::Io, coretx::firmware::i6x::Hardware>;
+    using I6S = chip::Board<Test::Io, coretx::firmware::i6s::Hardware>;
+    using I6X = chip::Board<Test::Io, coretx::firmware::i6x::Hardware>;
     struct Timing {
         std::uint32_t press, release, repress, ready;
     };
@@ -619,8 +619,8 @@ bool power_on_startup() {
 
 bool bootloader_keys() {
     using Test = coretx::test::RegisterFixture<BootKeys, BootRegisters>;
-    using I6X = coretx::firmware::SenderBoard<Test::Io, coretx::firmware::i6x::Hardware>;
-    using I6S = coretx::firmware::SenderBoard<Test::Io, coretx::firmware::i6s::Hardware>;
+    using I6X = chip::Board<Test::Io, coretx::firmware::i6x::Hardware>;
+    using I6S = chip::Board<Test::Io, coretx::firmware::i6s::Hardware>;
     using Request = coretx::firmware::stm32f072::BootloaderRequest;
     for (const auto keys : std::array<std::uint16_t, 7>{0, 0x2, 0x40, 0x81, 0x24, 0x66, 0x42}) {
         Test::reset_registers();
@@ -702,7 +702,7 @@ bool bootloader_software_request() {
 
 bool bootloader_preparation() {
     using Test = coretx::test::RegisterFixture<BootPreparation, BootRegisters>;
-    using Board = coretx::firmware::SenderBoard<Test::Io, coretx::firmware::i6s::Hardware>;
+    using Board = chip::Board<Test::Io, coretx::firmware::i6s::Hardware>;
     Test::reset_registers();
     auto& io = Test::registers;
     hw::hold_power<Test::Io>();

@@ -2,7 +2,7 @@
 #pragma once
 
 #include "boards/common/application.hpp"
-#include "boards/common/board.hpp"
+#include "platform/stm32f072/board.hpp"
 #include "boards/common/usb_session.hpp"
 #include "platform/stm32f072/native_io.hpp"
 #include "platform/stm32f072/raw_serial.hpp"
@@ -15,7 +15,7 @@ namespace coretx::firmware::stm32f072 {
 
 struct Runtime {
     using ModelLink = std::conditional_t<features::raw_serial, raw_serial::Link, usb::Link>;
-    using Board = SenderBoard<Mmio>;
+    using Board = stm32f072::Board<Mmio>;
     using Sender = Application<Board, Board::Input>;
 
     [[noreturn]] static void halt(ApplicationFailure failure = ApplicationFailure::none) noexcept {

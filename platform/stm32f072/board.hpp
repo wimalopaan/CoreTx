@@ -25,7 +25,7 @@ extern "C" {
 extern std::uint32_t __stack_limit;
 }
 
-namespace coretx::firmware {
+namespace coretx::firmware::stm32f072 {
 
 template <typename Io, typename Assignment, bool Touch = requires { Assignment::touch; }>
 struct BoardInput {
@@ -35,8 +35,8 @@ template <typename Io, typename Assignment> struct BoardInput<Io, Assignment, tr
     using Type = TouchInput<i6s::Touch<Io, Assignment>, i6s::SetupControls<Io, Assignment>>;
 };
 
-template <typename Io, typename Assignment = Hardware> struct SenderBoard {
-    SenderBoard() = delete;
+template <typename Io, typename Assignment = firmware::Hardware> struct Board {
+    Board() = delete;
     using Hardware = Assignment;
     static_assert(Hardware::buzzer_timer != Hardware::clock_timer,
                   "Buzzer must not reconfigure the system clock");
@@ -267,4 +267,4 @@ template <typename Io, typename Assignment = Hardware> struct SenderBoard {
     }
 };
 
-} // namespace coretx::firmware
+} // namespace coretx::firmware::stm32f072

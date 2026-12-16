@@ -172,7 +172,7 @@ void startup_eeprom_probe_is_address_only() {
     using firmware::StorageProbeState;
     using firmware::stm32f072::HardwareError;
     using Probe = Board::DashboardProbe;
-    static_assert(std::same_as<Board::Probe, firmware::f4::VolatileMemory>);
+    static_assert(std::same_as<Board::Probe, stm32f4::VolatileMemory>);
     for (const bool acknowledge : {true, false}) {
         Io::regs.clear();
         Io::eeprom_ack = acknowledge;

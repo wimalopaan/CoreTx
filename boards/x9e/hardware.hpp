@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "boards/common/stm32f4_board.hpp"
+#include "platform/stm32f4/board.hpp"
 
 namespace coretx::x9e {
 
@@ -33,10 +33,10 @@ struct Hardware {
     inline static constexpr int encoder_steps_per_detent = 2;
     inline static constexpr bool second_pot = true;
     inline static constexpr bool adc_dma = true;
-    inline static constexpr std::array<firmware::f4::Switch, 4> switches{{
+    inline static constexpr std::array<stm32f4::Switch, 4> switches{{
         {{d, 10}, {d, 14}, true}, {{g, 11}, {g, 10}, true},
         {{f, 13}, {f, 14}, true}, {{e, 1}, {e, 2}, true}}};
-    inline static constexpr std::array<firmware::f4::AnalogSlot, 11> analogs{{
+    inline static constexpr std::array<stm32f4::AnalogSlot, 11> analogs{{
         {{{a, 1}, 1}, 0}, {{{a, 0}, 0}, 1}, {{{a, 3}, 3}, 2}, {{{a, 2}, 2}, 3},
         {{{f, 8}, 6, true, true}, 6}, {{{b, 0}, 8, true}, 7}, {{{c, 0}, 10}, 10},
         {{{f, 10}, 8, true, true}, 11}, {{{f, 9}, 7, false, true}, 12},

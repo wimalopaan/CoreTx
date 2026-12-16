@@ -11,7 +11,18 @@
 
 extern "C" std::uint32_t __stack_limit;
 
-namespace coretx::firmware::f4 {
+namespace coretx::stm32f4 {
+
+using firmware::AdcError;
+using firmware::BasicButtonNavigation;
+using firmware::ButtonOrder;
+using firmware::I2cError;
+using firmware::Key;
+using firmware::PowerButton;
+using firmware::ScanEvent;
+using firmware::StorageProbeResult;
+using firmware::StorageProbeState;
+using literals::operator""_us;
 
 struct Switch {
     stm32f4::Pin high;
@@ -60,7 +71,7 @@ struct VolatileMemory {
         error_ = ok ? I2cError::none : I2cError::invalid_request;
         return ok;
     }
-    inline static std::array<std::uint8_t, models::memory_size> bytes_{};
+    inline static std::array<std::uint8_t, firmware::models::memory_size> bytes_{};
     inline static I2cError error_{};
 };
 
@@ -83,8 +94,8 @@ template <typename Io, typename Pins> struct Board {
                                                               : InputMode::two_position;
         }
         setup.modes[5] = Pins::second_pot ? InputMode::pot : InputMode::off;
-        if constexpr (features::x9e) {
-            std::fill_n(setup.modes.begin() + 6, extra_adc_count, InputMode::pot);
+        if constexpr (firmware::features::x9e) {
+            std::fill_n(setup.modes.begin() + 6, firmware::extra_adc_count, InputMode::pot);
         }
         if constexpr (requires { Pins::extra_switch; }) {
             setup.set_digital_mode(0, DigitalInputMode::two_position);
@@ -105,7 +116,7 @@ template <typename Io, typename Pins> struct Board {
                 return inputs;
             }();
             static_assert(std::ranges::all_of(Pins::analogs, [](const auto& analog) {
-                return analog.slot < adc_input_count;
+                return analog.slot < firmware::adc_input_count;
             }));
             if constexpr (use_dma) {
                 if (const auto error = Dma::initialize(); error != AdcError::none) {
@@ -164,7 +175,7 @@ template <typename Io, typename Pins> struct Board {
 
       private:
         inline static constexpr std::array<std::size_t, 4> switch_slots{4, 5, 8, 9};
-        inline static std::array<std::uint16_t, adc_input_count> samples_{};
+        inline static std::array<std::uint16_t, firmware::adc_input_count> samples_{};
         inline static TimestampUs last_{};
         inline static AdcError error_{};
         inline static bool sampled_{};
@@ -261,9 +272,9 @@ template <typename Io, typename Pins> struct Board {
         static constexpr std::uint32_t last_fault() noexcept { return 0; }
     };
 
-    static stm32f072::HardwareError initialize() noexcept {
+    static firmware::stm32f072::HardwareError initialize() noexcept {
         stm32f4::configure<Io>(Pins::power_button, 0, 1);
-        return stm32f072::HardwareError::none;
+        return firmware::stm32f072::HardwareError::none;
     }
     static TimestampUs now_us() noexcept { return TimestampUs{Io::now_us()}; }
     static bool power_button_pressed() noexcept { return pressed(Pins::power_button); }
@@ -297,4 +308,4 @@ template <typename Io, typename Pins> struct Board {
     static bool pressed(const stm32f4::Pin pin) noexcept { return !stm32f4::level<Io>(pin); }
 };
 
-} // namespace coretx::firmware::f4
+} // namespace coretx::stm32f4

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "board.hpp"
+#include <board.hpp> // Selected by the board target's include path.
 #include "boards/common/application.hpp"
 #include "platform/stm32f4/clock.hpp"
 #include "platform/stm32f4/native_io.hpp"

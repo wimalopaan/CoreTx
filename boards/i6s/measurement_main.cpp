@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "boards/common/board.hpp"
+#include "platform/stm32f072/board.hpp"
 #include "boards/i6s/power.hpp"
 #include "boards/i6s/workload.hpp"
 #include "platform/stack_usage.hpp"
@@ -43,7 +43,7 @@ struct Mmio : coretx::firmware::stm32f072::Mmio {
 
 using Watchdog = coretx::firmware::Watchdog<Mmio>;
 using Hardware = coretx::firmware::i6s::Hardware;
-using Board = coretx::firmware::SenderBoard<Mmio, Hardware>;
+using Board = coretx::firmware::stm32f072::Board<Mmio, Hardware>;
 using Clock = coretx::firmware::Clock<Mmio, Hardware::clock_timer>;
 
 // Keep a generic runtime entry point instead of specializing for the fixed demo model.

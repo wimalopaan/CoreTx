@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "boards/common/board.hpp"
+#include "platform/stm32f072/board.hpp"
 #include "boards/common/model_converter.hpp"
 #include "platform/stm32f072/native_io.hpp"
 
@@ -10,7 +10,7 @@ constinit volatile std::uint32_t coretx_fault{};
 namespace {
 namespace fw = coretx::firmware;
 using Io = fw::stm32f072::Mmio;
-using Board = fw::SenderBoard<Io>;
+using Board = fw::stm32f072::Board<Io>;
 using Converter = fw::ModelConverter<Board::Memory>;
 using Buttons =
     std::conditional_t<Board::Hardware::power_latch, fw::i6s::SetupControls<Io, Board::Hardware>,

@@ -13,8 +13,8 @@
 
 namespace coretx::f4_board {
 using Hardware = pocket::Hardware;
-template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
-    using Base = firmware::f4::Board<Io, Hardware>;
+template <typename Io> struct Board : stm32f4::Board<Io, Hardware> {
+    using Base = stm32f4::Board<Io, Hardware>;
     using Memory = std::conditional_t<firmware::features::sd_storage, firmware::SdStorage,
                                       typename Base::Memory>;
     using Probe = std::conditional_t<firmware::features::sd_storage, firmware::SdProbe,

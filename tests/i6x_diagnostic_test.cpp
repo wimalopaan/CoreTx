@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #define CORETX_I6S_TOUCH_TRACE 1
-#include "boards/common/board.hpp"
+#include "platform/stm32f072/board.hpp"
 #include "boards/common/calibration_storage.hpp"
 #include "boards/common/dashboard.hpp"
 #include "boards/i6x/keys.hpp"
@@ -1780,7 +1780,7 @@ bool adc_deferred_enable() {
 bool bootloader_message() {
     struct Scenario {};
     using Test = coretx::test::RegisterFixture<Scenario, FakeRegisters>;
-    using Board = hw::SenderBoard<Test::Io>;
+    using Board = hw::stm32f072::Board<Test::Io>;
     Test::reset_registers();
     auto& io = Test::registers;
     auto& shared = Board::Display::framebuffer();

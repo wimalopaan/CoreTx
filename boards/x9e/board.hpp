@@ -15,8 +15,8 @@
 
 namespace coretx::f4_board {
 using Hardware = x9e::Hardware;
-template <typename Io> struct Board : firmware::f4::Board<Io, Hardware> {
-    using Base = firmware::f4::Board<Io, Hardware>;
+template <typename Io> struct Board : stm32f4::Board<Io, Hardware> {
+    using Base = stm32f4::Board<Io, Hardware>;
     using EepromBus = stm32f4::GpioI2c<Io, Hardware::eeprom_scl, Hardware::eeprom_sda,
                                       Hardware::eeprom_wp>;
     using EepromMemory = firmware::Eeprom24xx<EepromBus, Hardware::eeprom_address,
