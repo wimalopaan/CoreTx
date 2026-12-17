@@ -1,0 +1,372 @@
+= CoreTX: Browser-Simulator
+:toc:
+:toclevels: 2
+
+link:SIMULATOR.adoc[English] | link:../README_de.adoc[Projektübersicht]
+
+[[web-simulator]]
+== Überblick
+
+https://wimalopaan.github.io/CoreTx/[Browser-Simulator online öffnen]
+(nach Veröffentlichung über GitHub Pages).
+Mit i6X-, i6S-, T12- und X9E-Profilen, Geberpanel, nativem LCD, Kanalbalken
+und lokalem EEPROM-Dateiimport/-export.
+Die Berechnung erfolgt lokal im Browser; Modelldaten werden nicht hochgeladen.
+Optional verbindet Web Serial den Simulator mit einem echten CRSF-Modul:
+Full Duplex fuer Telemetrie/Parameter, waehlbare UART-Baudrate und Kanalpakete mit
+50/100/250/333 Hz. Chromium unter HTTPS/localhost erforderlich; Hintergrundbetrieb
+ohne Echtzeitgarantie. Zum Senden externe HF im virtuellen Sender aktivieren.
+
+Der Browser-Simulator verwendet dieselbe Senderanwendung, Menues, Kalibrierung und
+Mischer wie die Firmware, mit virtueller i6X-/i6S-Hardware. Geberpanel, echtes
+128x64-LCD und 16 Kanalbalken bleiben gleichzeitig nutzbar. Neue Sitzungen erhalten
+ein Vierkanalmodell mit kalibrierten virtuellen Gebern. Das LCD der i6S laesst sich
+mit Maus oder Touch bedienen. Der i6X bietet nur seine vier Sendertasten Hoch,
+Runter, OK und Zurueck; Langdruck erfolgt durch Halten. Beim i6S beruehren die
+Zusatzknoepfe ausschliesslich die LCD-Touchleisten Oben, OK und Zurueck.
+Tastaturkuerzel folgen derselben profilgerechten Bedienung.
+Die Ruecktaster SE/SF und die Potis verwenden im Setup dieselbe Navigation
+wie der reale Sender. Der interne HF-Ausgang bleibt simuliert; der externe
+CRSF-Ausgang kann optional ueber Web Serial mit echter Hardware verbunden werden.
+Die Rueckstelloptionen der Knueppel werden getrennt von Modelldaten pro Profil
+gespeichert; Geberstellungen starten bewusst neutral.
+
+[[simulator-inputs]]
+== Senderumbau und Erweiterungen
+
+Unter *Senderumbau / Erweiterungen* lassen sich SA-SD sowie VRA/VRB als Potis,
+Potis mit Mittelrastung oder Zwei-/Drei-/Sechsstufenschalter konfigurieren und
+abschalten. Zusaetzliche Analogeingaenge sind bei der i6X VRC-VRF, bei der i6S
+VRC-VRG. Aktivierte Geber erscheinen direkt am virtuellen Sender.
+Digitale Erweiterungen beachten die verfuegbaren Pins, die Paarbelegung von
+Dreistufenschaltern und die Pinreservierung des externen HF-Moduls.
+
+*Umbau anwenden* speichert ueber die native Eingangskonfiguration im simulierten
+EEPROM; HF muss ausgeschaltet sein, Menues und Modell-Entwuerfe muessen geschlossen
+sein. Modell und vorhandene Kalibrierwerte bleiben unveraendert. Kalibrieren ist
+weiterhin im Sendermenue moeglich. LCD-Aenderungen, EEPROM-Import und Neustart
+werden auch in der Browser-Darstellung beruecksichtigt.
+*Aenderungen verwerfen / neu laden* verwirft nur den noch nicht angewendeten Umbau.
+Bei einem importierten Teststand gilt weiterhin die separate bewusste Uebernahme
+in den Browser-Speicher.
+
+In Senderfirmware und Simulator bleiben Modellquellen an den physischen Geber
+gebunden: SA als Poti liefert nach dem Umbau ohne erneute Auswahl stufenlose Werte;
+VRA als Dreistufenschalter liefert entsprechend -100/0/+100 %. Das gilt auch fuer
+direkte Mischerquellen und numerische logische Vergleiche, ohne gespeicherte
+Modelldaten umzuschreiben. Ausgeschaltete oder nicht verfuegbare Geber bleiben
+inaktiv.
+
+Nach einer Aenderung der Geberart oder aktivierter Zusatz-/Digitaleingaenge muss
+jedes Modell einzeln geprueft werden. Bei der Auswahl eines ungeprueften Modells
+erscheint ein dauerhafter Hinweis. HF bleibt gesperrt; Kanalauswertung,
+Kanalanzeigen und Bearbeitung bleiben nutzbar. Nach Pruefung aller Geber, Mischer
+und Schaltbedingungen am Sender *Modellkonfig. -> Modellpruefung -> Ja* bestaetigen.
+Im Web-Modell-Editor gibt es dafuer eine ausdrueckliche Checkbox mit
+Bestaetigungsknopf; *Zur Modellpruefung* unter den Kanalausgaengen fuehrt direkt
+dorthin. Die Freigabe gilt nur fuer dieses Modell und den aktuellen Geberstand,
+uebersteht Neustarts und wird erst nach erfolgreichem EEPROM-Schreiben wirksam.
+Auch ein Rueckbau auf eine fruehere Geberart verlangt eine neue Pruefung.
+Kalibrierung, Trimmton und Baudratenaenderungen allein heben die Freigabe nicht auf.
+Neue, kopierte, uebertragene und konvertierte Modelle sind ebenfalls pruefpflichtig.
+Die Bestaetigung schaltet HF niemals selbst ein.
+Format 15 verwendet fuer den Pruefstand bisher ungenutzte Modell-Headerbits;
+Journalgroesse und Modellkapazitaet bleiben unveraendert.
+
+Fuer Schaltbedingungen bieten Potis virtuelle Positionen: oben unter -33 %,
+Mitte zwischen -33 und +33 %, unten ueber +33 %. Eine Hysterese von
+5 Prozentpunkten fuehrt erst bei -28 bzw. +28 % zurueck zur Mitte.
+Sechsstufen-Bedingungen bleiben beim Poti inaktiv, auch negierte.
+Individuelle Schwellen lassen sich weiterhin mit logischen Schaltern bilden.
+
+[[input-assistance]]
+== Optionale Eingabehilfe
+
+*Eingabehilfe* ist standardmaessig ausgeschaltet; die Auswahl wird lokal im
+Browser gespeichert. Beim Umbenennen eines Modells sowie bei ausgewaehlten
+MultiSwitch-Beschriftungen und editierbaren CRSF-Textparametern erscheint ein
+Textfeld unter der Senderbedienung. Fuer Zahlen und Prozentwerte gibt es
+Zahlenfelder, fuer Quellen, Schalter und Funktionen Auswahllisten und fuer
+Ein/Aus-Werte Checkboxen. Unterstuetzt werden Input-/Mixer-/Output-Details,
+Kettenmischer, logische Schalter, Trimmungen, Dashboard-Kanaele,
+MultiSwitch-Einstellungen, Sender-/Eingangssetup und CRSF-Zahlen-/Auswahlparameter;
+Kurvenpunkte bleiben bei der LCD-Bedienung. Das LCD selbst bleibt unveraendert.
+Zeichenvorrat, Laenge, Wertebereiche, Schrittweiten und verfuegbare Optionen
+stammen aus der jeweiligen Menuefunktion; CRSF-Festkommawerte anderer Einheiten
+erscheinen weiterhin mit ihren Nachkommastellen.
+*Uebernehmen* bestaetigt ueber die native Menue- und Speicherlogik; CRSF-Werte
+werden weiterhin vom Modul bestaetigt. *Abbrechen* oder Escape verwirft nur die
+Browser-Eingabe, nicht das offene LCD-Menue. Feldwechsel, Neustart, Profilwechsel
+und Ausschalten der Hilfe verwerfen unbestaetigte Browser-Eingaben.
+Beim Bedienen der HTML-Felder werden keine Sendertasten ausgeloest.
+Die Eingabehilfe ist ausschliesslich im Web-Simulator enthalten.
+
+Die Auswahl *Ansicht* bietet alternativ *Modell-Editor* oder *Beides*.
+Vier Tabellen bearbeiten Inputs, Mischer, Outputs und logische Schalter direkt,
+ohne LCD-Tastensequenzen. Knueppel und Schalter bleiben auch ohne LCD sichtbar.
+*Modell bearbeiten* oeffnet bei HF AUS einen getrennten Entwurf. Input- und
+Mischerzeilen lassen sich hinzufuegen, duplizieren, loeschen und innerhalb
+desselben Ziels verschieben; ein neues Ziel sortiert die Zeile passend ein.
+Kettenmischer-Zeilen bleiben schreibgeschuetzt. Quellen, Schaltbedingungen,
+Wertebereiche und Modellpruefung stammen aus der nativen Anwendung.
+Die Live-Spalten zeigen die native Entwurfsvorschau, einschliesslich logischer
+Schalter und bedingter MultiSwitch-Zustaende; die normalen Kanalbalken zeigen
+weiterhin das laufende, noch unveraenderte Modell.
+*Entwurf uebernehmen* prueft und speichert ueber das native EEPROM-Journal und
+schliesst offene LCD-Modellmenues; bis zum Abschluss erscheint eine Speicheranzeige.
+*Entwurf verwerfen* laesst das laufende Modell unveraendert. Ungueltige Modelle
+und logische Zyklen sperren das Uebernehmen und markieren die betroffene Zeile.
+Aenderungen am Modell oder Eingangssetup ausserhalb des Editors erzeugen einen
+Konflikt statt den fremden Stand zu ueberschreiben. Bei aktiver HF oder offenen
+LCD-Eingaben bleibt der Entwurf erhalten, die Bearbeitung ist jedoch gesperrt.
+Kurvenpunkte, Mehrfachauswahl und Undo/Redo sind nicht Teil dieses Editors.
+
+*RX-Anzeige (CRSF)* wird nur hier pro Modell eingestellt. *Standard* behält
+die bisherige Anzeige bei. Unter *CRSF Battery Sensor* die Sensor-ID wählen
+(0–255; ohne ID gilt 0). Auf i6X, i6S und T12 lässt sich für eine CRSF-Zellgruppe
+(ID 0–127) die Summe oder die niedrigste Zelle anzeigen. Letztere ist am LCD
+mit *MIN* beschriftet. Fehlt der Messwert, erscheint nach fünf Sekunden `--`;
+es wird nicht auf einen anderen Sensor gewechselt. Die originale FS-i6
+unterstützt im Live-Editor Battery-Sensor-IDs, aber keine Zellgruppen.
+Die Auswahl wird im nativen Modell gespeichert, nicht im JSON-Template.
+
+Unter *Komplette Modell-Templates* lassen sich komplette Modelle aus einer lokalen
+`.coretx.json`-Datei oder dem GitHub-Katalog `templates/index.json` laden.
+*GitHub-Katalog laden* benoetigt Internetzugang und liest den Branch `main` des
+Repositorys; lokaler Import und Export funktionieren nach dem Laden des
+Simulators ohne Netzwerk. *Template exportieren* speichert den gueltigen
+Entwurf, andernfalls das aktuelle Modell, als lesbares ASCII-JSON.
+Laden erfordert HF AUS und eine Bestaetigung, ersetzt nur den Entwurf und
+prueft das gesamte Modell gegen Senderprofil und Eingangssetup.
+Erst *Entwurf uebernehmen* wendet es an. Ungueltige Dateien, abgebrochene
+Ladevorgaenge und zwischenzeitliche Aenderungen lassen den bisherigen Entwurf
+unveraendert. Enthalten sind auch Kurven, Trimmungen, Dashboards und Modellmodule,
+nicht jedoch Modellplatzname, HF-Identitaet/-Einstellungen, Kalibrierung oder
+Sender-Eingangssetup. Details stehen im
+link:../templates/README.adoc[Template-Format]; ein komplettes
+link:../templates/grundmodell.coretx.json[Vierkanal-Grundmodell] liegt bei.
+
+Prozentwerte werden am Sender und im Simulator ohne Nachkommastellen angezeigt
+und eingegeben. Vergleichsschwellen logischer Schalter verwenden -100 bis +100 %;
+Ausgangswege und Subtrim werden ebenfalls in ganzen Prozentschritten eingestellt.
+Das gilt auch fuer numerische CRSF-Parameter mit der Einheit `%`; andere Einheiten
+behalten ihre Genauigkeit. Intern bleiben Signalaufloesung und Speicherformat
+unveraendert. Bestehende Zwischenwerte werden nur fuer die Anzeige gerundet:
+Oeffnen und unveraendertes Bestaetigen erhalten den exakten gespeicherten Wert;
+erst eine Wertaenderung uebernimmt das ganze Prozentraster. Trimmungen bleiben
+Trimmschritte und die ADC-Diagnose zeigt weiterhin Rohwerte.
+*Externe Geraete* blendet unabhaengig vom Expertenmodus die CRSF-/Web-Serial-
+und USB-Gamepad-Panels ein. Der Schalter ist beim Laden der Seite ausgeschaltet;
+Ausblenden trennt keine bereits aktivierten Geraete.
+
+== Optionale CRSF-Schnittstelle
+
+In einem Chromium-basierten Desktopbrowser unter HTTPS oder `localhost` erlaubt
+*Port waehlen / verbinden* den Zugriff auf einen lokalen USB-UART-Adapter, etwa
+`/dev/ttyUSB0`. Der Browser verlangt eine ausdrueckliche Portfreigabe; ein lokales
+Bridge-Programm ist nicht erforderlich. Der Port muss passende TTL-Pegel bieten,
+TX/RX gekreuzt und Masse verbunden sein; Modulversorgung separat sicherstellen.
+
+UART-Baudrate und Kanalpaketrate sind unabhaengig einstellbar. Fuer den echten
+Port gilt die Baudrate im Web-Panel, nicht die simulierte UART-Einstellung im
+Sendermenue. Die Kanalpaketraten 50, 100, 250 und 333 Hz bestimmen nur den Versand
+zum CRSF-Modul, nicht dessen Funk-Paketrate. Zum Senden muss im simulierten Sender
+das externe Modul aktiviert sein. Kanal-, Parameter- und MultiSwitch-Frames werden
+uebertragen; Telemetrie und Parameterantworten fliessen in die native Anwendung
+zurueck. Nicht jeder Adapter unterstuetzt jede angebotene Baudrate.
+
+Bei bestehender Verbindung treibt ein Worker-Takt die Firmware unabhaengig vom
+Bildaufbau weiter, auch bei verborgenem Tab. Firmware und Datenuebergabe laufen
+weiterhin im Hauptthread; Browser-Drosselung, Einfrieren und Standby koennen die
+Ausgabe unterbrechen. Es gibt keine Echtzeitgarantie. Verpasste Kanalpakete werden
+nicht nachtraeglich gesammelt versendet. Beim Verbergen werden gehaltene
+Bedienelemente wie bisher losgelassen; rastende Geberstellungen bleiben erhalten.
+Trennen, Profilwechsel, Simulator-Neustart und Verlassen der Seite beenden die
+Verbindung. Ohne Web-Serial-Unterstuetzung bleibt der Simulator offline nutzbar.
+Die erzeugten Build-Manifeste `coretx-i6x.json` und `coretx-i6s.json` gehoeren zum
+Simulator: Ihre Fingerabdruecke halten JavaScript und WASM auch bei Browser-Caches
+zusammen. Bereits vor dieser Korrektur geoeffnete Seiten einmal mit
+`Strg+Umschalt+R` vollstaendig neu laden.
+
+== Originale FlySky FS-i6 mit dem PC verbinden
+
+Fast die gesamte Bedienoberfläche der FS-i6 für Modellbearbeitung und
+Senderkonfiguration ist im Web-Simulator verfügbar: aktives Modell lesen,
+bearbeiten und speichern, HF und MultiSwitch konfigurieren, Sendereinstellungen
+ändern und Geber kalibrieren. Der Browser bedient den echten Sender, spiegelt
+aber nicht dessen LCD. Binden, HF einschalten und Schreibvorgänge bestätigen
+erfolgen weiterhin direkt am Sender.
+
+image::../images/fsi6-usb-uart.svg[PC per USB am 3,3-V-USB-UART-Adapter; TX und RX zur rückseitigen Mini-DIN-Buchse der FS-i6 kreuzen und Masse mit dem Metallkragen verbinden]
+
+Bei ausgeschalteter HF am Sender *Simulatorverbindung* öffnen und im Browser
+unter *Modelltransfer* den Eintrag *FS-i6 UART2* auswählen. Die FS-i6 wird
+aus ihrem eigenen Akku oder ihren Batterien versorgt; keine Versorgung vom
+Adapter anschließen. Siehe
+link:INSTALLING_de.adoc#i6-uart2[Pinbelegung und Anschlussanleitung].
+
+== Full-Duplex-CRSF-Modul an der FS-i6 anschließen
+
+Ein Full-Duplex-CRSF-Modul nutzt den separaten UART0: außen an der Rundbuchse
+oder innen an den Platinenpads. In beiden Fällen TX und RX kreuzen,
+die Massen verbinden und das Modul separat versorgen.
+
+image::../images/fsi6-crsf-full-duplex-de.svg[CRSF-Modul außen an der Rundbuchse oder innen an den Lötpads der FS-i6 anschließen]
+
+Siehe link:INSTALLING_de.adoc#i6-uart0-crsf[deutsche Anschlussanleitung mit Pinbelegung und Modulversorgung].
+
+[[elrs-rx-as-tx]]
+== ELRS RX-as-TX über USB/Serial
+
+Ein unterstützter ExpressLRS-Empfänger mit *RX-as-TX-Firmware* kann als Sendemodul
+am Notebook dienen. Normale Empfängerfirmware reicht dafür nicht aus.
+Das zum Board passende ELRS-Target mit einer *nicht invertierten
+Full-Duplex-CRSF-UART mit getrennten TX-/RX-Pins* verwenden. Bei ELRS RX-as-TX
+heißt diese Variante *internal*, nicht *external* mit Single-Wire/Half-Duplex
+(siehe https://github.com/ExpressLRS/ExpressLRS/blob/master/src/python/binary_configurator.py[ELRS-Konfiguratoroptionen]).
+„Internal“ bezeichnet hier den ELRS-UART-Modus; im CoreTX-Simulator wird trotzdem
+der *externe* HF-Ausgang gewählt. AirPort ist ein anderer serieller Datenlink-Modus
+und nicht der hier beschriebene Anschluss.
+
+image::../images/elrs-rx-as-tx.svg[Gamepad per USB oder Bluetooth am Notebook und ELRS RX-as-TX über USB-UART mit optionaler 5-V-Versorgung]
+
+Einen TTL-USB-UART-Adapter mit zum Modul passenden Logikpegeln verwenden
+(typischerweise 3,3 V), keinen RS-232-Adapter. Adapter-TX mit Modul-RX,
+Adapter-RX mit Modul-TX und die Massen verbinden. Maßgeblich ist die
+RX-as-TX-Pinbelegung des konkreten Boards; die Pads sind nicht überall gleich.
+Das Board mit der vorgeschriebenen Spannung und ausreichendem Strom versorgen;
+der 3,3-V-Ausgang eines Adapters reicht nicht zwangsläufig für die HF-Endstufe.
+Die gestrichelte 5-V-Verbindung ist optional und nur bei einem 5-V-tauglichen
+Versorgungseingang des Boards und ausreichender Stromlieferfähigkeit des Adapters zulässig.
+Rückspeisung zwischen Versorgungen vermeiden und niemals 5 V auf einen
+3,3-V-Signalpin legen. Vor dem Einschalten die passende Antenne anschließen.
+Ein USB-Anschluss direkt am Board eignet sich nur, wenn dessen Firmware dort
+die laufende CRSF-Schnittstelle bereitstellt; ein reiner Flash-/Debug-Port genügt nicht.
+
+1. Adapter am Notebook anschließen. Das Betriebssystem muss einen seriellen Port
+   wie `/dev/ttyUSB0`, `/dev/ttyACM0` oder `COMx` bereitstellen.
+2. Simulator in Chromium über HTTPS oder `localhost` öffnen. Unter *CRSF /
+   serielle Schnittstelle* die passende UART-Baudrate einstellen, beispielsweise
+   zunächst 400000, sofern von der ELRS-Firmware unterstützt/entsprechend konfiguriert,
+   und die gewünschte Kanalpaketrate wählen.
+3. *Port waehlen / verbinden* anklicken und den Adapter freigeben. Im Browserdialog
+   kann dessen USB-Produktname statt des Gerätepfads stehen. Andere serielle
+   Programme vorher schließen und die Gerätezugriffsrechte des Benutzerkontos prüfen.
+4. Im virtuellen Sender das externe Modul im Setup freigeben und CRSF als
+   HF-Ausgabe wählen. ELRS-Verbindung passend zur Hardware konfigurieren/binden.
+   Die 50/100/250/333 Hz im Simulator betreffen UART-Kanalpakete, nicht die
+   ELRS-Funkpaketrate.
+5. Kanalrichtungen, Telemetrie und Failsafe mit abgeklemmten Motoren/entfernten
+   Propellern prüfen. Der Browser bietet keine Echtzeitgarantie; dies ist kein
+   sicherheitszertifizierter Sender.
+
+[[gamepad]]
+== Gamecontroller über USB oder Bluetooth
+
+Xbox-Controller oder ein anderes unterstütztes Gamepad per USB oder, sofern
+vom Controller unterstützt, per Bluetooth mit dem Notebook verbinden, nicht
+mit dem ELRS-Board. Bluetooth-Controller zuvor im Betriebssystem koppeln.
+Bei fokussiertem Simulator eine Controller-Taste
+drücken, damit der Browser das Gerät erkennt. Unter *USB-Gamepad / Xbox-Controller*
+das Gerät wählen, Tasten/Trigger loslassen, *Achsen und Tasten zuordnen* prüfen
+und anschließend *Gamepad aktivieren* anklicken.
+
+Die Xbox-Standardbelegung nutzt beide Sticks als virtuelle Senderknüppel,
+LT/RT für VRA/VRB, A/B/LB/RB für SA/SB/SC/SD und D-Pad hoch/runter sowie
+Start/View für die Menünavigation. Beim i6S werden die nativen LCD-Touchflächen
+bedient, ohne zusätzliche Runter-Taste. Achsen und analoge Tasten lassen sich
+virtuellen Gebern zuordnen. Achsen sind invertierbar, die Totzone ist von 0 bis
+40 % einstellbar. Schalter lassen sich halten oder bei jeder Betätigung zwischen
+den Endstellungen umschalten. Die Vorschau zeigt die rohen Controllerwerte;
+die Kanalbalken zeigen das Ergebnis. Zugeordnete Geber gehören während der
+Aktivierung dem Gamepad.
+Die normale Kalibrierung, Trimmungen und Mischer bleiben wirksam.
+
+Für Gamepad und CRSF gemeinsam *zuerst den seriellen Port verbinden, danach das
+Gamepad aktivieren*: Die Portwahl deaktiviert die Gamepad-Steuerung.
+Deaktivieren, Abziehen, Fokusverlust, Verbergen des Tabs, Neustart oder Profilwechsel
+deaktivieren das Gamepad und trennen eine vorhandene CRSF-Verbindung.
+Erneutes Anschließen aktiviert die Steuerung nie automatisch. Die Belegung wird
+pro Senderprofil in den Browser-Einstellungen gespeichert, nicht im EEPROM.
+Controller-Knüppel sind selbstzentrierend, auch auf Gas; Neutral ist kein
+garantierter Motor-Aus-Failsafe. Diese Erweiterungen betreffen ausschließlich
+den WASM-Simulator, nicht Sender-Firmware oder Modelldatenformat.
+
+== Profile, Sprache und lokale Daten
+
+Die Auswahl *Sprache* schaltet die gesamte Website und das native Sender-LCD
+zwischen Deutsch und Englisch um. Der Browser merkt sich die Auswahl profiluebergreifend.
+Dabei wird die passende Firmware mit unveraendertem EEPROM neu gestartet.
+Zuerst HF ausschalten, offene LCD-Eingaben abschliessen und Modell-Entwuerfe uebernehmen oder
+verwerfen; auch Testimporte und Speicherwarnungen muessen geklaert sein.
+Gamepad und CRSF werden getrennt und muessen bewusst erneut aktiviert werden.
+Eigene Modellnamen und Template-Inhalte werden nicht uebersetzt.
+
+Modelle, Kalibrierung und Sendereinstellungen werden pro Senderprofil als natives
+EEPROM-Abbild (16 KiB fuer i6X/i6S, 32 KiB fuer T12/X9E) im lokalen Browser-Speicher gesichert, erst nach Abschluss
+offener Edits und Schreibvorgaenge. Weitere Tabs duerfen diesen Stand nicht
+unbemerkt ueberschreiben. Browser-Speicher ist kein Backup: wichtige Daten ueber
+*EEPROM herunterladen* sichern. Beim Import bleibt der bisherige Browser-Stand
+erhalten, bis der gepruefte Teststand ausdruecklich uebernommen wird.
+Unbekannte Modellformate fuehren zum normalen Wiederherstellungsdialog, nicht
+zu einem automatischen Reset. Es werden keine Modelldaten hochgeladen.
+
+Nur vollstaendige native CoreTX-EEPROM-Abbilder des passenden Senderprofils
+importieren, keine Firmware-BINs und keine 1-/2-KiB-Dateien des ehemaligen
+Desktop-Simulators. Ein EEPROM-Download ist *keine flashbare Firmware*. Physische
+Sender immer separat kalibrieren; virtuelle Standardwerte nicht ungeprueft
+auf Hardware uebertragen.
+
+Das Profil *Jumper T12* bildet den Originalsender mit physischen Navigationstasten
+und Trimmungen ab. Pro Modell stehen je 64 Inputzeilen, Mischerzeilen und
+logische Schalter bereit. Im Expertenmodus laesst sich das aktive T12-Modell
+als 1792-Byte-Datei (Format 20) laden und speichern oder bei HF AUS direkt mit
+passender T12-USB-CDC-Firmware austauschen. T12-JSON-Templates verwenden Version 2
+und sind nicht mit i6-Templates austauschbar. Die T12 laesst sich nicht im Browser
+flashen. Alte T12-Speicher mit dem separaten Konverter aus der
+link:../boards/t12/README.adoc[T12-Anleitung] umwandeln.
+
+Das Profil *FrSky X9E* nutzt das native 212×64-Hauptdisplay, MENU/PAGE und 32
+interne Kanäle. Hoch/Runter bedient den Drehgeber, `M` steht für MENU,
+Bild ab für PAGE. Im Sender-Setup werden die drei CRSF-Module freigegeben, im
+Modell-Setup ihre Kanalblöcke zugeordnet. Web Serial verbindet jeweils ein
+ausgewähltes Modul. Das Eingangssetup entspricht dem Sender; der Simulator zeigt
+nur aktive Geber. Ältere X9E-EEPROM-Modelle werden beim Laden konvertiert.
+Die Senderübersicht zeigt Empfängerspannung und `LQ/RSSI` nur für freigegebene
+CRSF-Module und behält deren Modulnummern bei.
+Modelldateien im Format 22 und 23 können lokal importiert werden; der Expertenmodus
+exportiert native Dateien im Format 24 statt JSON-Templates. Beim USB-Transfer
+muss die Datei zum Format der angeschlossenen Firmware passen.
+
+== Bauen und starten
+
+Mit Emscripten 7.x, CMake >= 3.30 und Ninja alle vier Profile in beiden Sprachen bauen.
+Der Workflow legt die Website in `build-web-site/` ab. Sie muss ueber HTTP ausgeliefert
+werden; direktes Oeffnen per `file://` funktioniert nicht:
+
+[source,shell]
+----
+cmake --workflow --preset web-sim
+python3 -m http.server 8080 --bind 127.0.0.1 --directory build-web-site
+----
+
+Dann `http://127.0.0.1:8080` oeffnen.
+Falls das Emscripten-Paket seine Werkzeuge nicht in `PATH` eintraegt, zuerst dessen
+Umgebung aktivieren beziehungsweise beispielsweise `/usr/lib/emscripten` zu `PATH`
+hinzufuegen.
+
+Die Action `Browser simulator` baut und prueft alle vier Profile in beiden Sprachen auf Push/PR und
+stellt die Website als Artefakt bereit. Bei `v...`-Tags sowie manuellem Start
+wird sie auch nach GitHub Pages veroeffentlicht. Derselbe Versions-Tag startet
+die Firmware-Builds; der Simulator wird als `coretx-browser-simulator.zip`
+an deren gemeinsames GitHub-Release angehaengt. ZIP entpacken und ueber HTTP
+starten, nicht per Doppelklick auf `index.html`. Einmalig im Repository unter
+*Settings -> Pages -> Build and deployment -> Source* die Quelle *GitHub Actions*
+auswaehlen und gegebenenfalls das Environment `github-pages` fuer Release-Tags
+freigeben. Danach ist der
+https://wimalopaan.github.io/CoreTx/[Browser-Simulator auf GitHub Pages] erreichbar.
+
+Native Engine-Tests laufen mit CTest. Die WebAssembly-/Gebertests lassen sich mit
+`node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en build-web-x9e build-web-x9e-en` und
+`node --test tests/web_controls_test.mjs` starten. Die Action prueft zusaetzlich
+die reale Browserbedienung mit Playwright/Chromium.

@@ -1,0 +1,184 @@
+= CoreTX: Model storage and transfer
+:toc:
+:toclevels: 2
+
+link:MODEL-STORAGE_de.adoc[Deutsch] | link:../README.adoc[Project overview]
+
+Back up the original data before changing formats. Board-specific instructions: link:../boards/i6/README.adoc#i6-uart2-model-transfer[FS-i6], link:../boards/t12/README.adoc[T12] and link:INSTALLING.adoc#stm32f407[X9E/Pocket].
+
+[[model-transfer]]
+== Experimental model transfer: USB or Raw Serial
+
+Build the firmware with `cmake --workflow --preset i6x` or
+`cmake --workflow --preset i6s`.
+`CORETX_USB` defaults to on for new STM32 transmitter builds and off for host
+and web builds. Existing CMake cache values are retained; explicitly pass
+`-DCORETX_USB=ON` when needed. The option applies only to the operating firmware,
+not the separate converter.
+It fetches TinyUSB 0.18.0; include its MIT license,
+link:../COPYING.TinyUSB[COPYING.TinyUSB], when distributing USB-enabled builds.
+USB ID `CAFE:4001` is an experimental TinyUSB test ID, not a production identity.
+The USB connection has not yet been verified on physical transmitters.
+
+The full CRSF sensor catalog is selectable with `CORETX_CRSF_FULL_SENSOR_CATALOG`.
+It defaults to off on the FS-i6S with USB; to keep USB and enable the full catalog
+on either STM32 FlySky radio, disable AFHDS 2A explicitly, for example:
+
+[source,shell]
+----
+cmake --preset i6s -B build-i6s-crsf-usb -DCORETX_USB=ON -DCORETX_A7105=OFF -DCORETX_CRSF_FULL_SENSOR_CATALOG=ON
+cmake --build build-i6s-crsf-usb
+----
+
+*Raw Serial is intended as a future replacement for USB CDC if flash space
+becomes scarce as features are added.* USB remains the default for now.
+The experimental alternative saves approximately 6.3 KiB of flash and 852 bytes
+of static RAM in current `MinSizeRel` default builds without global LTO, but
+requires a special cable and transfers data much more slowly. Hardware validation
+is required before replacing USB in normal use; there is no automatic fallback
+when flash runs out.
+
+For experiments, presets `i6x-raw-serial` and `i6s-raw-serial` select
+`CORETX_RAW_SERIAL=ON` and `CORETX_USB=OFF`, for example:
+
+[source,sh]
+----
+cmake --preset i6x-raw-serial
+cmake --build --preset i6x-raw-serial
+----
+
+Raw Serial replaces only the transport with a non-inverted software UART at
+*300 baud, 8 data bits, no parity, one stop bit*, without flow control.
+EXTI11 detects the falling start-bit edge on PA11. TIM3 samples bit centers and
+drives TX on PA12 using an independent compare channel. There are no UART
+interrupts while idle, and SysTick is not needed. The main loop keeps running.
+USB and Raw Serial are mutually exclusive. Raw Serial defaults to off;
+the storage format is unchanged.
+
+*Do not connect a normal USB cable from the PC to running Raw Serial firmware.*
+Use a specially wired cable and a USB-UART adapter with *3.3 V logic levels*,
+not RS-232 or 5 V TTL:
+
+[cols="1,2",options="header"]
+|===
+|Adapter |Transmitter connector
+|TX |D− / PA11 (transmitter RX)
+|RX |D+ / PA12 (transmitter TX)
+|GND |GND
+|Power / 5 V / 3.3 V |Do not connect; leave VBUS disconnected.
+|===
+
+Power the transmitter from its batteries. Check the actual PCB circuitry and
+signal routing before connecting; do not rely on wire colors. Wire only with
+power disconnected, and do not leave the adapter connected to an unpowered
+transmitter: its TX line can back-power the MCU through input protection diodes.
+Raw Serial and its electrical signal levels have not yet been verified on
+physical i6X/i6S hardware.
+
+Select *Raw Serial (300 Baud, Spezialkabel)* in the browser's connection selector.
+A model transfer takes approximately 40–50 seconds plus confirmation and storage.
+The baud rate and protocol are fixed; leave *USB CDC* selected for USB builds.
+A UART cannot detect adapter removal: interrupted transfers expire through the
+inactivity timeout. Wait for completion or cancellation on the transmitter
+before retrying. Framing errors and receive-buffer overflow abort the session
+with transfer error `11`.
+The ROM DFU bootloader is unchanged and occupies no application flash.
+For flashing, enter ROM DFU before connecting a normal USB data cable.
+The special UART cable cannot be used for DFU flashing.
+
+Back up the external EEPROM first. Enable expert mode in the browser simulator;
+Web Serial and a secure context (HTTPS or localhost) are required. Turn RF off
+on both transmitter and simulator, close menus and wait for storage to finish.
+Activate the desired model on each side and select the active transmitter slot
+1–8 in the browser. Only the active model is transferred. Writing to the
+transmitter additionally requires confirmation there with OK (i6X), or the left
+rear button or left LCD footer (i6S); cancel or 60 seconds of inactivity aborts
+the transfer. Import preserves the destination's transmitter/receiver identity,
+channel mode and baud rate, and RF stays off. Only current native CoreTX model
+records are accepted, not other storage formats. Check the model and receiver
+assignment before enabling RF again.
+
+The shared binary protocol uses `CT`, version `1`, type and a little-endian 16-bit
+payload length, followed by at most 34 payload bytes and CRC-32/ISO-HDLC of
+header and payload (little endian). Commands: `01` HELLO, `02` GET (slot 0–7),
+`03` PUT (slot, 16-bit length 768, 32-bit record CRC), `04` DATA (16-bit offset,
+1–32 bytes), `05` COMMIT and `06` ABORT. Replies: `80` OK, `81` INFO (length,
+record CRC), `82` DATA, `83` END, `84` WAIT, `85` SAVED and `FF` ERROR
+(one error byte). All multibyte values are little endian; DATA offsets must be
+contiguous. SAVED is sent only after the EEPROM journal finishes.
+Error codes: `1` unavailable/inactive slot, `2` PUT, `3` DATA, `4` COMMIT,
+`5` busy, `6` cancelled, `7` timeout, `8` import, `9` storage, `10` command,
+`11` transfer.
+
+[[model-converter]]
+== Model storage recovery and converter
+
+Before enabling RF, the main firmware checks the model directory and both banks
+of all eight model slots. i6X and i6S firmware require format 18; the original FS-i6 still requires format 16
+in every valid model record, including inactive slots and older journal banks.
+The separate converter can read formats 6 through the current format of its target.
+Any different format version, unrecoverable model data, a missing required module or an
+unfinished conversion/reset blocks normal operation and all model writes.
+The LCD shows the reason and, when available, the stored/required versions:
+
+1. *Off / external conversion* is the default. No model data is changed.
+   The i6S releases its power latch; the i6X asks you to use its mechanical switch.
+2. *Initialize ALL models* requires a second confirmation, initially set to Cancel.
+   This clears all model slots and the directory, then creates a four-channel
+   model with no receiver binding and RF OFF. Calibration and transmitter/input
+   settings are preserved.
+3. Only in the simulator with `CORETX_STORAGE_CONVERTER=ON`, *Convert now* is additionally offered
+   when all required records can be read and
+   losslessly encoded in the current format. Only after selection does the same
+   converter used by the maintenance image upgrade and verify models and journal
+   banks. RF stays OFF until conversion and the repeated startup check finish;
+   normal operation then resumes. Model names, settings and active-model selection
+   are preserved.
+
+Normal transmitter firmware contains only the decoder for the current model
+format and offers only the first two choices. `CORETX_STORAGE_CONVERTER=ON` is
+not allowed for STM32 builds; older formats must be upgraded using the separate
+maintenance image, generated by every board build. The browser simulator enables
+the integrated converter by default.
+
+An interrupted reset remains blocked until initialization is explicitly repeated.
+An interrupted conversion can be resumed with the external or enabled integrated converter.
+Never use an older firmware that ignores the migration marker while recovery is pending.
+
+Each default board build also generates an *English, RF-OFF maintenance image*:
+`build-i6x/coretx-i6x-converter.bin` or `build-i6s/coretx-i6s-converter.bin`,
+with matching HEX/ELF/resource-report files. These are not operating firmware.
+
+* Back up the *external EEPROM*, not only internal flash.
+* Flash the converter matching the transmitter through link:INSTALLING.adoc#dfu-update[ROM DFU].
+* Start normally (hold both front power buttons for 3 s on i6S). Inspect source
+  versions, target format 18 and model count. Release the controls, then confirm
+  with OK (i6X) or the left rear button (i6S); Cancel/right rear cancels.
+* Keep power stable until conversion and read-back verification finish.
+* Switch off, enter ROM DFU again and flash the matching normal firmware.
+
+The i6X/i6S converter upgrades native CoreTX model formats 6 through 17 to 18, preserves model
+names, receiver settings, telemetry favorites and active-model selection, and resumes interrupted
+conversion using the journal and migration marker. It does not import Flysky
+factory/EdgeTX EEPROMs, repair arbitrary corrupt data or downgrade future formats.
+Unknown formats and ambiguous journals are refused without starting conversion.
+It reads the previous stick mapping from the calibration journal and maps all model
+sources and trims to physical axes. An empty calibration journal means the former
+default mapping; damaged or ambiguous calibration journals are refused without writes.
+
+=== Maintaining storage compatibility
+
+Every model-format change must update the shared codec, converter and independent
+historical-version fixtures together. The explicit `converter_target` assertion
+and fixture-version manifest prevent an unnoticed format bump from building.
+Run `coretx_model_converter`, `coretx_i6x_menu` and `coretx_application` host tests,
+including interrupted writes/resets, and build both boards' converter images.
+Both firmware workflows build and publish the converter BIN/HEX alongside every
+release; the i6X workflow also runs migration/recovery tests with the main tank module OFF.
+
+== Upgrading SD model storage
+
+To upgrade SD storage from the immediately preceding native format (X9E 23,
+T12 19, Pocket 18), back up `CORETX.DAT` and use the Web simulator's expert
+option *Upgrade SD model storage*. Copy the downloaded `CORETX.DAT` back to the
+card only after keeping the original.

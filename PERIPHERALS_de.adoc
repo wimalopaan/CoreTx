@@ -133,7 +133,7 @@ Die Quellenverfügbarkeit verwendet 32-Bit-Masken; Quellwerte bleiben 16 Bit.
 Modellformat 13 ändert die Quellkodierung ohne größere Datensätze oder weniger
 als acht Modellplätze. Bestehende Modelle vor dem Normalbetrieb konvertieren;
 ältere Firmware liest Format 13 nicht.
-Siehe link:BUILDING_de.adoc#model-converter[Modellkonvertierung].
+Siehe link:docs/MODEL-STORAGE_de.adoc#model-converter[Modellkonvertierung].
 
 Der Parser hat einen festen 16-Byte-Zeilenpuffer und verarbeitet höchstens
 32 Eingangsbytes pro Main-Loop-Durchlauf. Nach Pufferüberlauf oder 1 s Pause in
@@ -334,12 +334,12 @@ Der i6X verwendet seinen mechanischen Einschalter; es gibt weder die
 PB15-Selbsthaltung des i6S noch dessen Zweitasten-Abschaltsteuerung.
 Beim ersten Flashen aus der Werksfirmware die *R53-Pads* vorübergehend für
 ROM-DFU brücken; das dokumentierte Verfahren erfordert kein Auslöten.
-Siehe link:BUILDING_de.adoc#first-flash-i6x[i6X-Erstflash mit Platinenreferenz].
+Siehe link:docs/INSTALLING_de.adoc#first-flash-i6x[i6X-Erstflash mit Platinenreferenz].
 Nach Installation von CoreTX mit Einschalt-DFU für Updates beide horizontalen
 Trimmungen beim Kaltstart *nach innen* drücken; eine Brücke ist dann nicht nötig.
 Die Matrixkombination ist PC6/PD13 plus PC7/PD14 (Bits 1 und 6), unabhängig vom
 Stickmode. HF bleibt aus; ROM-DFU wird vor dem Watchdog-Start aktiviert.
-Siehe link:BUILDING_de.adoc#dfu-update[Einschalt-DFU und Wiederherstellung].
+Siehe link:docs/INSTALLING_de.adoc#dfu-update[Einschalt-DFU und Wiederherstellung].
 
 In der normalen Firmware sind bei aktiviertem A7105 nur
 `TIM2_IRQHandler` und `EXTI2_3_IRQHandler` als Anwendungs-ISRs vorhanden,
@@ -627,14 +627,14 @@ fehlgeschlagenen Schreibvorgang durch Abschalten abzubrechen.
 USB kann den Sender auch nach Freigabe der Selbsthaltung weiter versorgen.
 Beim ersten Flashen aus der Werksfirmware *R60* vorübergehend brücken und den
 Zweitasten-ROM-Start verwenden; das dokumentierte Verfahren erfordert kein Auslöten.
-Siehe link:BUILDING_de.adoc#first-flash-i6s[i6S-Erstflash mit Platinenreferenz].
+Siehe link:docs/INSTALLING_de.adoc#first-flash-i6s[i6S-Erstflash mit Platinenreferenz].
 Nach Installation von CoreTX mit Einschalt-DFU beide hinteren Tasten
 *SE/SF (PA9/PA10)* beim Einschalten mit den vorderen Einschalttasten halten.
 ROM-DFU startet dann ohne Brücke vor Watchdog-/EEPROM-Initialisierung;
 PB15 bleibt HIGH und GPIOB wird bei der Übergabe nicht zurückgesetzt.
 Das LCD zeigt nach der Übergabe weiter `DFU-Bootloader`; der Hardware-Einstieg
 über die Boot-Pins umgeht diese Anzeige.
-Siehe link:BUILDING_de.adoc#dfu-update[Einschalt-DFU und Wiederherstellung].
+Siehe link:docs/INSTALLING_de.adoc#dfu-update[Einschalt-DFU und Wiederherstellung].
 
 === Interrupts und ungenutzte Ressourcen
 

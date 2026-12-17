@@ -1,0 +1,451 @@
+= CoreTX: Installing firmware
+:toc:
+:toclevels: 2
+
+link:INSTALLING_de.adoc[Deutsch] | link:../README.adoc[Project overview]
+
+Use only images for your exact transmitter. Find official images on https://github.com/wimalopaan/CoreTx/releases[GitHub Releases], or follow the link:../BUILDING.adoc[build guide] to make your own.
+
+[[stm32-dfu]]
+== FS-i6X and FS-i6S
+
+For a regular update, see <<dfu-update,DFU updates and recovery>> or
+<<coretx-flasher,the browser flasher>>. For a first installation from the
+factory firmware, follow the <<first-flash,board-specific preparation>>.
+
+WARNING: Disconnect motors/remove propellers. Use a stable supply, the correct
+board image and a USB data cable. Flashing replaces the original application.
+These are STM32F072 128 KiB images, not firmware for other Flysky transmitters.
+
+Enter the STM32 *ROM DFU bootloader* using the procedure appropriate for the exact
+transmitter/PCB revision. Normal USB operation is not evidence that ROM DFU is active.
+Verify that the device identifies as *`0483:df11`* before writing.
+Connect only the intended DFU device.
+
+Back up the original 128 KiB internal flash before replacement, using one of the
+read commands below. The *external I2C EEPROM is separate*: a DFU flash backup does
+not include models, calibration or radio settings.
+Preserve an external EEPROM backup separately before firmware/storage migration.
+Do not use mass-erase or read-protection removal as a routine flashing step;
+unprotecting can erase existing data.
+
+[[first-flash]]
+=== First installation from factory firmware
+
+The first installation needs *hardware entry into ROM DFU*, before any CoreTX
+code is running. The documented boards use these temporary boot-selection bridges:
+
+[cols="1,1,3",options="header"]
+|===
+|Board |Bridge |Reference
+|FS-i6X |*R53 pads*
+|https://github.com/OpenI6X/opentx/wiki/Flashing-%26-Upgrading[OpenI6X flashing guide]
+ and https://github.com/OpenI6X/opentx/blob/master/doc/flysky/dfu_jump_r53.jpg[PCB photo].
+|FS-i6S |*R60*
+|https://fishpepper.de/2016/09/15/openground-part-2-fs-i6s-dfu-bootloader-access/[OpenGround DFU guide]
+ and https://fishpepper.de/2016/09/15/openground-part-1-components-pinout/[PCB/pinout reference].
+|===
+
+These are different boards: *R53 on i6X, R60 on i6S*.
+The procedures do *not* require desoldering a resistor.
+Check the markings and the referenced PCB photographs against your revision.
+If the layout differs or the pads cannot be identified confidently, stop rather
+than shorting an assumed component.
+Do not leave a permanent boot bridge installed.
+
+[[first-flash-i6x]]
+==== FS-i6X: bridge R53
+
+1. Switch off, disconnect USB and remove the batteries. Open the housing carefully;
+   do not pull on wires between its halves.
+2. Locate the two R53 pads shown in the reference photo and install a temporary,
+   secure bridge without contacting adjacent pads.
+3. Reconnect the batteries and USB data cable, then turn the mechanical power switch on.
+4. The display stays blank. Confirm *STM32 BOOTLOADER / `0483:df11`* on the PC.
+   If it does not appear, do not flash; check bridge position, power, cable and driver.
+5. Back up the entire internal flash first, then write the *i6X* CoreTX BIN using
+   one of the methods below. Preserve an external EEPROM backup separately.
+6. Switch off and disconnect USB/batteries before removing the bridge.
+   Inspect the PCB, reassemble and boot normally without the R53 bridge.
+
+[[first-flash-i6s]]
+==== FS-i6S: bridge R60
+
+1. Disconnect USB and remove the batteries. Open the housing carefully, respecting
+   the wires between its halves.
+2. Identify R60 using the board reference and make a temporary, secure bridge;
+   do not bridge neighboring components.
+3. Reconnect the batteries. Hold *both front power buttons for about 5 s*,
+   then connect the USB data cable, maintaining power during the transition.
+   This is the ROM-entry procedure, not CoreTX's normal shutdown gesture.
+4. The LCD/backlight remains off. Confirm *STM32 BOOTLOADER / `0483:df11`*.
+   Keep USB power stable throughout backup and flashing: ROM DFU does not run
+   CoreTX's PB15 power-latch handling.
+5. Back up the entire internal flash first, then write the *i6S* CoreTX BIN using
+   one of the methods below. Preserve an external EEPROM backup separately.
+6. Disconnect all power before removing the temporary R60 bridge.
+   Inspect the PCB, reassemble and start normally with both power buttons.
+
+If `:leave` does not produce a normal start while a bridge is installed, complete
+the power-off/bridge-removal procedure before trying a normal boot.
+Do not force these STM32 commands onto a different MCU/USB ID; compatibility with
+APM32 clone variants is not established by this guide.
+
+[[dfu-update]]
+=== Subsequent updates and recovery
+
+After installing a CoreTX build with power-on DFU support, no opening or boot
+bridge is needed for routine updates:
+
+[cols="1,3",options="header"]
+|===
+|Board |Hold while switching on
+|FS-i6X |Both *horizontal trim buttons inward*: left horizontal trim to the right,
+ right horizontal trim to the left.
+|FS-i6S |Both *rear buttons SE/SF* (PA9/PA10), then hold both front power buttons for 3 s
+ for normal power-on. The rear buttons are not the front power buttons.
+|===
+
+1. Switch off and unplug USB first so the MCU actually loses power.
+2. Hold the board's combination *before* reconnecting USB/applying power.
+   Turn on using the normal power switch/buttons and keep the combination held
+   until *STM32 BOOTLOADER / `0483:df11`* appears.
+3. Release the keys, keep power/USB stable, and write the matching board BIN
+   using the <<coretx-flasher,CoreTX simulator flasher>>.
+4. After flashing, restart normally with the DFU keys released.
+
+CoreTX samples and debounces the keys at cold startup, keeps RF off and enters the
+STM32 ROM bootloader *before starting the watchdog or accessing EEPROM*.
+On i6S the PB15 power latch remains active during handoff.
+The LCD displays `DFU-Bootloader` before the handoff and retains the message in ROM DFU.
+Hardware boot-pin entry bypasses CoreTX and cannot display this message.
+The same combination works in the i6S touch-trace, standalone touch-diagnostic
+and measurement images.
+Watchdog/software resets deliberately do not use this shortcut: an already
+running watchdog cannot be stopped for a reliable DFU session.
+
+Normal i6S cold startup also requires both front power buttons to be held continuously
+for 3 s. Releasing either button restarts the delay; RF and the LCD remain off until
+the delay has elapsed. Watchdog/software resets do not repeat the power-on delay.
+
+This is a jump into the MCU's ROM, not a separate CoreTX flash bootloader.
+Factory firmware, older CoreTX builds without power-on DFU,
+feature, or a damaged application still require the <<first-flash,hardware DFU
+procedure>>. Keep R53/R60 unbridged during normal operation.
+
+Writing CoreTX at `0x08000000` replaces the flash-resident Flysky application/
+updater bootloader. The stock Flysky updater is not the CoreTX update method.
+The separate STM32 ROM bootloader remains accessible through the hardware
+boot selection. To restore stock firmware, write the saved complete flash image
+through ROM DFU and restore the corresponding external EEPROM separately.
+After a first installation, calibrate controls and verify the model, output
+directions and failsafe with RF/motors safely disabled; foreign EEPROM layouts
+are not interchangeable with CoreTX records.
+
+Since the compact calibration record (two 64-byte journal pages at EEPROM offsets
+1920/1984), the former 1 KiB calibration record and the separate radio record
+are no longer read. After updating from an older CoreTX build, calibrate the
+controls once; models, input settings and receiver bindings are kept.
+
+[[coretx-flasher]]
+=== CoreTX simulator flasher
+
+Use the https://wimalopaan.github.io/CoreTx/[CoreTX browser simulator] and select
+*Flash firmware ...* in the header. Use a Chromium browser on HTTPS or localhost.
+GitHub Pages and the release ZIP provide the official i6X and i6S images in
+both languages; no local compilation is needed. For a custom build, choose a
+local BIN and verify that it matches the physical board. See the
+<<dfu-update,manual DFU entry procedure>> if automatic entry is unavailable.
+
+*Detect running transmitter* uses Web Serial with a compatible CoreTX USB CDC
+build to read board, installed version and language. With RF off, menus
+closed and storage idle, select *Restart in DFU mode* and confirm on the
+transmitter. This requests a one-shot software reset into ROM DFU before the
+watchdog starts. If identification or reboot is unavailable, enter DFU manually
+and select the board yourself. Raw Serial is not used for this operation.
+
+Select the ROM DFU device separately through WebUSB. It does not report the
+physical board model. Confirm the board and target image before writing.
+The flasher checks release image size and SHA-256 and reads back the written
+bytes. Restart normally only after successful verification.
+
+==== USB drivers and permissions
+
+Windows needs a suitable driver for *STM32 BOOTLOADER*, for example WinUSB via
+Zadig. Linux needs USB permissions; on a systemd-logind desktop a local udev rule
+can grant access to the active user:
+
+[source]
+----
+SUBSYSTEM=="usb", ATTR{idVendor}=="0483", ATTR{idProduct}=="df11", TAG+="uaccess"
+----
+
+Install the rule in `/etc/udev/rules.d/` with administrator rights, reload rules
+and reconnect the device. Follow local policy on other systems.
+macOS needs a WebUSB-capable browser but no separate STM32 driver.
+
+=== Ferrox Web Flasher (alternative)
+
+If using the https://ferroxrc.com/flasher[Ferrox Web Flasher], enter ROM DFU
+manually and load the matching CoreTX `.bin` as a *local file*. Do not select a
+Ferrox firmware release.
+
+=== dfu-util
+
+Install https://dfu-util.sourceforge.net/[dfu-util] for your OS
+(for example the `dfu-util` package on Debian/Ubuntu).
+These examples use an i6S English image; use
+`build-i6x/coretx-i6x-en.bin` for an i6X, or the corresponding `-de.bin`.
+
+[source,shell]
+----
+dfu-util -l
+dfu-util -d 0483:df11 -a 0 -s 0x08000000:131072 -U original-firmware.bin
+dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D build-i6s/coretx-i6s-en.bin
+----
+
+The read command backs up internal flash; `-D` writes the raw BIN and `:leave`
+requests exit from DFU. Confirm that alternate setting 0 is internal flash in
+the listing. If the device remains in DFU, use the normal boot procedure.
+
+=== rdfu (EdgeTX/rs-dfu)
+
+Use the `rdfu` command-line tool from
+https://github.com/EdgeTX/rs-dfu[EdgeTX/rs-dfu].
+Download the matching OS/architecture CLI binary from its
+https://github.com/EdgeTX/rs-dfu/releases[releases], make it executable where
+required, and place it on `PATH` as `rdfu` (or use its full filename).
+Rust/Cargo is needed only if building this utility from source.
+
+[source,shell]
+----
+rdfu list --vendor 0483 --product df11
+rdfu read --vendor 0483 --product df11 --start-address 0x08000000 --length 131072 original-firmware.bin
+rdfu write --vendor 0483 --product df11 --start-address 0x08000000 build-i6s/coretx-i6s-en.bin
+----
+
+CoreTX supplies raw BIN images, so the start address is explicit.
+Use the board's normal boot procedure after a successful write.
+`rdfu reboot` targets an EdgeTX bootloader mechanism; it is not a CoreTX command
+for entering the STM32 ROM bootloader.
+
+[[t12]]
+== Jumper T12: firmware and installation
+
+Build the firmware for the original *Jumper T12 with STM32F205*,
+not T12 MAX or RadioMaster TX12:
+
+[source,shell]
+----
+cmake --workflow --preset t12
+----
+
+`build-t12/coretx-t12.{elf,bin,hex}` provides the normal menu and saves
+calibration, settings and models in the onboard I²C EEPROM. Back up any OpenTX
+models before using the EEPROM build; it does not import them. To use
+`CORETX.DAT` on the SD card instead, configure with
+`cmake --preset t12 -DCORETX_SD_STORAGE=ON` before building (default `OFF`).
+The firmware starts with RF off and supports
+only an external CRSF module. To exclude CRSF entirely, configure with
+`cmake --preset t12 -DCORETX_CRSF=OFF`. After configuring either variant,
+run `cmake --build --preset t12`.
+
+The application starts at *`0x08008000`*, not `0x08000000`; the first 32 KiB
+remain reserved for the existing bootloader. The BIN is not an EdgeTX full-flash
+or updater image. Back up original flash and model storage, remove RF modules
+and prepare SWD recovery before flashing. Program only the application
+region using an address-aware SWD tool; do not mass-erase or use the i6X/i6S
+flashing instructions.
+See link:../boards/t12/README.adoc[T12 documentation] for the pinned EdgeTX pin sources,
+operation and limitations.
+
+[[stm32f407]]
+== FrSky X9E and RadioMaster Pocket (experimental): STM32F407
+
+[source,shell]
+----
+cmake --preset pocket
+cmake --build --preset pocket
+cmake --preset x9e
+cmake --build --preset x9e
+----
+
+The resulting `build-pocket/coretx-pocket.{elf,bin,hex}` and
+`build-x9e/coretx-x9e.{elf,bin,hex}` run the shared CoreTX application.
+
+[[stm32f407-flash]]
+=== Flash the application without replacing the bootloader
+
+Back up the original flash and model storage separately. Remove external RF
+modules and disconnect motors or remove propellers. Use only the build for
+your exact radio. Both builds start at `0x08008000`; the first 32 KiB of
+flash (`0x08000000`–`0x08007FFF`) are reserved for the existing bootloader.
+The examples use X9E. For Pocket, replace `build-x9e/coretx-x9e` with
+`build-pocket/coretx-pocket`.
+
+==== Option 1: Installed EdgeTX bootloader (SD card)
+
+The EdgeTX STM32F407 bootloader
+https://github.com/EdgeTX/edgetx/blob/aeed03f75b1466a7d063934eb31ce0fc45d712e4/radio/src/bootloader/bin_fw_files.cpp[skips the first 32 KiB of an update file].
+CoreTX's raw `.bin` starts directly with the application. Create a separate SD
+update file with a 32 KiB prefix that the bootloader skips:
+
+[source,shell]
+----
+image=build-x9e/coretx-x9e
+{ dd if=/dev/zero bs=32768 count=1 status=none && cat "${image}.bin"; } > "${image}-edgetx-sd.bin"
+----
+
+. Copy only the `*-edgetx-sd.bin` to the SD card's `/FIRMWARE` directory.
+. With the radio off, hold the two horizontal trims (T1 and T4) toward the
+  center and power on to enter the EdgeTX bootloader.
+. Choose *Write Firmware*, select the correct file, confirm, and wait for
+  completion before restarting. Do not choose *Flash bootloader*.
+
+The prefix is not bootloader code. Never use the SD update file with an SWD
+programmer or flash the unmodified CoreTX `.bin` through the EdgeTX bootloader.
+If the installed bootloader rejects the file, use SWD instead; the bootloader's
+checks are not a substitute for selecting the correct board image.
+
+==== Option 2: SWD with OpenOCD or st-flash
+
+Use an ST-Link connected to SWDIO, SWCLK, GND and the adapter's target voltage
+reference. For connect-under-reset also wire NRST. With OpenOCD, use the
+unmodified `.elf`, which already contains the flash addresses:
+
+[source,shell]
+----
+openocd -f interface/stlink.cfg -f target/stm32f4x.cfg \
+  -c "program build-x9e/coretx-x9e.elf verify reset exit"
+----
+
+Alternatively, use `st-flash` with the unmodified raw `.bin` and specify the
+application start address explicitly:
+
+[source,shell]
+----
+st-flash --reset write build-x9e/coretx-x9e.bin 0x08008000
+----
+
+Do not mass-erase or write at `0x08000000`. Let the tool erase the sectors
+covered by the image; the image can extend into sector 5, so do not limit
+erasure to sectors 2–4. On Pocket, the encoder pushbutton shares PA13 with
+SWDIO. Keep it released; if attaching fails, connect under reset
+(`--connect-under-reset` with `st-flash`, or add
+`-c "reset_config srst_only srst_nogate connect_assert_srst"` before `program`
+with OpenOCD).
+
+=== Board setup
+
+The `pocket` preset supports two independently enabled CRSF links.
+In radio setup, enable M1 for the external module bay or M2 (ELRS)
+for the built-in ELRS module, then select external RF in RF setup. Both links
+start disabled. Do not enable M2 on a Pocket with a built-in CC2500 module.
+M1 uses S.Port on USART2 (half duplex with RX and TX DMA); M2 uses USART1
+(full duplex with RX and TX DMA). Both offer the same baud rates as the X9E,
+up to 3.75 Mbaud. Match each rate to the connected module.
+
+Pocket keeps calibration, settings and models in RAM. Its System dashboard shows whether
+the possible EEPROM at I²C address `0x51` acknowledged at startup; the probe sends no
+data and does not use that EEPROM for storage. X9E stores its data in its 32 KiB EEPROM
+using CoreTX's journaled format. Back up the entire EEPROM separately before the
+first start: CoreTX does not import OpenTX/EdgeTX data and may overwrite it.
+To use the SD card instead, configure the `pocket` or `x9e` preset with
+`-DCORETX_SD_STORAGE=ON` before building. Use a FAT16/FAT32-formatted SDHC/SDXC
+card. CoreTX creates `CORETX.DAT` in the root directory and does not migrate
+EEPROM data or fall back to EEPROM or RAM if the card is missing or invalid.
+If only `CORETX.BIN` exists, CoreTX asks you to rename it instead of creating
+an empty file. Back it up and rename it to `CORETX.DAT` on a PC. Renaming does
+not convert older model formats.
+The file is specific to the transmitter type; back it up before using the card in
+a different transmitter. Change cards only with the transmitter off.
+SD operation and RF timing still need hardware verification.
+The X9E UI uses the full 212×64 main LCD. Switches SA–SH are enabled by default;
+SF is two-position and SH is momentary. The analog controls are F1/F2, S1/S2
+and side sliders LS/RS. Optional switches SI–SR and pots F3/F4 are off by
+default. Enable and configure them under *Radio setup → Input setup* with RF off.
+Switch types depend on the available contacts; F3/F4 support pots with or without
+a centre detent. Calibrate installed analog controls in the radio menu.
+New X9E models assign LH, LV, RV and RH to channels 1, 2, 3 and 4 respectively.
+The `x9e` preset builds in German. PAGE cycles the dashboard pages; the encoder
+selects items and ENTER confirms. MENU opens the main menu from Overview, actions
+for the selected model from the model list, or sensor details from the telemetry
+list. MultiSwitch also works as a local mixer source.
+Each model supports 64 virtual inputs with 64 input lines, 64 mixer lines,
+64 logical switches and 32 internal outputs. The 16 dashboard bars can be assigned
+in model setup. Under *Model setup → CRSF channel blocks*, choose channels 1–16
+or 17–32 for each module. Changes require RF off. The default is 1–16 on every
+module; with 17–32 selected, receiver channel 1 carries internal channel 17.
+The top LCD is not driven.
+
+[[x9e-crsf]]
+=== X9E CRSF modules
+
+Only M1 is available by default. To enable M2 and M3, configure the firmware with
+`cmake --preset x9e -DCORETX_MULTI_CRSF=ON` and build it with
+`cmake --build --preset x9e`. With the option off, saved M2 and M3 settings are
+preserved but not applied.
+In `build-x9e/coretx-x9e.bin`, enable the external module in radio setup for M1;
+with the option on, M2 and M3 can be enabled independently. Then select external RF
+in RF setup. The internal XJT stays off. M1 uses USART2 over S.Port, half duplex
+with DMA in both directions (400 kbaud by default). M2 uses the Bluetooth USART6
+connection, full duplex: PG14 TX, PG9 RX, DMA2 stream 6 TX and stream 1 RX.
+Disconnect Bluetooth electrically before attaching M2. M3 uses the AUX USART3
+connection, full duplex: PB10 TX, PB11 RX, DMA1 stream 3 TX and stream 1 RX.
+The P12 connection is assumed; verify it against the target board revision.
+Before attaching either M2 or M3,
+verify pin levels and signal direction, provide suitable separate module power,
+common ground and compatible 3.3 V logic, and prevent back-powering. The
+firmware does not control power to M2 or M3. Enable `CRSF 2 BT`/`CRSF 3 P12` and
+select each baud rate independently in radio setup; both default off and to
+400 kbaud. All three ports also offer 921.6 kbaud, 1.87 Mbaud and 3.75 Mbaud;
+select only rates supported by the connected module and wiring.
+RF must be off to edit or save these settings, even if editing began with RF off.
+With multi-link support enabled, active modules transmit channels 1–16. The
+combined CRSF device list identifies M1/M2/M3. The dashboard shows `RX@1` to
+`RX@3` and link quality/RSSI per link. In *Model setup → RX voltage*, choose
+Auto, BATT, Cells sum or Cells lowest for each built link and set the sensor or
+cell-group ID for fixed sources. Cells lowest is labelled `MIN@1` and so on.
+The selection takes effect without turning RF off. A missing or stale selected value shows `--`.
+When the model's CRSF dashboard is enabled, devices and parameters are read in
+the background while external RF is on, even on other pages. Otherwise discovery
+starts when *CRSF Configuration* is opened. Both views share a 32 KiB RAM
+parameter cache across the links. A parameter write refreshes its parent folder;
+hold ENTER in a device to reload its entire tree. The cache is bounded, so
+entries evicted to make room are read again when needed.
+MultiSwitch SET4 broadcasts go over all enabled links. Matching
+MultiSwitch addresses on multiple links respond together. Delivery, including
+an OFF command, cannot be guaranteed when a link fails.
+Both X9E presets use DMA scans for ADC1 and ADC3.
+Check the link and calibration on the bench before operating a model.
+The `x9e-rf-off` preset builds the RF-off variant in `build-x9e-rf-off/`.
+
+For USB model transfer, configure with
+`cmake --preset x9e -B build-x9e-usb -DCORETX_USB=ON` and build with
+`cmake --build build-x9e-usb`. In the web simulator's expert mode, select
+*FrSky X9E USB (model file)*. With RF off and menus closed, the active model can
+be saved or replaced as a native file (1792 bytes, format 24). Confirm replacement
+on the transmitter. This requires Web Serial and is separate from the virtual X9E
+profile. Browser flashing is not available for X9E.
+
+All eight model slots retain A/B journals. To upgrade X9E EEPROM models in formats 17–23,
+back up the entire EEPROM, flash `build-x9e/coretx-x9e-converter.bin`, and hold ENTER
+on the radio. Format 19 copies the old shared RX selection to each link.
+After successful conversion, flash the main firmware. Restore the EEPROM backup
+if conversion is interrupted. The converter does not access files on SD.
+
+Hardware references are pinned to EdgeTX
+link:https://github.com/EdgeTX/edgetx/tree/aeed03f75b1466a7d063934eb31ce0fc45d712e4/radio/src[aeed03f7]:
+`boards/hw_defs/{pocket,x9e}.json`, `targets/taranis/{hal.h,lcd_driver_spi.cpp}`,
+and `boards/generic_stm32/linker/stm32f40x/layout.ld`.
+
+[[i6-sender]]
+== Original FlySky FS-i6 sender
+
+The `i6` preset builds the KL16 transmitter firmware with AFHDS 2A,
+external CRSF, MultiSwitch and optional SE/SF (`CORETX_I6_SWD_SWITCHES=ON`).
+The release workflow publishes `coretx-i6-de` and `coretx-i6-en` in BIN
+and HEX format with SE/SF enabled; install these images via SWD only.
+RF starts off. UART2 supports model transfer and transmitter setup, not
+firmware updates. Back up stock flash and external EEPROM before installing the
+link:../boards/i6/README.adoc[SWD image], which replaces the stock flash bootloader.

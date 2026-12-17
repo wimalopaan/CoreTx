@@ -186,7 +186,7 @@ Der CRSF-ID-Wert begrenzt IDs auf den Bereich `0..Wert-1`, nicht nur die
 Anzahl sichtbarer Menüzeilen. Die fünf ID-Tabellen benötigen zusammen fünf Byte
 pro ID, hinzu kommt eine Bitmap. Der Cache ist separat einstellbar. Eine
 Reduktion muss mit den tatsächlich verwendeten Modulen und Empfängern geprüft
-werden; die Bereiche sind in link:BUILDING_de.adoc#presets-und-cmake-optionen[den CMake-Optionen]
+werden; die Bereiche sind in link:docs/BUILD-REFERENCE_de.adoc#presets-und-cmake-optionen[den CMake-Optionen]
 beschrieben. CRSF ganz abzuschalten entfernt auch MultiSwitch; Bluetooth
 benötigt beide Funktionen. Dafür ist hier keine aktuelle Ersparnis vermessen.
 

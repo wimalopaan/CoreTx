@@ -1,0 +1,196 @@
+= CoreTX: Modellspeicher und Datenübertragung
+:toc:
+:toclevels: 2
+
+link:MODEL-STORAGE.adoc[English] | link:../README_de.adoc[Projektübersicht]
+
+Vor Änderungen am Speicherformat das Original sichern. Boardspezifische Hinweise: link:../boards/i6/README.adoc#i6-uart2-model-transfer[FS-i6], link:../boards/t12/README.adoc[T12] und link:INSTALLING_de.adoc#stm32f407[X9E/Pocket].
+
+[[model-transfer]]
+== Experimenteller Modelltransfer für FS-i6X und FS-i6S: USB oder Raw Serial
+
+Die Firmware mit `cmake --workflow --preset i6x` beziehungsweise
+`cmake --workflow --preset i6s` bauen. `CORETX_USB` ist bei neuen
+STM32-Sender-Builds standardmäßig eingeschaltet; Host- und Web-Builds lassen USB
+aus. Bestehende CMake-Cachewerte bleiben erhalten; bei Bedarf ausdrücklich
+`-DCORETX_USB=ON` setzen. Die Option gilt nur für die Betriebsfirmware, nicht für
+das separate Konverterabbild. Sie lädt TinyUSB 0.18.0; bei Weitergabe des USB-Builds
+ist dessen MIT-Lizenz in link:../COPYING.TinyUSB[COPYING.TinyUSB] beizulegen.
+Die verwendete USB-Kennung `CAFE:4001` ist eine experimentelle TinyUSB-Testkennung,
+keine Produktionskennung. Die USB-Anbindung wurde noch nicht an einem echten Sender
+verifiziert.
+
+Der vollständige CRSF-Sensorkatalog ist über `CORETX_CRSF_FULL_SENSOR_CATALOG`
+wählbar. Bei der FS-i6S mit USB ist er standardmäßig aus. Wer auf einem der
+beiden STM32-FlySky-Sender USB und den vollständigen Katalog nutzen will, kann
+AFHDS 2A explizit abschalten, zum Beispiel:
+
+[source,shell]
+----
+cmake --preset i6s -B build-i6s-crsf-usb -DCORETX_USB=ON -DCORETX_A7105=OFF -DCORETX_CRSF_FULL_SENSOR_CATALOG=ON
+cmake --build build-i6s-crsf-usb
+----
+
+*Raw Serial ist als zukünftiger Ersatz für USB CDC vorgesehen, falls der
+Flash-Speicher für weitere Funktionen knapp wird.* USB bleibt vorerst der
+Standard. Die experimentelle Alternative spart in aktuellen `MinSizeRel`-Standardbuilds
+ohne globales LTO rund 6,3 KiB Flash und 852 Byte statisches RAM, benötigt aber
+ein Spezialkabel und überträgt deutlich langsamer. Vor einem regulären Ersatz
+ist die Prüfung auf echter Hardware erforderlich; eine automatische Umschaltung
+bei Flash-Mangel gibt es nicht.
+
+Für Versuche verwenden die Presets `i6x-raw-serial` und `i6s-raw-serial`
+`CORETX_RAW_SERIAL=ON` und `CORETX_USB=OFF`, zum Beispiel:
+
+[source,sh]
+----
+cmake --preset i6x-raw-serial
+cmake --build --preset i6x-raw-serial
+----
+
+Raw Serial ersetzt nur den Transport durch eine Software-UART mit *300 Baud,
+8 Datenbits, keiner Parität und einem Stoppbit* (nicht invertiert, keine
+Flusssteuerung). EXTI11 erkennt die fallende Startbitflanke auf PA11.
+TIM3 tastet die Bitmitten ab und steuert TX auf PA12 über einen unabhängigen
+Compare-Kanal. Im Leerlauf entstehen keine UART-Interrupts; SysTick wird nicht
+benötigt. Die Main-Loop bleibt während der Übertragung aktiv.
+Die USB- und Raw-Serial-Optionen schließen
+sich aus. Raw Serial ist standardmäßig aus; das Speicherformat bleibt unverändert.
+
+*Kein normales USB-Kabel zwischen PC und laufender Raw-Serial-Firmware verwenden.*
+Benötigt wird ein speziell verdrahtetes Kabel mit einem USB-UART-Adapter mit
+*3,3-V-Logikpegeln*, nicht RS-232 oder 5-V-TTL:
+
+[cols="1,2",options="header"]
+|===
+|Adapter |Senderbuchse
+|TX |D− / PA11 (Sender-RX)
+|RX |D+ / PA12 (Sender-TX)
+|GND |GND
+|Versorgung / 5 V / 3,3 V |Nicht anschließen; VBUS bleibt frei.
+|===
+
+Den Sender über seine Batterien versorgen. Die tatsächliche Leiterplatten-
+beschaltung und Leitungszuordnung vor Anschluss prüfen; nicht auf Kabelfarben
+verlassen. Nur spannungslos verdrahten und den Adapter nicht am ausgeschalteten
+Sender belassen: dessen TX-Leitung kann den MCU über Eingangsschutzdioden speisen.
+Raw Serial und seine elektrischen Signalpegel sind noch nicht auf echter
+i6X-/i6S-Hardware verifiziert.
+
+Im Browser als Verbindung *Raw Serial (300 Baud, Spezialkabel)* auswählen.
+Ein Modelltransfer dauert ungefähr 40–50 Sekunden zuzüglich Bestätigung und
+Speichern. Baudrate und Protokoll sind fest; für USB CDC bleibt *USB CDC* gewählt.
+Eine UART erkennt das Abziehen des Adapters nicht: ein abgebrochener Transfer
+wird spätestens über das Inaktivitätslimit verworfen. Vor einem erneuten Versuch
+den Abschluss beziehungsweise Abbruch am Sender abwarten.
+Framing- und Empfangspufferfehler brechen die Sitzung mit Transferfehler `11` ab.
+Der ROM-DFU-Bootloader bleibt unverändert und verbraucht keinen Anwendungsflash:
+Zum Flashen in ROM-DFU starten und erst dann das normale USB-Datenkabel verwenden.
+Das UART-Spezialkabel ist nicht zum DFU-Flashen geeignet.
+
+Vorher das externe EEPROM sichern. Im Browser-Simulator den Expertenmodus öffnen;
+ein Browser mit Web Serial und sicherem Kontext (HTTPS oder localhost) ist nötig.
+Am Sender und im Simulator HF ausschalten, Menüs schließen und Speichervorgänge
+abwarten. Auf beiden Seiten das gewünschte Modell aktivieren und im Browser den
+aktiven Senderplatz 1–8 auswählen. Es wird ausschließlich das aktive Modell
+übertragen. Beim Schreiben zum Sender muss das Ersetzen dort zusätzlich mit OK
+(i6X) bzw. linker Rücktaste oder linker LCD-Fußfläche (i6S) bestätigt werden;
+Abbrechen oder 60 Sekunden Inaktivität brechen den Transfer ab.
+Beim Import bleiben Sender-/Empfängerkennung, Kanalmodus und Baudrate des Ziels
+erhalten; HF bleibt aus. Nur aktuelle native CoreTX-Modelldatensätze werden
+akzeptiert, keine anderen Speicherformate. Vor erneutem HF-Betrieb das Modell und
+seine Empfängerzuordnung prüfen.
+
+Das gemeinsame binäre Protokoll verwendet `CT`, Version `1`, Typ und eine 16-Bit-Länge
+in Little Endian, danach höchstens 34 Nutzdatenbytes und CRC-32/ISO-HDLC über
+Kopf und Nutzdaten (Little Endian). Befehle: `01` HELLO, `02` GET (Slot 0–7),
+`03` PUT (Slot, 16-Bit-Länge 768, 32-Bit-Datensatz-CRC), `04` DATA (16-Bit-Offset,
+1–32 Bytes), `05` COMMIT und `06` ABORT. Antworten: `80` OK, `81` INFO (Länge,
+Datensatz-CRC), `82` DATA, `83` END, `84` WAIT, `85` SAVED und `FF` ERROR
+(ein Fehlerbyte). Alle Mehrbytewerte sind Little Endian; DATA-Offsets müssen
+lückenlos aufsteigen. SAVED folgt erst nach abgeschlossenem EEPROM-Journal.
+Fehlercodes: `1` nicht bereit/Slot nicht aktiv, `2` PUT, `3` DATA, `4` COMMIT,
+`5` belegt, `6` abgebrochen, `7` Zeitlimit, `8` Import, `9` Speicher,
+`10` Befehl, `11` Transfer.
+
+[[model-converter]]
+== Modellspeicher-Wiederherstellung und Konverter
+
+Vor der HF-Freigabe prüft die Hauptfirmware das Modellverzeichnis und beide Bänke
+aller acht Modellplätze. Die Hauptfirmware verlangt in jedem gültigen Modelldatensatz
+bei der i6X und i6S Format 18, bei der originalen FS-i6 weiterhin Format 16.
+Das gilt auch für inaktive Plätze und ältere Journalbänke. Der separate Konverter
+kann Modellformate ab 6 bis zum aktuellen Format des Zielsenders lesen.
+Jede abweichende Formatversion, nicht wiederherstellbare Modelldaten, ein fehlendes
+benötigtes Modul oder eine unvollständige Konvertierung/Initialisierung sperren
+Normalbetrieb und Modell-Schreibzugriffe. Das LCD zeigt den Grund und, soweit
+erkennbar, die gespeicherte und die erforderliche Version:
+
+1. *Aus / extern konvertieren* ist vorausgewählt. Keine Änderung der Modelldaten.
+   Die i6S gibt die Selbsthaltung frei; die i6X fordert zum mechanischen Ausschalten auf.
+2. *ALLE Modelle neu* verlangt eine zweite Bestätigung mit Vorauswahl Abbrechen.
+   Alle Modellplätze und das Verzeichnis werden gelöscht, danach entsteht ein
+   Vierkanal-Grundmodell ohne Empfängerbindung und mit HF AUS. Kalibrierung sowie
+   Sender- und Eingangseinstellungen bleiben erhalten.
+3. Nur im Simulator mit `CORETX_STORAGE_CONVERTER=ON` wird *Jetzt konvertieren* zusätzlich angeboten,
+   wenn alle benötigten Datensätze
+   gelesen und verlustfrei ins aktuelle Format geschrieben werden können.
+   Erst nach Auswahl werden Modelle samt Journalbänken mit demselben Konverter wie
+   im Wartungsabbild umgestellt und zurückgelesen. HF bleibt bis zum Abschluss der
+   Konvertierung und erneuten Startprüfung AUS; danach startet der Normalbetrieb.
+   Modellnamen, Einstellungen und aktive Modellauswahl bleiben erhalten.
+
+Die normale Senderfirmware enthält ausschließlich den Decoder für das aktuelle
+Modellformat und bietet nur die ersten beiden Optionen. `CORETX_STORAGE_CONVERTER=ON`
+ist für STM32-Builds nicht zulässig; ältere Formate werden ausschließlich mit dem
+separaten Wartungsabbild umgestellt. Dieses wird bei jedem Board-Build mitgebaut.
+Im Browser-Simulator ist der integrierte Konverter standardmäßig eingeschaltet.
+
+Ein unterbrochener Reset bleibt bis zur ausdrücklich erneut gestarteten Initialisierung
+gesperrt. Eine unterbrochene Konvertierung kann mit dem externen oder dem aktivierten
+integrierten Konverter fortgesetzt werden. Solange die Wiederherstellung offen ist, keine ältere Firmware verwenden,
+die den Migrationsmarker ignoriert.
+
+Jeder normale Board-Build erzeugt zusätzlich ein *englisches HF-AUS-Wartungsabbild*:
+`build-i6x/coretx-i6x-converter.bin` beziehungsweise
+`build-i6s/coretx-i6s-converter.bin`, dazu HEX/ELF/Ressourcenbericht.
+Diese Abbilder sind keine Betriebsfirmware.
+
+* Das *externe EEPROM* sichern, nicht nur den internen Flash.
+* Den zum Sender passenden Konverter über link:INSTALLING_de.adoc#dfu-update[ROM-DFU] flashen.
+* Normal einschalten (i6S: beide vorderen Tasten 3 s halten). Quellversionen,
+  Zielformat 18 und Modellanzahl prüfen. Tasten zunächst loslassen, dann mit OK
+  (i6X) beziehungsweise der linken Rücktaste (i6S) bestätigen; Zurück/rechte
+  Rücktaste bricht ab.
+* Versorgung bis zum Abschluss der Konvertierung und Rückleseprüfung stabil halten.
+* Ausschalten, erneut ROM-DFU starten und die passende normale Firmware flashen.
+
+Der i6X/i6S-Konverter hebt native CoreTX-Modellformate 6 bis 17 auf 18 an, erhält Modellnamen,
+Empfängereinstellungen, Telemetriefavoriten und die aktive Modellauswahl und setzt eine unterbrochene
+Konvertierung über Journal und Migrationsmarker fort. Er importiert keine
+Flysky-Werks-/EdgeTX-EEPROMs, repariert keine beliebig beschädigten Daten und
+konvertiert zukünftige Formate nicht abwärts. Unbekannte Formate und mehrdeutige
+Journale werden vor Beginn der Konvertierung abgewiesen.
+Für die Umstellung auf feste physische Sticknamen liest er die bisherige Zuordnung aus
+dem Kalibrierungsjournal und überträgt Quellen und Trimmungen aller Modelle. Bei leerem
+Journal gilt die bisherige Standardzuordnung; beschädigte oder mehrdeutige
+Kalibrierungsjournale werden ohne Schreibzugriff abgewiesen.
+
+=== Speicherkompatibilität weiterpflegen
+
+Bei jeder Modellformatänderung müssen gemeinsamer Codec, Konverter und unabhängige
+Altformat-Testdatensätze zusammen aktualisiert werden. Die explizite
+`converter_target`-Zusicherung und das Testformat-Verzeichnis verhindern einen
+unbemerkten Formatwechsel beim Bauen. Die Host-Tests `coretx_model_converter`,
+`coretx_i6x_menu` und `coretx_application` einschließlich Schreib-/Reset-Abbrüchen
+ausführen und die Konverter für beide Sender bauen.
+Beide Firmware-Workflows bauen und veröffentlichen die Konverter-BIN/HEX bei jedem
+Release; der i6X-Workflow prüft Migration und Wiederherstellung mit abgeschaltetem
+Kettenmischer der Hauptfirmware.
+
+== SD-Modellspeicher konvertieren
+
+Für SD-Speicher im unmittelbar vorherigen Format (X9E 23, T12 19, Pocket 18)
+zuerst `CORETX.DAT` sichern, dann im Web-Simulator unter *Modelle & EEPROM*
+*SD-Modellspeicher konvertieren* wählen. Die heruntergeladene `CORETX.DAT` erst
+nach dem Sichern des Originals auf die Karte kopieren.

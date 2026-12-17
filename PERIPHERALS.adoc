@@ -126,7 +126,7 @@ Zero means center, not necessarily motor OFF; configure appropriate mixer safety
 Analog availability uses 32-bit masks; source values remain signed 16-bit.
 Model format 13 changes source encoding without enlarging records or reducing the
 eight model slots. Convert existing models before normal use; older firmware
-cannot read format 13. See link:BUILDING.adoc#model-converter[model conversion].
+cannot read format 13. See link:docs/MODEL-STORAGE.adoc#model-converter[model conversion].
 
 The parser uses a fixed 16-byte line buffer and consumes at most 32 input bytes
 per main-loop iteration. Overflow or a 1 s pause in a partial line discards
@@ -325,12 +325,12 @@ The i6X uses its mechanical power switch; there is no i6S-style PB15 soft latch
 or two-button shutdown controller.
 For the first flash from factory firmware, temporarily bridge the *R53 pads*
 to select ROM DFU; no resistor removal is required in the documented procedure.
-See link:BUILDING.adoc#first-flash-i6x[i6X first-flash steps and PCB reference].
+See link:docs/INSTALLING.adoc#first-flash-i6x[i6X first-flash steps and PCB reference].
 After installing CoreTX with startup DFU support, hold both horizontal trims
 *inward* during cold power-on for updates without a bridge.
 The matrix combination is PC6/PD13 plus PC7/PD14 (bits 1 and 6), independent of
 stick mode. RF stays off; ROM DFU is entered before the watchdog starts.
-See link:BUILDING.adoc#dfu-update[power-on DFU and recovery].
+See link:docs/INSTALLING.adoc#dfu-update[power-on DFU and recovery].
 
 In normal firmware, with A7105 support enabled, the only application ISRs are
 `TIM2_IRQHandler` and `EXTI2_3_IRQHandler`, both at priority 0
@@ -610,13 +610,13 @@ On a storage error it remains powered instead of cutting power during a failed s
 USB power may keep the device physically powered even after the latch is released.
 For the first flash from factory firmware, temporarily bridge *R60* and use the
 two-button ROM-entry procedure; no resistor removal is required in the documented
-procedure. See link:BUILDING.adoc#first-flash-i6s[i6S first-flash steps and PCB reference].
+procedure. See link:docs/INSTALLING.adoc#first-flash-i6s[i6S first-flash steps and PCB reference].
 After installing CoreTX with startup DFU support, hold both rear buttons
 *SE/SF (PA9/PA10)* while switching on with the front power buttons.
 This enters ROM DFU without a bridge before watchdog/EEPROM initialization;
 PB15 remains high and GPIOB is not reset during handoff.
 The LCD retains `DFU-Bootloader` after the handoff; hardware boot-pin entry bypasses this display.
-See link:BUILDING.adoc#dfu-update[power-on DFU and recovery].
+See link:docs/INSTALLING.adoc#dfu-update[power-on DFU and recovery].
 
 === Interrupts and unused resources
 

@@ -1,342 +1,66 @@
-= CoreTX
+= *CoreTX*
 
 link:README.adoc[English]
 
-WARNING: Vor Versuchen Motoren abklemmen/Propeller entfernen.
-Originalfirmware und externes EEPROM getrennt sichern.
-Neutrale Kanalausgabe ist kein garantierter Motor-Aus-Failsafe.
+== Projektziele
 
-RC-Senderfirmware für FlySky FS-i6X, FS-i6S und originale FS-i6
-sowie die ursprüngliche Jumper T12 und FrSky X9E.
+*CoreTX* ist freie Firmware für RC-Sender. Ziel ist es, den
+link:COMPATIBILITY.adoc[EdgeTX-Kernel] (3.x)
+auf Sender mit kleinen oder langsamen Mikrocontrollern wie FlySky FS-i6, FS-i6X,
+FS-i6S und FS-i6Nova zu bringen. *CoreTX* richtet sich auch an Sender, die EdgeTX
+nicht mehr direkt unterstützt, darunter ältere Modelle mit STM32F2.
 
-== Sender und Zielplattformen
+* Browser-Simulator und Web-Flasher erleichtern das Ausprobieren, den Umstieg
+  und Firmware-Updates auf unterstützten Sendern.
+* Modelle und Sendereinstellungen lassen sich im Browser bearbeiten. Das
+  erleichtert die Einrichtung, besonders bei Sendern mit eingeschränkten Menüs
+  wie der FS-i6 oder bei Sendern ohne LCD.
+* *CoreTX* unterstützt möglichst viele Hardware-Erweiterungen, soweit der
+  jeweilige Sender es zulässt: zusätzliche Schalter, Potis, CRSF-Module und Bluetooth.
+* Ein link:templates/README.adoc[Online-Katalog für Modellvorlagen] macht
+  erprobte Konfigurationen wiederverwendbar.
+* Modellmodule wie der link:docs/FEATURES_de.adoc#tank-mixer[Kettenmischer]
+  vereinfachen typische Einstellungen, ohne die EdgeTX-artige Verarbeitung
+  von Inputs, Mischern und Ausgängen zu ersetzen.
+* link:docs/FEATURES_de.adoc#multiswitch[MultiSwitch] bietet virtuelle Schalter
+  und Taster per Touch oder über LCD und Sendertasten. Es ergänzt CRSF um
+  MultiSwitch-Befehle für kompatible Empfänger und Module, vor allem für
+  RC-Schiffe, Autos und Crawler.
 
-[cols="1,1,2,2",options="header"]
+*CoreTX* versteht sich nicht als Konkurrenz zu EdgeTX oder OpenI6X, sondern
+als zusätzliche Firmware-Option für Sender, die sich an die Open-Source-Community
+richten, etwa die FS-i6Nova und geeignete Modelle von RadioMaster und Jumper.
+*CoreTX* verwendet ein eigenes Modellformat und importiert keine EdgeTX-Modelle.
+
+== Einstieg
+
+* https://wimalopaan.github.io/CoreTx/[Browser-Simulator öffnen] — Menüs und Mischer ohne Sender ausprobieren. Einrichtung und Hardware-Anbindung stehen in der link:docs/SIMULATOR_de.adoc[Simulator-Anleitung].
+* link:docs/FEATURES_de.adoc[Funktionen und Erweiterungen] — Kurven, Kettenmischer, MultiSwitch, Telemetrie, Bluetooth/RoboRemo, zusätzliche Geber und mehr.
+* https://github.com/wimalopaan/CoreTx/releases[Firmware herunterladen] oder link:BUILDING_de.adoc[selbst bauen].
+
+WARNING: Nur Firmware für das eigene Sendermodell verwenden. Originalfirmware
+und Modellspeicher getrennt sichern. Vor Tests Motoren abklemmen oder Propeller
+entfernen; neutrale Kanalausgabe ist kein garantierter Motor-Aus-Failsafe.
+
+== Sender und Installation
+
+[cols="2,2,2",options="header"]
 |===
-|Sender |MCU |HF |Build und Installation
-|FlySky FS-i6X |STM32F072 |Internes AFHDS 2A oder externes CRSF
-|Preset `i6x`; STM32-ROM-DFU
-|FlySky FS-i6S |STM32F072 |Internes AFHDS 2A oder externes CRSF
-|Preset `i6s`; STM32-ROM-DFU
-|Originale FlySky FS-i6 |Kinetis KL16 |Internes AFHDS 2A oder externes CRSF
-|Preset `i6`; link:boards/i6/README.adoc[Direktstart-HEX per SWD]
-|Ursprüngliche Jumper T12 |STM32F205 |Nur externes CRSF
-|Preset `t12`; link:boards/t12/README.adoc[nur Anwendungsbereich flashen]
-|FrSky X9E |STM32F407 |Externes CRSF, optional bis zu drei Module
-|Preset `x9e`; link:BUILDING_de.adoc#x9e-crsf[Build und Anschluss]
-|RadioMaster Pocket (experimentell) |STM32F407 |Externes CRSF oder eingebautes ELRS
-|Preset `pocket`; nur Anwendungsbereich flashen
+|Sender |HF |Installation
+|FlySky FS-i6X |Internes AFHDS 2A oder externes CRSF
+|link:docs/INSTALLING_de.adoc#stm32-dfu[ROM-DFU / Browser-Flasher]
+|FlySky FS-i6S |Internes AFHDS 2A oder externes CRSF
+|link:docs/INSTALLING_de.adoc#stm32-dfu[ROM-DFU / Browser-Flasher]
+|Originale FlySky FS-i6 |Internes AFHDS 2A oder externes CRSF
+|link:docs/INSTALLING_de.adoc#i6-sender[SWD, Direktstart-Abbild]
+|Ursprüngliche Jumper T12 |Nur externes CRSF
+|link:docs/INSTALLING_de.adoc#t12[SWD, nur Anwendungsbereich]
+|FrSky X9E |Externes CRSF, bis zu drei Module
+|link:docs/INSTALLING_de.adoc#stm32f407-flash[EdgeTX-Bootloader oder SWD]
+|RadioMaster Pocket (experimentell) |Externes CRSF oder eingebautes ELRS
+|link:docs/INSTALLING_de.adoc#stm32f407-flash[EdgeTX-Bootloader oder SWD]
 |===
 
-Die ARM-Sender verwenden gemeinsam die kompakte Laufzeitbibliothek `libc_nano`.
-Siehe link:BUILDING_de.adoc[Build-Anleitung] und
-https://github.com/wimalopaan/CoreTx/releases[verfügbare Release-Abbilder].
-
-== Ziele
-
-* ISO C++26, einen Header-only-Kern samt UI und Template-Metaprogrammierung
-  für Konfiguration und Prüfungen zur Compilezeit verwenden.
-* Die ganzzahlige Kanalberechnung von EdgeTX `Inputs -> Mixer -> Outputs`
-  einschließlich Rundung und Begrenzung erhalten.
-* Deterministische, kooperative Main-Loop ohne RTOS, dynamische Speicherverwaltung,
-  Gleitkomma, Exceptions oder RTTI.
-* CRC-geschützte Binärdaten im externen I2C-EEPROM, bei der T12 optional auf
-  SD-Karte. Modell- und Mischerkapazitäten bleiben bewusst begrenzt.
-* Kompakte Oberfläche: Tasten beziehungsweise Touch beim i6S; 212x64 bei der X9E.
-* Internes A7105/AFHDS 2A oder externe UART-CRSF-Module; andere Protokolle und
-  heli-spezifische Funktionen entfallen.
-
-== Mehrere CRSF-HF-Module auf der X9E
-
-image::images/x9e-multi-crsf-de.svg[X9E mit drei CRSF-Modulen und getrennten Funkstrecken]
-
-Jedes aktive Modul überträgt die Kanäle 1–16 und empfängt seine eigenen
-Telemetrie- und unterstützten CRSF-Konfigurationsdaten. Das gemeinsame
-Konfigurationsmenü zeigt Geräte aller Links; auch gleiche Geräteadressen auf
-verschiedenen Modulen bleiben getrennt. Linkstatistik und unterstützte
-Sensorwerte, darunter Batteriespannung und gegebenenfalls Zellwerte, werden
-pro Link getrennt geführt; nicht jeder CRSF-Telemetrietyp wird unterstützt.
-MultiSwitch-SET4-Broadcasts gehen über alle aktiven Links. Gleiche
-MultiSwitch-Adressen auf mehreren Links reagieren gemeinsam.
-
-Standardmäßig ist nur M1 verfügbar. Für M2 und M3 die Firmware mit
-`CORETX_MULTI_CRSF=ON` bauen und die Module anschließend im Radio-Setup
-aktivieren. M1 ist halbduplex, M2 und M3 sind vollduplex; alle verwenden DMA.
-M2 benötigt den Bluetooth-Anschluss, das vorhandene Bluetooth-Modul muss
-elektrisch getrennt werden. M2 und M3 benötigen separate Versorgung.
-*Die Zuordnung von AUX zu P12 ist angenommen; die Verdrahtung und Funktion
-sind noch nicht auf X9E-Hardware geprüft.* Vor Anschluss und Inbetriebnahme
-die link:BUILDING_de.adoc#x9e-crsf[Build- und Anschlusshinweise] beachten.
-
-== EdgeTX-Kompatibilität
-
-Bei gleichen kalibrierten Eingaben und Modelleinstellungen liefert CoreTX
-im unterstützten Funktionsumfang dieselben ganzzahligen Kanalwerte wie die
-getestete EdgeTX-Version. Das gilt für die Kanalberechnung, nicht für
-Modelldateien oder Firmware.
-
-=== Gleich
-
-* *Inputs:* Erste passende Zeile pro Ziel, mit Expo, Gewichtung, Offset und
-  Trimmzuordnung.
-* *Mischer:* Addieren, Multiplizieren und Ersetzen in Zeilenreihenfolge.
-* *Ausgänge:* Asymmetrische Servowege, Subtrim, Begrenzung und Umkehr.
-* *Berechnung:* Gleiche Reihenfolge der ganzzahligen Rundungsschritte.
-
-=== Anders
-
-* *Modellformat:* CoreTX verwendet ein eigenes EEPROM-Format und importiert
-  keine EdgeTX-Modelldateien.
-* *Funktionsumfang:* Keine Flugphasen-Überblendung, Trimmvererbung, Lua oder
-  Helikopterfunktionen.
-* *Trimmbereich:* -127 bis +127 statt -128 bis +128.
-* *Nicht im Referenzvergleich:* CoreTX-Fünfpunktkurven, MultiSwitch und
-  Kettenmischer.
-
-Details stehen unter link:COMPATIBILITY.adoc[Referenzrevision und dokumentierte Abweichungen (EN)].
-
-== Firmware aktualisieren
-
-=== FS-i6X oder FS-i6S mit dem CoreTX-Browser-Simulator flashen
-
-Für ein Sender-Update den https://wimalopaan.github.io/CoreTx/[CoreTX-Browser-Simulator]
-in einem WebUSB-fähigen Chromium-Browser öffnen und in der Kopfzeile
-*Firmware flashen ...* wählen. Das Release-Abbild für das passende Sendermodell
-und die gewünschte Sprache wählen oder eine eigene `.bin` laden. Für offizielle
-Abbilder ist kein lokaler Build nötig.
-
-Bei kompatibler CoreTX-Firmware mit USB-CDC kann der Flasher den laufenden
-Sender erkennen und nach Bestätigung am Gerät in ROM-DFU neu starten.
-Für die Erstinstallation gilt die
-link:BUILDING_de.adoc#first-flash[Hardware-Vorbereitung].
-Sicherungen, USB-Berechtigungen und manueller DFU-Einstieg sind in der
-link:BUILDING_de.adoc#coretx-flasher[Anleitung zum CoreTX-Flasher] beschrieben.
-
-=== Firmware separat herunterladen oder bauen
-
-Wer eine `.bin`-Datei benötigt, findet die senderspezifischen Abbilder auf
-https://github.com/wimalopaan/CoreTx/releases[GitHub Releases].
-Eigene Abbilder und CMake-Optionen sind in der
-link:BUILDING_de.adoc[Build-Anleitung] beschrieben.
-Niemals ein Abbild für ein anderes Sendermodell flashen.
-
-=== Ursprüngliche Jumper T12
-
-Das Preset `t12` baut die Anwendung mit normalem Menü,
-Kalibrierung, Modellspeicher im EEPROM (wahlweise SD-Karte) und externem CRSF.
-Die Firmware startet mit HF aus.
-Siehe link:boards/t12/README.adoc[T12-Dokumentation und Flashgrenzen].
-
-=== Originale FlySky FS-i6
-
-Das Preset `i6` baut die KL16-Senderfirmware mit AFHDS 2A, externem CRSF,
-MultiSwitch und optionalen SE/SF (`CORETX_I6_SWD_SWITCHES=ON`).
-Der Release-Workflow veröffentlicht `coretx-i6-de` und `coretx-i6-en` im
-BIN- und HEX-Format mit aktivierten SE/SF-Eingängen. Diese Abbilder nur per
-SWD installieren.
-HF startet aus.
-UART2 dient zum Modelltransfer und zur Senderkonfiguration, nicht zum
-Firmwareupdate. Originalflash und externes EEPROM getrennt sichern: Das
-link:boards/i6/README.adoc[SWD-Abbild] ersetzt den Originalbootloader im Flash.
-
-== Sticks und Trimmungen
-
-Die Quellen `LV`, `LH`, `RV` und `RH` bezeichnen die physische linke beziehungsweise
-rechte vertikale und horizontale Achse. Einen globalen Stickmodus gibt es nicht.
-Pro Eingang ist die Trimmquelle automatisch, ausgeschaltet oder ausdrücklich als
-eine dieser vier Trimmungen einstellbar; im Mischer lässt sich die Übernahme abschalten.
-
-== Browser-Simulator mit USB-Hardware
-
-https://wimalopaan.github.io/CoreTx/[Browser-Simulator online öffnen]
-(nach Veröffentlichung über GitHub Pages).
-Mit i6X-, i6S-, T12- und X9E-Profilen, Geberpanel, nativem LCD, 16 Kanalbalken (32 bei X9E)
-und lokalem EEPROM-Dateiimport/-export:
-link:BUILDING_de.adoc#web-simulator[Bauen und GitHub Pages].
-Die Berechnung erfolgt lokal im Browser; Modelldaten werden nicht hochgeladen.
-Optional verbindet Web Serial den Simulator mit einem echten CRSF-Modul:
-Full Duplex fuer Telemetrie/Parameter, waehlbare UART-Baudrate und Kanalpakete mit
-50/100/250/333 Hz. Chromium unter HTTPS/localhost erforderlich; Hintergrundbetrieb
-ohne Echtzeitgarantie. Zum Senden externe HF im virtuellen Sender aktivieren.
-
-=== Originale FlySky FS-i6 mit dem PC verbinden
-
-Fast die gesamte Bedienoberfläche der FS-i6 für Modellbearbeitung und
-Senderkonfiguration ist im Web-Simulator verfügbar: aktives Modell lesen,
-bearbeiten und speichern, HF und MultiSwitch konfigurieren, Sendereinstellungen
-ändern und Geber kalibrieren. Der Browser bedient den echten Sender, spiegelt
-aber nicht dessen LCD. Binden, HF einschalten und Schreibvorgänge bestätigen
-erfolgen weiterhin direkt am Sender.
-
-image::images/fsi6-usb-uart.svg[PC per USB am 3,3-V-USB-UART-Adapter; TX und RX zur rückseitigen Mini-DIN-Buchse der FS-i6 kreuzen und Masse mit dem Metallkragen verbinden]
-
-Bei ausgeschalteter HF am Sender *Simulatorverbindung* öffnen und im Browser
-unter *Modelltransfer* den Eintrag *FS-i6 UART2* auswählen. Die FS-i6 wird
-aus ihrem eigenen Akku oder ihren Batterien versorgt; keine Versorgung vom
-Adapter anschließen. Siehe
-link:BUILDING_de.adoc#i6-uart2[Pinbelegung und Anschlussanleitung].
-
-=== Full-Duplex-CRSF-Modul an der FS-i6 anschließen
-
-Ein Full-Duplex-CRSF-Modul nutzt den separaten UART0: außen an der Rundbuchse
-oder innen an den Platinenpads. In beiden Fällen TX und RX kreuzen,
-die Massen verbinden und das Modul separat versorgen.
-
-image::images/fsi6-crsf-full-duplex-de.svg[CRSF-Modul außen an der Rundbuchse oder innen an den Lötpads der FS-i6 anschließen]
-
-Siehe link:BUILDING_de.adoc#i6-uart0-crsf[deutsche Anschlussanleitung mit Pinbelegung und Modulversorgung].
-
-=== ELRS RX-as-TX über USB/Serial
-
-Ein unterstützter ExpressLRS-Empfänger mit *RX-as-TX-Firmware* kann als Sendemodul
-am Notebook dienen. Normale Empfängerfirmware reicht dafür nicht aus.
-Das zum Board passende ELRS-Target mit einer *nicht invertierten
-Full-Duplex-CRSF-UART mit getrennten TX-/RX-Pins* verwenden. Bei ELRS RX-as-TX
-heißt diese Variante *internal*, nicht *external* mit Single-Wire/Half-Duplex
-(siehe https://github.com/ExpressLRS/ExpressLRS/blob/master/src/python/binary_configurator.py[ELRS-Konfiguratoroptionen]).
-„Internal“ bezeichnet hier den ELRS-UART-Modus; im CoreTX-Simulator wird trotzdem
-der *externe* HF-Ausgang gewählt. AirPort ist ein anderer serieller Datenlink-Modus
-und nicht der hier beschriebene Anschluss.
-
-image::images/elrs-rx-as-tx.svg[Gamepad per USB oder Bluetooth am Notebook und ELRS RX-as-TX über USB-UART mit optionaler 5-V-Versorgung]
-
-Einen TTL-USB-UART-Adapter mit zum Modul passenden Logikpegeln verwenden
-(typischerweise 3,3 V), keinen RS-232-Adapter. Adapter-TX mit Modul-RX,
-Adapter-RX mit Modul-TX und die Massen verbinden. Maßgeblich ist die
-RX-as-TX-Pinbelegung des konkreten Boards; die Pads sind nicht überall gleich.
-Das Board mit der vorgeschriebenen Spannung und ausreichendem Strom versorgen;
-der 3,3-V-Ausgang eines Adapters reicht nicht zwangsläufig für die HF-Endstufe.
-Die gestrichelte 5-V-Verbindung ist optional und nur bei einem 5-V-tauglichen
-Versorgungseingang des Boards und ausreichender Stromlieferfähigkeit des Adapters zulässig.
-Rückspeisung zwischen Versorgungen vermeiden und niemals 5 V auf einen
-3,3-V-Signalpin legen. Vor dem Einschalten die passende Antenne anschließen.
-Ein USB-Anschluss direkt am Board eignet sich nur, wenn dessen Firmware dort
-die laufende CRSF-Schnittstelle bereitstellt; ein reiner Flash-/Debug-Port genügt nicht.
-
-1. Adapter am Notebook anschließen. Das Betriebssystem muss einen seriellen Port
-   wie `/dev/ttyUSB0`, `/dev/ttyACM0` oder `COMx` bereitstellen.
-2. Simulator in Chromium über HTTPS oder `localhost` öffnen. Unter *CRSF /
-   serielle Schnittstelle* die passende UART-Baudrate einstellen, beispielsweise
-   zunächst 400000, sofern von der ELRS-Firmware unterstützt/entsprechend konfiguriert,
-   und die gewünschte Kanalpaketrate wählen.
-3. *Port waehlen / verbinden* anklicken und den Adapter freigeben. Im Browserdialog
-   kann dessen USB-Produktname statt des Gerätepfads stehen. Andere serielle
-   Programme vorher schließen und die Gerätezugriffsrechte des Benutzerkontos prüfen.
-4. Im virtuellen Sender das externe Modul im Setup freigeben und CRSF als
-   HF-Ausgabe wählen. ELRS-Verbindung passend zur Hardware konfigurieren/binden.
-   Die 50/100/250/333 Hz im Simulator betreffen UART-Kanalpakete, nicht die
-   ELRS-Funkpaketrate.
-5. Kanalrichtungen, Telemetrie und Failsafe mit abgeklemmten Motoren/entfernten
-   Propellern prüfen. Der Browser bietet keine Echtzeitgarantie; dies ist kein
-   sicherheitszertifizierter Sender.
-
-=== Gamecontroller über USB oder Bluetooth
-
-Xbox-Controller oder ein anderes unterstütztes Gamepad per USB oder, sofern
-vom Controller unterstützt, per Bluetooth mit dem Notebook verbinden, nicht
-mit dem ELRS-Board. Bluetooth-Controller zuvor im Betriebssystem koppeln.
-Bei fokussiertem Simulator eine Controller-Taste
-drücken, damit der Browser das Gerät erkennt. Unter *USB-Gamepad / Xbox-Controller*
-das Gerät wählen, Tasten/Trigger loslassen, *Achsen und Tasten zuordnen* prüfen
-und anschließend *Gamepad aktivieren* anklicken.
-
-Die Xbox-Standardbelegung nutzt beide Sticks als virtuelle Senderknüppel,
-LT/RT für VRA/VRB, A/B/LB/RB für SA/SB/SC/SD und D-Pad hoch/runter sowie
-Start/View für die Menünavigation. Beim i6S werden die nativen LCD-Touchflächen
-bedient, ohne zusätzliche Runter-Taste. Quellen, Invertierung, Totzone sowie
-Halten/Umschalten sind einstellbar; Vorschau und Kanalbalken zeigen die Wirkung.
-Die normale Kalibrierung, Trimmungen und Mischer bleiben wirksam.
-
-Für Gamepad und CRSF gemeinsam *zuerst den seriellen Port verbinden, danach das
-Gamepad aktivieren*: Die Portwahl deaktiviert die Gamepad-Steuerung.
-Deaktivieren, Abziehen, Fokusverlust, Verbergen des Tabs, Neustart oder Profilwechsel
-deaktivieren das Gamepad und trennen eine vorhandene CRSF-Verbindung.
-Erneutes Anschließen aktiviert die Steuerung nie automatisch. Die Belegung wird
-pro Senderprofil in den Browser-Einstellungen gespeichert, nicht im EEPROM.
-Controller-Knüppel sind selbstzentrierend, auch auf Gas; Neutral ist kein
-garantierter Motor-Aus-Failsafe. Diese Erweiterungen betreffen ausschließlich
-den WASM-Simulator, nicht Sender-Firmware oder Modelldatenformat.
-
-== Erweiterungen
-
-* *Kurven:* vier stückweise lineare 5-Punkt-Kurven für Inputs und Mixer,
-  mit bearbeitbaren inneren X-/allen Y-Werten, Punkteditor und grafischer Vorschau.
-  Vor dem Update das EEPROM sichern: Im Format 10 gespeicherte Modelle sind mit
-  älterer Firmware nicht lesbar.
-* *Kettenmischer:* wählbare Fahrt-/Lenk-Inputs und linke/rechte Ausgänge,
-  Lenkanteil (0..100 %) und optionale Lenkumkehr mit Hysterese.
-  Sechs sichtbare Read-only-Mixerzeilen werden ohne logische Schalter verwaltet;
-  Inputs, Kurven und Outputs bleiben normal bearbeitbar.
-  Vor dem Aktivieren freie linke/rechte Ausgangskanäle wählen. Enthalten diese
-  noch normale Mischerzeilen, wird das Einschalten abgewiesen; die vorhandenen
-  Zeilen müssen bewusst entfernt oder andere Ausgänge gewählt werden.
-  Optional führt *3ter Motor* den Fahrt-Input über eine siebte Mischerzeile auf
-  einen wählbaren weiteren Ausgang. Eine freie, unveränderte Modellkurve wird mit
-  `(-100,0), (-50,0), (0,0), (25,0), (100,100)` vorbelegt; sind alle vier Kurven
-  belegt oder verändert, wird die Aktivierung ohne Änderungen abgewiesen.
-  *Kurve 3. Motor* öffnet den Kurveneditor. Eigene Anpassungen bleiben auch beim
-  Aus-/Einschalten des dritten Motors oder Kettenmischers erhalten.
-* *Externes CRSF:* bidirektionale UART für Kanalausgabe, Telemetrie und
-  Modulkonfiguration. Es ist immer nur ein HF-Pfad aktiv.
-* *Telemetrie-Seite:* im Modell-Setup ein- und ausschaltbar, standardmäßig aus.
-  Liegt zwischen Übersicht und System; auf der X9E zweispaltig. Erkannte Sensoren
-  erscheinen in Erkennungsreihenfolge. Bis zu sechs Favoriten auf einspaltigen
-  Displays bzw. zwölf auf der X9E stehen oben und werden
-  im nativen Modell gespeichert. Auf der X9E bewegt Hoch/Runter die Auswahl direkt;
-  Pfeile zeigen weitere Zeilen, PAGE wechselt die Dashboard-Seite. Auf anderen
-  Sendern erst OK drücken, um die Liste zu betreten. OK heftet den markierten Sensor
-  an oder ab. Auf einem Favoriten OK halten, dann mit Hoch/Runter verschieben.
-  Zurück beendet das Verschieben; auf anderen Sendern verlässt es danach die Liste.
-  Fehlende oder veraltete Werte erscheinen als `--`, nicht als Null.
-  AFHDS2A zeigt Empfängerspannung und Fehlerrate. CRSF fasst die nativen Mess- und
-  Statusframes nach Link, Typ und Quell-ID zusammen. MENU (X9E) oder Zurück lang
-  öffnet die Details,
-  etwa Einzelzellen, weitere Spannungen, Temperaturen, GPS- oder Achsenwerte.
-  In den Details wählt Hoch/Runter einen Einzelwert; OK heftet ihn als eigenen
-  Favoriten an oder löst ihn wieder.
-  Spannungsgruppen mit IDs ab `0x80` sind keine Akkuzellen. Eingebettete Protokolle
-  werden nicht ausgewertet. `CORETX_CRSF_FULL_SENSOR_CATALOG` wählt den
-  vollständigen Katalog beim Bauen. Bei der FS-i6S mit USB ist er standardmäßig
-  aus; für USB und den vollständigen Katalog kann AFHDS 2A abgeschaltet werden.
-  Die originale FS-i6 behält die bisherige Übersicht. Der Web-Simulator übersetzt ihre UART-Modelle
-  beim Transfer und Live-Editieren; Modelle mit aktivierter Telemetrie-Seite oder
-  Favoriten werden beim Senden an die FS-i6 abgewiesen.
-* *MultiSwitch:* CRSF-Dashboards und SET4-Befehle für kompatible Empfänger/Module.
-  Pro Seite ist das Layout 2x4 (Standard), 2x2 oder 1x2 (Zeilen x Spalten)
-  einstellbar. Nicht angezeigte Tasten sind deaktiviert; ihre Einstellungen
-  bleiben für eine spätere Vergrößerung erhalten.
-  Die Tastenzustände aktivierter Seiten stehen zusätzlich als Schalter
-  M11..M48 (Seite, Taste) für Bedingungen, logische Schalter sowie als Input-/
-  Mischerquelle zur Verfügung, auch mit internem HF-Modul. Sie beginnen nach dem
-  Einschalten oder Modellwechsel aus und werden nicht gespeichert.
-* *Bluetooth / RoboRemo:* in der Standard-Senderfirmware enthalten, in den
-  Sendereinstellungen anfangs aus. Nutzt ein HC-05 oder ein anderes
-  transparentes UART-Bluetooth-Modul; die Baudrate ist senderweit
-  einstellbar. RoboRemo bedient M11..M48 und erhält die wirksamen Zustände auch
-  bei lokaler Bedienung oder Änderungen durch Bedingungen; `sync` fordert eine
-  Gesamtrückmeldung an. Sechs virtuelle Analoggeber VRH..VRM bieten OFF/BT;
-  VRC..VRF beim i6X bzw. VRC..VRG beim i6S erhalten zusätzlich den Modus BT.
-  BT-Analogwerte reichen von -1024 bis +1024 und werden bei Heartbeat-Timeout
-  auf null gesetzt. Keine Telemetrieweiterleitung.
-  Anschluss und Protokoll: link:PERIPHERALS_de.adoc#bluetooth[Bluetooth].
-  Im Format 14 gespeicherte Modelle sind mit älterer Firmware nicht lesbar;
-  bestehende Modelle über den link:BUILDING_de.adoc#model-converter[Konverter] umstellen.
-+
-.FS-i6S mit quer montiertem RoboRemo-Smartphone: KI-generierte Konzeptdarstellung
-image::images/fsi6s-roboremo-concept.png[FS-i6S mit Smartphone in Querformat-Halterung und RoboRemo-Bedienpanel,width=600]
-+
-image::images/roboremo-bluetooth-transmitter.svg[RoboRemo-Smartphone per Bluetooth mit UART-Modul im echten i6X oder i6S verbunden, mit TX-/RX-Pins und Modulversorgung]
-+
-.RoboRemo-Beispiellayout: KI-generierte Konzeptansicht, kein echter Screenshot
-image::images/roboremo-layout-example.png[Beispielpanel mit vier Mxy-Schaltern, drei VR-Schiebereglern und Sync-Taste,width=360]
-
-* *Schalterbedingungen:* Schalter, Position und Negation sind wie in EdgeTX eine
-  Auswahl, z.B. `SA^`, `SB3`, `L1`, `M23`; negierte Einträge wie `!SA^`, `!L1`
-  liegen unterhalb von AUS.
-* *Zusätzliche Eingänge:* einzeln abschaltbare Potis und analoge Stufenschalter;
-  zusätzliche Digitalschalter lassen sich ebenfalls abschalten und, soweit
-  unterstützt, zu Dreistufenschaltern kombinieren.
-  Beim i6S gibt es zusätzlich eine nur im Setup aktive Tasten-/Slider-Navigation.
-
-Verdrahtung, Pinbelegung, Versorgung und Grenzen sind getrennt beschrieben:
-link:PERIPHERALS_de.adoc#i6x[FS-i6X] und link:PERIPHERALS_de.adoc#i6s[FS-i6S].
+Weitere Dokumentation: link:COMPATIBILITY.adoc[EdgeTX-Kompatibilität (EN)],
+link:docs/MODEL-STORAGE_de.adoc[Modelltransfer und Speicher],
+link:PERIPHERALS_de.adoc[Hardware und Verdrahtung].

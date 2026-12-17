@@ -1,0 +1,292 @@
+= CoreTX: Build-Referenz
+:toc:
+:toclevels: 2
+
+link:BUILD-REFERENCE.adoc[English] | link:../README_de.adoc[Projektübersicht]
+
+Für die Standardbefehle und Voraussetzungen siehe link:../BUILDING_de.adoc[Build-Einstieg].
+
+== Firmware bauen und Ausgabedateien
+
+Die ARM-Sender- und Konverter-Builds benötigen die ARM-GNU-Toolchain mit
+newlib-nano (`libc_nano.a`). Host und WebAssembly verwenden ihre eigenen
+Laufzeitbibliotheken.
+
+[source,shell]
+----
+cmake --workflow --preset i6x
+cmake --workflow --preset i6s
+----
+
+Jeder Board-Build erzeugt die englische und deutsche Menüversion:
+
+[cols="1,2,2",options="header"]
+|===
+|Sender |Englische BIN |Deutsche BIN
+|FS-i6X |`build-i6x/coretx-i6x-en.bin` |`build-i6x/coretx-i6x-de.bin`
+|FS-i6S |`build-i6s/coretx-i6s-en.bin` |`build-i6s/coretx-i6s-de.bin`
+|===
+
+Die zugehörigen `.elf`, `.hex`, `.map` und `*-resource-report.txt` dienen zur
+Fehlersuche und zur Kontrolle von Flash/RAM. Die rohe BIN beginnt bei *`0x08000000`*.
+Der Linker prüft 128 KiB Flash, 16 KiB SRAM und einen reservierten 2-KiB-Stack;
+auch optionale Funktionen müssen innerhalb dieser Grenzen bleiben.
+Die Firmwareversion steht in `coretx/version.hpp`.
+
+Globales LTO lässt sich experimentell mit `cmake --preset i6x -DCORETX_LTO=ON`
+beziehungsweise dem Preset `i6s` einschalten; anschließend wie oben bauen.
+Standard bleibt `OFF`, mit `-DCORETX_LTO=OFF` wird es wieder abgeschaltet.
+Dies optimiert die Firmware über Übersetzungseinheiten hinweg; TinyUSB verwendet
+bereits unabhängig davon LTO. Die Ressourcenberichte nutzen bei globalem LTO
+die tatsächlich beim Linken erzeugten Stackframes, nicht alte Compile-Berichte.
+Inlining kann einzelne Stackframes vergrößern. Vor dem Einsatz sind insbesondere
+USB, HF-/Interrupt-Timing und maximaler Stackbedarf auf Hardware zu prüfen.
+
+Das Target `memory-report` vergleicht i6X und i6S jeweils mit USB CDC und
+Raw Serial (Englisch und Deutsch) sowie die englische Jumper-T12-Anwendung
+mit EEPROM-Speicher und externem CRSF:
+
+[source,shell]
+----
+cmake --preset i6x
+cmake --build --preset i6x --target memory-report
+----
+
+Die separaten `MinSizeRel`-Builds liegen unter
+`build-i6x/memory-report-builds/`; normale Firmware-Builds bleiben unveraendert.
+Der Vergleich verwendet eine eigene Konfiguration, nicht die optionalen
+Feature-Einstellungen des aufrufenden Builds. Der Kettenmischer ist auf allen
+drei Sendern aktiviert. Bei i6X und i6S ist Bluetooth wie in der
+Standard-Senderfirmware einkompiliert.
+USB und Raw Serial schliessen
+sich dabei gegenseitig aus. Die abschliessende Uebersicht zeigt Flash,
+statisches RAM, reservierten Stack und verbleibendes RAM in Bytes.
+Sie erscheint bei jedem Aufruf, auch ohne erneutes Kompilieren.
+Unter der Tabelle stehen die tatsaechlichen `CORETX_*`-Bool- und String-Optionen
+aus den Report-Build-Caches. Gemeinsame Einstellungen erscheinen einmal,
+abweichende Einstellungen je Board-/Transport-Konfiguration. Board, Transport
+und Sprache sind bereits in der Tabelle angegeben.
+Die ausfuehrlichen `*-resource-report.txt` enthalten zusaetzlich die vom Compiler
+gemeldeten Stackframes. Freies RAM ist keine Messung des maximalen Stackbedarfs.
+Das Target ist auch aus anderen konfigurierten Build-Verzeichnissen erreichbar;
+es benoetigt Ninja, Python und dieselbe C++26-ARM-GCC-Toolchain wie der Firmware-Build.
+
+Bei Bedarf nur eine Sprache bauen:
+
+[source,shell]
+----
+cmake --build --preset i6s --target coretx-i6s-de
+----
+
+i6S-Diagnoseziele werden nicht automatisch mitgebaut:
+
+[source,shell]
+----
+cmake --build --preset i6s --target coretx-i6s-touch-trace
+cmake --build --preset i6s --target coretx-i6s-touch-diagnostic
+cmake --build --preset i6s --target coretx-i6s-measurement
+----
+
+`touch-trace` ist die vollständige Firmware mit zusätzlicher Touchdiagnose und
+höherem Ressourcenbedarf. `touch-diagnostic` ist ein eigenständiger Touchtest ohne
+HF- oder EEPROM-Zugriffe. `measurement` ist Messfirmware, nicht die normale
+Senderanwendung. Diese Abbilder nicht mit der normalen Betriebsfirmware verwechseln.
+
+== Host-Builds und Tests
+
+Die Presets `build` und `sanitize` bauen die nativen Host-Tests:
+
+[source,shell]
+----
+cmake --preset build
+cmake --build --preset build
+ctest --preset build
+
+cmake --preset sanitize
+cmake --build --preset sanitize
+ctest --preset sanitize
+----
+
+`sanitize` ergänzt AddressSanitizer und UndefinedBehaviorSanitizer.
+Host-Builds sind keine flashbare Senderfirmware. Für die interaktive Simulation
+den link:SIMULATOR_de.adoc[Browser-Simulator] verwenden.
+
+[[presets-und-cmake-optionen]]
+== Presets und CMake-Optionen
+
+Eine Analyse großer RAM- und Flash-Verbraucher und möglicher Einsparungen steht
+in link:../SPEICHEROPTIMIERUNG_de.adoc[Speicheroptimierung].
+
+[cols="1,2,3",options="header"]
+|===
+|Preset |Verzeichnis |Konfiguration
+|`build` |`build/` |Nativ Debug, Simulator ON, Sanitizer OFF.
+|`sanitize` |`build-sanitize/` |Nativ Debug, Simulator ON, Sanitizer ON.
+|`i6x` |`build-i6x/` |ARM GCC, MinSizeRel, STM32-Firmware, FS-i6X.
+|`i6s` |`build-i6s/` |ARM GCC, MinSizeRel, STM32-Firmware, FS-i6S.
+|`i6x-raw-serial`, `i6s-raw-serial` |`build-<Preset>/` |FS-i6X / FS-i6S mit Raw Serial statt USB.
+|`i6` |`build-i6/` |ARM GCC, KL16-Firmware, originale FS-i6.
+|`t12` |`build-t12/` |ARM GCC, STM32F205-Anwendung, ursprüngliche Jumper T12.
+|`x9e`, `x9e-rf-off` |`build-<Preset>/` |FrSky X9E mit oder ohne externes CRSF.
+|`pocket` |`build-pocket/` |RadioMaster Pocket (experimentell).
+|`web-sim` |`build-web-sim/` |Browser-Build; fertige Website in `build-web-site/`.
+|===
+
+Configure- und Build-Presets heißen jeweils gleich.
+CTest-Presets gibt es für `build` und `sanitize`.
+Die folgenden Projektoptionen gelten ohne Überschreibung durch Preset/Cache:
+
+[cols="2,1,4",options="header"]
+|===
+|Option |Standard |Wirkung
+|`CORETX_SANITIZERS` |`OFF`
+|Host-ASan/UBSan mit GCC/Clang; nicht mit STM32-Firmware kombinierbar.
+|`CORETX_WEB` |`OFF`
+|Browser-Simulator mit Emscripten; separates Build-Verzeichnis pro `CORETX_BOARD`.
+|`CORETX_STM32F072` |`OFF`
+|Bare-Metal-ARM-Firmware; in den Board-Presets eingeschaltet, benötigt ARM-GCC-Toolchain.
+|`CORETX_LTO` |`OFF`
+|Experimentelles globales LTO für Firmware einschließlich Wartungsabbild.
+ Stackberichte stammen aus der Linkphase; Hardwarevalidierung erforderlich.
+|`CORETX_USB` |`ON` für STM32, sonst `OFF`
+|Experimenteller USB-CDC-Modelltransfer; benötigt `CORETX_STM32F072=ON`.
+|`CORETX_RAW_SERIAL` |`OFF`
+|Experimenteller Modelltransfer mit 300-Baud-Software-UART auf PA11/PA12;
+benötigt `CORETX_STM32F072=ON`, Spezialkabel und `CORETX_USB=OFF`.
+|`CORETX_ADC_COHERENT_SNAPSHOTS` |`OFF`
+|Nur i6X-Firmware: zwei DMA-Hälften für kohärente ADC-Snapshots, benötigt zusätzliches RAM.
+ Aktiviert diesen Modus nicht in der i6S-Firmware.
+|`CORETX_A7105` |`ON`
+|Internes A7105/AFHDS 2A.
+|`CORETX_CRSF` |`ON`
+|Externes UART-CRSF-Modul.
+|`CORETX_CRSF_FULL_SENSOR_CATALOG` |`ON` mit CRSF, außer auf der FS-i6S mit USB und auf KL16
+|Vollständige CRSF-Sensorerkennung und Detailansichten. Bei `OFF` bleiben
+ die bisherige Telemetrie und die RX-Spannung erhalten. Ändert weder USB noch AFHDS 2A.
+|`CORETX_MULTISWITCH` |`ON`
+|MultiSwitch-Dashboards und SET4-Befehle; nur mit `CORETX_CRSF=ON` wirksam.
+|`CORETX_BLUETOOTH` |STM32 mit CRSF und MultiSwitch: `ON`; sonst `OFF`
+|RoboRemo-ASCII-Steuerung/-Rückmeldung der MultiSwitch-Schalter und BT-Analoggeber über eine separate UART.
+ Benötigt `CORETX_MULTISWITCH=ON` und `CORETX_CRSF=ON`; Bluetooth kann auch bei
+ internem HF oder ausgeschalteter HF die Mxy-Zustände bedienen.
+ In den Sendereinstellungen anfangs ausgeschaltet; siehe link:../PERIPHERALS_de.adoc#bluetooth[Bluetooth].
+ Bei bestehendem CMake-Cache überschreibt `-DCORETX_BLUETOOTH=ON` ein gespeichertes `OFF`.
+|`CORETX_MODUL_TANKMIX` |`ON`
+|Kettenmischer, Einstellungsmenü und interne Richtungsbedingungen einkompilieren.
+ Bei `OFF` werden Modelle mit aktivem Modul abgewiesen und Schreibzugriffe
+ gesperrt, statt andere Kanalausgaben zu erzeugen. Inaktive Moduleinstellungen
+ bleiben für verlustfreie Übernahme im Speicherformat erhalten.
+|`CORETX_STORAGE_CONVERTER` |Sender: `OFF`, Browser: `ON`
+|Nur Simulator/Host: verlustfreie Modellkonvertierung als zusätzliche Startoption einkompilieren.
+ `ON` ist bei `CORETX_STM32F072=ON` nicht zulässig.
+ Bei `OFF` entfallen deren Code und Arbeitsspeicher; Formatwarnung,
+ Ausschalten/extern konvertieren und Neuinitialisieren bleiben erhalten.
+ Das separate HF-AUS-Konverterabbild ist von dieser Option unabhängig.
+|`CORETX_EXTENDED_INPUTS` |`ON`
+|Unterstützung für zusätzliche Analog-/Digitaleingänge einkompilieren.
+ Einzelne Erweiterungseingänge stehen in den Sendereinstellungen zunächst auf Off.
+|`CORETX_SECURE_UI` |`OFF`
+|HF-Aus für geschützte Menüaktionen verlangen.
+ Hardwarebelegung und Speichersicherheit bleiben auch bei OFF abgesichert.
+|`CORETX_I2C_FAST_MODE` |`ON`
+|EEPROM-I2C2 mit etwa 400 kHz; OFF wählt 100 kHz.
+ Der Touch-Bus des i6S bleibt unverändert.
+|`CORETX_FULL_MODEL_SCAN_ON_STARTUP` |`OFF`
+|Das aktive Modell nach Prüfung seiner beiden Speicherbänke anzeigen und auswerten,
+ die übrigen Plätze im Hintergrund prüfen. HF und Modellschreibzugriffe warten weiterhin
+ auf die vollständige Prüfung. `ON` verzögert auch die Anzeige des aktiven Modells.
+|`CORETX_MULTI_CRSF` |`OFF`
+|Mehrere vom Board unterstützte CRSF-Links einkompilieren. Benötigt `CORETX_CRSF=ON`;
+ die Anzahl bestimmt das Board. Bei `OFF` wird höchstens ein Link genutzt.
+|`CORETX_CRSF_REMOTE_TIMEOUT_MS` |`1000`
+|CRSF-Parameterlese-Timeout je Anfrage für Empfänger und andere Geräte hinter der Funkstrecke,
+ 100..10000 ms. Das TX-Modul selbst behält 500 ms.
+|`CORETX_CRSF_REMOTE_RETRIES` |`9`
+|Wiederholungen einer unbeantworteten entfernten Parameteranfrage, 0..50. Der Standard ergibt
+ 10 Anfragen, _CRSF-Antwort fehlt #n_ erscheint also nach etwa 10 s.
+ Das TX-Modul selbst behält 2 Wiederholungen.
+|`CORETX_CRSF_PARAMETER_IDS` |`256`
+|Höchste CRSF-Parameter-ID + 1, die das Menü aufnehmen kann, 32..256. Kostet fünf Byte RAM je ID;
+ Geräte mit höheren IDs melden _CRSF-Speichergrenze_. 256 deckt jedes Gerät ab.
+|`CORETX_CRSF_CACHE_BYTES` |`1280`
+|RAM-Cache für geladene CRSF-Parametereinträge, 512..4096 Byte (auf der X9E bis 62296).
+ Das `x9e`-Preset verwendet 32768 Byte. Das X9E-Limit reserviert Platz im CPU-exklusiven
+ CCM-RAM für alle drei Discovery-Clients. Bei Pocket und X9E liegen Parameterpuffer und
+ Discovery-Clients im CCM; UART-DMA-Puffer bleiben im normalen SRAM.
+|`CORETX_I6S_TOUCH_THRESHOLD` |`22`
+|i6S-FT6236-Touchschwelle (Register 0x80), 10..60; kleiner ist empfindlicher.
+ Siehe _Touch-Empfindlichkeit_ in PERIPHERALS_de.adoc.
+|`CORETX_BOARD` |`I6X`
+|Board-Auswahl: `I6X` oder `I6S`; das i6s-Preset wählt `I6S`.
+ Bestimmt auch Board-Merkmale in nativen Tests.
+|`TRANSLATION` |`EN`
+|Sprache der nativen UI: `EN` oder `DE`. Board-Firmwareziele erzeugen immer beide Sprachen.
+|`CORETX_EDGETX_SOURCE` |leer
+|Optionaler lokaler EdgeTX-Checkout für den Vergleichstest mit dem Originalcode.
+ Zum Bauen von CoreTX nicht erforderlich.
+|===
+
+`CORETX_I6S` wird aus der Board-Auswahl abgeleitet und ist keine Benutzeroption.
+Relevante CMake-Standardvariablen:
+
+[cols="2,4",options="header"]
+|===
+|Variable |Verwendung
+|`BUILD_TESTING` |Bei Host-Builds standardmäßig ON; OFF lässt Tests weg.
+ Die Firmwarekonfiguration endet vor der CTest-Einbindung.
+|`CMAKE_BUILD_TYPE` |Debug in nativen Presets, MinSizeRel in Firmware-Presets.
+|`CMAKE_TOOLCHAIN_FILE` |`cmake/arm-none-eabi-gcc.cmake` in Firmware-Presets.
+ Die Toolchain beim Anlegen eines Build-Verzeichnisses wählen, nicht nachträglich wechseln.
+|`CMAKE_CXX_COMPILER` |Nativen Compiler beim ersten Konfigurieren auswählen.
+ Für Firmware wird ARM GCC benötigt.
+|===
+
+Optionen beim *Konfigurieren* setzen, nicht bei `cmake --build`:
+
+[source,shell]
+----
+cmake --preset i6s -DCORETX_A7105=OFF -DCORETX_SECURE_UI=ON
+cmake --build --preset i6s
+----
+
+`-DCORETX_CRSF=OFF` entfernt auch die davon abhängige MultiSwitch-Unterstützung.
+Mit `-DCORETX_MULTISWITCH=OFF` bleibt CRSF ohne MultiSwitch erhalten.
+Einkompilierte Unterstützung schaltet weder HF ein noch weist sie physische
+Eingänge zu. Beispielsweise bestimmt die Laufzeitoption *Externes Modul*, ob
+beim i6S PB6/PB7 für CRSF oder Erweiterungsschalter reserviert sind.
+
+Explizite `-D`-Werte bleiben im Cache dieses Build-Verzeichnisses erhalten,
+bis sie geändert werden. Betroffene Boards jeweils neu konfigurieren und bauen.
+
+[[offline]]
+=== CMSIS ohne Download
+
+Die festgelegten Abhängigkeiten stehen in `cmake/cmsis.cmake`.
+Passende lokale Checkouts über die normalen FetchContent-Variablen vorgeben:
+
+[source,shell]
+----
+cmake --preset i6s \
+  -DFETCHCONTENT_SOURCE_DIR_CORETX_CMSIS_CORE=/pfad/zu/CMSIS_6 \
+  -DFETCHCONTENT_SOURCE_DIR_CORETX_CMSIS_F0=/pfad/zu/cmsis-device-f0
+----
+
+Das erste Verzeichnis muss die CMSIS-Core-Header, das zweite die STM32F0-
+Geräteheader enthalten. Die Vorgaben gelten auch für Host-Hardwaretests.
+
+== Veröffentlichte Abbilder
+
+Die https://github.com/wimalopaan/CoreTx/releases[CoreTX-Releases] können hinter
+der Quellcodeversion zurückliegen. `.github/workflows/i6x.yml` und
+`.github/workflows/i6s.yml` bauen jeweils deutsche/englische Firmware bei Pushes,
+Pull Requests und manuellen Starts. Versionstags passend zu `v[0-9]*` hängen
+die DE/EN-BIN/HEX-Dateien und Konverter beider Sender an dasselbe GitHub-Release.
+`.github/workflows/web.yml` baut zum selben Tag den Browser-Simulator und
+veroeffentlicht dort `coretx-browser-simulator.zip` sowie die Pages-Website.
+Artefaktnamen und Dateinamen sind boardspezifisch; ein erneuter Workflow-Lauf
+eines Boards entfernt nicht die Dateien des anderen Boards.
+Lokal bauen, solange kein passendes Release-Abbild vorliegt.
+
+Elektrische Belegung und Ressourcenkonflikte:
+link:../PERIPHERALS_de.adoc#i6x[FS-i6X-Peripherie] und
+link:../PERIPHERALS_de.adoc#i6s[FS-i6S-Peripherie].
