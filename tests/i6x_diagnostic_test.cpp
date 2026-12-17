@@ -1459,16 +1459,22 @@ constexpr bool overview_and_latch_lifecycle() {
     };
     render(coretx::firmware::RadioOutput::internal, coretx::TimestampUs{100});
     coretx::ui::Framebuffer staged{};
-    hw::render_overview(state, staged, pool, coretx::firmware::RadioOutput::internal,
-                        coretx::TimestampUs{100}, "Glider", nullptr, hw::OverviewSection::header);
-    for (std::size_t slot{0}; slot < 8; ++slot) {
-        hw::render_overview(state, staged, pool, coretx::firmware::RadioOutput::internal,
-                            coretx::TimestampUs{100}, "Glider", nullptr,
-                            hw::OverviewSection::channel, slot);
+    hw::DashboardDrawProgress progress{};
+    const auto draw_overview = [&](const std::size_t slot, const std::string_view name) {
+        return progress.draw_overview(state, staged, pool, hw::RadioOutput::internal, slot,
+                                      name, 1, [] { return coretx::TimestampUs{100}; });
+    };
+    if (draw_overview(1, "Other") || !progress.in_progress()) {
+        return false;
     }
-    hw::render_overview(state, staged, pool, coretx::firmware::RadioOutput::internal,
-                        coretx::TimestampUs{100}, "Glider", nullptr, hw::OverviewSection::footer);
-    if (staged.bytes() != display.bytes()) {
+    constexpr auto bars_per_pass = hw::features::x9e ? 2 : 1;
+    constexpr auto channel_passes = (hw::overview_channel_count + bars_per_pass - 1) / bars_per_pass;
+    for (std::size_t pass{0}; pass < 1 + channel_passes; ++pass) {
+        if (draw_overview(0, "Glider") || !progress.in_progress()) {
+            return false;
+        }
+    }
+    if (!draw_overview(0, "Glider") || progress.in_progress() || staged.bytes() != display.bytes()) {
         return false;
     }
     using Layout = hw::OverviewLayout;

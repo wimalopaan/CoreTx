@@ -545,6 +545,62 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
     }
     display.compact(false);
 }
+
+class DashboardDrawProgress {
+  public:
+    constexpr void reset() noexcept { phase_ = 0; }
+    [[nodiscard]] constexpr bool in_progress() const noexcept { return phase_ != 0; }
+
+    constexpr void begin_band(coretx::ui::Framebuffer& display) const noexcept {
+        display.clip_page(phase_);
+    }
+    [[nodiscard]] constexpr bool finish_band(coretx::ui::Framebuffer& display) noexcept {
+        display.reset_clip();
+        if (++phase_ != 8) {
+            return false;
+        }
+        reset();
+        return true;
+    }
+
+    // Draw one section per service pass so sampling and RF can run between sections.
+    template <std::size_t Capacity, typename Clock>
+    [[nodiscard]] constexpr bool draw_overview(
+        const Diagnostics& diagnostics, coretx::ui::Framebuffer& display,
+        const telemetry::FixedPool<Capacity>& telemetry, const RadioOutput output,
+        const std::size_t active_model, const std::string_view model_name,
+        const std::size_t crsf_links, Clock now) noexcept {
+        if (in_progress() && model_ != active_model) {
+            reset();
+        }
+        model_ = static_cast<std::uint8_t>(active_model);
+        if (!in_progress()) {
+            display.clear();
+            render_overview(diagnostics, display, telemetry, output, now(), model_name, nullptr,
+                            OverviewSection::header, 0, crsf_links);
+            phase_ = 1;
+            return false;
+        }
+        if (phase_ <= overview_channel_count) {
+            constexpr auto bars_per_pass = features::x9e ? 2 : 1;
+            for (int i = 0; i < bars_per_pass && phase_ <= overview_channel_count; ++i) {
+                render_overview(diagnostics, display, telemetry, output, now(), model_name, nullptr,
+                                OverviewSection::channel, phase_ - 1U);
+                ++phase_;
+            }
+            return false;
+        }
+        render_overview(diagnostics, display, telemetry, output, now(), model_name, nullptr,
+                        OverviewSection::footer);
+        reset();
+        return true;
+    }
+
+  private:
+    std::uint8_t phase_{};
+    std::uint8_t model_{};
+};
+
 template <std::size_t Capacity = telemetry::Pool::capacity>
 constexpr void render_dashboard(const Diagnostics& state, const char* const adc_error,
                                 coretx::ui::Framebuffer& display, const SystemInfo& system = {},

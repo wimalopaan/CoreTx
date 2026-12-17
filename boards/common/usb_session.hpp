@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "boards/common/application.hpp"
+#include "boards/common/controls.hpp"
+#include "boards/common/model_transfer.hpp"
 #include "boards/common/usb_protocol.hpp"
 #include "coretx/version.hpp"
 
@@ -538,6 +539,10 @@ template <typename Link, typename Device = void> class Session {
         offset_ += count;
         reply(Reply::data, std::span{data}.first(count + 2));
     }
+#if defined(CORETX_KL16_FLASH_OPTIMIZATIONS) && CORETX_KL16_FLASH_OPTIMIZATIONS
+    // Share one implementation even when callers pass constant error codes.
+    [[gnu::noinline, gnu::noclone]]
+#endif
     void error(const Error code) noexcept {
         const auto byte = static_cast<std::uint8_t>(code);
         reply(Reply::error, std::span{&byte, 1});
