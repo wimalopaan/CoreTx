@@ -595,10 +595,13 @@ bool check_dual_rf_application(const bool first_enabled) {
     if (Second::discovery().device_count() != 1 ||
         First::discovery().device_count() != static_cast<unsigned>(first_enabled)) return false;
     if (first_enabled) step(fw::Key::down);
+    const auto first_frames_before_selection = First::shared_frames;
+    const auto second_frames_before_selection = Second::shared_frames;
     step(fw::Key::ok);
     step();
     if (First::bound || Second::bound != &DualRfShared::client ||
-        First::shared_frames != 0 || Second::shared_frames == 0) return false;
+        First::shared_frames != first_frames_before_selection ||
+        Second::shared_frames <= second_frames_before_selection) return false;
     if (first_enabled) {
         const auto second_calls = Second::services;
         First::fault = true;
