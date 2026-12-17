@@ -3,6 +3,7 @@
 
 #include "boards/common/menu.hpp"
 #include "boards/common/model_codec.hpp"
+#include "boards/common/switch_labels.hpp"
 #include "coretx/radio/multiswitch.hpp"
 #include "coretx/ui/detail/input_help_impl.hpp"
 #include "platform/web/model_template.hpp"
@@ -256,6 +257,38 @@ class ModelEditor {
     }
 
     template <typename App>
+    int set_switch_label(const App& app, const std::uint32_t token, const int index,
+                         const std::string_view text) {
+        error_.clear();
+        if (!editable(app, token)) return -1;
+        if constexpr (firmware::features::switch_labels) {
+            if (!live_source_) {
+                std::remove_cvref_t<decltype(app.models().data().model)>& draft = draft_;
+                auto& draft_settings = draft.switch_label_settings();
+                if (index == -1 && (text == "0" || text == "1")) {
+                    draft_settings.enabled = text == "1";
+                } else if (index >= 0 && static_cast<std::size_t>(index) < physical_switch_count &&
+                           text.size() <= multiswitch_label_length &&
+                           text.find_first_not_of(firmware::menu_detail::label_characters) ==
+                               text.npos) {
+                    auto& label = draft_settings.text[static_cast<std::size_t>(index)];
+                    label = {};
+                    if (text.find_first_not_of(' ') != text.npos) {
+                        std::ranges::copy(text, label.begin());
+                    }
+                } else {
+                    return fail(translate("Ungueltiger Schaltertext.", "Invalid switch label."));
+                }
+                changed();
+                service(app);
+                return 0;
+            }
+        }
+        return fail(translate("Schaltertexte werden nicht unterstuetzt.",
+                              "Switch labels are not supported."));
+    }
+
+    template <typename App>
     int set(const App& app, const std::uint32_t token, const int section, const int row,
             const int column, const double value) {
         error_.clear();
@@ -343,6 +376,9 @@ class ModelEditor {
         data.model = draft_;
         firmware::models::Record record{};
         if (!firmware::models::encode(data, app.models().active(), true, 0, record)) {
+            if (data.model.has_switch_label_settings()) {
+                return fail(ui::tr::switch_labels_no_space);
+            }
             return fail(
                 translate("Modell konnte nicht kodiert werden.", "Could not encode model."));
         }
@@ -550,6 +586,45 @@ class ModelEditor {
     template <typename App> const char* snapshot(const App& app) {
         common(app);
         const auto& model = active_ ? draft_ : app.models().data().model;
+        if constexpr (firmware::features::switch_labels) {
+            if (!live_source_ && app.models().loaded()) {
+                const auto& labels = model.switch_label_settings();
+                json_ += ",\"switchLabels\":{\"enabled\":" + std::to_string(labels.enabled) +
+                         ",\"inputs\":[";
+                const auto mask = app.diagnostics().switch_mask();
+                bool first = true;
+                for (std::size_t i{}; i < labels.text.size(); ++i) {
+                    if (!(mask & (1U << i))) continue;
+                    if (!first) json_ += ',';
+                    first = false;
+                    json_ += "{\"index\":" + std::to_string(i) + ",\"name\":";
+                    editor_detail::quote(json_, firmware::switch_names[i]);
+                    json_ += ",\"text\":";
+                    const auto& label = labels.text[i];
+                    const std::string_view stored{label.data(), label.size()};
+                    editor_detail::quote(json_, stored.substr(0, stored.find_last_not_of('\0') + 1));
+                    json_ += ",\"preview\":[";
+                    firmware::visit_switch_labels(model, 1U << i,
+                        [&](std::size_t row, std::size_t, std::string_view text, Condition condition) {
+                            if (row) json_ += ',';
+                            json_ += "{\"text\":";
+                            MultiSwitchLabel display{};
+                            std::ranges::transform(text, display.begin(),
+                                                   [](char ch) { return ch == '\0' ? ' ' : ch; });
+                            editor_detail::quote(json_, {display.data(), text.size()});
+                            json_ += ",\"position\":";
+                            if (condition.enabled()) {
+                                json_ += std::to_string(std::to_underlying(condition.position()));
+                            } else {
+                                json_ += "null";
+                            }
+                            json_ += ",\"inverted\":" + std::to_string(condition.inverted()) + '}';
+                        });
+                    json_ += "]}";
+                }
+                json_ += "]}";
+            }
+        }
         if (firmware::features::crsf && app.models().loaded()) {
             json_ += ",\"rxVoltage\":{\"source\":" +
                      std::to_string(std::to_underlying(model.rx_voltage_source)) +

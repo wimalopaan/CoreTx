@@ -35,7 +35,7 @@ inline constexpr InputProfile i6s{.optional_analogs = 5,
                                   .external_module_active_high = true,
                                   .external_module_digital_mask = (1U << 2) | (1U << 3),
                                   .swd_digital_mask = 0b11};
-inline constexpr InputProfile x9e{.fixed_analogs = 4};
+inline constexpr InputProfile x9e{.fixed_analogs = 6, .digital_slots = 14};
 inline constexpr InputProfile fixed{}; // FS-i6, Pocket and T12 have no optional analog bank.
 } // namespace input_profiles
 

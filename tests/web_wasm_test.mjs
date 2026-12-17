@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const templateSource = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
-const { encodeModelTemplate, decodeModelTemplate, parseModelTemplate } =
+const { encodeModelTemplate, decodeModelTemplate, modelCRC32, parseModelTemplate } =
   await import(`data:text/javascript;base64,${Buffer.from(templateSource).toString("base64")}`);
 const basicTemplate = parseModelTemplate(await readFile(new URL("../templates/grundmodell.coretx.json", import.meta.url), "utf8"));
 const jetTemplate = parseModelTemplate(await readFile(new URL("../templates/drei-jet-boot.coretx.json", import.meta.url), "utf8"));
@@ -43,7 +43,14 @@ for (const directory of process.argv.slice(2)) {
     assert.deepEqual(metadata, { id: "x9e", eepromSize: 32768, recordSize: 1792,
       inputLines: 64, mixLines: 64, logicalSwitches: 64 });
     assert.deepEqual(json(module._sim_hardware_state()).aux.filter(input => input.available).map(input => input.name),
-      ["SA", "SB", "SC", "SD", "F1", "F2", "S1", "S2", "LS", "RS"]);
+      ["SA", "SB", "SC", "SD", "F1", "F2", "S1", "S2", "LS", "RS", "F3", "F4"]);
+    const initialHardware = json(module._sim_hardware_state());
+    assert.equal(module._sim_analog_count(), 12);
+    assert.deepEqual(initialHardware.digital.map(input => input.name),
+      Array.from({ length: 14 }, (_, i) => `S${String.fromCharCode(69 + i)}`));
+    assert.deepEqual(initialHardware.digital.map(input => input.mode),
+      [2, 1, 2, 3, ...Array(10).fill(0)]);
+    assert.deepEqual(initialHardware.aux.slice(-2).map(input => input.mode), [0, 0]);
     assert.equal(json(module._sim_editor_snapshot()).sections[2].rows.length, 32);
     assert.equal(json(module._sim_editor_state()).logicalStates.length, 64);
     assert.equal(module._sim_template_export(), -1);
@@ -71,7 +78,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_model_export(), 0);
     const base = module._sim_model_buffer();
     const record = module.HEAPU8.slice(base, base + metadata.recordSize);
-    assert.equal(record[4], 22);
+    assert.equal(record[4], 24);
     assert.equal(record.findLast((value, index) => index < record.length - 4 && value !== 255), 2,
       "Only M2 uses the upper channel block");
     module.HEAPU8.set(record, base);
@@ -82,6 +89,39 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_model_export(), 0);
     assert.deepEqual(module.HEAPU8.slice(base + 22, base + metadata.recordSize - 4),
       record.subarray(22, -4), "Imported model payload survives restart");
+    const hardware = json(module._sim_hardware_state());
+    const auxModes = hardware.aux.map(input => input.mode);
+    const switchModes = hardware.digital.map(input => input.mode);
+    auxModes[11] = 2; // F4 with centre detent.
+    switchModes[13] = 2; // SR.
+    const hardwareValues = [0, hardware.external, ...auxModes, ...switchModes, hardware.crsfBaud];
+    const hardwareBuffer = new DataView(module.HEAPU8.buffer, module._sim_hardware_buffer());
+    hardwareValues.forEach((value, index) => hardwareBuffer.setInt32(index * 4, value, true));
+    assert.equal(module._sim_hardware_apply(hardware.token, hardwareValues.length), 0,
+      module.UTF8ToString(module._sim_hardware_error()));
+    step(30);
+    module._sim_init();
+    step(50);
+    const updatedHardware = json(module._sim_hardware_state());
+    assert.equal(updatedHardware.aux[11].mode, 2);
+    assert.equal(updatedHardware.digital[13].mode, 2);
+    assert.equal(module._sim_editor_begin(), 0);
+    const labels = json(module._sim_editor_snapshot()).switchLabels;
+    assert.deepEqual(labels.inputs.map(input => input.name), ["SA", "SB", "SC", "SD", "SE", "SF", "SG", "SH", "SR"]);
+    const setLabel = (index, label) => {
+      module.HEAPU8.set(new TextEncoder().encode(label), module._sim_text_buffer());
+      return module._sim_editor_switch_label(json(module._sim_editor_state()).token, index, label.length);
+    };
+    assert.equal(setLabel(labels.inputs.at(-1).index, "Lights"), 0);
+    assert.equal(setLabel(-1, "1"), 0);
+    assert.equal(module._sim_editor_apply(json(module._sim_editor_state()).token), 0);
+    step(30);
+    module._sim_init();
+    step(50);
+    const savedLabels = json(module._sim_editor_snapshot()).switchLabels;
+    assert.equal(savedLabels.enabled, 1);
+    assert.equal(savedLabels.inputs.at(-1).text, "Lights");
+    assert.deepEqual(savedLabels.inputs.at(-1).preview, [{ text: "Lights", position: null, inverted: 0 }]);
 
     // Enable M2 from Radio setup, confirm hardware review and enable external RF.
     press(4);
@@ -109,6 +149,9 @@ for (const directory of process.argv.slice(2)) {
     press(5);
     step(20);
     assert.equal(module._sim_output(), 2);
+    const activeHardware = json(module._sim_hardware_state());
+    assert.equal(module._sim_hardware_apply(activeHardware.token, hardwareValues.length), -1,
+      "Input changes are blocked while RF is enabled");
     assert.equal(module._sim_crsf_select(1), 0);
     assert.equal(module._sim_crsf_connect(420000), 0);
     assert.equal(module._sim_crsf_select(0), -1, "Cannot reroute a connected port");
@@ -188,10 +231,14 @@ for (const directory of process.argv.slice(2)) {
     module.HEAPU8.set(record, base);
     module.HEAPU8[base + metadata.recordSize - 1] ^= 1;
     assert.equal(module._sim_model_import(), -1, "Corrupt native model rejected");
+    assert.equal(record[4], 20);
+    record[4] = 19; // Without labels the previous native payload is identical.
+    new DataView(record.buffer).setUint32(record.length - 4, modelCRC32(record.subarray(0, -4)), true);
     module.HEAPU8.set(record, base);
-    assert.equal(module._sim_model_import(), 0);
+    assert.equal(module._sim_model_import(), 0, "Previous T12 model format accepted");
     step(50);
     assert.deepEqual(words(), encoded);
+    assert.equal(snapshot().switchLabels.enabled, 0);
     continue;
   }
   if (english) {

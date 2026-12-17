@@ -17,8 +17,9 @@ enum class InputMode : std::uint8_t {
     six_position,
     bluetooth
 };
-enum class DigitalInputMode : std::uint8_t { off, two_position, three_position };
-inline constexpr std::size_t digital_input_count = 5;
+enum class DigitalInputMode : std::uint8_t { off, two_position, three_position, momentary };
+inline constexpr std::size_t digital_input_count = physical_switch_count - auxiliary_count;
+static_assert(2 * digital_input_count <= 32);
 inline constexpr std::uint32_t unchecked_hardware_revision = (1U << 25) - 1U;
 inline constexpr std::array<std::string_view, 3> digital_mode_names{"Off", "2pos", "3pos"};
 inline constexpr std::array<std::string_view, 7> input_mode_names{"Off",  "Pot",  "Pot-D", "2pos",
@@ -60,8 +61,8 @@ struct InputSetup {
     bool crsf3_enabled{};
     std::uint8_t crsf3_baud{crsf::crsf_default_baudrate_index};
 #endif
-    // Two bits per GPIO keep the sender-wide setup copies small on the F072.
-    std::uint16_t digital_modes{};
+    using DigitalModes = std::conditional_t<firmware::features::x9e, std::uint32_t, std::uint16_t>;
+    DigitalModes digital_modes{};
     std::uint32_t hardware_revision{};
     std::array<AnalogCalibration, auxiliary_count> calibration = [] {
         std::array<AnalogCalibration, auxiliary_count> values{};
@@ -78,11 +79,27 @@ struct InputSetup {
     }
     constexpr void set_digital_mode(const std::size_t index, const DigitalInputMode mode) noexcept {
         const auto shift = 2U * index;
-        digital_modes = static_cast<std::uint16_t>((digital_modes & ~(3U << shift)) |
-                                                   (static_cast<unsigned>(mode) << shift));
+        digital_modes = static_cast<DigitalModes>((digital_modes & ~(3U << shift)) |
+                                                  (static_cast<unsigned>(mode) << shift));
     }
     friend constexpr bool operator==(const InputSetup&, const InputSetup&) = default;
 };
+
+[[nodiscard]] constexpr bool digital_three_position(const std::size_t index) noexcept {
+    return firmware::features::x9e ? index != 1 && index != 3 : index == 0 || index == 2;
+}
+
+[[nodiscard]] constexpr InputSetup x9e_input_defaults() noexcept {
+    InputSetup setup{true};
+    std::fill_n(setup.modes.begin(), 4, InputMode::three_position);
+    std::fill_n(setup.modes.begin() + 6, 4, InputMode::pot);
+    setup.set_digital_mode(0, DigitalInputMode::three_position);
+    setup.set_digital_mode(1, DigitalInputMode::two_position);
+    setup.set_digital_mode(2, DigitalInputMode::three_position);
+    setup.set_digital_mode(3, DigitalInputMode::momentary);
+    setup.external_module = false;
+    return setup;
+}
 
 [[nodiscard]] constexpr bool is_pot(const InputMode mode) noexcept {
     return (mode == InputMode::pot) || (mode == InputMode::pot_detent);
@@ -111,15 +128,18 @@ struct InputSetup {
     }
     for (std::size_t i{0}; i < digital_input_count; ++i) {
         const auto mode = setup.digital_mode(i);
-        if ((mode > DigitalInputMode::three_position) ||
-            ((mode == DigitalInputMode::three_position) &&
-             (((i != 0) && (i != 2)) || (setup.digital_mode(i + 1) != DigitalInputMode::off)))) {
+        if ((!firmware::features::x9e && mode > DigitalInputMode::three_position) ||
+            (mode == DigitalInputMode::three_position &&
+             (!digital_three_position(i) ||
+              (!firmware::features::x9e && setup.digital_mode(i + 1) != DigitalInputMode::off)))) {
             return false;
         }
     }
     for (std::size_t i{0}; i < auxiliary_count; ++i) {
         const auto& axis = setup.calibration[i];
         if ((setup.modes[i] > InputMode::bluetooth) ||
+            (firmware::features::x9e && i >= 10 && setup.modes[i] != InputMode::off &&
+             !is_pot(setup.modes[i])) ||
             ((setup.modes[i] == InputMode::bluetooth) && (i < 6)) ||
             (axis.minimum >= axis.center) || (axis.center >= axis.maximum) || (axis.maximum > 4095)) {
             return false;

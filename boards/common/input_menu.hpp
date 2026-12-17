@@ -48,7 +48,7 @@ class InputMenu {
         }
         notice_ = nullptr;
         if (key == Key::ok) {
-            if (features::secure_ui && (output != RadioOutput::off)) {
+            if ((features::secure_ui || features::x9e) && (output != RadioOutput::off)) {
                 notice_ = coretx::ui::tr::menu_rf_off;
                 return {};
             }
@@ -101,10 +101,19 @@ class InputMenu {
                     return {};
                 }
             }
+            if (selected.kind == Kind::digital && features::x9e) {
+                const auto delta = key == Key::up ? 1 : 3;
+                do {
+                    draft_ = (draft_ + delta) % 4;
+                } while (draft_ == static_cast<int>(DigitalInputMode::three_position) &&
+                         !digital_three_position(selected.index));
+                return {};
+            }
             const int maximum = selected.kind == Kind::analog_enable    ? 1
                                 : selected.kind == Kind::virtual_analog ? 1
                                 : selected.kind == Kind::digital
-                                    ? ((selected.index == 0) || (selected.index == 2) ? 2 : 1)
+                                    ? (digital_three_position(selected.index) ? 2 : 1)
+                                : features::x9e && selected.index >= 10 ? 2
                                 : features::bluetooth && (selected.index >= 6) ? 6
                                                                                : 5;
             draft_ = (draft_ + (key == Key::up ? 1 : maximum)) % (maximum + 1);
@@ -119,7 +128,7 @@ class InputMenu {
                     (setup.bluetooth_virtual & ~bit) | (draft_ != 0 ? bit : 0U));
             } else if (selected.kind == Kind::digital) {
                 setup.set_digital_mode(selected.index, static_cast<DigitalInputMode>(draft_));
-                if (draft_ == static_cast<int>(DigitalInputMode::three_position)) {
+                if (!features::x9e && draft_ == static_cast<int>(DigitalInputMode::three_position)) {
                     setup.set_digital_mode(selected.index + 1, DigitalInputMode::off);
                 }
             } else {
@@ -184,7 +193,7 @@ class InputMenu {
                     item.kind == Kind::analog_enable    ? (field == 0 ? tr::menu_no : tr::menu_yes)
                     : item.kind == Kind::virtual_analog ? (field == 0 ? "Off" : "BT")
                     : item.kind == Kind::digital
-                        ? digital_mode_names[static_cast<std::size_t>(field)]
+                        ? digital_mode_name(field)
                         : input_mode_names[static_cast<std::size_t>(field)];
                 display.text(ui::Framebuffer::width - static_cast<int>(text.size()) * 6, y, text,
                              ink);
@@ -197,7 +206,7 @@ class InputMenu {
                            : editing_ && (selected.kind == Kind::digital) &&
                                    input_profile.swd_input(selected.index) && (draft_ != 0)
                                ? tr::inputs_swd_warning
-                           : editing_ && (selected.kind == Kind::digital) &&
+                           : !features::x9e && editing_ && (selected.kind == Kind::digital) &&
                                    (draft_ == static_cast<int>(DigitalInputMode::three_position))
                                ? tr::inputs_pair_warning
                            : storage_message ? storage_message
@@ -210,6 +219,14 @@ class InputMenu {
         Kind kind{};
         std::size_t index{};
     };
+    [[nodiscard]] static constexpr std::string_view digital_mode_name(const int mode) noexcept {
+        if constexpr (features::x9e) {
+            if (mode == static_cast<int>(DigitalInputMode::momentary)) {
+                return coretx::ui::tr::multiswitch_momentary;
+            }
+        }
+        return digital_mode_names[static_cast<std::size_t>(mode)];
+    }
     [[nodiscard]] static constexpr std::size_t
     analog_entries(const Diagnostics& diagnostics) noexcept {
         if constexpr (input_profile.fixed_analogs != 0) {
@@ -221,6 +238,9 @@ class InputMenu {
     }
     [[nodiscard]] static constexpr bool digital_visible(const Diagnostics& diagnostics,
                                                         const std::size_t index) noexcept {
+        if constexpr (features::x9e) {
+            return true;
+        }
         if (input_profile.external_module_input(index) && diagnostics.input_setup().external_module) {
             return false;
         }
@@ -230,7 +250,7 @@ class InputMenu {
     }
     [[nodiscard]] static constexpr Entry entry(const Diagnostics& diagnostics,
                                                std::size_t row) noexcept {
-        if constexpr (features::extended_inputs) {
+        if constexpr (features::extended_inputs && !features::x9e) {
             if (row == 0) {
                 return {Kind::analog_enable};
             }
@@ -247,7 +267,7 @@ class InputMenu {
             }
             row -= virtual_analog_count;
         }
-        if constexpr (features::extended_inputs) {
+        if constexpr (features::extended_inputs || features::x9e) {
             for (std::size_t i{0}; i < input_profile.digital_slots; ++i) {
                 if (!digital_visible(diagnostics, i)) {
                     continue;
@@ -263,8 +283,8 @@ class InputMenu {
     [[nodiscard]] static constexpr std::size_t count(const Diagnostics& diagnostics) noexcept {
         std::size_t result =
             1 + analog_entries(diagnostics) + (features::bluetooth ? virtual_analog_count : 0);
-        if constexpr (features::extended_inputs) {
-            ++result;
+        if constexpr (features::extended_inputs || features::x9e) {
+            result += !features::x9e;
             for (std::size_t i{0}; i < input_profile.digital_slots; ++i) {
                 result += digital_visible(diagnostics, i) ? 1U : 0U;
             }

@@ -19,14 +19,21 @@ using coretx::literals::operator""_us;
 
 inline constexpr Pin elrs_enable{Port::d, 2};
 
-[[nodiscard]] constexpr auto stock_samples(const Snapshot& snapshot) noexcept {
+using Samples = std::array<std::uint16_t, fw::battery_index + 1>;
+
+constexpr void stock_samples(const Snapshot& snapshot, Samples& samples) noexcept {
     const auto binary = [&](unsigned bit) -> std::uint16_t {
         return (snapshot.switch_levels & (1U << bit)) ? 4095 : 0;
     };
     const auto& adc = snapshot.adc;
-    return std::array<std::uint16_t, fw::battery_index + 1>{
-        adc[0], adc[1], adc[2], adc[3], binary(0), binary(1),
-        adc[4], adc[5], adc[7], binary(2), adc[6]};
+    std::copy_n(adc.begin(), 4, samples.begin());
+    samples[4] = binary(0);
+    samples[5] = binary(1);
+    samples[6] = adc[4];
+    samples[7] = adc[5];
+    samples[8] = adc[7];
+    samples[9] = binary(2);
+    samples[fw::battery_index] = adc[6];
 }
 
 template <typename Io> struct Board {
@@ -74,7 +81,7 @@ template <typename Io> struct Board {
                 navigation_ = {};
                 return fw::ScanEvent::failed;
             }
-            samples_ = stock_samples(snapshot_);
+            stock_samples(snapshot_, samples_);
             error_ = fw::AdcError::none;
             return fw::ScanEvent::complete;
         }
@@ -82,7 +89,7 @@ template <typename Io> struct Board {
         static const auto& samples() noexcept { return samples_; }
 
       private:
-        inline static decltype(stock_samples(Snapshot{})) samples_{};
+        inline static Samples samples_{};
         inline static TimestampUs last_sample_{};
         inline static fw::AdcError error_{};
         inline static bool sampled_{};

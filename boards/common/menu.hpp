@@ -58,7 +58,8 @@ enum class MenuScreen : std::uint8_t {
     curves,
     model_review,
     rx_voltage,
-    crsf_channel_blocks
+    crsf_channel_blocks,
+    switch_labels
 };
 
 namespace menu_detail {
@@ -110,6 +111,12 @@ inline constexpr std::string_view name_characters =
     " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 inline constexpr std::string_view label_characters =
     " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.";
+constexpr void change_label_character(char& character, const bool increase) noexcept {
+    const auto found = label_characters.find(character);
+    const auto size = label_characters.size();
+    character = label_characters[((found == std::string_view::npos ? 0 : found) +
+                                  (increase ? 1 : size - 1)) % size];
+}
 inline constexpr std::size_t visible_rows = 4;
 inline constexpr int list_y = 12;
 inline constexpr int row_height = 10;
@@ -224,6 +231,13 @@ template <typename CrsfModules = std::tuple<>> class Menu {
     static constexpr bool channel_block_menu = features::crsf && channel_block_links != 0;
     static constexpr auto channel_block_row =
         menu_detail::telemetry_row + rx_voltage_menu + features::telemetry_dashboard;
+    static constexpr auto switch_labels_row = channel_block_row + channel_block_menu;
+
+    [[nodiscard]] static constexpr std::size_t label_input(std::uint32_t mask,
+                                                            std::size_t ordinal) noexcept {
+        while (mask && --ordinal) mask &= mask - 1;
+        return static_cast<std::size_t>(std::countr_zero(mask));
+    }
 
   public:
     static constexpr std::size_t bluetooth_row =
@@ -287,6 +301,66 @@ template <typename CrsfModules = std::tuple<>> class Menu {
         selected_ = 0;
         notice_ = nullptr;
     }
+
+  private:
+    template <typename Store>
+    constexpr MenuCommand handle_switch_labels(const Key key, Store& store, Diagnostics& diagnostics,
+                                               const RadioOutput output) noexcept {
+        if (output != RadioOutput::off || !store.editable() || store.busy()) {
+            editing_ = false;
+            notice_ = output != RadioOutput::off ? coretx::ui::tr::menu_rf_off : store.message();
+            return {};
+        }
+        auto& settings = store.data().model.switch_labels;
+        const auto mask = diagnostics.switch_mask() & ((1U << physical_switch_count) - 1U);
+        const auto count = static_cast<std::size_t>(std::popcount(mask));
+        if (selected_ > count) {
+            selected_ = 0;
+            editing_ = false;
+        }
+        if (!editing_) {
+            if (key == Key::ok && selected_ == 0) {
+                settings.enabled = !settings.enabled;
+                if (!store.save()) {
+                    settings.enabled = !settings.enabled;
+                    notice_ = store.message();
+                }
+                diagnostics.constrain_page();
+            } else if constexpr (features::switch_label_text_editor) {
+                if (key == Key::ok && selected_ != 0) {
+                    multiswitch_label_ = settings.text[label_input(mask, selected_)];
+                    std::ranges::replace(multiswitch_label_, '\0', ' ');
+                    multiswitch_cursor_ = 0;
+                    editing_ = true;
+                } else {
+                    move_selection(key, 1 + count);
+                }
+            }
+        } else if constexpr (features::switch_label_text_editor) {
+            if (key == Key::ok) {
+                multiswitch_cursor_ = static_cast<std::uint8_t>(
+                    (multiswitch_cursor_ + 1) % multiswitch_label_.size());
+            } else if (key == Key::up || key == Key::down) {
+                menu_detail::change_label_character(multiswitch_label_[multiswitch_cursor_],
+                                                    key == Key::up);
+            } else if (key == Key::ok_long) {
+                auto& label = settings.text[label_input(mask, selected_)];
+                const auto old = label;
+                const auto text = switch_label_text(multiswitch_label_);
+                label = {};
+                std::ranges::copy(text, label.begin());
+                if (!store.save()) {
+                    label = old;
+                    notice_ = store.message();
+                } else {
+                    editing_ = false;
+                }
+            }
+        }
+        return {};
+    }
+
+  public:
     constexpr void model_changed(const std::size_t index) noexcept {
         if (screen_ == MenuScreen::models) {
             selected_ = index;
@@ -375,6 +449,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                             (screen_ == MenuScreen::multiswitch) ||
                             (screen_ == MenuScreen::trims) || (screen_ == MenuScreen::curves) ||
                             (screen_ == MenuScreen::model_review) || (screen_ == MenuScreen::rx_voltage) ||
+                            (features::switch_labels && screen_ == MenuScreen::switch_labels) ||
                             (channel_block_menu && screen_ == MenuScreen::crsf_channel_blocks)
                         ? MenuScreen::setup
                         : MenuScreen::root;
@@ -384,6 +459,11 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             return {};
         }
         notice_ = nullptr;
+        if constexpr (features::switch_labels) {
+            if (screen_ == MenuScreen::switch_labels) {
+                return handle_switch_labels(key, store, diagnostics, output);
+            }
+        }
         if (channel_block_menu && screen_ == MenuScreen::crsf_channel_blocks) {
             if (key == Key::ok && output != RadioOutput::off) {
                 editing_ = false;
@@ -579,12 +659,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             if ((key == Key::up) || (key == Key::down)) {
                 const int direction = key == Key::up ? 1 : -1;
                 if (text) {
-                    constexpr auto alphabet = menu_detail::label_characters;
-                    const auto found = alphabet.find(multiswitch_label_[multiswitch_cursor_]);
-                    const auto index = ((found == std::string_view::npos ? 0 : found) +
-                                        (direction > 0 ? 1 : alphabet.size() - 1)) %
-                                       alphabet.size();
-                    multiswitch_label_[multiswitch_cursor_] = alphabet[index];
+                    menu_detail::change_label_character(multiswitch_label_[multiswitch_cursor_],
+                                                        key == Key::up);
                 } else if ((screen_ == MenuScreen::multiswitch_button) && (selected_ == 4)) {
                     draft_value_ =
                         menu_detail::change_condition(draft_value_, direction, diagnostics);
@@ -898,7 +974,11 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 selected_ = 0;
                 break;
             case MenuScreen::setup:
-                if (channel_block_menu && selected_ == channel_block_row) {
+                if (features::switch_labels && selected_ == switch_labels_row) {
+                    screen_ = MenuScreen::switch_labels;
+                    selected_ = 0;
+                    editing_ = false;
+                } else if (channel_block_menu && selected_ == channel_block_row) {
                     screen_ = MenuScreen::crsf_channel_blocks;
                     selected_ = 0;
                     editing_ = false;
@@ -1196,6 +1276,31 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                    (screen_ == MenuScreen::multiswitch || screen_ == MenuScreen::multiswitch_page ||
                     screen_ == MenuScreen::multiswitch_button)) {
             render_multiswitch_setup(store.data().model, display, first);
+        } else if (features::switch_labels && screen_ == MenuScreen::switch_labels) {
+            if constexpr (features::switch_labels) {
+                const auto& settings = store.data().model.switch_labels;
+                const auto mask = diagnostics.switch_mask() & ((1U << physical_switch_count) - 1U);
+                const auto count = features::switch_label_text_editor
+                                       ? 1 + static_cast<std::size_t>(std::popcount(mask)) : 1U;
+                for (auto i = first; i < count && i < first + menu_detail::visible_rows; ++i) {
+                    const int y = menu_detail::list_y + static_cast<int>(i - first) * menu_detail::row_height;
+                    const bool ink = i != selected_;
+                    if (i == 0) {
+                        row(display, i, selected_, first, "Dashboard");
+                        display.text(75, y, settings.enabled ? tr::menu_yes : tr::menu_no, ink);
+                    } else {
+                        const auto input = label_input(mask, i);
+                        row(display, i, selected_, first, switch_names[input].data());
+                        const auto& label = editing_ && !ink ? multiswitch_label_ : settings.text[input];
+                        display.text(34, y, editing_ && !ink
+                                               ? std::string_view{label.data(), label.size()}
+                                               : switch_label_text(label), ink);
+                        if (editing_ && !ink) {
+                            display.rectangle(34 + multiswitch_cursor_ * 6, y + 8, 5, 1, ink);
+                        }
+                    }
+                }
+            }
         } else if (screen_ == MenuScreen::editor) {
             render_editor(store.data().model, diagnostics, display);
         } else if (channel_block_menu && screen_ == MenuScreen::crsf_channel_blocks) {
@@ -1293,7 +1398,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     label = labels[i];
                 } else if (screen_ == MenuScreen::setup) {
                     constexpr std::array labels{tr::menu_inputs, tr::menu_mixers, tr::menu_outputs};
-                    label = channel_block_menu && i == channel_block_row ? tr::menu_crsf_channel_blocks
+                    label = features::switch_labels && i == switch_labels_row ? tr::menu_switch_labels
+                            : channel_block_menu && i == channel_block_row ? tr::menu_crsf_channel_blocks
                             : rx_voltage_menu && i == menu_detail::rx_voltage_row ? tr::menu_rx_voltage
                             : features::telemetry_dashboard &&
                                       i == menu_detail::telemetry_row + rx_voltage_menu
@@ -1506,7 +1612,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                         (editor_.page() == coretx::ui::Page::tank)
                     ? tr::tank_disable_help
                 : screen_ == MenuScreen::rename ? tr::menu_name_help
-                : (screen_ == MenuScreen::multiswitch_button) && editing_ && (selected_ == 0)
+                : editing_ && ((screen_ == MenuScreen::multiswitch_button && selected_ == 0) ||
+                               (features::switch_label_text_editor && screen_ == MenuScreen::switch_labels))
                     ? tr::menu_name_help
                 : screen_ == MenuScreen::logical_editor ? tr::menu_logical_help
                 : (screen_ == MenuScreen::editor) && (editor_.page() == coretx::ui::Page::curves)
@@ -1791,7 +1898,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                    ? backlight_row + 1
                : screen_ == MenuScreen::models ? models::count
                : screen_ == MenuScreen::setup
-                   ? channel_block_row + channel_block_menu
+                   ? switch_labels_row + features::switch_labels
                : channel_block_menu && screen_ == MenuScreen::crsf_channel_blocks ? channel_block_links
                : screen_ == MenuScreen::rx_voltage ? voltage_links * 2
                : screen_ == MenuScreen::curves ? curve_count
@@ -1811,6 +1918,9 @@ template <typename CrsfModules = std::tuple<>> class Menu {
         namespace tr = coretx::ui::tr;
         if (channel_block_menu && screen_ == MenuScreen::crsf_channel_blocks) {
             return tr::menu_crsf_channel_blocks;
+        }
+        if (features::switch_labels && screen_ == MenuScreen::switch_labels) {
+            return tr::menu_switch_labels;
         }
         switch (screen_) {
         case MenuScreen::root:

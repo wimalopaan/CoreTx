@@ -563,7 +563,8 @@ void sender_preserves_switch_c() {
     coretx::i6::Snapshot inputs{};
     inputs.adc = {111, 222, 333, 444, 555, 666, 777, 888};
     inputs.switch_levels = 5;
-    const auto samples = coretx::i6::stock_samples(inputs);
+    coretx::i6::Samples samples{};
+    coretx::i6::stock_samples(inputs, samples);
     CHECK((samples == decltype(samples){111, 222, 333, 444, 4095, 0,
                                         555, 666, 888, 4095, 777}));
 }

@@ -132,7 +132,7 @@
             <div id="hardware-analogs" class="hardware-grid"></div>
             <h3 data-en="Additional digital inputs">Zusaetzliche digitale Eingaenge</h3>
             <div id="hardware-digitals" class="hardware-grid"></div>
-            <p class="hint" data-en="A three-position switch uses two inputs; its second input is disabled automatically. SWD inputs disconnect the debugger on real hardware.">Ein Dreistufenschalter belegt zwei Eingaenge; der zweite wird automatisch deaktiviert. SWD-Eingaenge trennen am realen Sender den Debugger.</p>
+            <p id="hardware-pair-hint" class="hint" data-en="A three-position switch uses two inputs; its second input is disabled automatically. SWD inputs disconnect the debugger on real hardware.">Ein Dreistufenschalter belegt zwei Eingaenge; der zweite wird automatisch deaktiviert. SWD-Eingaenge trennen am realen Sender den Debugger.</p>
           </fieldset>
           <div class="storage-actions">
             <button id="hardware-apply" type="submit" class="primary" data-en="Apply modification" disabled>Umbau anwenden</button>
@@ -240,6 +240,22 @@
           <label id="model-rx-instance-label" for="model-rx-instance" data-en="Sensor ID">Sensor-ID</label>
           <input id="model-rx-instance" type="number" min="0" max="255" step="1">
         </div>
+        <div id="model-switch-labels" role="tabpanel" hidden>
+          <label><input id="model-switch-label-page" type="checkbox">
+            <span data-en="Show dashboard page">Dashboard-Seite anzeigen</span>
+          </label>
+          <p class="hint" data-en="Named MultiSwitch assignments take precedence. The custom label is kept as a fallback (up to six characters).">Benannte MultiSwitch-Zuordnungen haben Vorrang. Der Freitext bleibt als Rückfall gespeichert (bis zu sechs Zeichen).</p>
+          <div class="model-table-scroll">
+            <table class="model-table switch-label-table">
+              <thead><tr>
+                <th scope="col" data-en="Switch">Schalter</th>
+                <th scope="col" data-en="Custom label">Freitext</th>
+                <th scope="col" data-en="Transmitter display">Anzeige am Sender</th>
+              </tr></thead>
+              <tbody id="model-switch-label-fields"></tbody>
+            </table>
+          </div>
+        </div>
         <div id="model-editor-tables"></div>
       </fieldset>
       <p class="hint" data-en="Percentages are integers; stored fractional values are preserved until the value is actually changed. Lines can be moved within the same destination. Tank mixer lines are read-only. Applying closes open LCD model menus. Apply or discard the draft before leaving or switching profiles.">Prozentwerte sind ganzzahlig; gespeicherte Zwischenwerte bleiben bis zur
@@ -336,6 +352,10 @@
         <button id="t12-model-export" type="button" disabled data-en="Export active T12 model">Aktives T12-Modell exportieren</button>
         <button id="t12-model-import" type="button" disabled data-en="Import T12 model (.bin)">T12-Modell importieren (.bin)</button>
         <input id="t12-model-input" type="file" accept=".bin,application/octet-stream" hidden>
+      </div>
+      <div class="storage-actions">
+        <label class="file-button" for="switch-labels-sd-file" data-en="Upgrade SD model storage (CORETX.DAT)">SD-Modellspeicher konvertieren (CORETX.DAT)</label>
+        <input id="switch-labels-sd-file" type="file" class="sr-only" accept=".dat,application/octet-stream">
       </div>
       <p data-en="Model transfer (experimental): turn RF off on both transmitters and activate the desired model on both. Save an EEPROM backup before overwriting.">Modelltransfer (experimentell): HF an beiden Sendern ausschalten und auf beiden
         das gewuenschte Modell aktivieren. Vor dem Ueberschreiben ein EEPROM-Backup speichern.</p>

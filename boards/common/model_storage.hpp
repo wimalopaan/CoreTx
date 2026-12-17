@@ -163,15 +163,25 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
         if (!editable()) {
             return false;
         }
+        if constexpr (features::switch_labels) {
+            if (data_.model.has_switch_label_settings()) {
+                models::Record check;
+                if (!models::encode(data_, active_, true, 0, check)) {
+                    message_ = coretx::ui::tr::switch_labels_no_space;
+                    return false;
+                }
+            }
+        }
         dirty_ = true;
         trim_save_pending_ = false;
         return true;
     }
     inline static constexpr DurationUs trim_save_delay{500'000};
     constexpr bool save_trims(const TimestampUs now) noexcept {
-        if (!save()) {
+        if (!editable()) {
             return false;
         }
+        dirty_ = true;
         trim_save_pending_ = true;
         trim_changed_at_ = now;
         message_ = coretx::ui::tr::models_saving;

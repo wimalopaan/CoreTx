@@ -33,14 +33,17 @@ InputMenu::value_input(const Diagnostics& diagnostics) const {
         field.options = {{0, "Off"}, {1, "BT"}};
     } else if (item.kind == Kind::digital) {
         field.label = switch_names[auxiliary_count + item.index];
-        const auto maximum = item.index == 0 || item.index == 2 ? 2 : 1;
+        const auto maximum = features::x9e ? 3 : digital_three_position(item.index) ? 2 : 1;
         for (int i{0}; i <= maximum; ++i) {
-            field.options.push_back(
-                {i, std::string{digital_mode_names[static_cast<std::size_t>(i)]}});
+            if (i != static_cast<int>(DigitalInputMode::three_position) ||
+                digital_three_position(item.index)) {
+                field.options.push_back({i, std::string{digital_mode_name(i)}});
+            }
         }
     } else {
-        field.label = auxiliary_names[item.index];
-        const auto maximum = features::bluetooth && item.index >= 6 ? 6 : 5;
+        field.label = auxiliary_input_name(item.index);
+        const auto maximum = features::x9e && item.index >= 10 ? 2
+                            : features::bluetooth && item.index >= 6 ? 6 : 5;
         for (int i{0}; i <= maximum; ++i) {
             if constexpr (features::bluetooth && !features::extended_inputs) {
                 if (item.index >= 6 && i != 0 && i != static_cast<int>(InputMode::bluetooth)) {

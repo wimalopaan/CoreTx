@@ -3,6 +3,7 @@
 
 #include "boards/common/input_profile.hpp"
 #include "boards/common/switch_names.hpp"
+#include "boards/common/switch_labels.hpp"
 #include "boards/common/trims.hpp"
 #include "coretx/core/controls.hpp"
 #include "coretx/core/input_setup.hpp"
@@ -118,8 +119,13 @@ class Diagnostics {
                 axis.maximum = std::max(axis.maximum, raw_.analogs[i]);
             }
         }
-        constexpr std::array<std::size_t, auxiliary_count> indices{4,  5,  8,  9,  6, 7,
-                                                                   11, 12, 13, 14, 15};
+        constexpr auto indices = [] {
+            std::array<std::size_t, auxiliary_count> result{4, 5, 8, 9, 6, 7, 11, 12, 13, 14, 15};
+            if constexpr (features::x9e) {
+                result.back() = 16;
+            }
+            return result;
+        }();
         for (std::size_t i{0}; i < auxiliary_count; ++i) {
             if (indices[i] < samples.size()) {
                 auxiliary_samples_[i] = samples[indices[i]];
@@ -339,6 +345,15 @@ class Diagnostics {
         return page_ == system_page + telemetry_page_enabled();
     }
     [[nodiscard]] constexpr std::size_t base_dashboard_pages() const noexcept {
+        if constexpr (features::switch_labels) {
+            if (model_->switch_labels_enabled()) {
+                return switch_label_start() + switch_label_pages(
+                    *model_, switch_mask() & ((1U << physical_switch_count) - 1U));
+            }
+        }
+        return switch_label_start();
+    }
+    [[nodiscard]] constexpr std::size_t switch_label_start() const noexcept {
         return page_count + telemetry_page_enabled();
     }
     [[nodiscard]] constexpr std::size_t dashboard_pages() const noexcept {
@@ -511,7 +526,8 @@ class Diagnostics {
         if constexpr (features::i6_swd_switches) {
             return index < 2;
         }
-        return (features::extended_inputs || features::t12) && (index < input_profile.digital_slots) &&
+        return (features::x9e || features::extended_inputs || features::t12) &&
+               (index < input_profile.digital_slots) &&
                (input_setup_.digital_mode(index) != DigitalInputMode::off) &&
                !(input_profile.external_module_input(index) && input_setup_.external_module);
     }
@@ -522,6 +538,9 @@ class Diagnostics {
         return input_setup_.digital_mode(index);
     }
     [[nodiscard]] constexpr std::uint8_t digital_pin_mask() const noexcept {
+        if constexpr (features::x9e) {
+            return 0; // Each X9E input has dedicated contacts.
+        }
         std::uint8_t result{};
         for (std::size_t i{0}; i < digital_input_count; ++i) {
             if (digital_enabled(i)) {
@@ -559,13 +578,25 @@ class Diagnostics {
         invalidate();
         return true;
     }
-    constexpr void observe_digital(const std::uint8_t pressed, const TimestampUs now) noexcept {
+    using DigitalContacts = std::conditional_t<features::x9e, std::uint32_t, std::uint8_t>;
+    constexpr void observe_digital(const DigitalContacts pressed, const TimestampUs now) noexcept {
         bool changed{};
         for (std::size_t i{0}; i < input_profile.digital_slots; ++i) {
-            const auto previous = raw_.switches[11 + i];
+            const auto source = auxiliary_count + i;
+            const auto previous = raw_.switches[source];
             auto position = SwitchPosition::middle;
             if (digital_enabled(i)) {
-                if (digital_mode(i) == DigitalInputMode::three_position) {
+                if constexpr (features::x9e) {
+                    const auto contacts = (pressed >> (2U * i)) & 3U;
+                    if (digital_mode(i) == DigitalInputMode::three_position) {
+                        position = contacts == 0 ? SwitchPosition::middle
+                                 : contacts == 1 ? SwitchPosition::down
+                                 : contacts == 2 ? SwitchPosition::up
+                                                 : static_cast<SwitchPosition>(8);
+                    } else {
+                        position = (contacts & 1U) ? SwitchPosition::down : SwitchPosition::up;
+                    }
+                } else if (digital_mode(i) == DigitalInputMode::three_position) {
                     const auto contacts = (pressed >> i) & 3U;
                     // Contradictory contacts go through the normal control-error/RF inhibit path.
                     position = contacts == 0   ? SwitchPosition::middle
@@ -577,8 +608,8 @@ class Diagnostics {
                         (pressed & (1U << i)) != 0 ? SwitchPosition::down : SwitchPosition::up;
                 }
             }
-            debounce(11 + i, position, now, digital_initialized_);
-            changed = changed || (previous != raw_.switches[11 + i]);
+            debounce(source, position, now, digital_initialized_);
+            changed = changed || (previous != raw_.switches[source]);
         }
         digital_initialized_ = true;
         if (changed) {

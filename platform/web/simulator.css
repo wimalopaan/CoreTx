@@ -114,6 +114,7 @@ body[data-model-view="editor"] .text-help, body[data-model-view="editor"] #contr
 .model-table input[type="number"] { min-width: 70px; padding: 7px; }
 .model-table select { max-width: 155px; min-width: 75px; padding: 6px; font-size: inherit; }
 .model-table input[type="checkbox"] { margin: 0; }
+.switch-label-table input[type="text"] { width: 9ch; }
 .model-table .row-actions { display: flex; gap: 4px; }
 .model-table .row-actions button { padding: 4px 7px; min-height: 34px; font-size: .75rem; }
 .model-table tr.group-start > * { border-top: 2px solid var(--line); }

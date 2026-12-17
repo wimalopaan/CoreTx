@@ -38,11 +38,20 @@ struct Hardware {
     inline static constexpr std::array<stm32f4::Switch, 4> switches{{
         {{d, 10}, {d, 14}, true}, {{g, 11}, {g, 10}, true},
         {{f, 13}, {f, 14}, true}, {{e, 1}, {e, 2}, true}}};
-    inline static constexpr std::array<stm32f4::AnalogSlot, 11> analogs{{
+    inline static constexpr std::array<stm32f4::Switch, 14> additional_switches{{
+        {{e, 7}, {e, 13}, true}, {{e, 11}, {}, false},
+        {{f, 3}, {f, 4}, true}, {{f, 1}, {}, false},
+        {{f, 15}, {e, 14}, true}, {{g, 7}, {g, 8}, true},
+        {{g, 13}, {g, 12}, true}, {{e, 9}, {e, 8}, true},
+        {{e, 15}, {a, 5}, true}, {{b, 3}, {b, 4}, true},
+        {{f, 7}, {e, 10}, true}, {{f, 11}, {f, 12}, true},
+        {{f, 5}, {f, 6}, true}, {{b, 5}, {e, 0}, true}}};
+    inline static constexpr std::array<stm32f4::AnalogSlot, 13> analogs{{
         {{{a, 1}, 1}, 0}, {{{a, 0}, 0}, 1}, {{{a, 3}, 3}, 2}, {{{a, 2}, 2}, 3},
         {{{f, 8}, 6, true, true}, 6}, {{{b, 0}, 8, true}, 7}, {{{c, 0}, 10}, 10},
         {{{f, 10}, 8, true, true}, 11}, {{{f, 9}, 7, false, true}, 12},
-        {{{a, 6}, 6}, 13}, {{{b, 1}, 9, true}, 14}}};
+        {{{a, 6}, 6}, 13}, {{{b, 1}, 9, true}, 14},
+        {{{c, 5}, 15, true}, 15}, {{{c, 4}, 14}, 16}}};
 
     inline static constexpr Pin lcd_cs{a, 15}, lcd_reset{d, 15}, lcd_a0{c, 11};
     inline static constexpr Pin lcd_clock{c, 10}, lcd_data{c, 12};

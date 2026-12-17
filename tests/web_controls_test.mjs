@@ -7,12 +7,45 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
 const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs, inputRawValue,
   modelCRC32, encodeUSBFrame, ModelSerial, receiveUSBModel, sendUSBModel,
-  readTransmitterInfo, validateX9eModelRecord, Stm32Dfu, releaseFirmwareEntry,
+  readTransmitterInfo, validateX9eModelRecord, upgradeSwitchLabelsSdFile, Stm32Dfu, releaseFirmwareEntry,
   gamepadAnalog, defaultGamepadSettings, validateGamepadSettings, GamepadInput,
   parseModelTemplate, encodeModelTemplate, decodeModelTemplate, stringifyModelTemplate, validateTemplateCatalog, translate } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 const template = JSON.parse(await readFile(new URL("../templates/grundmodell.coretx.json", import.meta.url), "utf8"));
+
+test("SD label migration updates both wide and narrow banks without changing other data", () => {
+  for (const [signature, logicalSize, offset, recordSize, slot, version] of [
+    ["CTXX9E", 32768, 15360, 1792, 3, 23],
+    ["CTXT12", 32768, 15360, 1792, 3, 19],
+    ["CTXPKT", 16384, 13824, 768, 7, 18],
+  ]) {
+    const source = new Uint8Array((1 + logicalSize / 64) * 512).fill(255);
+    source.set(new TextEncoder().encode(signature));
+    source.set([2, 0], 6);
+    const firstSector = (1 + offset / 64) * 512;
+    const record = new Uint8Array(recordSize).fill(255);
+    record.set([77, 68, 76, 49, version, slot, 1, 0]);
+    record[100] = 42;
+    const seal = () => new DataView(record.buffer).setUint32(recordSize - 4, modelCRC32(record.subarray(0, -4)), true);
+    const place = target => {
+      for (let i = 0; i < recordSize; i += 64)
+        target.set(record.subarray(i, i + 64), firstSector + i * 8);
+    };
+    seal();
+    place(source);
+    const original = source.slice();
+    const converted = upgradeSwitchLabelsSdFile(source);
+    record[4]++;
+    seal();
+    const expected = original.slice();
+    place(expected);
+    assert.deepEqual(converted, expected);
+    assert.deepEqual(source, original);
+    source[firstSector + 8] ^= 1;
+    assert.throws(() => upgradeSwitchLabelsSdFile(source), /Modellspeicher/);
+  }
+});
 
 test("English translations preserve substitutions and language-specific firmware URLs", () => {
   assert.equal(translate("Gewicht %", "en"), "Weight %");
@@ -170,7 +203,7 @@ test("sender detection decodes the physical board and selects only its released 
   }, { i6Uart: true }), /Senderkennung/);
 });
 
-test("X9E file transfer requires X9E firmware and a native format 22 record", async () => {
+test("X9E file transfer requires X9E firmware and a supported native record", async () => {
   const link = {
     async write(command) { assert.equal(command, 7); },
     async expect(type, _timeout, length) {
@@ -192,6 +225,12 @@ test("X9E file transfer requires X9E firmware and a native format 22 record", as
   seal();
   assert.throws(() => validateX9eModelRecord(bytes), /Format 22/);
   bytes[4] = 22;
+  seal();
+  validateX9eModelRecord(bytes);
+  bytes[4] = 23;
+  seal();
+  validateX9eModelRecord(bytes);
+  bytes[4] = 24;
   seal();
   validateX9eModelRecord(bytes);
   bytes[100] = 1;

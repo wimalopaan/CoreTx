@@ -35,7 +35,8 @@ inline constexpr std::array<std::string_view, analog_count> analog_names{
     firmware::features::x9e ? "F2" : "VRB", "SA", "SB", "SC", "SD",
     firmware::features::x9e ? "S1" : "VRC", firmware::features::x9e ? "S2" : "VRD",
     firmware::features::x9e ? "LS" : "VRE", firmware::features::x9e ? "RS" : "VRF",
-    "VRG", "A16", "VRH", "VRI", "VRJ", "VRK", "VRL", "VRM"};
+    firmware::features::x9e ? "F3" : "VRG", firmware::features::x9e ? "F4" : "A16",
+    "VRH", "VRI", "VRJ", "VRK", "VRL", "VRM"};
 inline constexpr std::array<std::string_view, 10> input_fields{
     "SOURCE", "WEIGHT %", "EXPO %", "OFFSET %", "TRIM",
     "SIDE",   "INVERT",   "TARGET", "SWITCH",   "CURVE"};

@@ -4,6 +4,9 @@
 #include "boards/t12/hardware.hpp"
 #include "boards/t12/input_setup.hpp"
 #include "boards/t12/keys.hpp"
+#if defined(CORETX_X9E) && CORETX_X9E
+#include "boards/x9e/model_conversion.hpp"
+#endif
 #include "boards/common/button_navigation.hpp"
 #include "platform/web/model_editor.hpp"
 
@@ -32,6 +35,7 @@ using coretx::TimestampUs;
 using coretx::web::translate;
 inline constexpr auto extra_analog_count = fw::input_profile.extra_adc_count();
 using Lcd = coretx::ui::Framebuffer;
+using DigitalContacts = fw::Diagnostics::DigitalContacts;
 
 struct Peripherals {
     std::array<std::uint8_t, fw::models::memory_size> eeprom{};
@@ -45,6 +49,7 @@ struct Peripherals {
     fw::i6s::TouchSample contact{};
     std::array<fw::i6s::TouchSample, 64> touch_events{};
     std::uint32_t now{}, revision{}, touch_polled{};
+    DigitalContacts x9e_contacts{};
     std::uint32_t repeat_started{}, repeated_at{};
     int repeat_key{};
     std::array<bool, 7> keys{};
@@ -214,7 +219,10 @@ struct Display {
 struct Inputs {
     static void initialize() {}
     static void configure(std::uint8_t) {}
-    static std::uint8_t read() { return io.digital; }
+    static DigitalContacts read() {
+        if constexpr (fw::features::x9e) return io.x9e_contacts;
+        return io.digital;
+    }
     static void service(TimestampUs, bool, fw::ClickTone = fw::ClickTone::control) {}
     static void play(TimestampUs, std::uint32_t, coretx::DurationUs) {}
     static void stop() {}
@@ -457,11 +465,7 @@ struct Board {
                            std::conditional_t<fw::features::t12, T12Keys, Keys>>>>;
     static constexpr coretx::InputSetup input_defaults() {
         if constexpr (fw::features::x9e) {
-            coretx::InputSetup setup{true};
-            std::fill_n(setup.modes.begin(), 4, coretx::InputMode::three_position);
-            std::fill_n(setup.modes.begin() + 6, extra_analog_count, coretx::InputMode::pot);
-            setup.external_module = false;
-            return setup;
+            return coretx::x9e_input_defaults();
         }
         return fw::features::t12 ? coretx::t12::input_defaults()
                                  : coretx::InputSetup{sb_three_position};
@@ -641,8 +645,9 @@ const char* sim_hardware_state() {
                 ",\"available\":" + std::to_string(i < 6 + extra_analog_count) +
                 ",\"enabled\":" + std::to_string(app.diagnostics().auxiliary_enabled(i)) +
                 ",\"choices\":[";
-        for (unsigned mode{0}; mode <= static_cast<unsigned>(coretx::InputMode::six_position);
-             ++mode) {
+        const auto last = fw::features::x9e && i >= 10 ? coretx::InputMode::pot_detent
+                                                       : coretx::InputMode::six_position;
+        for (unsigned mode{0}; mode <= static_cast<unsigned>(last); ++mode) {
             if (mode != 0) {
                 json += ',';
             }
@@ -661,9 +666,9 @@ const char* sim_hardware_state() {
         json += "{\"name\":";
         coretx::web::editor_detail::quote(json, fw::switch_names[coretx::auxiliary_count + i]);
         json +=
-            ",\"available\":" + std::to_string(!fw::features::x9e && i < fw::input_profile.digital_slots) +
+            ",\"available\":" + std::to_string(i < fw::input_profile.digital_slots) +
             ",\"mode\":" + std::to_string(static_cast<unsigned>(setup.digital_mode(i))) +
-            ",\"pair\":" + std::to_string((i == 0 || i == 2) && i + 1 < fw::input_profile.digital_slots) +
+            ",\"pair\":" + std::to_string(coretx::digital_three_position(i)) +
             "}";
     }
     json += "]}";
@@ -713,8 +718,11 @@ int sim_hardware_apply(const std::uint32_t token, const int length) {
     }
     for (std::size_t i{0}; i < coretx::digital_input_count; ++i) {
         const auto mode = values[2 + coretx::auxiliary_count + i];
-        if (mode < 0 || mode > static_cast<int>(coretx::DigitalInputMode::three_position) ||
-            ((!fw::features::extended_inputs || i >= fw::input_profile.digital_slots ||
+        const auto max_mode = fw::features::x9e ? coretx::DigitalInputMode::momentary
+                                                : coretx::DigitalInputMode::three_position;
+        if (mode < 0 || mode > static_cast<int>(max_mode) ||
+            (((!fw::features::extended_inputs && !fw::features::x9e) ||
+              i >= fw::input_profile.digital_slots ||
               (setup.external_module && fw::input_profile.external_module_input(i))) &&
              mode != static_cast<int>(original.digital_mode(i)))) {
             return hardware.fail(coretx::ui::tr::bad_request);
@@ -765,6 +773,12 @@ int sim_editor_set(const std::uint32_t token, const int section, const int row, 
                    const double value) {
     return model_editor.set(app, token, section, row, field, value);
 }
+EMSCRIPTEN_KEEPALIVE int sim_editor_switch_label(const std::uint32_t token, const int index,
+                                                const int length) {
+    if (length < 0 || static_cast<std::size_t>(length) > text.buffer.size()) return -1;
+    return model_editor.set_switch_label(app, token, index,
+                                         {text.buffer.data(), static_cast<std::size_t>(length)});
+}
 int sim_editor_action(const std::uint32_t token, const int section, const int row,
                       const int action) {
     return model_editor.action(app, token, section, row, action);
@@ -811,6 +825,7 @@ void sim_init() {
     io.long_started.fill(0);
     io.long_sent.fill(false);
     io.trims = io.digital = io.rear = 0;
+    io.x9e_contacts = 0;
     io.event_read = io.event_write = 0;
     io.touch_read = io.touch_write = 0;
     io.contact = {};
@@ -986,7 +1001,8 @@ void sim_set_analog(int index, int raw) {
                         : fw::battery_index + 1 + (analog - 6)] = static_cast<std::uint16_t>(raw);
 }
 void sim_set_switch(int index, int position) {
-    if ((index < 0) || (index >= 16) || (position < 0) || (position > 2)) {
+    if ((index < 0) || (index >= (fw::features::x9e ? 4 + static_cast<int>(coretx::digital_input_count) : 16)) ||
+        (position < 0) || (position > 2)) {
         return;
     }
     if (index < 4) {
@@ -994,6 +1010,15 @@ void sim_set_switch(int index, int position) {
             static_cast<std::uint16_t>(position == 0   ? 0
                                        : position == 1 ? 2048
                                                        : 4095);
+    } else if constexpr (fw::features::x9e) {
+        const auto input = static_cast<std::size_t>(index - 4);
+        const auto shift = 2U * input;
+        const auto mode = app.diagnostics().digital_mode(input);
+        const auto contacts = position == 2 ? 1U
+                            : position == 0 && mode == coretx::DigitalInputMode::three_position ? 2U
+                                                                                              : 0U;
+        io.x9e_contacts = static_cast<fw::Diagnostics::DigitalContacts>(
+            (io.x9e_contacts & ~(3U << shift)) | (contacts << shift));
     } else if (index < 9) {
         const auto bit = static_cast<std::uint8_t>(1U << (index - 4));
         io.digital = static_cast<std::uint8_t>((io.digital & ~bit) | (position == 2 ? bit : 0));
@@ -1077,6 +1102,29 @@ void sim_touch(int x, int y, int down) {
     }
 }
 std::uint8_t* sim_eeprom() { return io.eeprom.data(); }
+#if defined(CORETX_X9E) && CORETX_X9E
+EMSCRIPTEN_KEEPALIVE int sim_x9e_upgrade_eeprom() {
+    namespace models = fw::models;
+    bool old_models{};
+    for (std::size_t slot{}; slot < models::count; ++slot) {
+        for (std::size_t bank{}; bank < 2; ++bank) {
+            coretx::storage::detail::Reader header{io.eeprom, models::bank_address(slot, bank)};
+            std::uint32_t magic{};
+            header.word(magic);
+            const auto version = header.byte();
+            old_models |= magic == models::magic && version >= 17 &&
+                          version < models::format_version;
+        }
+    }
+    if (!old_models) return 0;
+    decltype(io.eeprom) target{};
+    if (const auto error = coretx::x9e::convert_models(io.eeprom, target)) {
+        return hardware.fail(error);
+    }
+    io.eeprom = target;
+    return 1;
+}
+#endif
 std::uint32_t sim_revision() { return io.revision; }
 int sim_busy() { return !io.started || app.storage_pending(); }
 std::uint8_t* sim_model_buffer() { return io.model_transfer.data(); }
@@ -1085,6 +1133,25 @@ int sim_model_export() {
     return io.started && app.export_active_model(app.models().active(), io.model_transfer) ? 0 : -1;
 }
 int sim_model_import() {
+    if constexpr (fw::features::x9e || fw::features::t12) {
+        namespace models = fw::models;
+        auto& record = io.model_transfer;
+        if (record[4] >= (fw::features::x9e ? models::channel_blocks_format_version
+                                           : models::pre_switch_labels_format) &&
+            record[4] < models::format_version) {
+            coretx::storage::detail::Reader header{record, 12};
+            coretx::afhds2a::TxId transmitter{};
+            header.word(transmitter.value);
+            models::Data data{models::empty_model};
+            models::Info info{};
+            const auto slot = record[5];
+            if (slot >= models::count ||
+                models::decode<true>(record, slot, transmitter, data, info) != 1 ||
+                !info.present || !models::encode(data, slot, true, info.generation, record)) {
+                return -1;
+            }
+        }
+    }
     return io.started && app.import_active_model(app.models().active(), io.model_transfer) ? 0 : -1;
 }
 EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6(const int to_sender) {

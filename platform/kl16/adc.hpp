@@ -65,8 +65,10 @@ template <typename Io, const auto& Inputs> struct Adc {
     static constexpr auto adc_cfg2 = ADC0_BASE + offsetof(ADC_Type, CFG2);
     static constexpr auto adc_sc3 = ADC0_BASE + offsetof(ADC_Type, SC3);
 
-    [[nodiscard]] static bool adc_status(const std::uintptr_t address, const std::uint32_t mask,
-                                         const std::uint32_t expected) noexcept {
+    // Share the bounded polling loop between calibration and sampling.
+    [[nodiscard, gnu::noinline, gnu::noclone]]
+    static bool adc_status(const std::uintptr_t address, const std::uint32_t mask,
+                           const std::uint32_t expected) noexcept {
         const auto started = Io::now_us();
         for (std::uint32_t attempt = 0; attempt < 1'000'000; ++attempt) {
             if ((Io::read32(address) & mask) == expected)

@@ -1003,6 +1003,7 @@ try {
   assert.equal(t12EEPROM.length, 32768);
   const t12Model = await getDownload("#t12-model-export");
   assert.equal(t12Model.length, 1792);
+  assert.equal(t12Model[4], 20);
   const importFile = (selector, buffer) => t12.locator(selector).setInputFiles({
     name: "model.bin", mimeType: "application/octet-stream", buffer,
   });
@@ -1042,7 +1043,7 @@ try {
   ]);
   const x9eModel = await readFile(await x9eDownload.path());
   assert.equal(x9eModel.length, 1792);
-  assert.equal(x9eModel[4], 22);
+  assert.equal(x9eModel[4], 24);
   await x9e.locator("#t12-model-input").setInputFiles({
     name: "x9e.bin", mimeType: "application/octet-stream", buffer: x9eModel,
   });
@@ -1050,9 +1051,33 @@ try {
   await x9e.locator("#language").selectOption("en");
   await x9e.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Valid"));
   assert.equal(await x9e.locator("#profile").inputValue(), "x9e");
+  await x9e.locator("#hardware-panel summary").click();
+  await x9e.getByRole("button", { name: "Switch SF", exact: true }).waitFor();
+  assert.equal(await x9e.getByRole("button", { name: "Switch SR", exact: true }).count(), 0);
+  await x9e.locator("#hardware-digital-13").selectOption("2");
+  await x9e.locator("#hardware-aux-11").selectOption("2");
+  await x9e.locator("#hardware-apply").click();
+  await x9e.getByRole("button", { name: "Switch SR", exact: true }).waitFor();
+  await x9e.getByRole("slider", { name: "F4 rotary pot", exact: true }).waitFor();
+  await x9e.locator("#model-view").selectOption("both");
+  await x9e.getByRole("tab", { name: "Inputs" }).press("End");
+  assert.equal(await x9e.getByRole("tab", { name: "Switch labels" }).getAttribute("aria-selected"), "true");
+  const label = x9e.getByRole("textbox", { name: "SR", exact: true });
+  const preview = x9e.locator("#model-switch-label-fields tr").filter({ has: label }).locator("td").last();
+  assert.ok(await label.isDisabled());
+  await x9e.locator("#model-edit").click();
+  await label.fill("Lights");
+  await x9e.locator("#model-switch-label-page").check();
+  assert.equal(await preview.textContent(), "Lights");
+  await x9e.locator("#model-apply").click();
+  await x9e.waitForFunction(() => document.querySelector("#storage-status").textContent === "Browser data saved");
+  assert.equal(await label.inputValue(), "Lights");
+  assert.equal(await x9e.locator("#model-switch-label-page").isChecked(), true);
   await x9e.locator("#profile").selectOption("i6x");
   await x9e.waitForFunction(() => document.querySelector("#lcd").width === 128 &&
     document.querySelectorAll(".channel-value").length === 16);
+  await x9e.getByRole("tab", { name: "Inputs", selected: true }).waitFor();
+  assert.equal(await x9e.getByRole("tab", { name: "Switch labels" }).count(), 0);
   await x9eContext.close();
   assert.deepEqual(errors, []);
   await page.close();
@@ -1693,7 +1718,7 @@ try {
       document.querySelector("#storage-status").textContent === "Browser-Stand gesichert");
     await editor.goto(url);
     await ready();
-    assert.equal(await editor.locator(".model-table").count(), 4);
+    assert.equal(await editor.locator("#model-editor-tables .model-table").count(), 4);
     assert.equal(await editor.locator("#lcd").isVisible(), true);
     assert.equal(await editor.locator("#model-field-0-0-1").isDisabled(), true);
     await editor.locator("#model-edit").click();

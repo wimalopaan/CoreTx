@@ -60,6 +60,8 @@ inline constexpr bool minimal_sender_ui = true;
 #else
 inline constexpr bool minimal_sender_ui = false;
 #endif
+inline constexpr bool switch_labels = x9e || t12 || pocket;
+inline constexpr bool switch_label_text_editor = x9e || pocket;
 inline constexpr bool crsf_cells = crsf && !minimal_sender_ui;
 inline constexpr bool telemetry_dashboard = !minimal_sender_ui && (a7105 || crsf);
 inline constexpr bool crsf_sensor_catalog = crsf_cells && CORETX_CRSF_FULL_SENSOR_CATALOG != 0;

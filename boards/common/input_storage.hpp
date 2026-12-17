@@ -14,12 +14,13 @@ namespace input_storage {
 inline constexpr std::uint16_t base_address = 14784;
 inline constexpr std::size_t record_size = 128;
 #if (defined(CORETX_X9E) && CORETX_X9E) || (defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF)
-inline constexpr std::uint8_t format_version = 12;
+inline constexpr std::uint8_t format_version = features::x9e ? 13 : 12;
 #else
 inline constexpr std::uint8_t format_version = 9;
 #endif
 inline constexpr std::uint32_t magic = 0x31504E49; // Little-endian "INP1".
 using Record = std::array<std::uint8_t, record_size>;
+inline constexpr std::size_t legacy_auxiliaries = 11;
 static_assert((base_address >= 14720) && ((base_address + (2 * record_size)) <= 16384));
 
 struct Decoded {
@@ -37,15 +38,16 @@ struct Decoded {
     writer.field(format_version == 9 && setup.crsf_baud == unset_crsf_baud ? std::uint8_t{8}
                                                                           : format_version);
     writer.field(setup.extra_analog);
-    writer.field(static_cast<std::uint8_t>(setup.digital_modes & 0xFFU));
+    const auto legacy_digital = features::x9e ? 0U : setup.digital_modes;
+    writer.field(static_cast<std::uint8_t>(legacy_digital & 0xFFU));
     writer.field(
         static_cast<std::uint8_t>((setup.trim_beep ? 0U : 1U) | (setup.external_module ? 0U : 2U) |
-                                  ((static_cast<unsigned>(setup.digital_modes) >> 8U) << 2U)));
+                                  ((legacy_digital >> 8U) << 2U)));
     writer.word(generation);
-    for (const auto mode : setup.modes) {
+    for (const auto mode : std::span{setup.modes}.first<legacy_auxiliaries>()) {
         writer.field(mode);
     }
-    for (const auto axis : setup.calibration) {
+    for (const auto axis : std::span{setup.calibration}.first<legacy_auxiliaries>()) {
         writer.field(axis.minimum);
         writer.field(axis.center);
         writer.field(axis.maximum);
@@ -63,6 +65,13 @@ struct Decoded {
     writer.field(static_cast<std::uint8_t>(setup.crsf3_enabled));
     writer.field(setup.crsf3_baud);
 #endif
+    if constexpr (features::x9e) {
+        writer.field(setup.modes.back());
+        writer.field(setup.calibration.back().minimum);
+        writer.field(setup.calibration.back().center);
+        writer.field(setup.calibration.back().maximum);
+        writer.word(setup.digital_modes);
+    }
     coretx::storage::detail::Writer checksum{std::span{bytes}.last(4)};
     checksum.word(coretx::storage::crc32(std::span{bytes}.first(record_size - 4)));
     return bytes;
@@ -100,10 +109,10 @@ struct Decoded {
         decoded.status = SettingsStatus::version;
         return decoded;
     }
-    for (auto& mode : decoded.setup.modes) {
+    for (auto& mode : std::span{decoded.setup.modes}.first<legacy_auxiliaries>()) {
         reader.field(mode);
     }
-    for (auto& axis : decoded.setup.calibration) {
+    for (auto& axis : std::span{decoded.setup.calibration}.first<legacy_auxiliaries>()) {
         reader.field(axis.minimum);
         reader.field(axis.center);
         reader.field(axis.maximum);
@@ -176,6 +185,22 @@ struct Decoded {
     } else {
         decoded.setup.digital_modes = static_cast<std::uint16_t>(digital | ((flags >> 2U) << 8U));
         decoded.setup.external_module = (flags & 2U) == 0;
+    }
+    if constexpr (features::x9e) {
+        if (version >= 13) {
+            std::uint32_t modes{};
+            reader.field(decoded.setup.modes.back());
+            reader.field(decoded.setup.calibration.back().minimum);
+            reader.field(decoded.setup.calibration.back().center);
+            reader.field(decoded.setup.calibration.back().maximum);
+            reader.word(modes);
+            decoded.setup.digital_modes = static_cast<InputSetup::DigitalModes>(modes);
+        } else {
+            const auto defaults = x9e_input_defaults();
+            decoded.setup.modes[10] = defaults.modes[10];
+            decoded.setup.calibration[10] = defaults.calibration[10];
+            decoded.setup.digital_modes = defaults.digital_modes;
+        }
     }
     if (!reader.good ||
         (flags > (version == 1   ? 0U

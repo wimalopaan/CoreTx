@@ -21,6 +21,8 @@ template <typename Io> struct Board : stm32f4::Board<Io, Hardware> {
     using EepromMemory = firmware::Eeprom24xx<EepromBus, Hardware::eeprom_address,
                                               Hardware::eeprom_capacity>;
     static_assert(firmware::models::memory_size == EepromMemory::capacity);
+    static_assert(Hardware::additional_switches.size() == digital_input_count);
+    static constexpr InputSetup input_defaults() noexcept { return x9e_input_defaults(); }
     using Memory = std::conditional_t<firmware::features::sd_storage, firmware::SdStorage,
                                       EepromMemory>;
     using Probe = std::conditional_t<firmware::features::sd_storage, firmware::SdProbe,
@@ -59,8 +61,24 @@ template <typename Io> struct Board : stm32f4::Board<Io, Hardware> {
         using Sound = stm32f4::DacTone<Io, Hardware::speaker>;
         static void initialize() noexcept {
             Base::Inputs::initialize();
+            for (const auto& sw : Hardware::additional_switches) {
+                stm32f4::configure<Io>(sw.high, 0, 1);
+                if (sw.three_position) {
+                    stm32f4::configure<Io>(sw.low, 0, 1);
+                }
+            }
             Sound::initialize();
             volume_error_ = initialize_volume();
+        }
+        static std::uint32_t read() noexcept {
+            std::uint32_t contacts{};
+            for (std::size_t i{}; i < Hardware::additional_switches.size(); ++i) {
+                const auto& sw = Hardware::additional_switches[i];
+                const auto bits = (!stm32f4::level<Io>(sw.high) ? 1U : 0U) |
+                                  (sw.three_position && !stm32f4::level<Io>(sw.low) ? 2U : 0U);
+                contacts |= bits << (2U * i);
+            }
+            return contacts;
         }
         static void service(const TimestampUs now, const bool click,
                             const firmware::ClickTone tone = firmware::ClickTone::control) noexcept {

@@ -30,6 +30,10 @@ struct OverviewLayout {
     static constexpr int voltage_decimal_offset = voltage_fraction_width + character_width;
     static constexpr int channel_heading_y = voltage_y + character_height + 1;
     static constexpr int model_y = channel_heading_y;
+    static constexpr int model_overflow_y = model_y + character_height;
+    static constexpr int link_stats_left = 32;
+    static constexpr int link_stats_width = 44;
+    static constexpr int link_stats_spacing = link_stats_width + 2 * character_width;
     static constexpr std::size_t model_name_characters = 12;
     static constexpr int signal_label_x = 96 + extra_width * 2 / 3;
     static constexpr int percent_x = right - character_width;
@@ -37,8 +41,9 @@ struct OverviewLayout {
         coretx::ui::Framebuffer::width / static_cast<int>(overview_channel_count);
     static constexpr int bar_width = channel_spacing / 2;
     static constexpr int bar_left = (channel_spacing - bar_width) / 2;
-    static constexpr int bar_top = channel_heading_y + character_height + 3;
-    static constexpr int bar_height = 28;
+    static constexpr int bar_top = features::x9e ? model_overflow_y + character_height + 1
+                                                : channel_heading_y + character_height + 3;
+    static constexpr int bar_height = channel_heading_y + character_height + 3 + 28 - bar_top;
     static constexpr int border_width = 1;
     static constexpr int bar_right = bar_left + bar_width - border_width;
     static constexpr int bar_bottom = bar_top + bar_height - border_width;
@@ -352,16 +357,29 @@ constexpr void render_overview_header(coretx::ui::Framebuffer& display,
                                       const RxVoltageSource rx_source = RxVoltageSource::automatic,
                                       const std::uint8_t rx_instance = 0,
                                       const std::size_t crsf_links = 1,
-                                      const std::span<const RxVoltageSelection> auxiliary = {}) noexcept {
+                                      const std::span<const RxVoltageSelection> auxiliary = {},
+                                      const unsigned enabled_links = 0xFFU) noexcept {
     using Layout = OverviewLayout;
     const auto links = std::min(crsf_links, telemetry::crsf_link_limit);
-    if (output == RadioOutput::external && links > 1) {
+    if (output == RadioOutput::external && (features::x9e || links > 1)) {
         constexpr std::size_t visible = coretx::ui::Framebuffer::width >= 212 ? 3 : 1;
-        const auto first = ((now.count() / 5'000'000U) % ((links + visible - 1) / visible)) * visible;
+        const auto shown_links = [&] {
+            if constexpr (features::x9e) {
+                return static_cast<std::size_t>(std::popcount(
+                    enabled_links & ((1U << std::min(links, std::size_t{8})) - 1U)));
+            }
+            return links;
+        }();
+        const auto pages = (shown_links + visible - 1) / visible;
+        const std::size_t first = pages ? ((now.count() / 5'000'000U) % pages) * visible : 0;
         display.text(0, Layout::voltage_y, "TX");
         overview_voltage(pool, telemetry::transmitter_battery, display, 48, now);
-        for (std::size_t slot{}; slot < visible && first + slot < links; ++slot) {
-            const auto i = first + slot;
+        for (std::size_t i{}, ordinal{}; i < links && ordinal < first + visible; ++i) {
+            if constexpr (features::x9e) {
+                if (i >= 8 || !(enabled_links & (1U << i))) continue;
+            }
+            if (ordinal++ < first) continue;
+            const auto slot = ordinal - 1 - first;
             const auto source = telemetry::crsf_source(static_cast<std::uint8_t>(i));
             const auto left = 53 * static_cast<int>(slot + 1);
             const auto selection = i > 0 && i <= auxiliary.size() ? auxiliary[i - 1]
@@ -379,28 +397,49 @@ constexpr void render_overview_header(coretx::ui::Framebuffer& display,
             overview_voltage(pool, {source, crsf_voltage_quantity(selection.source), selection.instance},
                              display, left + 48, now, selection.source == RxVoltageSource::automatic);
 
-            const auto signal_x = 30 + 44 * static_cast<int>(slot);
-            display.number(signal_x + 6, Layout::channel_heading_y, static_cast<int>(i + 1));
-            display.text(signal_x + 6, Layout::channel_heading_y, ":");
+            constexpr int signal_y = Layout::channel_heading_y;
+            const auto signal_x = features::x9e
+                ? Layout::link_stats_left + Layout::link_stats_spacing * static_cast<int>(slot)
+                : 30 + 44 * static_cast<int>(slot);
+            if constexpr (features::x9e) {
+                display.text(signal_x, signal_y, "M");
+                display.number(signal_x + 8, signal_y, static_cast<int>(i + 1));
+                display.text(signal_x + 8, signal_y, ":");
+            } else {
+                display.number(signal_x + 6, signal_y, static_cast<int>(i + 1));
+                display.text(signal_x + 6, signal_y, ":");
+            }
             const auto* quality = pool.find({source, telemetry::Quantity::link_quality});
             const auto* rssi = pool.find({source, telemetry::Quantity::rssi, 1});
             if (quality && quality->fresh(now)) {
-                display.number(signal_x + 24, Layout::channel_heading_y, quality->value);
+                display.number(signal_x + 24, signal_y, quality->value);
             } else {
-                display.text(signal_x + 12, Layout::channel_heading_y, "--");
+                display.text(signal_x + 12, signal_y, "--");
             }
-            display.text(signal_x + 26, Layout::channel_heading_y, "/");
+            display.text(signal_x + (features::x9e ? 24 : 26), signal_y, "/");
             if (rssi && rssi->fresh(now)) {
-                display.number(signal_x + 42, Layout::channel_heading_y, rssi->value);
+                display.number(signal_x + (features::x9e ? Layout::link_stats_width : 42),
+                               signal_y, rssi->value);
             } else {
-                display.text(signal_x + 28, Layout::channel_heading_y, "--");
+                display.text(signal_x + (features::x9e ? 36 : 28), signal_y, "--");
             }
         }
-        display.text(Layout::left, Layout::channel_heading_y, "CH");
         const auto name = model_name.substr(0, Layout::model_name_characters);
-        display.text(coretx::ui::Framebuffer::width -
-                         static_cast<int>(name.size()) * Layout::character_width,
-                     Layout::model_y, name);
+        const int name_x = coretx::ui::Framebuffer::width -
+                           static_cast<int>(name.size()) * Layout::character_width;
+        int name_y = Layout::model_y;
+        if constexpr (features::x9e) {
+            if (shown_links) {
+                display.text(Layout::left, Layout::channel_heading_y, "LQ/RSSI");
+                const auto last_slot = static_cast<int>(std::min(shown_links - first, visible) - 1);
+                const int stats_end = Layout::link_stats_left + last_slot * Layout::link_stats_spacing +
+                                      Layout::link_stats_width;
+                if (name_x < stats_end + Layout::character_width) name_y = Layout::model_overflow_y;
+            }
+        } else {
+            display.text(Layout::left, Layout::channel_heading_y, "CH");
+        }
+        display.text(name_x, name_y, name);
         return;
     }
     display.text(Layout::left, Layout::voltage_y, "TX");
@@ -446,7 +485,9 @@ constexpr void render_overview_header(coretx::ui::Framebuffer& display,
     } else {
         display.number(Layout::right, Layout::voltage_y, signal->value);
     }
-    display.text(Layout::left, Layout::channel_heading_y, coretx::ui::tr::output_channels);
+    if constexpr (!features::x9e) {
+        display.text(Layout::left, Layout::channel_heading_y, coretx::ui::tr::output_channels);
+    }
     const auto name = model_name.substr(0, Layout::model_name_characters);
     display.text(coretx::ui::Framebuffer::width -
                      static_cast<int>(name.size()) * Layout::character_width,
@@ -464,9 +505,17 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
     using Layout = OverviewLayout;
     display.compact();
     if ((section == OverviewSection::all) || (section == OverviewSection::header)) {
+#if defined(CORETX_X9E) && CORETX_X9E
+        const auto& setup = state.input_setup();
+        const auto enabled_links = static_cast<unsigned>(setup.external_module) |
+                                   (static_cast<unsigned>(setup.crsf2_enabled) << 1U) |
+                                   (static_cast<unsigned>(setup.crsf3_enabled) << 2U);
+#else
+        constexpr unsigned enabled_links = 0xFFU;
+#endif
         render_overview_header(display, pool, output, now, model_name, state.model().rx_voltage_source,
                                state.model().rx_voltage_instance, crsf_links,
-                               state.model().auxiliary_rx_voltage());
+                               state.model().auxiliary_rx_voltage(), enabled_links);
     }
     if ((section == OverviewSection::all) || (section == OverviewSection::channel)) {
         if (model_error) {
@@ -607,6 +656,32 @@ class DashboardDrawProgress {
     std::uint8_t model_{};
 };
 
+template <typename ModelType>
+constexpr void render_switch_labels(const ModelType& model, const std::uint32_t mask,
+                                    const std::size_t page, ui::Framebuffer& display) noexcept {
+    display.compact();
+    display.text(0, 0, ui::tr::menu_switch_labels);
+    const auto first = page * switch_labels_per_page;
+    constexpr auto width = ui::Framebuffer::width / (features::x9e ? 2 : 1);
+    constexpr std::array positions{"UP", "MID", "DN", "1", "2", "3", "4", "5", "6"};
+    visit_switch_labels(model, mask, [&](const auto index, const auto input, const auto text,
+                                         const Condition condition) {
+        if (index < first || index >= first + switch_labels_per_page) return;
+        const auto row = index - first;
+        const int x = static_cast<int>(row / switch_label_rows) * width;
+        const int y = 8 + static_cast<int>(row % switch_label_rows) * 7;
+        display.text(x, y, switch_names[input]);
+        if (condition.enabled() && valid_switch_position(condition.position())) {
+            if (condition.inverted()) display.text(x + 16, y, "!");
+            display.text(x + 20, y, positions[static_cast<std::size_t>(static_cast<int>(condition.position()) + 1)]);
+        }
+        MultiSwitchLabel label{};
+        std::ranges::transform(text, label.begin(), [](char ch) { return ch == '\0' ? ' ' : ch; });
+        display.text(x + 36, y, text.empty() ? "-" : std::string_view{label.data(), text.size()});
+    });
+    display.compact(false);
+}
+
 template <std::size_t Capacity = telemetry::Pool::capacity>
 constexpr void render_dashboard(const Diagnostics& state, const char* const adc_error,
                                 coretx::ui::Framebuffer& display, const SystemInfo& system = {},
@@ -633,6 +708,14 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
         display.text(MessageLayout::left, MessageLayout::title_y, coretx::ui::tr::adc_error);
         display.text(MessageLayout::left, MessageLayout::detail_y, adc_error);
         return;
+    }
+    if constexpr (features::switch_labels) {
+        if (state.phase() == CalibrationPhase::idle && state.model().switch_labels_enabled() &&
+            state.page() >= state.switch_label_start() && state.page() < state.base_dashboard_pages()) {
+            render_switch_labels(state.model(), state.switch_mask(),
+                                 state.page() - state.switch_label_start(), display);
+            return;
+        }
     }
     if (!features::minimal_sender_ui && state.phase() == CalibrationPhase::center) {
         display.text(Layout::left, Layout::title_y, coretx::ui::tr::cal_center);

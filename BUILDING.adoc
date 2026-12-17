@@ -183,9 +183,12 @@ not convert older model formats.
 The file is specific to the transmitter type; back it up before using the card in
 a different transmitter. Change cards only with the transmitter off.
 SD operation and RF timing still need hardware verification.
-The X9E UI uses the full 212×64 main LCD. The four stick axes, F1/F2, S1/S2
-and the side sliders LS/RS can be calibrated. SA–SD, trims and the encoder
-are also mapped.
+The X9E UI uses the full 212×64 main LCD. Switches SA–SH are enabled by default;
+SF is two-position and SH is momentary. The analog controls are F1/F2, S1/S2
+and side sliders LS/RS. Optional switches SI–SR and pots F3/F4 are off by
+default. Enable and configure them under *Radio setup → Input setup* with RF off.
+Switch types depend on the available contacts; F3/F4 support pots with or without
+a centre detent. Calibrate installed analog controls in the radio menu.
 New X9E models assign LH, LV, RV and RH to channels 1, 2, 3 and 4 respectively.
 The `x9e` preset builds in German. PAGE cycles the dashboard pages; the encoder
 selects items and ENTER confirms. MENU opens the main menu from Overview, actions
@@ -242,16 +245,15 @@ For USB model transfer, configure with
 `cmake --preset x9e -B build-x9e-usb -DCORETX_USB=ON` and build with
 `cmake --build build-x9e-usb`. In the web simulator's expert mode, select
 *FrSky X9E USB (model file)*. With RF off and menus closed, the active model can
-be saved or replaced as a native file (1792 bytes, format 22). Confirm replacement
+be saved or replaced as a native file (1792 bytes, format 24). Confirm replacement
 on the transmitter. This requires Web Serial and is separate from the virtual X9E
 profile. Browser flashing is not available for X9E.
 
-All eight model slots retain A/B journals. To upgrade X9E EEPROM models in formats 17–21,
+All eight model slots retain A/B journals. To upgrade X9E EEPROM models in formats 17–23,
 back up the entire EEPROM, flash `build-x9e/coretx-x9e-converter.bin`, and hold ENTER
 on the radio. Format 19 copies the old shared RX selection to each link.
 After successful conversion, flash the main firmware. Restore the EEPROM backup
-if conversion is interrupted. The converter does not access files on SD;
-keep the original SD file backed up, as SD migration is not available.
+if conversion is interrupted. The converter does not access files on SD.
 
 The application starts at `0x08008000`, leaving the first 32 KiB for the
 bootloader. These are not EdgeTX updater images. Back up the original flash
@@ -679,7 +681,7 @@ reuse virtual calibration values on a physical transmitter without verification.
 
 The original *Jumper T12* profile has physical navigation keys, trims, and
 64 input lines, 64 mixer lines and 64 logical switches per model. The expert
-panel imports and exports the active T12 model as a 1792-byte format-19 file,
+panel imports and exports the active T12 model as a 1792-byte format-20 file,
 or transfers it directly to/from compatible T12 USB CDC firmware with RF off.
 T12 JSON templates use version 2 and are not interchangeable with i6 templates.
 Browser flashing is not available for T12. Convert old T12 storage separately
@@ -689,8 +691,29 @@ The *FrSky X9E* profile runs the native 212×64 main LCD, MENU/PAGE and 32 inter
 channels. Use Up/Down for the encoder, `M` for MENU and Page Down for PAGE.
 The native radio setup controls which of the three CRSF modules are enabled;
 model setup assigns their channel blocks. The Web Serial bridge connects to one
-selected module at a time. In expert mode, use native format-22 model files rather
-than JSON templates. Browser flashing is not available for X9E.
+selected module at a time. The simulator mirrors input setup and shows enabled
+controls. The radio overview shows receiver voltage and `LQ/RSSI` only for the
+enabled CRSF modules, using their original module numbers. It upgrades older X9E
+EEPROM models on load and accepts format-22 and
+format-23 model files for local import. In expert mode, exports use native format 24 rather than
+JSON templates. USB transfers require the file format expected by the connected
+firmware. Browser flashing is not available for X9E.
+
+On X9E, Pocket and T12, enable the per-model *Switch labels* dashboard under
+*Model setup → Switch labels* with RF off. It lists active physical switches and
+buttons; named MultiSwitch assignments take precedence and show their positions.
+Edit custom labels (up to six characters) on X9E and Pocket, or in the *Switch
+labels* tab of the X9E/T12 Web model editor. The tab previews the effective
+transmitter display alongside the custom text. Press OK to move the cursor
+and hold OK to save on the radio.
+For very full models, remove custom labels if the model no longer fits in its
+slot. Use native model files or EEPROM backups to retain labels; T12 JSON templates
+do not carry them. FS-i6, i6X and i6S do not have this page.
+
+To upgrade SD storage from the immediately preceding native format (X9E 23,
+T12 19, Pocket 18), back up `CORETX.DAT` and use the Web simulator's expert
+option *Upgrade SD model storage*. Copy the downloaded `CORETX.DAT` back to the
+card only after keeping the original.
 
 The `Browser simulator` Action builds/tests all four profiles in both languages on pushes/PRs and
 uploads a website artifact. Version tags (`v...`) and manual runs additionally

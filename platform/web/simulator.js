@@ -134,7 +134,7 @@ export function validateGamepadSettings(value) {
     /^(none|(?:axis|button):(?:0|[1-9][0-9]{0,2}))$/.test(source);
   if (!value || typeof value.device !== "string" || value.device.length > 512 ||
       !Number.isFinite(value.deadzone) || value.deadzone < 0 || value.deadzone > 0.4 ||
-      !Array.isArray(value.axes) || value.axes.length !== AXES.length ||
+      !Array.isArray(value.axes) || ![AXES.length - 1, AXES.length].includes(value.axes.length) ||
       value.axes.some(axis => !axis || !validSource(axis.source) || typeof axis.inverted !== "boolean") ||
       !Array.isArray(value.buttons) || value.buttons.length !== 8 ||
       value.buttons.some((button, index) => !button || !Number.isInteger(button.source) ||
@@ -144,7 +144,10 @@ export function validateGamepadSettings(value) {
   }
   return {
     device: value.device, deadzone: value.deadzone,
-    axes: value.axes.map(axis => ({ source: axis.source, inverted: axis.inverted })),
+    axes: AXES.map((_, index) => {
+      const axis = value.axes[index];
+      return axis ? { source: axis.source, inverted: axis.inverted } : { source: "none", inverted: false };
+    }),
     buttons: value.buttons.map(button => ({ source: button.source, mode: button.mode })),
   };
 }
@@ -718,10 +721,64 @@ export function validateX9eModelRecord(bytes) {
   if (bytes.length !== X9E_MODEL_RECORD_SIZE)
     throw new Error(t("Ungueltige Modellgroesse"));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== 0x314c444d || bytes[4] !== 22)
-    throw new Error(t("Keine gueltige X9E-Modelldatei (Format 22)."));
+  if (view.getUint32(0, true) !== 0x314c444d || ![22, 23, 24].includes(bytes[4]))
+    throw new Error(t("Keine gueltige X9E-Modelldatei (Format 22, 23 oder 24)."));
   if (modelCRC32(bytes.subarray(0, -4)) !== view.getUint32(bytes.length - 4, true))
     throw new Error(t("Transfermodell unvollstaendig oder CRC falsch"));
+}
+
+function labelModelBanks(wide) {
+  const size = wide ? 1792 : 768;
+  const base = wide ? 2048 : 2304;
+  const gap = wide ? 768 : 0;
+  return { size, marker: base + 16 * size + gap + 128,
+    offsets: Array.from({ length: 16 }, (_, bank) => base + bank * size + (bank >= 7 ? gap : 0)) };
+}
+
+function upgradeLabelModelBanks(image, previous, wide) {
+  const { size, marker, offsets } = labelModelBanks(wide);
+  if (!image.subarray(marker, marker + 64).every(byte => byte === 255))
+    throw new Error(t("Eine alte Modellkonvertierung ist noch offen."));
+  let updated = 0;
+  for (const [bank, offset] of offsets.entries()) {
+    const record = image.subarray(offset, offset + size);
+    if (record.every(byte => byte === 255) ||
+      (record[0] === 0 && ((record[1] === 68 && record[2] === 76 && record[3] === 49) ||
+        record.subarray(1, 4).every(byte => byte === 255)))) continue;
+    const view = new DataView(record.buffer, record.byteOffset, size);
+    if (view.getUint32(0, true) !== 0x314c444d || record[5] !== Math.floor(bank / 2) ||
+      ![previous, previous + 1].includes(record[4]) ||
+      view.getUint32(size - 4, true) !== modelCRC32(record.subarray(0, -4)))
+      throw new Error(t`Ungueltiger oder nicht unterstuetzter Modellspeicher ${Math.floor(bank / 2) + 1}.`);
+    if (record[4] === previous) {
+      // The new format only adds an optional suffix; an old record has no suffix.
+      record[4] = previous + 1;
+      view.setUint32(size - 4, modelCRC32(record.subarray(0, -4)), true);
+      ++updated;
+    }
+  }
+  return updated;
+}
+
+export function upgradeSwitchLabelsSdFile(source) {
+  const profile = String.fromCharCode(...source.subarray(0, 6));
+  const wide = profile === "CTXX9E" || profile === "CTXT12";
+  const previous = profile === "CTXX9E" ? 23 : profile === "CTXT12" ? 19 : 18;
+  const size = wide ? 32768 : 16384;
+  if ((!wide && profile !== "CTXPKT") || source[6] !== 2 || source[7] !== 0 ||
+    source.length !== (1 + size / 64) * 512)
+    throw new Error(t("Keine gueltige CoreTX-SD-Datei."));
+  const image = new Uint8Array(size);
+  for (let offset = 0; offset < size; offset += 64) {
+    const position = (1 + offset / 64) * 512;
+    image.set(source.subarray(position, position + 64), offset);
+  }
+  if (!upgradeLabelModelBanks(image, previous, wide))
+    throw new Error(t("Keine aelteren Modelle gefunden."));
+  const result = source.slice();
+  for (let offset = 0; offset < size; offset += 64)
+    result.set(image.subarray(offset, offset + 64), (1 + offset / 64) * 512);
+  return result;
 }
 
 export async function sendUSBModel(link, slot, bytes, onConfirm = () => {}) {
@@ -764,13 +821,14 @@ const AXES = [
   ["VRB", "i6X: Drehpoti, i6S: Seitenslider B"],
   ...["VRC", "VRD", "VRE", "VRF", "VRG"].map(name =>
     [name, "Zusaetzlicher Eingang, im Sendermenue aktivierbar"]),
+  ["F4", "Zusaetzlicher Eingang, im Sendermenue aktivierbar"],
 ];
 // Sticks and VRA/VRB are operated on the transmitter; the panel lists the additional inputs.
 const STICK_AXES = 4;
 const PANEL_AXES = 6;
 const DIGITAL_INPUTS = 5;
 const DIGITAL_NAMES = { i6x: ["SE", "SF"], i6s: ["SG", "SH", "SN", "SO", "SP"], t12: ["SG", "SH"], x9e: [] };
-const X9E_AXES = ["RH", "RV", "LV", "LH", "F1", "F2", "S1", "S2", "LS", "RS"];
+const X9E_AXES = ["RH", "RV", "LV", "LH", "F1", "F2", "S1", "S2", "LS", "RS", "F3", "F4"];
 const STATUS = { loaded: 1, editable: 2, valid: 4, busy: 8, recovery: 16, off: 32, fatal: 64 };
 const STORAGE_PREFIX = "coretx.simulator.eeprom.v1.";
 const SETTINGS_PREFIX = "coretx.simulator.controls.v1.";
@@ -1257,6 +1315,7 @@ const ENGLISH = {
   "Trimmung": "Trim",
   "Seite": "Side",
   "Invertiert": "Inverted",
+  "Schalterbelegung": "Switch labels",
   "Bedingung": "Condition",
   "Kurve": "Curve",
   "Mischer": "Mixers",
@@ -1401,6 +1460,7 @@ const ENGLISH = {
   "{0}: ziehen, federt auf Mitte zurueck": "{0}: drag; springs back to centre",
   "{0}: senkrecht ziehen, Mausrad oder Pfeiltasten; Doppelklick stellt Mitte ein": "{0}: drag vertically, use wheel or arrow keys; double-click to centre",
   "Taster {0}{1}, halten zum Druecken": "Button {0}{1}; hold to press",
+  "Taster": "Momentary switch",
   "{0}{1}: Taster, gedrueckt halten": "{0}{1}: push button; hold down",
   "Sendertasten": "Transmitter buttons",
   "LCD-Touchleisten": "LCD touch strips",
@@ -1497,7 +1557,14 @@ const ENGLISH = {
   "Datei → X9E": "File → X9E",
   "X9E-Modell herunterladen": "Download X9E model",
   "X9E-Modell heruntergeladen.": "X9E model downloaded.",
-  "Keine gueltige X9E-Modelldatei (Format 22).": "Not a valid X9E model file (format 22).",
+  "Keine gueltige X9E-Modelldatei (Format 22, 23 oder 24).": "Not a valid X9E model file (format 22, 23 or 24).",
+  "Eine alte Modellkonvertierung ist noch offen.": "A previous model conversion is still pending.",
+  "Ungueltiger oder nicht unterstuetzter Modellspeicher {0}.": "Invalid or unsupported model slot {0}.",
+  "Keine gueltige CoreTX-SD-Datei.": "Not a valid CoreTX SD file.",
+  "Keine aelteren Modelle gefunden.": "No older models found.",
+  "Konvertierte SD-Datei heruntergeladen. Original sichern.": "Converted SD file downloaded. Keep the original as a backup.",
+  "Modelle ohne Aenderung der Geberzuordnung aktualisiert.": "Models upgraded without changing their control assignments.",
+  "X9E-EEPROM konnte nicht konvertiert werden. Die Originaldaten bleiben erhalten.": "Could not convert the X9E EEPROM. Original data remains unchanged.",
   "Die FS-i6 unterstuetzt keine Telemetrie-Seite oder Sensorfavoriten.": "The FS-i6 does not support the telemetry page or sensor favorites.",
   "FS-i6-Modellformat konnte nicht konvertiert werden.": "Unable to convert the FS-i6 model format.",
   "Sender → Simulator": "Transmitter → Simulator",
@@ -1630,9 +1697,9 @@ function startBrowser() {
       for (const [name, german] of attributes)
         element.setAttribute(name, interfaceLanguage === "en" ? element.getAttribute(`data-en-${name}`) : german);
     }
-    for (const [index, section] of editorSections.entries()) {
+    for (const [index, name] of editorTabs.entries()) {
       const tab = elements["model-editor-tabs"].children[index];
-      if (tab) tab.textContent = t(section.name);
+      if (tab) tab.textContent = t(name);
     }
     for (const [index, view] of axisViews.entries()) {
       if (view) view.row.querySelector("small").textContent = t(AXES[index][1]);
@@ -1648,7 +1715,7 @@ function startBrowser() {
   const context = elements.lcd.getContext("2d", { alpha: false });
   let image = context?.createImageData(128, 64);
   const analogs = new Uint16Array(AXES.length).fill(2048);
-  const switches = new Uint8Array(16);
+  const switches = new Uint8Array(18);
   const springs = [true, true, true, true];
   const springInputs = [];
   const axisViews = [];
@@ -1693,6 +1760,8 @@ function startBrowser() {
     { name: "Logische Schalter", columns: [[0, "Funktion"], [1, "Operand A"], [2, "Operand B"],
       [3, "Schwelle %"], [4, "Invertiert"]] },
   ];
+  const switchLabelTab = editorSections.length;
+  const editorTabs = [...editorSections.map(section => section.name), "Schalterbelegung"];
   let initialized = false;
   let profile = "i6x";
   let analogCount = AXES.length;
@@ -2287,14 +2356,35 @@ function startBrowser() {
     elements.fatal.hidden = true;
     flags = 0;
     module.HEAPU8.set(bytes, module._sim_eeprom());
+    let migration = profile === "x9e" ? module._sim_x9e_upgrade_eeprom() : 0;
+    if (profile === "t12" && labelModelBanks(true).offsets.some(offset =>
+      bytes[offset] === 77 && bytes[offset + 4] === 19)) {
+      const converted = bytes.slice();
+      const wasProtected = protectedStorage;
+      protectedStorage = true;
+      migration = upgradeLabelModelBanks(converted, 19, true);
+      protectedStorage = wasProtected;
+      module.HEAPU8.set(converted, module._sim_eeprom());
+    }
+    if (migration < 0) {
+      protectedStorage = true;
+      throw new Error(`${t("X9E-EEPROM konnte nicht konvertiert werden. Die Originaldaten bleiben erhalten.")} ` +
+        module.UTF8ToString(module._sim_hardware_error()));
+    }
     module._sim_init();
     initialized = true;
     staged = asStaged;
     savedRevision = observedRevision = module._sim_revision();
+    if (migration > 0) {
+      savedRevision = -1;
+      notice(t("Modelle ohne Aenderung der Geberzuordnung aktualisiert."));
+    }
     changedAt = performance.now();
     saveRetryAt = 0;
     for (let i = 0; i < analogCount; i++) module._sim_set_analog(i, analogs[i]);
-    for (let i = 0; i < switches.length; i++) module._sim_set_switch(i, switches[i]);
+    for (let i = 0; i < (profile === "x9e" ? switches.length : 16); i++) {
+      module._sim_set_switch(i, switches[i]);
+    }
     digitalModes = -1;
     module._sim_step(1);
     flags = module._sim_status();
@@ -2372,7 +2462,9 @@ function startBrowser() {
       if (metadata.id !== nextProfile || metadata.eepromSize !== PROFILE_EEPROM[nextProfile] ||
           metadata.recordSize !== modelRecordSize(nextProfile) || metadata.inputLines !== (wide ? 64 : 16) ||
           metadata.mixLines !== (wide ? 64 : 24) || metadata.logicalSwitches !== (wide ? 64 : 8) ||
-          (x9e && typeof nextModule._sim_crsf_select !== "function")) {
+          (wide && typeof nextModule._sim_editor_switch_label !== "function") ||
+          (x9e && (typeof nextModule._sim_crsf_select !== "function" ||
+            typeof nextModule._sim_x9e_upgrade_eeprom !== "function"))) {
         throw new Error(t("WASM passt nicht zum Senderprofil."));
       }
       interfaceLanguage = nextLanguage;
@@ -2470,7 +2562,8 @@ function startBrowser() {
   }
 
   function setAnalog(index, value, fromGamepad = false) {
-    if (gamepadActive && !fromGamepad && gamepadSettings.axes[index].source !== "none") return;
+    if (gamepadActive && !fromGamepad && gamepadSettings.axes[index] &&
+        gamepadSettings.axes[index].source !== "none") return;
     if (!Number.isFinite(value)) return;
     analogs[index] = clamp(Math.round(value), 0, 4095);
     const view = axisViews[index];
@@ -2569,11 +2662,12 @@ function startBrowser() {
     if (!hardwareState) return;
     hardwareState.aux.forEach((input, index) => {
       $(`hardware-aux-${index}`).disabled = !input.available ||
-        (index >= 6 && !elements["hardware-extra"].checked);
+        (profile !== "x9e" && index >= 6 && !elements["hardware-extra"].checked);
     });
     hardwareState.digital.forEach((input, index) => {
       const select = $(`hardware-digital-${index}`);
       if (!select) return;
+      if (profile === "x9e") return;
       const paired = index > 0 && $(`hardware-digital-${index - 1}`)?.value === "2";
       select.disabled = !hardwareState.extended || paired ||
         (elements["hardware-external"].checked && Boolean(hardwareState.module & (1 << index)));
@@ -2586,7 +2680,9 @@ function startBrowser() {
     hardwareError();
     elements["hardware-extra"].checked = Boolean(hardwareState.extra);
     elements["hardware-extra"].disabled = !hardwareState.extended;
+    elements["hardware-extra"].closest("label").hidden = profile === "x9e";
     elements["hardware-external"].checked = Boolean(hardwareState.external);
+    $("hardware-pair-hint").hidden = profile === "x9e";
     const baud = elements["hardware-crsf-baud"];
     $("hardware-crsf-baud-field").hidden = hardwareState.crsfBaudCount === undefined;
     baud.replaceChildren(...crsfBaudChoices.slice(0, hardwareState.crsfBaudCount ?? 0)
@@ -2617,10 +2713,11 @@ function startBrowser() {
       if (!input.available) return;
       const choices = [[0, "Aus"], [1, "2-Stufen-Schalter"]];
       if (input.pair) choices.push([2, "3-Stufen-Schalter"]);
+      if (profile === "x9e") choices.push([3, "Taster"]);
       const select = field(elements["hardware-digitals"], `hardware-digital-${index}`,
         input.name + (hardwareState.swd & (1 << index) ? " / SWD" : ""), choices, input.mode);
       select.addEventListener("change", () => {
-        if (select.value === "2") $(`hardware-digital-${index + 1}`).value = "0";
+        if (profile !== "x9e" && select.value === "2") $(`hardware-digital-${index + 1}`).value = "0";
       });
     });
     updateHardwareChoices();
@@ -2910,9 +3007,10 @@ function startBrowser() {
 
   // Digital extension inputs appear as soon as they are enabled in the sender input setup.
   // Two-position: contact closed = down. Three-position: contact i = up, contact i+1 = down.
-  function updateDigitalSwitches() {
+  function updateDigitalSwitches(rebuild = false) {
     const modes = module._sim_digital_inputs();
-    if (modes === digitalModes || !digitalSwitches) return;
+    if ((!rebuild && modes === digitalModes) || !digitalSwitches) return;
+    const previousModes = digitalModes;
     digitalModes = modes;
     digitalSwitches.replaceChildren();
     for (const { id, release } of digitalPushes) {
@@ -2923,6 +3021,27 @@ function startBrowser() {
     }
     digitalPushes = [];
     if (profile !== "i6s") edges.forEach(({ buttons }) => buttons.replaceChildren());
+    if (profile === "x9e") {
+      hardwareState.digital.forEach(({ name }, i) => {
+        const mode = (modes >>> (2 * i)) & 3;
+        const id = `d${i}`;
+        const apply = position => {
+          switches[4 + i] = position;
+          nativeCall(() => module._sim_set_switch(4 + i, position));
+        };
+        const initial = mode !== 3 && previousModes >= 0 &&
+          mode === ((previousModes >>> (2 * i)) & 3) ? switches[4 + i] : mode === 2 ? 1 : 0;
+        apply(initial);
+        if (mode === 3) {
+          const push = buildPushButton(name, id, "", down => apply(down ? 2 : 0));
+          digitalPushes.push({ id, release: push.release });
+          digitalSwitches.append(push.wrapper);
+        } else if (mode) {
+          digitalSwitches.append(buildSwitch(name, 4 + i, mode === 2, initial, apply));
+        }
+      });
+      return;
+    }
     for (let i = 0; i < DIGITAL_INPUTS; i++) module._sim_set_switch(4 + i, 0);
     DIGITAL_NAMES[profile].forEach((name, i) => {
       const mode = (modes >> (2 * i)) & 3;
@@ -2956,7 +3075,8 @@ function startBrowser() {
   }
 
   function buildAnalogPot(index, slider, auxiliary) {
-    const name = auxiliary ? hardwareState.aux[index].name : AXES[index][0];
+    const name = auxiliary ? hardwareState.aux[index].name
+      : profile === "x9e" ? X9E_AXES[index] : AXES[index][0];
     const selfCentres = slider && profile === "i6s";
     const current = () => auxiliary ? auxiliaryRaw[index] : analogs[index];
     const set = value => auxiliary ? setAuxiliary(index, value) : setAnalog(index, value);
@@ -3054,7 +3174,7 @@ function startBrowser() {
   function buildPots() {
     document.querySelectorAll(".pot-control, .stick-edge").forEach(element => element.remove());
     potViews.length = 0;
-    const slider = profile !== "i6x";
+    const slider = profile === "i6s" || profile === "t12";
     edges = ["left", "right"].map(side => {
       const edge = document.createElement("div");
       edge.className = `stick-edge ${side}`;
@@ -3169,7 +3289,7 @@ function startBrowser() {
       }
       hardwareState.aux.slice(6).forEach((input, offset) => {
         if (!input.available || !input.enabled) return;
-        const control = buildAuxiliary(offset + 6);
+        const control = buildAuxiliary(offset + 6, profile === "x9e" && offset < 4);
         if (control) elements["extension-controls"].append(control);
       });
     }
@@ -3177,7 +3297,8 @@ function startBrowser() {
     digitalSwitches = document.createElement("div");
     digitalSwitches.className = "digital-switches";
     elements.switches.append(digitalSwitches);
-    digitalModes = -1;
+    if (profile === "x9e" && hardwareState) updateDigitalSwitches(true);
+    else digitalModes = -1;
     if (profile === "i6s") {
       [["SE", 14], ["SF", 15]].forEach(([name, index], side) => {
         edges[side].buttons.append(buildPushButton(name, `s${index}`, "", down => {
@@ -3689,6 +3810,7 @@ function startBrowser() {
       buildModelTables(editorSnapshot);
       renderLiveMultiswitch(editorSnapshot.multiswitch);
       renderRxVoltage(editorSnapshot.rxVoltage);
+      renderSwitchLabels(editorSnapshot.switchLabels);
     }
 
     if (!state.reviewRequired || state.active || state.token !== editorState?.token ||
@@ -3746,6 +3868,60 @@ function startBrowser() {
     instance.hidden = $("model-rx-instance-label").hidden = setting.source === 0;
   }
 
+  function changeSwitchLabel(index, text) {
+    nativeCall(() => {
+      const bytes = new TextEncoder().encode(text);
+      const label = module._sim_text_buffer();
+      if (bytes.length <= 6) module.HEAPU8.set(bytes, label);
+      const result = module._sim_editor_switch_label(editorState.token, index, Math.min(bytes.length, 7));
+      if (result !== 0) renderSwitchLabels(editorSnapshot.switchLabels);
+      editorResult(result);
+    });
+  }
+
+  function renderSwitchLabels(settings) {
+    $(`model-tab-${switchLabelTab}`).hidden = !settings;
+    selectEditorTab(!settings && editorTab === switchLabelTab ? 0 : editorTab);
+    if (!settings) return;
+    $("model-switch-label-page").checked = Boolean(settings.enabled);
+    const positions = ["Oben", "Mitte", "Unten", "1", "2", "3", "4", "5", "6"];
+    const body = $("model-switch-label-fields");
+    if (body.rows.length !== settings.inputs.length || settings.inputs.some(({ index, name }, i) =>
+      body.rows[i].dataset.input !== String(index) || body.rows[i].cells[0].textContent !== name)) {
+      body.replaceChildren(...settings.inputs.map(({ index, name }) => {
+        const row = document.createElement("tr");
+        row.dataset.input = index;
+        const header = document.createElement("th");
+        header.scope = "row";
+        header.textContent = name;
+        row.append(header);
+        const field = document.createElement("input");
+        field.type = "text";
+        field.maxLength = 6;
+        field.setAttribute("aria-label", name);
+        field.addEventListener("change", () => changeSwitchLabel(index, field.value));
+        row.insertCell().append(field);
+        row.insertCell();
+        return row;
+      }));
+    }
+    settings.inputs.forEach(({ text, preview }, i) => {
+      const [, input, display] = body.rows[i].cells;
+      if (input.firstElementChild.value !== text) input.firstElementChild.value = text;
+      display.replaceChildren();
+      for (const { text, position, inverted } of preview) {
+        const line = document.createElement("div");
+        const label = positions[position + 1];
+        line.textContent = position === null || !label ? text || "--"
+          : `${text} (${inverted ? "!" : ""}${position <= 1 ? t(label) : label})`;
+        display.append(line);
+      }
+    });
+  }
+
+  $("model-switch-label-page").addEventListener("change", event =>
+    changeSwitchLabel(-1, event.currentTarget.checked ? "1" : "0"));
+
   for (const [field, id] of ["model-rx-source", "model-rx-instance"].entries()) {
     $(id).addEventListener("change", event => {
       const control = event.currentTarget;
@@ -3765,30 +3941,38 @@ function startBrowser() {
     nativeCall(() => renderModelEditor(true));
     resizeLCD();
   });
-  editorSections.forEach((section, index) => {
+  function selectEditorTab(index) {
+    editorTab = index;
+    [...elements["model-editor-tabs"].children].forEach((button, i) => {
+      button.setAttribute("aria-selected", String(i === index));
+      button.tabIndex = i === index ? 0 : -1;
+    });
+    [...elements["model-editor-tables"].children].forEach((panel, i) => { panel.hidden = i !== index; });
+    $("model-switch-labels").hidden = index !== switchLabelTab;
+  }
+
+  editorTabs.forEach((name, index) => {
     const tab = document.createElement("button");
     tab.type = "button";
     tab.id = `model-tab-${index}`;
-    tab.textContent = t(section.name);
+    tab.textContent = t(name);
     tab.setAttribute("role", "tab");
-    tab.setAttribute("aria-controls", `model-table-${index}`);
+    const labels = index === switchLabelTab;
+    tab.hidden = labels;
+    tab.setAttribute("aria-controls", labels ? "model-switch-labels" : `model-table-${index}`);
     tab.setAttribute("aria-selected", String(index === editorTab));
     tab.tabIndex = index === editorTab ? 0 : -1;
-    tab.addEventListener("click", () => {
-      editorTab = index;
-      [...elements["model-editor-tabs"].children].forEach((button, i) => {
-        button.setAttribute("aria-selected", String(i === index));
-        button.tabIndex = i === index ? 0 : -1;
-      });
-      [...elements["model-editor-tables"].children].forEach((panel, i) => { panel.hidden = i !== index; });
-    });
+    if (labels) $("model-switch-labels").setAttribute("aria-labelledby", tab.id);
+    tab.addEventListener("click", () => selectEditorTab(index));
     tab.addEventListener("keydown", event => {
-      const target = event.key === "ArrowRight" ? (index + 1) % editorSections.length
-        : event.key === "ArrowLeft" ? (index + editorSections.length - 1) % editorSections.length
-        : event.key === "Home" ? 0 : event.key === "End" ? editorSections.length - 1 : null;
+      const tabs = [...elements["model-editor-tabs"].children].filter(button => !button.hidden);
+      const visible = tabs.indexOf(tab);
+      const target = event.key === "ArrowRight" ? (visible + 1) % tabs.length
+        : event.key === "ArrowLeft" ? (visible + tabs.length - 1) % tabs.length
+        : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
       if (target === null) return;
       event.preventDefault();
-      const button = elements["model-editor-tabs"].children[target];
+      const button = tabs[target];
       button.click();
       button.focus();
     });
@@ -4949,6 +5133,19 @@ function startBrowser() {
     }
   }
   $("usb-model-file").addEventListener("change", updateEnabled);
+  $("switch-labels-sd-file").addEventListener("change", async event => {
+    const input = event.currentTarget;
+    const [file] = input.files;
+    if (!file) return;
+    input.value = "";
+    try {
+      const converted = upgradeSwitchLabelsSdFile(new Uint8Array(await file.arrayBuffer()));
+      downloadModel(converted, "CORETX.DAT");
+      notice(t("Konvertierte SD-Datei heruntergeladen. Original sichern."));
+    } catch (error) {
+      notice(error.message, true);
+    }
+  });
   elements.download.addEventListener("click", () => {
     try {
       const bytes = snapshot();

@@ -190,8 +190,12 @@ Die Datei ist sendertypspezifisch; vor Nutzung der Karte in einem
 anderen Sendertyp die Datei sichern. Die Karte nur bei ausgeschaltetem Sender wechseln.
 SD-Betrieb und HF-Taktung müssen noch am Sender geprüft werden.
 Auf der X9E nutzt die Oberfläche das gesamte 212×64-Hauptdisplay.
-Die vier Stickachsen, F1/F2, S1/S2 und die seitlichen Schieber LS/RS sind
-kalibrierbar. SA–SD, Trimmungen und der Drehgeber sind ebenfalls zugeordnet.
+SA–SH sind ab Werk aktiv; SF ist ein Zweistufenschalter und SH ein Taster.
+Die analogen Geber heißen F1/F2, S1/S2 und LS/RS (seitliche Schieber).
+SI–SR und F3/F4 sind standardmäßig aus. Unter *Sender-Setup → Eingangssetup*
+lassen sie sich bei ausgeschalteter HF einzeln aktivieren und konfigurieren.
+Die Schaltertypen richten sich nach den verfügbaren Kontakten. F3/F4 können
+Potis mit oder ohne Mittelrastung sein. Analoge Geber im Sendermenü kalibrieren.
 Neue X9E-Modelle belegen die Kanäle 1, 2, 3 und 4 mit LH, LV, RV bzw. RH.
 Das Preset `x9e` baut auf Deutsch. PAGE wechselt die Dashboard-Seite, der
 Drehgeber wählt Einträge, ENTER bestätigt. MENU öffnet in der Übersicht das
@@ -256,19 +260,18 @@ Für den USB-Modelltransfer optional mit
 `cmake --preset x9e -B build-x9e-usb -DCORETX_USB=ON` konfigurieren und mit
 `cmake --build build-x9e-usb` bauen. Im Expertenmodus des Web-Simulators
 *FrSky X9E USB (Modelldatei)* wählen. Bei ausgeschalteter HF und geschlossenen
-Menüs lässt sich das aktive Modell als native Datei (1792 Byte, Format 22)
+Menüs lässt sich das aktive Modell als native Datei (1792 Byte, Format 24)
 sichern oder ersetzen. Das Ersetzen am Sender bestätigen. Der Transfer benötigt
 Web Serial; die Funktion ist vom virtuellen X9E-Profil getrennt. Browser-Flashen
 ist für die X9E nicht verfügbar.
 
 Die acht Modellspeicher behalten ihre A/B-Journale. Vor einem Update von
-X9E-Modellformat 17 bis 21 das gesamte EEPROM sichern, dann
+X9E-Modellformat 17 bis 23 das gesamte EEPROM sichern, dann
 `build-x9e/coretx-x9e-converter.bin` flashen und am Sender ENTER halten.
 Format 19 übernimmt die bisher gemeinsame RX-Auswahl für jede Strecke.
 Nach erfolgreicher Konvertierung die Hauptfirmware flashen. Bei einer
 unterbrochenen Konvertierung das EEPROM-Backup wiederherstellen. Der Konverter
-greift nicht auf Dateien auf der SD-Karte zu; die alte Datei sichern, da
-eine SD-Konvertierung nicht verfügbar ist.
+greift nicht auf Dateien auf der SD-Karte zu.
 
 Die Anwendung beginnt bei `0x08008000`, die ersten 32 KiB bleiben für den
 Bootloader reserviert. Die Abbilder sind keine EdgeTX-Updatedateien. Vor
@@ -806,7 +809,7 @@ auf Hardware uebertragen.
 Das Profil *Jumper T12* bildet den Originalsender mit physischen Navigationstasten
 und Trimmungen ab. Pro Modell stehen je 64 Inputzeilen, Mischerzeilen und
 logische Schalter bereit. Im Expertenmodus laesst sich das aktive T12-Modell
-als 1792-Byte-Datei (Format 19) laden und speichern oder bei HF AUS direkt mit
+als 1792-Byte-Datei (Format 20) laden und speichern oder bei HF AUS direkt mit
 passender T12-USB-CDC-Firmware austauschen. T12-JSON-Templates verwenden Version 2
 und sind nicht mit i6-Templates austauschbar. Die T12 laesst sich nicht im Browser
 flashen. Alte T12-Speicher mit dem separaten Konverter aus der
@@ -816,8 +819,29 @@ Das Profil *FrSky X9E* nutzt das native 212×64-Hauptdisplay, MENU/PAGE und 32
 interne Kanäle. Hoch/Runter bedient den Drehgeber, `M` steht für MENU,
 Bild ab für PAGE. Im Sender-Setup werden die drei CRSF-Module freigegeben, im
 Modell-Setup ihre Kanalblöcke zugeordnet. Web Serial verbindet jeweils ein
-ausgewähltes Modul. Im Expertenmodus native Modelldateien im Format 22 statt
-JSON-Templates verwenden.
+ausgewähltes Modul. Das Eingangssetup entspricht dem Sender; der Simulator zeigt
+nur aktive Geber. Ältere X9E-EEPROM-Modelle werden beim Laden konvertiert.
+Die Senderübersicht zeigt Empfängerspannung und `LQ/RSSI` nur für freigegebene
+CRSF-Module und behält deren Modulnummern bei.
+Modelldateien im Format 22 und 23 können lokal importiert werden; der Expertenmodus
+exportiert native Dateien im Format 24 statt JSON-Templates. Beim USB-Transfer
+muss die Datei zum Format der angeschlossenen Firmware passen.
+
+Auf X9E, Pocket und T12 lässt sich bei HF AUS unter *Modell-Setup → Schalterbelegung*
+eine Dashboardseite pro Modell aktivieren. Sie zeigt aktive physische Schalter
+und Taster. Benannte MultiSwitch-Zuordnungen haben Vorrang und zeigen ihre
+Schalterstellung. Freie Texte mit bis zu sechs Zeichen lassen sich auf X9E und
+Pocket sowie im Reiter *Schalterbelegung* des X9E-/T12-Web-Modell-Editors
+bearbeiten. Neben dem Freitext steht die Vorschau der Senderanzeige. Am Sender bewegt OK
+den Cursor; langes OK speichert. Bei sehr vollen Modellen gegebenenfalls freie
+Texte löschen, damit das Modell in seinen Speicherplatz passt. Modell- und
+EEPROM-Dateien erhalten die Texte; T12-JSON-Templates nicht. FS-i6, i6X und i6S
+haben diese Seite nicht.
+
+Für SD-Speicher im unmittelbar vorherigen Format (X9E 23, T12 19, Pocket 18)
+zuerst `CORETX.DAT` sichern, dann im Web-Simulator unter *Modelle & EEPROM*
+*SD-Modellspeicher konvertieren* wählen. Die heruntergeladene `CORETX.DAT` erst
+nach dem Sichern des Originals auf die Karte kopieren.
 
 Die Action `Browser simulator` baut und prueft alle vier Profile in beiden Sprachen auf Push/PR und
 stellt die Website als Artefakt bereit. Bei `v...`-Tags sowie manuellem Start

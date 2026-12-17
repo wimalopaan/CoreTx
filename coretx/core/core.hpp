@@ -22,12 +22,19 @@ namespace coretx {
 
 inline constexpr std::int16_t resolution = 1024;
 inline constexpr std::size_t analog_count = 22;
-inline constexpr std::size_t auxiliary_count = 11;
-inline constexpr std::array<std::size_t, auxiliary_count> auxiliary_analog_indices{
-    6, 7, 8, 9, 4, 5, 10, 11, 12, 13, 14};
+inline constexpr std::size_t auxiliary_count = firmware::features::x9e ? 12 : 11;
+inline constexpr auto auxiliary_analog_indices = [] {
+    std::array<std::size_t, auxiliary_count> indices{6, 7, 8, 9, 4, 5, 10, 11, 12, 13, 14};
+    if constexpr (firmware::features::x9e) {
+        indices.back() = 15;
+    }
+    return indices;
+}();
 inline constexpr std::uint32_t all_analogs = (std::uint32_t{1} << analog_count) - 1U;
 inline constexpr std::size_t trim_count = 4;
-inline constexpr std::size_t physical_switch_count = 16;
+inline constexpr std::size_t legacy_physical_switch_count = 16;
+inline constexpr std::size_t physical_switch_count =
+    firmware::features::x9e ? 26 : legacy_physical_switch_count;
 inline constexpr std::size_t switch_count = physical_switch_count + trim_count;
 inline constexpr std::size_t input_count = firmware::features::x9e ? 64 : 8;
 inline constexpr std::size_t channel_count = firmware::features::x9e ? 32 : 16;
@@ -302,6 +309,17 @@ struct Output {
 inline constexpr std::size_t multiswitch_function_count = 8;
 inline constexpr std::size_t multiswitch_label_length = 6;
 using MultiSwitchLabel = std::array<char, multiswitch_label_length>;
+struct SwitchLabels {
+    std::array<MultiSwitchLabel, physical_switch_count> text{};
+    bool enabled{};
+    [[nodiscard]] constexpr bool used() const noexcept {
+        if (enabled) return true;
+        for (const auto& label : text) {
+            if (label != MultiSwitchLabel{}) return true;
+        }
+        return false;
+    }
+};
 
 namespace multiswitch_control {
 inline constexpr unsigned byte_bits = std::numeric_limits<std::uint8_t>::digits;
@@ -311,7 +329,8 @@ inline constexpr unsigned output_bits = 3;
 inline constexpr unsigned position_shift = source_bits;
 inline constexpr unsigned output_shift = position_shift + position_bits;
 inline constexpr std::uint16_t source_mask = (1U << source_bits) - 1U;
-inline constexpr std::uint8_t no_source = static_cast<std::uint8_t>(source_mask);
+inline constexpr std::uint16_t condition_mask = (1U << (source_bits + position_bits)) - 1U;
+inline constexpr std::uint16_t no_source = firmware::features::x9e ? condition_mask : source_mask;
 inline constexpr std::uint16_t position_mask = ((1U << position_bits) - 1U) << position_shift;
 inline constexpr std::uint16_t output_mask = ((1U << output_bits) - 1U) << output_shift;
 inline constexpr std::uint16_t address_override = 1U << (output_shift + output_bits);
@@ -321,7 +340,8 @@ inline constexpr std::uint16_t valid_mask = (inverted << 1) - 1U;
 
 struct MultiSwitchControl {
     std::array<std::uint8_t, sizeof(std::uint16_t) + sizeof(std::uint8_t)> bytes{
-        multiswitch_control::no_source, 0, 0};
+        static_cast<std::uint8_t>(multiswitch_control::no_source & 0xFFU),
+        static_cast<std::uint8_t>(multiswitch_control::no_source >> 8U), 0};
 
     [[nodiscard]] constexpr std::uint16_t flags() const noexcept {
         return static_cast<std::uint16_t>(
@@ -357,6 +377,15 @@ struct MultiSwitchControl {
         return address() < 0 ? page : address();
     }
     [[nodiscard]] constexpr Condition condition() const noexcept {
+        if constexpr (firmware::features::x9e) {
+            // Nine codes per source; the last nine codes retain the position of an inactive condition.
+            const auto code = flags() & multiswitch_control::condition_mask;
+            const bool enabled = code < multiswitch_control::no_source - 8;
+            return {enabled, static_cast<std::uint8_t>(enabled ? code / 9 : 0),
+                    static_cast<SwitchPosition>((enabled ? code % 9
+                                                        : multiswitch_control::no_source - code) - 1),
+                    (flags() & multiswitch_control::inverted) != 0};
+        }
         const auto source = static_cast<std::uint8_t>(flags() & multiswitch_control::source_mask);
         const auto position = static_cast<int>((flags() & multiswitch_control::position_mask) >>
                                                multiswitch_control::position_shift);
@@ -373,13 +402,16 @@ struct MultiSwitchControl {
                (value.position() != SwitchPosition::down))))) {
             return false;
         }
+        const auto position = static_cast<unsigned>(static_cast<int>(value.position()) + 1);
+        const auto code = firmware::features::x9e
+                              ? (value.enabled() ? value.index() * 9U + position
+                                                 : multiswitch_control::no_source - position)
+                              : (value.enabled() ? value.index() : multiswitch_control::no_source) |
+                                    (position << multiswitch_control::position_shift);
         set_flags(static_cast<std::uint16_t>(
             (std::uint32_t{flags()} &
-             ~std::uint32_t{multiswitch_control::source_mask | multiswitch_control::position_mask |
-                            multiswitch_control::inverted}) |
-            (value.enabled() ? value.index() : multiswitch_control::no_source) |
-            (static_cast<unsigned>(static_cast<int>(value.position()) + 1)
-             << multiswitch_control::position_shift) |
+             ~std::uint32_t{multiswitch_control::condition_mask | multiswitch_control::inverted}) |
+            code |
             (value.inverted() ? multiswitch_control::inverted : 0U)));
         return true;
     }
@@ -454,6 +486,19 @@ struct Model {
     std::array<MultiSwitchPage, multiswitch_page_count> multiswitch{};
     bool crsf_dashboard : 1 {};
     telemetry::DashboardSettings telemetry_dashboard{};
+    [[no_unique_address]] std::conditional_t<firmware::features::switch_labels, SwitchLabels,
+                                             firmware::DisabledFeature> switch_labels{};
+    [[nodiscard]] constexpr bool switch_labels_enabled(this const auto& self) noexcept {
+        if constexpr (firmware::features::switch_labels) return self.switch_labels.enabled;
+        return false;
+    }
+    [[nodiscard]] constexpr auto& switch_label_settings(this auto& self) noexcept {
+        return self.switch_labels;
+    }
+    [[nodiscard]] constexpr bool has_switch_label_settings(this const auto& self) noexcept {
+        if constexpr (firmware::features::switch_labels) return self.switch_labels.used();
+        return false;
+    }
     bool multiswitch_beep : 1 {true};
     RxVoltageSource rx_voltage_source{RxVoltageSource::automatic};
     std::uint8_t rx_voltage_instance{};

@@ -14,7 +14,10 @@ inline constexpr bool native_telemetry_layout = !features::minimal_sender_ui;
 inline constexpr std::uint8_t telemetry_format_version = previous_format_version + 1;
 inline constexpr std::uint8_t full_favorites_format_version =
     native_telemetry_layout ? telemetry_format_version + 1 : previous_format_version;
-inline constexpr std::uint8_t format_version = full_favorites_format_version + features::x9e;
+inline constexpr std::uint8_t channel_blocks_format_version =
+    full_favorites_format_version + features::x9e;
+inline constexpr std::uint8_t pre_switch_labels_format = channel_blocks_format_version + features::x9e;
+inline constexpr std::uint8_t format_version = pre_switch_labels_format + features::switch_labels;
 inline constexpr std::uint16_t legacy_base = 2304;
 inline constexpr std::uint16_t base = wide_layout ? 2048 : legacy_base;
 inline constexpr std::size_t legacy_memory_size = 16'384;

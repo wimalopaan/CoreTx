@@ -278,15 +278,16 @@ bool check_two_and_three_link_dashboard() {
     constexpr std::array auxiliary{
         coretx::RxVoltageSelection{coretx::RxVoltageSource::cells_sum, 7},
         coretx::RxVoltageSelection{coretx::RxVoltageSource::cells_minimum, 9}};
+    constexpr std::string_view model_name{"LongModel123"};
     for (const auto source : {tm::Source::crsf, tm::Source::crsf2, tm::Source::crsf3}) {
-        pool.publish({source, tm::Quantity::link_quality}, 80, sampled_at);
-        pool.publish({source, tm::Quantity::rssi, 1}, -75, sampled_at);
+        pool.publish({source, tm::Quantity::link_quality}, 100, sampled_at);
+        pool.publish({source, tm::Quantity::rssi, 1}, -130, sampled_at);
     }
-    const auto render = [&](const coretx::TimestampUs now, const std::size_t links = 3) {
+    const auto render = [&](const coretx::TimestampUs now, const unsigned enabled = 0b111U) {
         Display display{};
         display.compact();
-        fw::render_overview_header(display, pool, fw::RadioOutput::external, now, "Test",
-                                   coretx::RxVoltageSource::automatic, 0, links, auxiliary);
+        fw::render_overview_header(display, pool, fw::RadioOutput::external, now, model_name,
+                                   coretx::RxVoltageSource::automatic, 0, 3, auxiliary, enabled);
         return display;
     };
     const auto same_region = [](const Display& left, const Display& right, const int x0,
@@ -309,13 +310,46 @@ bool check_two_and_three_link_dashboard() {
     expected.text(130, 0, "12.34V");
     expected.text(159, 0, "MIN@3");
     expected.text(187, 0, "3.85V");
-    if (!same_region(fresh, expected, 53, 212, 0, 6)) {
+    expected.text(0, 7, "LQ/RSSI");
+    expected.text(32, 7, "M1:100/-130");
+    expected.text(84, 7, "M2:100/-130");
+    expected.text(136, 7, "M3:100/-130");
+    expected.text(164, 13, model_name);
+    if (!same_region(fresh, expected, 53, 212, 0, 6) ||
+        !same_region(fresh, expected, 0, 212, 7, 19)) {
         return false;
     }
-    const auto two_links = render(sampled_at, 2);
+    const auto two_links = render(sampled_at, 0b011U);
     const Display empty{};
+    Display expected_two{};
+    expected_two.compact();
+    expected_two.text(0, 7, "LQ/RSSI");
+    expected_two.text(32, 7, "M1:100/-130");
+    expected_two.text(84, 7, "M2:100/-130");
+    expected_two.text(164, 7, model_name);
     if (!same_region(two_links, fresh, 53, 159, 0, 6) ||
-        !same_region(two_links, empty, 159, 212, 0, 6)) {
+        !same_region(two_links, empty, 159, 212, 0, 6) ||
+        !same_region(two_links, expected_two, 0, 212, 7, 19)) {
+        return false;
+    }
+    fw::Diagnostics state{true};
+    auto setup = coretx::x9e_input_defaults();
+    setup.external_module = false;
+    setup.crsf2_enabled = true;
+    setup.crsf3_enabled = false;
+    if (!state.set_input_setup(setup)) return false;
+    Display second_only{};
+    fw::render_overview(state, second_only, pool, fw::RadioOutput::external, sampled_at,
+                        "Test", nullptr, fw::OverviewSection::header, 0, 3);
+    Display expected_second{};
+    expected_second.compact();
+    expected_second.text(53, 0, "RX@2");
+    expected_second.text(81, 0, "6.00V");
+    expected_second.text(0, 7, "LQ/RSSI");
+    expected_second.text(32, 7, "M2:100/-130");
+    expected_second.text(196, 7, "Test");
+    if (!same_region(second_only, expected_second, 53, 212, 0, 6) ||
+        !same_region(second_only, expected_second, 0, 212, 7, 19)) {
         return false;
     }
     tm::FixedPool<32> no_third = pool;
@@ -329,7 +363,7 @@ bool check_two_and_three_link_dashboard() {
     }
     const auto stale_link = render(coretx::TimestampUs{2'000'101});
     const auto expired_battery = render(coretx::TimestampUs{5'000'100});
-    return !same_region(fresh, stale_link, 110, 150, 7, 13) &&
+    return !same_region(fresh, stale_link, 84, 128, 7, 13) &&
            !same_region(fresh, expired_battery, 159, 212, 0, 6);
 }
 
@@ -1151,17 +1185,32 @@ bool check_full_model() {
             {tm::Source::crsf, tm::Quantity::temperature, static_cast<std::uint8_t>(i)});
     }
     data.model.inputs[7].curve = 4;
+    constexpr auto sr = coretx::physical_switch_count - 1;
+    constexpr auto f4 = coretx::auxiliary_analog_indices.back();
+    data.model.inputs[0].source = {coretx::SourceKind::switch_position, sr, false};
+    data.model.inputs[1].source = {coretx::SourceKind::analog, f4, false};
+    data.model.mixes[2].condition = {true, coretx::physical_switch_count, coretx::SwitchPosition::middle};
     auto& button = data.model.multiswitch.back().controls.back();
     if (!button.set_address(255) ||
-        !button.set_condition({true, 1, coretx::SwitchPosition::down, true})) {
+        !button.set_condition({true, sr, coretx::SwitchPosition::down, true})) {
         return false;
     }
     models::Record record{};
     models::Data decoded{models::empty_model};
     models::Info info{};
+    const auto expansion_sources = [](const coretx::Model& model) {
+        const auto& condition = model.mixes[2].condition;
+        return model.inputs[0].source.kind == coretx::SourceKind::switch_position &&
+               model.inputs[0].source.index == sr &&
+               model.inputs[1].source.kind == coretx::SourceKind::analog &&
+               model.inputs[1].source.index == f4 &&
+               condition.enabled() && condition.index() == coretx::physical_switch_count &&
+               condition.position() == coretx::SwitchPosition::middle;
+    };
     if (models::count != 8 || !models::encode(data, 7, true, 42, record) ||
         models::decode(record, 7, transmitter, decoded, info) != 1 ||
         decoded.model.inputs.size() != 64 || decoded.model.mixes.size() != 64 ||
+        !expansion_sources(decoded.model) ||
         decoded.model.inputs[7].curve != 4 ||
         decoded.model.mixes[63].source.index != 63 ||
         decoded.model.mixes[63].condition.index() != last_mix.condition.index() ||
@@ -1183,6 +1232,8 @@ bool check_full_model() {
     storage::State restored{};
     if (!storage::encode(data.model, setup, 42, snapshot) ||
         !storage::decode(snapshot, restored) ||
+        !expansion_sources(restored.model) ||
+        restored.model.multiswitch.back().controls.back() != button ||
         !std::ranges::equal(restored.model.crsf_channel_blocks(), std::array{false, true, false})) {
         return false;
     }
@@ -1198,6 +1249,52 @@ bool check_full_model() {
     return evaluation && evaluation.frame.inputs[63] == coretx::resolution &&
            (evaluation.frame.logical.active & coretx::logical_bit(63)) != 0 &&
            evaluation.frame.channels[31] == -coretx::resolution;
+}
+
+bool check_switch_labels() {
+    namespace models = fw::models;
+    namespace storage = coretx::storage;
+    models::Data data{models::empty_model};
+    data.radio.transmitter = transmitter;
+    auto& labels = data.model.switch_label_settings();
+    constexpr auto sr = coretx::physical_switch_count - 1;
+    constexpr auto mask = (1U << sr) | 1U;
+    labels.text[0] = {'M', 'a', 'n', 'u', 'a', 'l'};
+    labels.text[sr] = {'L', 'i', 'g', 'h', 't', 's'};
+    if (fw::switch_label_pages(data.model, mask) != 0) return false;
+    labels.enabled = true;
+    auto& page = data.model.multiswitch.front();
+    page.address = 0;
+    page.labels[0] = {'R', 'u', 'n'};
+    page.labels[1] = {'S', 't', 'o', 'p'};
+    if (!page.controls[0].set_condition({true, 0, coretx::SwitchPosition::up}) ||
+        !page.controls[1].set_condition({true, 0, coretx::SwitchPosition::down, true})) return false;
+    std::array<std::string_view, 3> names{};
+    coretx::Condition second{};
+    const auto rows = fw::visit_switch_labels(data.model, mask,
+        [&](std::size_t row, std::size_t, std::string_view text, coretx::Condition condition) {
+            if (row < names.size()) names[row] = text;
+            if (row == 1) second = condition;
+        });
+    if (rows != 3 || names != std::array<std::string_view, 3>{"Run", "Stop", "Lights"} ||
+        !second.inverted() || second.position() != coretx::SwitchPosition::down ||
+        fw::switch_label_pages(data.model, (1U << coretx::physical_switch_count) - 1U) != 2) {
+        return false;
+    }
+    models::Record native{};
+    models::Data decoded{models::empty_model};
+    models::Info info{};
+    data.model.crsf_channel_blocks()[1] = true;
+    coretx::ControlSetup setup{};
+    setup.calibration.fill({0, 2048, 4095});
+    storage::Record portable{};
+    storage::State restored{};
+    return models::encode(data, 0, true, 1, native) &&
+           models::decode(native, 0, transmitter, decoded, info) == 1 &&
+           decoded.model.crsf_channel_blocks()[1] &&
+           decoded.model.switch_labels_enabled() && decoded.model.switch_label_settings().text == labels.text &&
+           storage::encode(data.model, setup, 1, portable) && storage::decode(portable, restored) &&
+           restored.model.switch_labels_enabled() && restored.model.switch_label_settings().text == labels.text;
 }
 
 bool check_legacy_conversion(const std::uint8_t version) {
@@ -1225,13 +1322,23 @@ bool check_legacy_conversion(const std::uint8_t version) {
         if (version >= 21) {
             data.model.inputs[0].curve = 4;
         }
+        if (version >= 22) {
+            data.model.crsf_channel_blocks()[1] = true;
+        }
+        if (version >= 23) {
+            data.model.mixes[2].condition = {true, coretx::physical_switch_count - 1,
+                                            coretx::SwitchPosition::up};
+        }
         data.model.mixes[0].source = {coretx::SourceKind::switch_position,
                                      coretx::multiswitch_switch_base, false};
         data.model.mixes[0].condition = {
-            true, static_cast<std::uint8_t>(version >= 18
-                ? coretx::multiswitch_switch_base
-                : coretx::switch_count + coretx::legacy_logical_switch_count),
-            coretx::SwitchPosition::down};
+            true, coretx::multiswitch_switch_base, coretx::SwitchPosition::down};
+        data.model.inputs[1].source = {
+            coretx::SourceKind::switch_position, coretx::physical_switch_count, false};
+        data.model.logical_switches[0] = {.function = coretx::LogicalFunction::greater,
+            .a = coretx::analog_count + coretx::physical_switch_count};
+        (void)data.model.multiswitch[0].controls[0].set_condition(
+            {true, coretx::switch_count, coretx::SwitchPosition::down});
         return data;
     }();
     models::Record record{};
@@ -1256,8 +1363,8 @@ bool check_legacy_conversion(const std::uint8_t version) {
         !packed::transfer_model_extension(out, legacy.model, version) ||
         !packed::transfer_multiswitch(out, legacy.model, true, true) ||
         !packed::transfer_dashboard_options(out, legacy.model, true, true, version >= 20) ||
-        !(version >= 20 ? packed::transfer_native_multiswitch_controls(out, legacy.model)
-                        : packed::transfer_multiswitch_controls(out, legacy.model)) ||
+        !(version >= 20 ? packed::transfer_native_multiswitch_controls(out, legacy.model, version)
+                        : packed::transfer_multiswitch_controls(out, legacy.model, version)) ||
         !models::transfer_curves(out, legacy.model, true) ||
         !packed::transfer_tank(out, legacy.model, true, true, version >= 18)) {
         return false;
@@ -1275,6 +1382,9 @@ bool check_legacy_conversion(const std::uint8_t version) {
             }
         }
     }
+    if (version >= 22) {
+        out.field(std::uint8_t{2}); // M2 uses channels 17-32.
+    }
     packed::Writer crc{std::span{record}.last(4)};
     crc.word(coretx::storage::crc32(std::span{record}.first(record.size() - 4)));
     EepromImage::bytes.fill(0xFF);
@@ -1284,12 +1394,22 @@ bool check_legacy_conversion(const std::uint8_t version) {
     std::array<std::uint8_t, models::memory_size> upgraded{};
     models::Data decoded{models::empty_model};
     models::Info info{};
-    if (models::decode(record, 7, transmitter, decoded, info) != 3 ||
-        coretx::x9e::convert_models(EepromImage::bytes, upgraded, transmitter) || upgraded[0] != 37) {
+    const auto error = coretx::x9e::convert_models(EepromImage::bytes, upgraded, transmitter);
+    if (error) {
+        std::fprintf(stderr, "%s\n", error);
+        return false;
+    }
+    if (models::decode(record, 7, transmitter, decoded, info) != 3 || upgraded[0] != 37) {
         return false;
     }
     std::copy_n(upgraded.begin() + address, record.size(), record.begin());
-    return models::decode(record, 7, transmitter, decoded, info) == 1 && info.generation == 42 &&
+    if (models::decode(record, 7, transmitter, decoded, info) != 1) return false;
+    const auto& condition = decoded.model.mixes[2].condition;
+    return info.generation == 42 &&
+           !decoded.model.switch_labels_enabled() &&
+           condition.enabled() == (version >= 23) &&
+           (version < 23 || (condition.index() == coretx::physical_switch_count - 1 &&
+                             condition.position() == coretx::SwitchPosition::up)) &&
            decoded.model.outputs[15].reversed && decoded.model.outputs[31].reversed == (version >= 18) &&
            decoded.model.dashboard_channels[0] == 16 &&
            decoded.model.dashboard_channels[15] == (version >= 18 ? 32 : 16) &&
@@ -1298,7 +1418,11 @@ bool check_legacy_conversion(const std::uint8_t version) {
            decoded.model.rx_voltage(2) == legacy.model.rx_voltage(version >= 19 ? 2 : 0) &&
            decoded.model.telemetry_dashboard == legacy.model.telemetry_dashboard &&
            decoded.model.inputs[0].curve == legacy.model.inputs[0].curve &&
-           std::ranges::none_of(decoded.model.crsf_channel_blocks(), std::identity{}) &&
+           std::ranges::equal(decoded.model.crsf_channel_blocks(),
+                              std::array{false, version >= 22, false}) &&
+           decoded.model.inputs[1].source.index == coretx::physical_switch_count &&
+           decoded.model.logical_switches[0].a == coretx::analog_count + coretx::physical_switch_count &&
+           decoded.model.multiswitch[0].controls[0].condition().index() == coretx::switch_count &&
            decoded.model.mixes[0].source.index == coretx::multiswitch_switch_base &&
            decoded.model.mixes[0].condition.index() == coretx::multiswitch_switch_base;
 }
@@ -1317,6 +1441,50 @@ bool run_until_ready(Store& store, fw::Diagnostics& diagnostics) {
     return false;
 }
 
+bool check_expansion_controls() {
+    using namespace coretx;
+    auto setup = x9e_input_defaults();
+    constexpr auto sr = auxiliary_count + digital_input_count - 1;
+    constexpr auto f4 = auxiliary_analog_indices.back();
+    const auto defaults = fw::input_storage::decode(fw::input_storage::encode(setup, 1));
+    if (!defaults.valid() || defaults.setup.digital_mode(3) != DigitalInputMode::momentary ||
+        defaults.setup.digital_mode(digital_input_count - 1) != DigitalInputMode::off ||
+        std::string_view{fw::switch_names[sr]} != "SR") {
+        return false;
+    }
+    setup.set_digital_mode(digital_input_count - 1, DigitalInputMode::three_position);
+    setup.modes.back() = InputMode::pot_detent;
+    const auto saved = fw::input_storage::decode(fw::input_storage::encode(setup, 2));
+    if (!saved.valid() || saved.setup != setup) return false;
+
+    fw::Diagnostics diagnostics;
+    if (!diagnostics.set_input_setup(saved.setup)) return false;
+    std::array<std::uint16_t, fw::adc_input_count> samples{};
+    samples.fill(2048);
+    samples.back() = 4095;
+    diagnostics.observe(samples, TimestampUs{1});
+    const auto contacts = 1U << (2U * (digital_input_count - 1));
+    diagnostics.observe_digital(contacts, TimestampUs{1});
+    if ((diagnostics.analog_mask() & (1U << f4)) == 0 ||
+        (diagnostics.switch_mask() & (1U << sr)) == 0 ||
+        diagnostics.raw().switches[sr] != SwitchPosition::down) {
+        return false;
+    }
+    diagnostics.observe_digital(contacts * 2, TimestampUs{1000});
+    diagnostics.observe_digital(contacts * 2, TimestampUs{22000});
+    if (diagnostics.raw().switches[sr] != SwitchPosition::up) return false;
+    constexpr auto sh = auxiliary_count + 3;
+    constexpr auto sh_contact = 1U << 6U;
+    diagnostics.observe_digital(contacts * 3 + sh_contact, TimestampUs{23000});
+    diagnostics.observe_digital(contacts * 3 + sh_contact, TimestampUs{44000});
+    if (valid_switch_position(diagnostics.raw().switches[sr]) ||
+        diagnostics.raw().switches[sh] != SwitchPosition::down) return false;
+    diagnostics.observe_digital(0, TimestampUs{45000});
+    diagnostics.observe_digital(0, TimestampUs{66000});
+    return diagnostics.raw().switches[sr] == SwitchPosition::middle &&
+           diagnostics.raw().switches[sh] == SwitchPosition::up;
+}
+
 bool check_old_input_setup() {
     coretx::InputSetup setup{};
     setup.modes[6] = setup.modes[7] = InputMode::pot;
@@ -1328,10 +1496,12 @@ bool check_old_input_setup() {
     }
 
     setup.modes[8] = setup.modes[9] = InputMode::pot;
+    setup.digital_modes = coretx::x9e_input_defaults().digital_modes;
     for (const auto version : {std::uint8_t{8}, std::uint8_t{9}}) {
         old[4] = version;
         old[99] = old[100] = 0xFF;
         old[101] = old[102] = 0xFF;
+        std::fill_n(old.begin() + 103, 11, 0xFF);
         const auto payload = std::span{old}.first(old.size() - 4);
         coretx::storage::detail::Writer checksum{std::span{old}.last(4)};
         checksum.word(coretx::storage::crc32(payload));
@@ -1361,21 +1531,27 @@ bool check_second_crsf_settings() {
         storage::detail::Writer checksum{std::span{bytes}.last(4)};
         checksum.word(storage::crc32(std::span{bytes}.first(bytes.size() - 4)));
     };
-    for (const auto version : {std::uint8_t{9}, std::uint8_t{10}, std::uint8_t{11}}) {
+    for (const auto version : {std::uint8_t{9}, std::uint8_t{10}, std::uint8_t{11}, std::uint8_t{12}}) {
         auto legacy = record;
         legacy[4] = version;
         if (version < 11) {
             legacy[99] = legacy[100] = 0xFF;
         }
-        legacy[101] = legacy[102] = 0xFF;
+        if (version < 12) {
+            legacy[101] = legacy[102] = 0xFF;
+        }
+        std::fill_n(legacy.begin() + 103, 11, 0xFF);
         seal(legacy);
         auto expected = setup;
+        expected.digital_modes = x9e_input_defaults().digital_modes;
         if (version < 11) {
             expected.crsf2_enabled = false;
             expected.crsf2_baud = 1;
         }
-        expected.crsf3_enabled = false;
-        expected.crsf3_baud = 1;
+        if (version < 12) {
+            expected.crsf3_enabled = false;
+            expected.crsf3_baud = 1;
+        }
         decoded = fw::input_storage::decode(legacy);
         if (!decoded.valid() || decoded.setup != expected) {
             return false;
@@ -1445,7 +1621,7 @@ bool check_second_crsf_settings() {
     if (rx_key(fw::Key::ok) != fw::MenuCommand::rx_voltage_changed) return false;
     if (menu.editing() || !run_until_ready(station, diagnostics)) return false;
     (void)rx_key(fw::Key::cancel);
-    for (std::size_t i = 0; i <= fw::menu_detail::telemetry_row + 2; ++i) {
+    for (std::size_t i = 0; i < fw::menu_detail::telemetry_row + 1 + fw::features::telemetry_dashboard; ++i) {
         (void)rx_key(fw::Key::down);
     }
     (void)rx_key(fw::Key::ok);
@@ -1671,12 +1847,13 @@ int main(int argc, char** argv) {
         std::fputs("X9E default stick-to-channel assignment failed\n", stderr);
         return 1;
     }
-    if (!check_full_model()) {
+    if (!check_full_model() || !check_switch_labels()) {
         std::fputs("X9E expanded model round trip failed\n", stderr);
         return 1;
     }
     for (const auto version : {std::uint8_t{17}, std::uint8_t{18}, std::uint8_t{19},
-                               std::uint8_t{20}, std::uint8_t{21}}) {
+                               std::uint8_t{20}, std::uint8_t{21}, std::uint8_t{22},
+                               std::uint8_t{23}}) {
         if (!check_legacy_conversion(version)) {
             std::fprintf(stderr, "X9E format %u conversion failed\n", static_cast<unsigned>(version));
             return 1;
@@ -1688,6 +1865,10 @@ int main(int argc, char** argv) {
     }
     if (!check_old_input_setup()) {
         std::fputs("X9E side-slider migration failed\n", stderr);
+        return 1;
+    }
+    if (!check_expansion_controls()) {
+        std::fputs("X9E expansion inputs, configuration or debounce failed\n", stderr);
         return 1;
     }
     if (!check_second_crsf_settings()) {

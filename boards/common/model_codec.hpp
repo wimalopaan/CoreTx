@@ -204,6 +204,7 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
                 return false;
             }
         }
+        if (!coretx::storage::detail::transfer_switch_labels(out, data.model, !Previous)) return false;
     }
     coretx::storage::detail::Writer crc{std::span{record}.last(4)};
     crc.word(coretx::storage::crc32(std::span{record}.first(record_size - 4)));
@@ -314,7 +315,7 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     data.model.rx_voltage_instance = rx_voltage ? name_end : 0;
     const bool telemetry_layout = native_telemetry_layout && source_format >= telemetry_format_version;
     const bool packed_controls = telemetry_layout &&
-                                 (features::x9e || source_format == format_version);
+                                 (features::x9e || source_format >= pre_switch_labels_format);
     if (!coretx::storage::detail::transfer_model_counts(in, data.model)) {
         return 2;
     }
@@ -333,8 +334,8 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
         !coretx::storage::detail::transfer_dashboard_options(in, data.model, source_format >= 7,
                                                            rx_voltage, telemetry_layout) ||
         !(packed_controls
-              ? coretx::storage::detail::transfer_native_multiswitch_controls(in, data.model)
-              : coretx::storage::detail::transfer_multiswitch_controls(in, data.model)) ||
+              ? coretx::storage::detail::transfer_native_multiswitch_controls(in, data.model, source_format)
+              : coretx::storage::detail::transfer_multiswitch_controls(in, data.model, source_format)) ||
         !models::transfer_curves(in, data.model, source_format >= 8) ||
 #ifdef CORETX_LEGACY_RADIO
         !coretx::storage::detail::transfer_tank(in, data.model, source_format >= 9,
@@ -364,11 +365,13 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
         }
         if constexpr (features::x9e) {
             if (!coretx::storage::detail::transfer_crsf_channel_blocks(
-                    in, data.model, source_format == format_version)) {
+                    in, data.model, source_format >= channel_blocks_format_version)) {
                 return 2;
             }
         }
     }
+    if (!coretx::storage::detail::transfer_switch_labels(
+            in, data.model, source_format > pre_switch_labels_format)) return 2;
     if (!std::all_of(record.begin() + static_cast<std::ptrdiff_t>(in.position),
                      record.end() - 4, [](auto b) { return b == 0xFF; })) {
         return 2;
