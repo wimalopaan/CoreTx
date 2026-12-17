@@ -1,9 +1,9 @@
-= Jumper T12: experimental bring-up
+= Jumper T12: firmware and installation
 
 This port targets the *original Jumper T12 / STM32F205xE*, not the T12 MAX,
 RadioMaster TX12, or another similarly named transmitter.
 The firmware includes the normal CoreTX menu, calibration, model storage and
-experimental external CRSF. It starts with RF off and has not yet run on hardware.
+external CRSF. It starts with RF off.
 
 == Source of the hardware assignments
 
@@ -77,7 +77,7 @@ Do not flash it at `0x08000000`, prepend a dummy bootloader, mass-erase the MCU,
 or use an i6X/i6S flashing procedure. Loading through the EdgeTX SD-card/USB
 updater has not been validated; no compatible updater package is provided.
 
-Before any hardware experiment, back up the complete original flash and all
+Before flashing, back up the complete original flash and all
 model/settings storage, identify the MCU and PCB, remove external RF modules,
 disconnect model power and arrange SWD recovery. Use an address-aware SWD
 programmer with the ELF/HEX application region only, preserving the bootloader

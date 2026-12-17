@@ -119,9 +119,9 @@ Early startup, ROM DFU and converter firmware still use the fixed board default.
 An inverted hardware circuit can therefore power the module during those stages;
 this menu setting is not a substitute for safe hardware power isolation.
 
-== Jumper T12: experimental port bring-up
+== Jumper T12: firmware and installation
 
-Build the experimental firmware for the original *Jumper T12 with STM32F205*,
+Build the firmware for the original *Jumper T12 with STM32F205*,
 not T12 MAX or RadioMaster TX12:
 
 [source,shell]
@@ -134,7 +134,7 @@ calibration, settings and models in the onboard I²C EEPROM. Back up any OpenTX
 models before using the EEPROM build; it does not import them. To use
 `CORETX.DAT` on the SD card instead, configure with
 `cmake --preset t12 -DCORETX_SD_STORAGE=ON` before building (default `OFF`).
-The firmware still needs a hardware test. It starts with RF off and supports
+The firmware starts with RF off and supports
 only an external CRSF module. To exclude CRSF entirely, configure with
 `cmake --preset t12 -DCORETX_CRSF=OFF`. After configuring either variant,
 run `cmake --build --preset t12`.
@@ -142,13 +142,13 @@ run `cmake --build --preset t12`.
 The application starts at *`0x08008000`*, not `0x08000000`; the first 32 KiB
 remain reserved for the existing bootloader. The BIN is not an EdgeTX full-flash
 or updater image. Back up original flash and model storage, remove RF modules
-and prepare SWD recovery before experimenting. Program only the application
+and prepare SWD recovery before flashing. Program only the application
 region using an address-aware SWD tool; do not mass-erase or use the i6X/i6S
 flashing instructions.
-See link:boards/t12/README.adoc[T12 port status] for the pinned EdgeTX pin sources,
-operation and remaining work.
+See link:boards/t12/README.adoc[T12 documentation] for the pinned EdgeTX pin sources,
+operation and limitations.
 
-== RadioMaster Pocket and FrSky X9E: STM32F407 bring-up
+== FrSky X9E and RadioMaster Pocket (experimental): STM32F407 builds
 
 [source,shell]
 ----

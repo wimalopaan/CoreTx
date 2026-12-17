@@ -2,11 +2,11 @@
 
 link:README.adoc[English]
 
-WARNING: Experimentelle Firmware: Vor Versuchen Motoren abklemmen/Propeller entfernen.
+WARNING: Vor Versuchen Motoren abklemmen/Propeller entfernen.
 Originalfirmware und externes EEPROM getrennt sichern.
 Neutrale Kanalausgabe ist kein garantierter Motor-Aus-Failsafe.
 
-Experimentelle RC-Senderfirmware für FlySky FS-i6X, FS-i6S und originale FS-i6
+RC-Senderfirmware für FlySky FS-i6X, FS-i6S und originale FS-i6
 sowie die ursprüngliche Jumper T12 und FrSky X9E.
 
 == Sender und Zielplattformen
@@ -21,9 +21,11 @@ sowie die ursprüngliche Jumper T12 und FrSky X9E.
 |Originale FlySky FS-i6 |Kinetis KL16 |Internes AFHDS 2A oder externes CRSF
 |Preset `i6`; link:boards/i6/README.adoc[Direktstart-HEX per SWD]
 |Ursprüngliche Jumper T12 |STM32F205 |Nur externes CRSF
-|Preset `t12`; link:boards/t12/README.adoc[experimentell, nur Anwendungsbereich flashen]
+|Preset `t12`; link:boards/t12/README.adoc[nur Anwendungsbereich flashen]
 |FrSky X9E |STM32F407 |Externes CRSF, optional bis zu drei Module
 |Preset `x9e`; link:BUILDING_de.adoc#x9e-crsf[Build und Anschluss]
+|RadioMaster Pocket (experimentell) |STM32F407 |Externes CRSF oder eingebautes ELRS
+|Preset `pocket`; nur Anwendungsbereich flashen
 |===
 
 Die ARM-Sender verwenden gemeinsam die kompakte Laufzeitbibliothek `libc_nano`.
@@ -118,12 +120,12 @@ Eigene Abbilder und CMake-Optionen sind in der
 link:BUILDING_de.adoc[Build-Anleitung] beschrieben.
 Niemals ein Abbild für ein anderes Sendermodell flashen.
 
-=== Experimenteller Port für die Jumper T12
+=== Ursprüngliche Jumper T12
 
-Das Preset `t12` baut die experimentelle Anwendung mit normalem Menü,
+Das Preset `t12` baut die Anwendung mit normalem Menü,
 Kalibrierung, Modellspeicher im EEPROM (wahlweise SD-Karte) und externem CRSF.
 Die Firmware startet mit HF aus.
-Siehe link:boards/t12/README.adoc[T12-Portierungsstand und besondere Flashgrenzen].
+Siehe link:boards/t12/README.adoc[T12-Dokumentation und Flashgrenzen].
 
 === Originale FlySky FS-i6
 
