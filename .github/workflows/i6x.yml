@@ -107,21 +107,23 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download X9E and Pocket SD images
+      - name: Download X9E and Pocket firmware
         uses: actions/download-artifact@v8
         with:
-          pattern: coretx-*-edgetx-sd
+          pattern: coretx-stm32f407-*
           path: firmware
           merge-multiple: true
-      - name: Attach EdgeTX SD images
+      - name: Attach SWD and EdgeTX SD images
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          test -s firmware/coretx-x9e-edgetx-sd.bin
-          test -s firmware/coretx-pocket-edgetx-sd.bin
-          gh release upload "$RELEASE_TAG" firmware/coretx-{x9e,pocket}-edgetx-sd.bin --clobber
+          images=(firmware/coretx-{x9e,pocket}{.bin,.hex,.elf,-edgetx-sd.bin})
+          for image in "${images[@]}"; do
+            test -s "$image"
+          done
+          gh release upload "$RELEASE_TAG" "${images[@]}" --clobber
 
   i6-firmware:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')

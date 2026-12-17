@@ -34,6 +34,10 @@ jobs:
           ctest --test-dir "build-${{ matrix.board }}" --output-on-failure
       - uses: actions/upload-artifact@v7
         with:
-          name: coretx-${{ matrix.board }}-edgetx-sd
-          path: build-${{ matrix.board }}/coretx-${{ matrix.board }}-edgetx-sd.bin
+          name: coretx-stm32f407-${{ matrix.board }}
+          path: |
+            build-${{ matrix.board }}/coretx-${{ matrix.board }}.bin
+            build-${{ matrix.board }}/coretx-${{ matrix.board }}.hex
+            build-${{ matrix.board }}/coretx-${{ matrix.board }}.elf
+            build-${{ matrix.board }}/coretx-${{ matrix.board }}-edgetx-sd.bin
           if-no-files-found: error
