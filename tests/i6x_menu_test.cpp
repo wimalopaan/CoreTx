@@ -2441,6 +2441,9 @@ bool tank_module_disabled() {
     for (unsigned i{0}; i < 30; ++i) {
         press(Key::down);
     }
+    if constexpr (fw::features::telemetry_dashboard) {
+        press(Key::up);
+    }
     press(Key::up);
     press(Key::ok);
     if (menu.screen() != fw::MenuScreen::curves) {
