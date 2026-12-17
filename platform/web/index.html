@@ -39,7 +39,7 @@
         <select id="language"><option value="de">Deutsch</option><option value="en">English</option></select>
       </label>
       <label class="profile-label" for="profile"><span data-en="Transmitter profile">Senderprofil</span>
-        <select id="profile"><option value="i6x">FlySky FS-i6X</option><option value="i6s">FlySky FS-i6S</option><option value="t12">Jumper T12</option></select>
+        <select id="profile"><option value="i6x">FlySky FS-i6X</option><option value="i6s">FlySky FS-i6S</option><option value="t12">Jumper T12</option><option value="x9e">FrSky X9E</option></select>
       </label>
       <label class="profile-label" for="model-view"><span data-en="View">Ansicht</span>
         <select id="model-view">
@@ -251,6 +251,9 @@
     <section id="serial-panel" class="panel" aria-labelledby="serial-heading" hidden>
       <div class="section-heading"><h2 id="serial-heading" data-en="CRSF / serial interface">CRSF / serielle Schnittstelle</h2></div>
       <div class="storage-actions">
+        <label id="serial-link-field" for="serial-link" hidden><span data-en="CRSF module">CRSF-Modul</span>
+          <select id="serial-link"><option value="0">M1</option><option value="1">M2 (BT)</option><option value="2">M3 (P12)</option></select>
+        </label>
         <label for="serial-baud"><span data-en="UART baud rate">UART-Baudrate</span>
           <select id="serial-baud">
             <option>115200</option><option selected>400000</option><option>416666</option>

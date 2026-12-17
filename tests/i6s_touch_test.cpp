@@ -383,6 +383,17 @@ constexpr bool flicks() {
             }
         }
     }
+    for (const bool long_back : {false, true}) {
+        nav = {};
+        sample = {0, 0, 100, 55, 1, hw::Gesture::none, true};
+        for (std::uint32_t us{}; us <= 800'000; us += 100'000) {
+            const auto expected = us != 800'000 ? Key::none
+                                : long_back ? Key::cancel_long : Key::ok_long;
+            if (nav.service(TimestampUs{us}, &sample, true, true, long_back) != expected) {
+                return false;
+            }
+        }
+    }
     return true;
 }
 

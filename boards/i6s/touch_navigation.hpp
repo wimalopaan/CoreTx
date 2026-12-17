@@ -178,7 +178,8 @@ class TouchNavigation {
     }
 
     [[nodiscard]] constexpr Key service(const TimestampUs now, const TouchSample* sample,
-                                        const bool healthy, const bool taps = false) noexcept {
+                                        const bool healthy, const bool taps = false,
+                                        const bool long_back = false) noexcept {
         const bool expired = active_ && ((now - last_packet_) >= release_timeout_us);
         // Consume a driver-qualified release before the stale-contact guard discards the tap.
         const bool inferred_release =
@@ -188,7 +189,7 @@ class TouchNavigation {
             blocked_ = true;
         }
         if (!healthy || !sample) {
-            return healthy ? long_press(now) : Key::none;
+            return healthy ? long_press(now, long_back) : Key::none;
         }
         const auto previous = last_packet_;
         last_packet_ = now;
@@ -232,14 +233,15 @@ class TouchNavigation {
                 return key;
             }
         }
-        return long_press(now);
+        return long_press(now, long_back);
     }
 
   private:
-    [[nodiscard]] constexpr Key long_press(const TimestampUs now) noexcept {
+    [[nodiscard]] constexpr Key long_press(const TimestampUs now, bool long_back) noexcept {
         if (active_ && !emitted_ && ((now - stroke_.pressed_at) >= DurationUs{800'000})) {
             emitted_ = true;
-            return Key::ok_long;
+            return long_back && !stroke_.moved && tap_key(stroke_) == Key::cancel
+                ? Key::cancel_long : Key::ok_long;
         }
         return Key::none;
     }

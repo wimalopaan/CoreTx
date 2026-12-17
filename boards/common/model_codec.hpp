@@ -11,14 +11,21 @@
 namespace coretx::firmware::models {
 static_assert((directory_base + 128) <= memory_size);
 // Curve references reuse line padding; packed labels and tank metadata retain the journal size.
-static_assert((34 + 2 + (max_input_lines * coretx::storage::detail::packed_model::native_input_bytes) +
+static_assert((34 + 2 + (max_input_lines * coretx::storage::detail::packed_model::input_bytes) +
+               (features::x9e ? (max_input_lines * 3 + 7) / 8 : 0) +
                (max_mix_lines * coretx::storage::detail::packed_model::mix_bytes) +
                (channel_count * coretx::storage::detail::packed_model::output_bytes) +
                coretx::storage::detail::packed_model::dashboard_bytes +
-               coretx::storage::detail::packed_model::logical_bytes + (multiswitch_page_count * 45) + 1 +
-               (multiswitch_page_count * multiswitch_function_count * sizeof(MultiSwitchControl)) +
+               (features::x9e || native_telemetry_layout
+                    ? (logical_switch_count * 41U) / 8U : logical_switch_count * 7) +
+               (multiswitch_page_count * 45) + 1 +
+               (multiswitch_page_count * multiswitch_function_count *
+                (native_telemetry_layout ? 22U : 24U)) / 8U +
                trim_count + 1 + curve_count * 8 + (max_mix_lines + 7) / 8 + 5 + features::x9e +
-               (max_mix_lines + 3) / 4 + (features::x9e ? 4 : 0)) <= (record_size - 4));
+               (max_mix_lines + 3) / 4 + (features::x9e ? 4 : 0) +
+               (native_telemetry_layout ? 3 * telemetry::dashboard_pin_capacity : 0) +
+               features::x9e) <=
+              (record_size - 4));
 using Record = std::array<std::uint8_t, record_size>;
 using Name = std::array<char, 12>;
 inline constexpr std::uint32_t review_required = unchecked_hardware_revision;
@@ -133,15 +140,24 @@ constexpr bool transfer_curves(Archive& archive, Snapshot& model, const bool ena
     return archive.good;
 }
 
-constexpr bool encode(const Data& data, const std::size_t index, const bool present,
-                      const std::uint32_t generation, Record& record) noexcept {
+template <bool Previous = false>
+constexpr bool encode_native(const Data& data, const std::size_t index, const bool present,
+                             const std::uint32_t generation, Record& record) noexcept {
+    constexpr auto version = Previous ? previous_format_version : format_version;
+    constexpr bool telemetry_layout = !Previous && native_telemetry_layout;
     if ((index >= count) || !valid_data(data, data.radio.transmitter)) {
         return false;
+    }
+    if constexpr (Previous) {
+        if (data.model.telemetry_dashboard != telemetry::DashboardSettings{} ||
+            std::ranges::any_of(data.model.crsf_channel_blocks(), std::identity{})) {
+            return false;
+        }
     }
     record.fill(0xFF);
     coretx::storage::detail::Writer out{record};
     out.word(magic);
-    out.field(format_version);
+    out.field(version);
     out.field(static_cast<std::uint8_t>(index));
     // Review revisions use the spare bits of four bounded header fields.
     const auto revision = data.hardware_revision;
@@ -160,11 +176,16 @@ constexpr bool encode(const Data& data, const std::size_t index, const bool pres
     }
     out.field(data.model.rx_voltage_instance);
     if (!coretx::storage::detail::transfer_model_counts(out, data.model) ||
-        !coretx::storage::detail::transfer_model_lines<true>(out, data.model, true) ||
-        !coretx::storage::detail::transfer_model_extension<true>(out, data.model) ||
+        !coretx::storage::detail::transfer_model_lines<true>(out, data.model, true, true,
+                                                             version, telemetry_layout) ||
+        !coretx::storage::detail::transfer_model_extension<true>(
+            out, data.model, version, telemetry_layout) ||
         !coretx::storage::detail::transfer_multiswitch(out, data.model, true, true) ||
-        !coretx::storage::detail::transfer_dashboard_options(out, data.model, true, true) ||
-        !coretx::storage::detail::transfer_multiswitch_controls(out, data.model) ||
+        !coretx::storage::detail::transfer_dashboard_options(
+            out, data.model, true, true, telemetry_layout) ||
+        !(telemetry_layout
+              ? coretx::storage::detail::transfer_native_multiswitch_controls(out, data.model)
+              : coretx::storage::detail::transfer_multiswitch_controls(out, data.model)) ||
         !models::transfer_curves(out, data.model, true) ||
         !coretx::storage::detail::transfer_tank(out, data.model)) {
         return false;
@@ -173,9 +194,25 @@ constexpr bool encode(const Data& data, const std::size_t index, const bool pres
         out.field(static_cast<std::uint8_t>(selection.source));
         out.field(selection.instance);
     }
+    if constexpr (telemetry_layout) {
+        if (!coretx::storage::detail::transfer_telemetry_dashboard(
+                out, data.model.telemetry_dashboard, true, false)) {
+            return false;
+        }
+        if constexpr (features::x9e && !Previous) {
+            if (!coretx::storage::detail::transfer_crsf_channel_blocks(out, data.model, true)) {
+                return false;
+            }
+        }
+    }
     coretx::storage::detail::Writer crc{std::span{record}.last(4)};
     crc.word(coretx::storage::crc32(std::span{record}.first(record_size - 4)));
     return out.good && (out.position <= (record_size - 4));
+}
+
+constexpr bool encode(const Data& data, const std::size_t index, const bool present,
+                      const std::uint32_t generation, Record& record) noexcept {
+    return encode_native(data, index, present, generation, record);
 }
 
 // 0: erased, 1: valid, 2: damaged, 3: incompatible version, 4: unavailable module.
@@ -261,9 +298,9 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     data.radio.output = static_cast<RadioOutput>(output);
     data.radio.channel_mode = static_cast<afhds2a::ChannelMode>(channel_mode);
 #ifdef CORETX_LEGACY_RADIO
-    const bool rx_voltage = source_format == format_version && !LegacyT12;
+    const bool rx_voltage = source_format >= previous_format_version && !LegacyT12;
 #else
-    const bool rx_voltage = (source_format == format_version ||
+    const bool rx_voltage = (source_format >= previous_format_version ||
                              (features::x9e && source_format >= 17)) && !LegacyT12;
 #endif
     for (auto& ch : std::span{data.name}.first<Name{}.size() - 1>()) {
@@ -275,6 +312,9 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     }
     data.name.back() = 0;
     data.model.rx_voltage_instance = rx_voltage ? name_end : 0;
+    const bool telemetry_layout = native_telemetry_layout && source_format >= telemetry_format_version;
+    const bool packed_controls = telemetry_layout &&
+                                 (features::x9e || source_format == format_version);
     if (!coretx::storage::detail::transfer_model_counts(in, data.model)) {
         return 2;
     }
@@ -284,14 +324,17 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
         }
     }
     if (!coretx::storage::detail::transfer_model_lines<!Historical && !LegacyT12>(
-            in, data.model, source_format >= 8, source_format >= 11, source_format) ||
+            in, data.model, source_format >= 8, source_format >= 11, source_format,
+            source_format >= full_favorites_format_version && native_telemetry_layout) ||
         !coretx::storage::detail::transfer_model_extension<!Historical && !LegacyT12>(
-            in, data.model, source_format) ||
+            in, data.model, source_format, telemetry_layout) ||
         !coretx::storage::detail::transfer_multiswitch(in, data.model, source_format >= 8,
                                                        source_format >= 12) ||
         !coretx::storage::detail::transfer_dashboard_options(in, data.model, source_format >= 7,
-                                                           rx_voltage) ||
-        !coretx::storage::detail::transfer_multiswitch_controls(in, data.model) ||
+                                                           rx_voltage, telemetry_layout) ||
+        !(packed_controls
+              ? coretx::storage::detail::transfer_native_multiswitch_controls(in, data.model)
+              : coretx::storage::detail::transfer_multiswitch_controls(in, data.model)) ||
         !models::transfer_curves(in, data.model, source_format >= 8) ||
 #ifdef CORETX_LEGACY_RADIO
         !coretx::storage::detail::transfer_tank(in, data.model, source_format >= 9,
@@ -313,8 +356,21 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
             }
         }
     }
-    if (!in.good || !std::all_of(record.begin() + static_cast<std::ptrdiff_t>(in.position),
-                                 record.end() - 4, [](auto b) { return b == 0xFF; })) {
+    if constexpr (native_telemetry_layout) {
+        if (!coretx::storage::detail::transfer_telemetry_dashboard(
+                in, data.model.telemetry_dashboard, telemetry_layout, false,
+                source_format == telemetry_format_version)) {
+            return 2;
+        }
+        if constexpr (features::x9e) {
+            if (!coretx::storage::detail::transfer_crsf_channel_blocks(
+                    in, data.model, source_format == format_version)) {
+                return 2;
+            }
+        }
+    }
+    if (!std::all_of(record.begin() + static_cast<std::ptrdiff_t>(in.position),
+                     record.end() - 4, [](auto b) { return b == 0xFF; })) {
         return 2;
     }
     if (coretx::validate(data.model).code == ErrorCode::tank_unavailable) {

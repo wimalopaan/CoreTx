@@ -329,8 +329,20 @@ class Diagnostics {
     }
     [[nodiscard]] constexpr std::size_t bad_axis() const noexcept { return bad_axis_; }
     [[nodiscard]] constexpr std::size_t page() const noexcept { return page_; }
+    [[nodiscard]] constexpr bool telemetry_page_enabled() const noexcept {
+        return features::telemetry_dashboard && model_->telemetry_dashboard.enabled;
+    }
+    [[nodiscard]] constexpr bool on_telemetry_page() const noexcept {
+        return telemetry_page_enabled() && page_ == 1;
+    }
+    [[nodiscard]] constexpr bool on_system_page() const noexcept {
+        return page_ == system_page + telemetry_page_enabled();
+    }
+    [[nodiscard]] constexpr std::size_t base_dashboard_pages() const noexcept {
+        return page_count + telemetry_page_enabled();
+    }
     [[nodiscard]] constexpr std::size_t dashboard_pages() const noexcept {
-        std::size_t count = page_count;
+        std::size_t count = base_dashboard_pages();
         if constexpr (features::multiswitch) {
             for (const auto& page : model_->multiswitch) {
                 count += (page.address >= 0) && (page.address <= 255);

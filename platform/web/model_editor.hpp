@@ -359,6 +359,10 @@ class ModelEditor {
     template <typename App>
     int export_template(const App& app, const std::span<std::int32_t> values) {
         error_.clear();
+        if constexpr (firmware::features::x9e) {
+            return fail(translate("X9E: Native Modelldatei statt JSON-Template verwenden.",
+                                  "X9E: Use a native model file instead of a JSON template."));
+        }
         if (!app.models().loaded()) {
             return fail(translate("Modell ist noch nicht geladen.", "Model has not loaded yet."));
         }
@@ -376,6 +380,10 @@ class ModelEditor {
     int load_template(const App& app, const std::uint32_t token, const std::uint32_t stamp,
                       const std::span<std::int32_t> values) {
         error_.clear();
+        if constexpr (firmware::features::x9e) {
+            return fail(translate("X9E: Native Modelldatei statt JSON-Template verwenden.",
+                                  "X9E: Use a native model file instead of a JSON template."));
+        }
         common(app);
         if (token != token_ || stamp != stamp_) {
             return fail(
@@ -518,7 +526,7 @@ class ModelEditor {
             }
             json_ += std::to_string(evaluation.frame.active_mix_lines[i]);
         }
-        if constexpr (firmware::features::t12) {
+        if constexpr (firmware::features::t12 || firmware::features::x9e) {
             const auto& logical = evaluation.frame.logical;
             json_ += "],\"logicalStates\":[";
             for (std::size_t i{0}; i < logical_switch_count; ++i) {

@@ -271,6 +271,9 @@ template <typename Store>
     } else if (screen_ == MenuScreen::setup && features::crsf &&
                selected_ == menu_detail::crsf_dashboard_row) {
         toggle(tr::menu_crsf_dashboard, model.crsf_dashboard);
+    } else if (screen_ == MenuScreen::setup && features::telemetry_dashboard &&
+               selected_ == menu_detail::telemetry_row + rx_voltage_menu) {
+        toggle(tr::menu_telemetry_dashboard, model.telemetry_dashboard.enabled);
     } else if (screen_ == MenuScreen::radio) {
         if (features::secure_ui && output != RadioOutput::off) {
             return {};

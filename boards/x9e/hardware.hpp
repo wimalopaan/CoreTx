@@ -27,7 +27,7 @@ struct Hardware {
     inline static constexpr std::array module_power{Pin{c, 6}, module_external_power};
     inline static constexpr std::array module_signals{Pin{a, 10}, Pin{a, 7}, module_tx, module_rx};
     inline static constexpr std::array keys{Pin{d, 2}, Pin{f, 0}};
-    inline static constexpr Pin page_key{d, 3};
+    inline static constexpr Pin page_key{d, 3}, menu_key{d, 7};
     inline static constexpr std::array trims{Pin{c, 13}, Pin{c, 1}, Pin{c, 2}, Pin{c, 3},
                                              Pin{e, 3}, Pin{e, 4}, Pin{g, 0}, Pin{g, 1}};
     inline static constexpr std::array encoder{Pin{d, 12}, Pin{d, 13}};

@@ -3,6 +3,7 @@
 
 #include "coretx/features.hpp"
 #include "coretx/radio/crsf_protocol.hpp"
+#include "coretx/radio/crsf_sensor_catalog.hpp"
 #include "coretx/radio/telemetry.hpp"
 #include "coretx/utility/time.hpp"
 
@@ -91,6 +92,16 @@ struct BatteryVoltage {
     bool valid{};
 };
 
+struct BatterySample {
+    TimestampUs updated_at{};
+    std::uint32_t consumption{};
+    std::uint16_t decivolts{};
+    std::uint16_t deciamps{};
+    std::uint8_t remaining{};
+    std::uint8_t instance{};
+    bool received{};
+};
+
 struct CellVoltages {
     TimestampUs updated_at{};
     std::int32_t total_mv{};
@@ -135,6 +146,10 @@ class Telemetry {
         voltage_instance_ = instance;
     }
 
+    constexpr void observe_sensors(SensorCatalog& catalog, std::uint8_t link) noexcept {
+        sensors_.bind(catalog, link);
+    }
+
     template <typename Receiver>
     constexpr void service(const TimestampUs now, Receiver& receiver) noexcept {
         if ((size_ != 0) && ((now - last_byte_) >= partial_timeout_us)) {
@@ -163,6 +178,9 @@ class Telemetry {
         reset_stream();
         valid_ = false;
         battery_.valid = false;
+        if constexpr (firmware::features::crsf_basic_battery_details) {
+            batteries_ = {};
+        }
         if constexpr (firmware::features::crsf_cells) {
             cells_ = CellVoltages{};
         }
@@ -170,6 +188,13 @@ class Telemetry {
 
     [[nodiscard]] constexpr const LinkStatistics& link() const noexcept { return link_; }
     [[nodiscard]] constexpr const BatteryVoltage& battery() const noexcept { return battery_; }
+    [[nodiscard]] constexpr std::span<const BatterySample> batteries() const noexcept {
+        if constexpr (firmware::features::crsf_basic_battery_details) {
+            return batteries_;
+        } else {
+            return {};
+        }
+    }
     [[nodiscard]] constexpr const auto& cells() const noexcept { return cells_; }
     [[nodiscard]] constexpr bool cells_fresh(const TimestampUs now) const noexcept {
         return cells_.valid && ((now - cells_.updated_at) < telemetry::crsf_battery_freshness);
@@ -199,6 +224,23 @@ class Telemetry {
     };
     using Cells = std::conditional_t<firmware::features::crsf_cells,
                                      CellVoltages, NoCells>;
+
+    constexpr void remember_battery(const BatterySample sample) noexcept {
+        if constexpr (firmware::features::crsf_basic_battery_details) {
+            auto* oldest = &batteries_.front();
+            for (auto& battery : batteries_) {
+                if (!battery.received || battery.instance == sample.instance) {
+                    battery = sample;
+                    return;
+                }
+                if ((sample.updated_at - battery.updated_at) >
+                    (sample.updated_at - oldest->updated_at)) {
+                    oldest = &battery;
+                }
+            }
+            *oldest = sample;
+        }
+    }
 
     constexpr void decode_cells(const std::size_t length, const TimestampUs now) noexcept {
         // Voltage Group: one source ID followed by 1–29 big-endian millivolt values.
@@ -314,11 +356,35 @@ class Telemetry {
                     if (!fixed_battery || instance == voltage_instance_) {
                         battery_ = {now, voltage, instance, voltage != 0xFFFF};
                     }
+                    if constexpr (firmware::features::crsf_basic_battery_details) {
+                        const auto offset = CRSF_PAYLOAD_OFFSET;
+                        const auto current = static_cast<std::uint16_t>(
+                            (std::uint16_t{at(offset + 2)} << 8) | at(offset + 3));
+                        const auto consumption = (std::uint32_t{at(offset + 4)} << 16) |
+                                                 (std::uint32_t{at(offset + 5)} << 8) |
+                                                 at(offset + 6);
+                        remember_battery({now, consumption, voltage, current, at(offset + 7),
+                                          instance, true});
+                    }
                 }
             }
             if constexpr (firmware::features::crsf_cells) {
                 if (at(CRSF_TELEMETRY_TYPE_INDEX) == CRSF_FRAMETYPE_CELLS) {
                     decode_cells(length, now);
+                }
+            }
+            if constexpr (firmware::features::crsf_sensor_catalog) {
+                if (sensors_.catalog) {
+                    const auto type = at(CRSF_TELEMETRY_TYPE_INDEX);
+                    const auto size = sensor_detail::payload_size(
+                        type, length - CRSF_FRAME_TYPE_CRC_SIZE);
+                    if (size != 0) {
+                        std::array<std::uint8_t, CRSF_MAX_PACKET_LEN - CRSF_MIN_PACKET_LEN> payload;
+                        for (std::size_t i = 0; i < size; ++i) {
+                            payload[i] = at(CRSF_PAYLOAD_OFFSET + i);
+                        }
+                        sensors_.catalog->observe(sensors_.link, type, std::span{payload}.first(size), now);
+                    }
                 }
             }
             if constexpr (!std::is_same_v<Receiver, NoFrameReceiver>) {
@@ -341,7 +407,24 @@ class Telemetry {
     std::size_t size_{};
     LinkStatistics link_{};
     BatteryVoltage battery_{};
+    [[no_unique_address]]
+    std::array<BatterySample, firmware::features::crsf_basic_battery_details ? 4 : 0> batteries_{};
     [[no_unique_address]] Cells cells_{};
+    struct SensorObserver {
+        SensorCatalog* catalog{};
+        std::uint8_t link{};
+        constexpr void bind(SensorCatalog& value, std::uint8_t index) noexcept {
+            catalog = &value;
+            link = index;
+        }
+    };
+    struct NoSensorObserver {
+        inline static constexpr SensorCatalog* catalog{};
+        inline static constexpr std::uint8_t link{};
+        constexpr void bind(SensorCatalog&, std::uint8_t) noexcept {}
+    };
+    [[no_unique_address]] std::conditional_t<firmware::features::crsf_sensor_catalog, SensorObserver,
+                                            NoSensorObserver> sensors_{};
     TimestampUs last_byte_{};
     TimestampUs updated_{};
     std::uint32_t frames_{};

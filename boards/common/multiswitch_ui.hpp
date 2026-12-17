@@ -14,6 +14,7 @@ struct InputContext {
     bool active{};
     std::uint8_t momentary{};
     bool taps{};
+    bool long_back{};
     std::int16_t vra{}, vrb{};
     bool jog_enabled{};
     MultiSwitchLayout layout{MultiSwitchLayout::rows2_columns4};

@@ -191,6 +191,9 @@ template <typename Io, typename Pins> struct Board {
             if constexpr (requires { Pins::page_key; }) {
                 stm32f4::configure<Io>(Pins::page_key, 0, 1);
             }
+            if constexpr (requires { Pins::menu_key; }) {
+                stm32f4::configure<Io>(Pins::menu_key, 0, 1);
+            }
             for (const auto pin : Pins::trims) {
                 stm32f4::configure<Io>(pin, 0, 1);
             }
@@ -226,9 +229,16 @@ template <typename Io, typename Pins> struct Board {
 
       private:
         static std::uint8_t button_mask() noexcept {
-            const auto buttons = mask(Pins::keys);
+            auto buttons = mask(Pins::keys);
             if constexpr (requires { Pins::page_key; }) {
-                return static_cast<std::uint8_t>(buttons | (pressed(Pins::page_key) ? 8U : 0U));
+                if (pressed(Pins::page_key)) {
+                    buttons |= 8U;
+                }
+            }
+            if constexpr (requires { Pins::menu_key; }) {
+                if (pressed(Pins::menu_key)) {
+                    buttons |= firmware::button_detail::menu_mask;
+                }
             }
             return buttons;
         }

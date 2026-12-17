@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/telemetry_adapters.hpp"
 #include "boards/common/dashboard.hpp"
+#include "boards/common/telemetry_dashboard.hpp"
 #include "tests/renderers/telemetry.hpp"
 
 #include <cstdio>
@@ -166,7 +167,7 @@ constexpr bool multi_crsf_sources() {
     static_assert(tm::crsf_source(255) != tm::Source::local);
     static_assert(tm::crsf_source(255) != tm::Source::afhds2a);
 
-    tm::FixedPool<32> pool{};
+    tm::FixedPool<40> pool{};
     std::array<coretx::crsf::Telemetry, 4> decoders{};
     const tm::Key local{tm::Source::local, temperature};
     const tm::Key afhds{tm::Source::afhds2a, flight_battery_voltage};
@@ -246,7 +247,7 @@ constexpr bool crsf_battery_voltage() {
     for (const std::uint32_t base : {0U, 0xFFFFF000U}) {
         coretx::crsf::Telemetry decoder{};
         tm::Pool pool{};
-        std::array<std::uint8_t, 12> frame{0xEA, 10, 0x08, 0, 52, 0, 0, 0, 0, 0, 100};
+        std::array<std::uint8_t, 12> frame{0xEA, 10, 0x08, 0, 52, 0, 123, 1, 2, 3, 100};
         const auto checksum = [&]() constexpr {
             frame.back() = coretx::crsf::crc8(std::span{frame}.subspan(2, 9));
         };
@@ -271,6 +272,16 @@ constexpr bool crsf_battery_voltage() {
             (entry->updated_at != TimestampUs{base + 100}) ||
             !entry->fresh(TimestampUs{base + 100}) || decoder.fresh(TimestampUs{base + 100})) {
             return false;
+        }
+        if constexpr (fw::features::crsf_basic_battery_details) {
+            using enum tm::Quantity;
+            const auto* amps = pool.find({tm::Source::crsf, current});
+            const auto* used = pool.find({tm::Source::crsf, consumption});
+            const auto* remaining = pool.find({tm::Source::crsf, battery_remaining});
+            if (!amps || amps->value != 12'300 || !used || used->value != 0x010203 ||
+                !remaining || remaining->value != 100 || amps->updated_at != entry->updated_at) {
+                return false;
+            }
         }
         std::array<std::uint8_t, 11> short_frame{0xEA, 9, 0x08, 0, 60};
         short_frame.back() = coretx::crsf::crc8(std::span{short_frame}.subspan(2, 8));
@@ -339,12 +350,162 @@ constexpr bool crsf_battery_voltage() {
         checksum();
         push(frame, 8'000'004);
         if (decoder.battery().instance != 4 || pool.find(numbered)->value != 25'900 ||
-            pool.find(voltage)->valid) {
+            pool.find(voltage)->valid != fw::features::crsf_basic_battery_details) {
+            return false;
+        }
+        if constexpr (fw::features::crsf_basic_battery_details) {
+            const auto* auxiliary = pool.find({tm::Source::crsf, tm::Quantity::current, 4});
+            if (!auxiliary || !auxiliary->valid || auxiliary->value != 0 ||
+                auxiliary->fresh(TimestampUs{base + 13'000'004})) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+constexpr bool dashboard_favorites() {
+    struct Store {
+        struct Data {
+            coretx::Model model{};
+        } data_;
+        bool writable{true};
+        constexpr Data& data() noexcept { return data_; }
+        constexpr bool save() const noexcept { return writable; }
+        constexpr const char* message() const noexcept { return nullptr; }
+    } store;
+    fw::TelemetryDashboard page{};
+    tm::Pool pool{};
+    using fw::Key;
+    if (page.handle(Key::ok, pool.entries(), store)) {
+        return false;
+    }
+    const tm::Key voltage{tm::Source::afhds2a, tm::Quantity::receiver_voltage, 1};
+    const tm::Key error{tm::Source::afhds2a, tm::Quantity::receiver_error};
+    pool.publish(voltage, 5000, TimestampUs{1});
+    pool.publish(error, 0, TimestampUs{2});
+    pool.publish(voltage, 4900, TimestampUs{3});
+    const auto handle = [&](Key key) { return page.handle(key, pool.entries(), store); };
+    const auto& pins = store.data().model.telemetry_dashboard.pins;
+    if (!handle(Key::ok) || !handle(Key::ok) || pins[0] != tm::sensor_id(voltage) ||
+        !handle(Key::down) || !handle(Key::ok) || pins[1] != tm::sensor_id(error) ||
+        !handle(Key::ok_long) || !handle(Key::up) || pins[0] != tm::sensor_id(error) ||
+        pins[1] != tm::sensor_id(voltage)) {
+        return false;
+    }
+    pool.clear(tm::Source::afhds2a);
+    store.writable = false;
+    if (!handle(Key::cancel) || !handle(Key::ok) || pins[0] != tm::sensor_id(error)) {
+        return false;
+    }
+    store.writable = true;
+    if (!handle(Key::ok) || pins[0] != tm::sensor_id(voltage) || pins[1] != 0 ||
+        !handle(Key::cancel) || page.browsing()) {
+        return false;
+    }
+    store.data().model.telemetry_dashboard.pins = {};
+    for (std::uint8_t i = 0; i < 7; ++i) {
+        pool.publish({tm::Source::afhds2a, tm::Quantity::receiver_voltage, i}, 4900, TimestampUs{4});
+    }
+    if (!handle(Key::ok)) {
+        return false;
+    }
+    for (std::uint8_t i = 0; i < 6; ++i) {
+        if (!handle(Key::ok) ||
+            pins[i] != tm::sensor_id({tm::Source::afhds2a, tm::Quantity::receiver_voltage, i}) ||
+            !handle(Key::down)) {
             return false;
         }
     }
-    return true;
+    const auto full = pins;
+    return handle(Key::ok) && pins == full;
 }
+static_assert(dashboard_favorites());
+
+constexpr bool native_crsf_sensor_groups() {
+    namespace crsf = coretx::crsf;
+    if constexpr (!fw::features::crsf_sensor_catalog) {
+        return true;
+    }
+    crsf::SensorCatalog catalog{};
+    crsf::Telemetry first{}, second{};
+    first.observe_sensors(catalog, 0);
+    second.observe_sensors(catalog, 1);
+    const auto push = [](crsf::Telemetry& decoder, std::uint8_t type,
+                         std::span<const std::uint8_t> payload, bool valid = true) {
+        std::array<std::uint8_t, 64> bytes{0xEA, static_cast<std::uint8_t>(payload.size() + 2), type};
+        std::copy(payload.begin(), payload.end(), bytes.begin() + 3);
+        const auto frame = std::span{bytes}.first(payload.size() + 4);
+        frame.back() = static_cast<std::uint8_t>(
+            crsf::crc8(frame.subspan(2, payload.size() + 1)) ^ (valid ? 0 : 1));
+        for (const auto byte : frame) {
+            decoder.push(byte, TimestampUs{100});
+        }
+    };
+    constexpr std::array<std::uint8_t, 3> volts{0x80, 0x13, 0xFA};
+    constexpr std::array<std::uint8_t, 5> cells{1, 0x0F, 0xA0, 0x0D, 0xAC};
+    constexpr std::array<std::uint8_t, 5> temperature{0xEC, 0x00, 0xFA, 0xFF, 0xCE};
+    constexpr std::array<std::uint8_t, 4> rpm{0, 0xFF, 0xFC, 0x18};
+    push(first, crsf::CRSF_FRAMETYPE_CELLS, volts, false);
+    push(second, crsf::CRSF_FRAMETYPE_TEMP, std::span{temperature}.first(4));
+    if (!catalog.groups().empty()) {
+        return false;
+    }
+    push(first, crsf::CRSF_FRAMETYPE_CELLS, volts);
+    push(second, crsf::CRSF_FRAMETYPE_CELLS, cells);
+    push(first, crsf::CRSF_FRAMETYPE_RPM, rpm);
+    push(second, crsf::CRSF_FRAMETYPE_TEMP, std::span{temperature}.first(3));
+    push(first, crsf::CRSF_FRAMETYPE_CELLS, std::span{volts}.first(3));
+    push(second, crsf::CRSF_FRAMETYPE_TEMP, temperature);
+    constexpr std::array<std::uint8_t, 5> multiple_volts{0x80, 0x13, 0xFA, 0x0F, 0xA0};
+    push(first, crsf::CRSF_FRAMETYPE_CELLS, multiple_volts);
+    const auto groups = catalog.groups();
+    if (groups.size() != 4 || groups[0].id != tm::crsf_group_id(0, crsf::CRSF_FRAMETYPE_CELLS, 0x80) ||
+        groups[1].id != tm::crsf_group_id(1, crsf::CRSF_FRAMETYPE_CELLS, 1)) {
+        return false;
+    }
+    const auto reading = [&](std::size_t group, std::size_t index) {
+        return crsf::sensor_reading(groups[group].id, catalog.payload(groups[group]), index);
+    };
+    if (reading(0, 0).magnitude != 5114 || reading(0, 1).magnitude != 4000 ||
+        reading(1, 0).magnitude != 7500 || reading(1, 1).magnitude != 3500 ||
+        reading(1, 3).magnitude != 3500 || !reading(2, 0).negative ||
+        reading(2, 0).magnitude != 1000 || reading(3, 0).magnitude != 250 ||
+        !reading(3, 1).negative || reading(3, 1).magnitude != 50 ||
+        first.cells().valid || second.cells().valid) {
+        return false;
+    }
+    catalog.invalidate(1);
+    return groups[0].fresh(TimestampUs{101}) && !groups[1].fresh(TimestampUs{101}) &&
+           !groups[0].fresh(TimestampUs{5'000'100});
+}
+static_assert(native_crsf_sensor_groups());
+
+constexpr bool native_crsf_fixed_frame_readings() {
+    namespace crsf = coretx::crsf;
+    constexpr std::array<std::uint8_t, 17> gps{
+        0xFF, 0x67, 0x69, 0x80, 0, 0, 0, 0, 0, 125, 0, 25, 0x03, 0xE7, 9, 1, 2};
+    constexpr std::array<std::uint8_t, 8> link_tx{81, 72, 99, 0xF6, 26, 5, 78, 1};
+    crsf::SensorCatalog catalog{};
+    catalog.observe(0, crsf::CRSF_FRAMETYPE_GPS, gps, TimestampUs{1});
+    catalog.observe(0, crsf::CRSF_FRAMETYPE_LINK_STATISTICS_TX, std::span{link_tx}.first(6),
+                    TimestampUs{1});
+    const auto groups = catalog.groups();
+    if (groups.size() != 2 || groups[0].size != 15 ||
+        crsf::sensor_reading_count(groups[1].id, groups[1].size) != 6) {
+        return false;
+    }
+    const auto latitude = crsf::sensor_reading(groups[0].id, catalog.payload(groups[0]), 0);
+    const auto altitude = crsf::sensor_reading(groups[0].id, catalog.payload(groups[0]), 4);
+    catalog.observe(0, crsf::CRSF_FRAMETYPE_LINK_STATISTICS_TX, link_tx, TimestampUs{2});
+    const auto rate = crsf::sensor_reading(groups[1].id, catalog.payload(groups[1]), 5);
+    const auto antenna = crsf::sensor_reading(groups[1].id, catalog.payload(groups[1]), 7);
+    return latitude.negative && latitude.digits == 7 && latitude.magnitude == 10'000'000 &&
+           altitude.negative && altitude.magnitude == 1 && rate.magnitude == 50 &&
+           antenna.valid && antenna.magnitude == 1;
+}
+static_assert(native_crsf_fixed_frame_readings());
 
 constexpr int selected_crsf_voltage() {
     if constexpr (!fw::features::crsf_cells) {

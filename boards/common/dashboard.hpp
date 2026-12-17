@@ -202,9 +202,15 @@ constexpr void overview_voltage(const telemetry::FixedPool<Capacity>& pool, cons
         const telemetry::Entry* selected = pool.find(key);
         if (automatic && ((key.quantity == telemetry::Quantity::receiver_voltage) ||
                           (key.quantity == telemetry::Quantity::flight_battery_voltage))) {
+            if constexpr (features::telemetry_dashboard) {
+                if (selected && !selected->overview) {
+                    selected = nullptr;
+                }
+            }
             for (const auto& candidate : pool.entries()) {
                 if ((candidate.key.source == key.source) &&
                     (candidate.key.quantity == key.quantity) &&
+                    (!features::telemetry_dashboard || candidate.overview) &&
                     (!selected || (candidate.key.instance < selected->key.instance))) {
                     selected = &candidate;
                 }
@@ -613,7 +619,7 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
     using Layout = CalibrationLayout;
     display.clear();
     if constexpr (!features::minimal_sender_ui) {
-        if ((state.phase() == CalibrationPhase::idle) && (state.page() == Diagnostics::system_page)) {
+        if ((state.phase() == CalibrationPhase::idle) && state.on_system_page()) {
             render_system(system, display);
             return;
         }

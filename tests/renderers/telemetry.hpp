@@ -32,6 +32,8 @@ telemetry_label(const telemetry::Quantity quantity) noexcept {
         return tr::telemetry_current;
     case consumption:
         return tr::telemetry_consumption;
+    case battery_remaining:
+        return "Battery %";
     case temperature:
         return tr::telemetry_temperature;
     case rpm:

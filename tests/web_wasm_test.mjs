@@ -12,7 +12,8 @@ const jetTemplate = parseModelTemplate(await readFile(new URL("../templates/drei
 const emptyTemplate = parseModelTemplate(await readFile(new URL("../templates/leeres-modell.coretx.json", import.meta.url), "utf8"));
 
 for (const directory of process.argv.slice(2)) {
-  const profile = directory.includes("t12") ? "t12" : directory.includes("i6s") ? "i6s" : "i6x";
+  const profile = directory.includes("x9e") ? "x9e" : directory.includes("t12") ? "t12"
+    : directory.includes("i6s") ? "i6s" : "i6x";
   const cache = await readFile(resolve(directory, "CMakeCache.txt"), "utf8");
   const converterEnabled = /^CORETX_STORAGE_CONVERTER:BOOL=ON$/m.test(cache);
   const tankmixEnabled = /^CORETX_MODUL_TANKMIX:BOOL=ON$/m.test(cache);
@@ -28,6 +29,102 @@ for (const directory of process.argv.slice(2)) {
   for (let i = 0; i < 50; i++) module._sim_step(100);
   assert.equal(module._sim_status() & 7, 7, module.UTF8ToString(module._sim_error()));
   assert.equal(module._sim_busy(), 0);
+  if (profile === "x9e") {
+    const json = pointer => JSON.parse(module.UTF8ToString(pointer));
+    const step = (count = 1) => { for (let i = 0; i < count; ++i) module._sim_step(100); };
+    const press = (key, count = 1) => {
+      for (let i = 0; i < count; ++i) {
+        module._sim_key(key, 1);
+        step();
+        module._sim_key(key, 0);
+        step();
+      }
+    };
+    assert.deepEqual(metadata, { id: "x9e", eepromSize: 32768, recordSize: 1792,
+      inputLines: 64, mixLines: 64, logicalSwitches: 64 });
+    assert.deepEqual(json(module._sim_hardware_state()).aux.filter(input => input.available).map(input => input.name),
+      ["SA", "SB", "SC", "SD", "F1", "F2", "S1", "S2", "LS", "RS"]);
+    assert.equal(json(module._sim_editor_snapshot()).sections[2].rows.length, 32);
+    assert.equal(json(module._sim_editor_state()).logicalStates.length, 64);
+    assert.equal(module._sim_template_export(), -1);
+    assert.match(module.UTF8ToString(module._sim_editor_error()), /X9E:.*JSON/);
+    const lcd = () => module.HEAPU8.slice(module._sim_lcd(), module._sim_lcd() + 212 * 64);
+    const overview = lcd();
+    assert.ok(overview.some((pixel, i) => pixel && i % 212 > 127));
+    press(3); // PAGE
+    assert.ok(lcd().some((pixel, index) => pixel !== overview[index]), "PAGE changes the dashboard");
+    for (let i = 0; i < 12 && lcd().some((pixel, index) => pixel !== overview[index]); i++) press(3);
+    press(4); // MENU
+    assert.equal(module._sim_model_export(), -1, "MENU opens native menu");
+    press(2); // Model setup
+    press(5);
+    press(2, 14); // CRSF channel blocks
+    press(5);
+    press(2); // M2
+    press(5);
+    press(1); // Channels 17-32
+    press(5);
+    step(20);
+    press(6);
+    press(6);
+    press(6);
+    assert.equal(module._sim_model_export(), 0);
+    const base = module._sim_model_buffer();
+    const record = module.HEAPU8.slice(base, base + metadata.recordSize);
+    assert.equal(record[4], 22);
+    assert.equal(record.findLast((value, index) => index < record.length - 4 && value !== 255), 2,
+      "Only M2 uses the upper channel block");
+    module.HEAPU8.set(record, base);
+    assert.equal(module._sim_model_import(), 0);
+    step(25);
+    module._sim_init();
+    step(50);
+    assert.equal(module._sim_model_export(), 0);
+    assert.deepEqual(module.HEAPU8.slice(base + 22, base + metadata.recordSize - 4),
+      record.subarray(22, -4), "Imported model payload survives restart");
+
+    // Enable M2 from Radio setup, confirm hardware review and enable external RF.
+    press(4);
+    press(2, 2);
+    press(5);
+    press(2, 6);
+    press(5);
+    press(1);
+    press(5);
+    step(20);
+    press(6);
+    press(6);
+    if (module._sim_model_review()) {
+      const { token, stamp } = json(module._sim_editor_state());
+      assert.equal(module._sim_editor_review(token, stamp), 0);
+      step(20);
+    }
+    press(4);
+    press(2);
+    press(5);
+    press(2, 3); // RF
+    press(5);
+    press(5);
+    press(1);
+    press(5);
+    step(20);
+    assert.equal(module._sim_output(), 2);
+    assert.equal(module._sim_crsf_select(1), 0);
+    assert.equal(module._sim_crsf_connect(420000), 0);
+    assert.equal(module._sim_crsf_select(0), -1, "Cannot reroute a connected port");
+    module._sim_set_analog(3, 0); // CH1 non-neutral, CH17 still neutral.
+    step();
+    assert.notEqual(module.HEAP16[module._sim_channels() / 2], module.HEAP16[module._sim_channels() / 2 + 16]);
+    assert.equal(module._sim_crsf_transmit(1), 26);
+    const payload = module._sim_crsf_buffer() + 3;
+    assert.equal((module.HEAPU8[payload] | module.HEAPU8[payload + 1] << 8) & 0x7ff, 992);
+    assert.equal(module._sim_crsf_connect(0), 0);
+    assert.equal(module._sim_crsf_select(0), 0);
+    assert.equal(module._sim_crsf_connect(420000), 0);
+    assert.equal(module._sim_crsf_transmit(1), 0, "Disabled M1 does not send");
+    console.log("x9e: native LCD, MENU/PAGE, model format and CRSF M2 routing passed");
+    continue;
+  }
   if (profile === "t12") {
     const readJSON = pointer => JSON.parse(module.UTF8ToString(pointer));
     const state = () => readJSON(module._sim_editor_state());
@@ -127,7 +224,7 @@ for (const directory of process.argv.slice(2)) {
   const recordSize = 768;
   const record = address + 2304;
   const page = record + 34 + 2 + module.HEAPU8[record + 34] * 7 +
-    module.HEAPU8[record + 35] * 6 + 16 * 5 + 8 + 8 * 7;
+    module.HEAPU8[record + 35] * 6 + 16 * 5 + 8 + 41;
   const seal = () => {
     let crc = 0xffffffff;
     for (const byte of module.HEAPU8.subarray(record, record + recordSize - 4)) {
@@ -136,6 +233,18 @@ for (const directory of process.argv.slice(2)) {
     }
     new DataView(module.HEAPU8.buffer).setUint32(record + recordSize - 4, (crc ^ 0xffffffff) >>> 0, true);
   };
+  const transfer = module._sim_model_buffer();
+  const active = module.HEAPU8.slice(record, record + recordSize);
+  module.HEAPU8.set(active, transfer);
+  assert.equal(module._sim_model_convert_i6(1), 0);
+  assert.equal(module.HEAPU8[transfer + 4], 16);
+  assert.equal(module._sim_model_convert_i6(0), 0);
+  assert.deepEqual(module.HEAPU8.slice(transfer, transfer + recordSize), active);
+  module.HEAPU8[page + 4 * 45] |= 16;
+  seal();
+  module.HEAPU8.set(module.HEAPU8.subarray(record, record + recordSize), transfer);
+  assert.equal(module._sim_model_convert_i6(1), -2, "Cannot silently drop the dashboard");
+  module.HEAPU8.set(active, record);
   const step = (count = 1) => { for (let i = 0; i < count; i++) module._sim_step(100); };
   const touch = (x, y) => {
     module._sim_touch(x, y, 1);
@@ -754,7 +863,10 @@ for (const directory of process.argv.slice(2)) {
     }
   }
   module.HEAPU8.set(snapshot, address);
-  module.HEAPU8[record + 4] = 13;
+  module.HEAPU8.set(active, transfer);
+  assert.equal(module._sim_model_convert_i6(1), 0);
+  module.HEAPU8.set(module.HEAPU8.subarray(transfer, transfer + recordSize), record);
+  module.HEAPU8[record + 4] = 13; // The default model has no format-16-only fields.
   seal();
   module._sim_init();
   step(100);
@@ -791,7 +903,7 @@ for (const directory of process.argv.slice(2)) {
   step(200);
   assert.equal(module._sim_status() & 7, 7,
     `Old EEPROM converts in the simulator: ${module.UTF8ToString(module._sim_error())}`);
-  assert.equal(module.HEAPU8[record + recordSize + 4], 16, "Converted model is format 16");
+  assert.equal(module.HEAPU8[record + recordSize + 4], 18, "Converted model is format 18");
   assert.equal(module._sim_model_review(), 1, "Converted models require explicit review");
   console.log(`${profile}: WASM application, controls, LCD and native EEPROM passed`);
 }

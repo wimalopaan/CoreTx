@@ -14,6 +14,7 @@ enum class ButtonOrder { cancel_first, down_first, cancel_first_page };
 
 namespace button_detail {
 inline constexpr auto debounce = 20'000_us;
+inline constexpr std::uint8_t menu_mask = 64;
 
 // Scanners still own debouncing and ambiguity handling. This consumes a stable single key.
 template <ButtonOrder Order> class Press {
@@ -35,6 +36,9 @@ template <ButtonOrder Order> class Press {
             if constexpr (Order == ButtonOrder::cancel_first_page) {
                 if (key == 8) {
                     return Key::page;
+                }
+                if (key == menu_mask) {
+                    return Key::menu;
                 }
             }
             return direction();

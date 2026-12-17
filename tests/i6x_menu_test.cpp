@@ -97,11 +97,12 @@ bool legacy_curve_record(const md::Data& data, const std::uint8_t version, md::R
     record[4] = version;
     std::fill(record.begin() + 34, record.end(), 0xFF);
     codec::Writer out{std::span{record}.first(md::record_size - 4), 34};
+    const bool telemetry = version == md::telemetry_format_version;
     if (!codec::transfer_model_counts(out, data.model) ||
         !codec::transfer_model_lines(out, data.model, version >= 8, version >= 11, version) ||
-        !codec::transfer_model_extension(out, data.model, version) ||
+        !codec::transfer_model_extension(out, data.model, version, telemetry) ||
         !codec::transfer_multiswitch(out, data.model, version >= 8, version >= 12) ||
-        !codec::transfer_dashboard_options(out, data.model, true) ||
+        !codec::transfer_dashboard_options(out, data.model, true, telemetry, telemetry) ||
         !codec::transfer_multiswitch_controls(out, data.model)) {
         return false;
     }
@@ -109,6 +110,10 @@ bool legacy_curve_record(const md::Data& data, const std::uint8_t version, md::R
         return false;
     }
     if ((version >= 9) && !codec::transfer_tank(out, data.model, true, version >= 10)) {
+        return false;
+    }
+    if (telemetry &&
+        !codec::transfer_telemetry_dashboard(out, data.model.telemetry_dashboard, true, false, true)) {
         return false;
     }
     codec::Writer crc{std::span{record}.last(4)};

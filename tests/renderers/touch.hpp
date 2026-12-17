@@ -23,6 +23,7 @@ namespace coretx::firmware::i6s {
     case Key::ok_long:
     case Key::cancel_long:
     case Key::page:
+    case Key::menu:
         return tr::unknown;
     }
     return tr::unknown;

@@ -180,7 +180,7 @@ inline constexpr std::size_t maximum_payload =
     multiswitch_page_count * 51 + 1 +
     multiswitch_page_count * multiswitch_function_count * sizeof(MultiSwitchControl) + trim_count +
     1 + curve_count * 8 + max_input_lines + max_mix_lines + 5 + firmware::features::x9e +
-    (max_mix_lines + 3) / 4;
+    (max_mix_lines + 3) / 4 + 1 + 3 * telemetry::dashboard_pin_capacity + firmware::features::x9e;
 static_assert((header_size + maximum_payload) <= slot_size);
 
 template <typename Archive> class PackedFields {
@@ -417,12 +417,14 @@ template <bool CurrentOnly = false, typename Archive, typename ModelType>
 constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
                                     const bool packed_curves = false,
                                     const bool multiswitch_switches = true,
-                                    const std::uint16_t source_format = format_version) noexcept {
+                                    const std::uint16_t source_format = format_version,
+                                    const bool compact_inputs = false) noexcept {
     namespace bits = packed_model;
 #ifndef CORETX_LEGACY_RADIO
     const auto format = CurrentOnly ? format_version : source_format;
     const bool expanded = expanded_model(format);
 #endif
+    const bool separate_input_curves = firmware::features::x9e && compact_inputs;
     const auto common = [&](auto& fields, auto& line, const unsigned destination_bits) constexpr {
         fields.field(destination_bits, line.destination);
         if (CurrentOnly || multiswitch_switches) {
@@ -503,7 +505,8 @@ constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
         PackedFields fields{archive, bits::input_bytes};
         common(fields, line, bits::input_destination_bits);
 #else
-        PackedFields fields{archive, expanded ? bits::native_input_bytes : bits::input_bytes};
+        PackedFields fields{archive, expanded && !separate_input_curves
+                                         ? bits::native_input_bytes : bits::input_bytes};
         common(fields, line, expanded ? 6U : bits::input_destination_bits);
 #endif
         fields.field(bits::side_bits, line.side);
@@ -511,11 +514,24 @@ constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
         fields.field(line.weight_percent);
         fields.field(line.offset_percent);
         fields.field(line.expo_percent);
-        if (CurrentOnly || packed_curves) {
+        if ((CurrentOnly || packed_curves) && !separate_input_curves) {
             fields.field(3, line.curve);
         }
         if (!fields.finish()) {
             return false;
+        }
+    }
+    if (separate_input_curves) {
+        // The other input fields fit in seven bytes; pack curve references together.
+        for (std::size_t start = 0; start < model.inputs.size(); start += 8) {
+            const auto count = std::min<std::size_t>(8, model.inputs.size() - start);
+            PackedFields fields{archive, (3 * count + 7) / 8};
+            for (std::size_t i = 0; i < count; ++i) {
+                fields.field(3, model.inputs[start + i].curve);
+            }
+            if (!fields.finish()) {
+                return false;
+            }
         }
     }
     for (auto& line : model.mixes) {
@@ -632,7 +648,6 @@ constexpr bool transfer_model_counts(Archive& archive, ModelType& model) noexcep
     return archive.good;
 }
 
-#ifndef CORETX_LEGACY_RADIO
 template <typename Archive, typename Snapshot>
 constexpr bool transfer_expanded_logical(Archive& archive, Snapshot& model) noexcept {
     // Store the 41st bit of each entry in one shared byte per eight switches.
@@ -676,11 +691,11 @@ constexpr bool transfer_expanded_logical(Archive& archive, Snapshot& model) noex
     return archive.good;
 }
 
-#endif
 template <bool CurrentOnly = false, typename Archive, typename Snapshot>
 constexpr bool
 transfer_model_extension(Archive& archive, Snapshot& model,
-                         const std::uint16_t source_format = format_version) noexcept {
+                         const std::uint16_t source_format = format_version,
+                         const bool compact_logical = false) noexcept {
 #ifdef CORETX_LEGACY_RADIO
     for (auto& channel : model.dashboard_channels) {
 #else
@@ -692,6 +707,9 @@ transfer_model_extension(Archive& archive, Snapshot& model,
         archive.field(channel);
     }
 #ifdef CORETX_LEGACY_RADIO
+    if (compact_logical) {
+        return transfer_expanded_logical(archive, model);
+    }
     const auto count = !CurrentOnly && source_format < 16 ? legacy_logical_switch_count
                                                          : logical_switch_count;
 #else
@@ -699,6 +717,9 @@ transfer_model_extension(Archive& archive, Snapshot& model,
         if (expanded) {
             return transfer_expanded_logical(archive, model);
         }
+    }
+    if (compact_logical) {
+        return transfer_expanded_logical(archive, model);
     }
     const bool legacy = !CurrentOnly && (source_format < 16 || firmware::features::x9e);
     const auto count = legacy ? legacy_logical_switch_count : logical_switch_count;
@@ -794,19 +815,50 @@ constexpr bool transfer_multiswitch_controls(Archive& archive, Snapshot& model) 
 }
 
 template <typename Archive, typename Snapshot>
+constexpr bool transfer_native_multiswitch_controls(Archive& archive, Snapshot& model) noexcept {
+    for (auto& page : model.multiswitch) {
+        for (std::size_t group{}; group < page.controls.size(); group += 4) {
+            for (std::size_t i{}; i < 4; ++i) {
+                auto& control = page.controls[group + i];
+                archive.field(control.bytes[0]);
+                archive.field(control.bytes[2]);
+            }
+            PackedFields fields{archive, 3};
+            for (std::size_t i{}; i < 4; ++i) {
+                fields.field(6, page.controls[group + i].bytes[1]);
+            }
+            if (!fields.finish()) {
+                return false;
+            }
+        }
+    }
+    for (auto& trim : model.trims) {
+        archive.field(trim);
+    }
+    archive.field(model.trim_switches);
+    return archive.good;
+}
+
+template <typename Archive, typename Snapshot>
 constexpr bool transfer_dashboard_options(Archive& archive, Snapshot& model,
                                           const bool sound_options = true,
-                                          const bool rx_voltage = false) noexcept {
+                                          const bool rx_voltage = false,
+                                          const bool telemetry_page = false) noexcept {
     // Format 6 has no mute bit, so its feedback remains enabled.
     const auto source = rx_voltage ? static_cast<unsigned>(model.rx_voltage_source) : 0U;
     auto flags = static_cast<std::uint8_t>((model.crsf_dashboard ? 1U : 0U) |
-                                          (model.multiswitch_beep ? 0U : 2U) | (source << 2));
+                                          (model.multiswitch_beep ? 0U : 2U) | (source << 2) |
+                                          (telemetry_page && model.telemetry_dashboard.enabled
+                                               ? 16U : 0U));
     archive.field(flags);
     if constexpr (!std::is_const_v<Snapshot>) {
-        if (flags > (rx_voltage ? 15U : sound_options ? 3U : 1U)) {
+        if (flags > (telemetry_page ? 31U : rx_voltage ? 15U : sound_options ? 3U : 1U)) {
             archive.reject(archive.position - 1);
         }
         model.crsf_dashboard = (flags & 1U) != 0;
+        if (telemetry_page) {
+            model.telemetry_dashboard.enabled = (flags & 16U) != 0;
+        }
         model.multiswitch_beep = (flags & 2U) == 0;
         model.rx_voltage_source = rx_voltage ? static_cast<RxVoltageSource>((flags >> 2) & 3U)
                                              : RxVoltageSource::automatic;
@@ -943,6 +995,101 @@ constexpr bool transfer_tank(Archive& archive, Snapshot& model, const bool enabl
     return archive.good;
 }
 
+[[gnu::noinline]] constexpr bool
+valid_telemetry_dashboard(const telemetry::DashboardSettings& settings) noexcept {
+    bool ended{};
+    for (std::size_t i{}; i < settings.pins.size(); ++i) {
+        const auto pin = settings.pins[i];
+        if (pin == 0) {
+            ended = true;
+            continue;
+        }
+        const bool known = telemetry::is_crsf_field(pin)
+            ? (pin >> 24) == 0 && telemetry::group_type(telemetry::crsf_field_group(pin)) != 0
+            : telemetry::is_crsf_group(pin)
+            ? (pin & 0xFFC00000U) == telemetry::crsf_group_bit &&
+                  telemetry::group_type(pin) != 0
+            : ((pin - 1U) >> 12) <= 257U &&
+                  telemetry::sensor_quantity(pin) <= telemetry::Quantity::battery_remaining;
+        if (ended || !known) {
+            return false;
+        }
+        for (std::size_t j{}; j < i; ++j) {
+            if (settings.pins[j] == pin) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+template <typename Archive, typename Snapshot>
+constexpr bool transfer_telemetry_dashboard(Archive& archive, Snapshot& settings,
+                                            const bool present = true,
+                                            const bool store_enabled = true,
+                                            const bool legacy_pins = false) noexcept {
+    if (!present) {
+        if constexpr (!std::is_const_v<Snapshot>) {
+            settings = {};
+        }
+        return true;
+    }
+    if (store_enabled) {
+        auto enabled = settings.enabled;
+        archive.field(enabled);
+        if constexpr (!std::is_const_v<Snapshot>) {
+            settings.enabled = enabled;
+        }
+    }
+    const auto pin_count = legacy_pins ? telemetry::legacy_dashboard_pin_capacity
+                                       : telemetry::dashboard_pin_capacity;
+    for (auto& pin : std::span{settings.pins}.first(pin_count)) {
+        auto lo = static_cast<std::uint16_t>(pin);
+        auto hi = static_cast<std::uint8_t>(pin >> 16);
+        archive.field(lo);
+        archive.field(hi);
+        if constexpr (!std::is_const_v<Snapshot>) {
+            pin = (std::uint32_t{hi} << 16) | lo;
+        }
+    }
+    if constexpr (std::is_same_v<Archive, Reader>) {
+        std::ranges::fill(std::span{settings.pins}.subspan(pin_count), 0);
+        if (!valid_telemetry_dashboard(settings)) {
+            archive.reject(archive.position - 3 * pin_count);
+        }
+    } else if (!valid_telemetry_dashboard(settings)) {
+        archive.good = false;
+    }
+    return archive.good;
+}
+
+template <typename Archive, typename Snapshot>
+constexpr bool transfer_crsf_channel_blocks(Archive& archive, Snapshot& model,
+                                            const bool present) noexcept {
+    if constexpr (firmware::features::x9e) {
+        auto blocks = model.crsf_channel_blocks();
+        std::uint8_t mask{};
+        if constexpr (std::is_const_v<Snapshot>) {
+            for (std::size_t link = 0; link < blocks.size(); ++link) {
+                mask |= static_cast<std::uint8_t>(blocks[link] << link);
+            }
+        }
+        if (present) {
+            archive.field(mask);
+        }
+        if constexpr (!std::is_const_v<Snapshot>) {
+            if ((mask >> blocks.size()) != 0) {
+                archive.reject(archive.position - 1);
+                return false;
+            }
+            for (std::size_t link = 0; link < blocks.size(); ++link) {
+                blocks[link] = (mask & (1U << link)) != 0;
+            }
+        }
+    }
+    return archive.good;
+}
+
 template <typename Archive, typename Snapshot>
 constexpr bool transfer(Archive& archive, Snapshot& state, const bool sound_options = true,
                         const bool curve_options = true, const bool tank_options = true,
@@ -968,10 +1115,14 @@ constexpr bool transfer(Archive& archive, Snapshot& state, const bool sound_opti
            transfer_multiswitch_controls(archive, state.model) &&
            transfer_curves(archive, state.model, curve_options) &&
 #ifdef CORETX_LEGACY_RADIO
-           transfer_tank(archive, state.model, tank_options, third_motor);
+           transfer_tank(archive, state.model, tank_options, third_motor) &&
 #else
-           transfer_tank(archive, state.model, tank_options, third_motor, expanded_model(source_format));
+           transfer_tank(archive, state.model, tank_options, third_motor, expanded_model(source_format)) &&
 #endif
+           transfer_telemetry_dashboard(archive, state.model.telemetry_dashboard,
+                                        source_format >= telemetry_format_version, true,
+                                        source_format == telemetry_format_version) &&
+           transfer_crsf_channel_blocks(archive, state.model, source_format == format_version);
 }
 
 [[nodiscard]] constexpr std::uint32_t crc_byte(std::uint32_t crc,

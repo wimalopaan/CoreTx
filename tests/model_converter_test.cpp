@@ -8,7 +8,8 @@ namespace {
 namespace fw = coretx::firmware;
 namespace md = fw::models;
 constexpr coretx::afhds2a::TxId tx{0x12345678};
-constexpr auto fixture_versions = std::to_array<std::uint8_t>({6, 7, 8, 9, 10, 11, 12, 13, 14, 15});
+constexpr auto fixture_versions =
+    std::to_array<std::uint8_t>({6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17});
 static_assert(fixture_versions.front() == coretx::storage::oldest_format_version);
 static_assert(fixture_versions.back() + 1 == fw::converter_target &&
                   fixture_versions.size() ==
@@ -80,7 +81,7 @@ md::Record fixture(std::uint8_t version, std::uint8_t slot = 0, std::uint32_t ge
     for (unsigned i{1}; i <= 8; ++i) {
         r[p++] = static_cast<std::uint8_t>(i);
     }
-    for (unsigned i{0}; i < 56; ++i) {
+    for (unsigned i{0}; i < (version >= 17 ? 41U : 56U); ++i) {
         r[p++] = 0; // Disabled logical switches.
     }
     for (unsigned i{0}; i < 4; ++i) {
@@ -117,6 +118,14 @@ md::Record fixture(std::uint8_t version, std::uint8_t slot = 0, std::uint32_t ge
         }
         r[p++] = 0x00; // One manual mixer role.
     }
+    if (version >= 17) {
+        r[p++] = 0x01;
+        r[p++] = 0x11;
+        r[p++] = 0x00; // AFHDS receiver voltage, instance zero.
+        for (unsigned i{0}; i < 9; ++i) {
+            r[p++] = 0;
+        }
+    }
     seal(r);
     return r;
 }
@@ -135,6 +144,11 @@ void fixture_lines(const md::Data& data, const std::uint8_t source_version) {
     CHECK(mix.multiplex == coretx::Multiplex::replace && mix.carry_trim);
     CHECK(input.curve == (source_version >= 8 ? 3 : 0));
     CHECK(mix.curve == (source_version >= 8 ? 4 : 0));
+    namespace tm = coretx::telemetry;
+    const tm::DashboardSettings dashboard{false, {tm::sensor_id(
+        {tm::Source::afhds2a, tm::Quantity::receiver_voltage})}};
+    CHECK(data.model.telemetry_dashboard ==
+          (source_version >= 17 ? dashboard : tm::DashboardSettings{}));
 }
 
 // Change only the independently specified historical source field, preserving
@@ -199,6 +213,9 @@ void source_formats() {
 void logical_operand_formats() {
     constexpr std::size_t logical_offset = 36 + 7 + 6 + 16 * 5 + 8;
     for (const auto version : fixture_versions) {
+        if (version >= 17) {
+            continue; // This fixture mutation exercises the unpacked logical-switch layout.
+        }
         for (const auto operand : {0U, 15U, 16U, 35U, 36U}) {
             auto record = fixture(version);
             record[logical_offset] = 1; // Historical greater comparison.
@@ -650,7 +667,7 @@ void physical_stick_migration() {
             coretx::TrimSteps::constant<47>(), coretx::TrimSteps::constant<-91>()};
         for (unsigned slot{0}; slot < 2; ++slot) {
             md::Record record{};
-            CHECK(md::encode(original, slot, true, 10, record));
+            CHECK(md::encode_native<true>(original, slot, true, 10, record));
             record[4] = 13;
             seal(record);
             put(record, slot);

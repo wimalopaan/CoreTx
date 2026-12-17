@@ -15,6 +15,7 @@
 #include "boards/common/physical_input.hpp"
 #include "boards/common/storage_set.hpp"
 #include "boards/common/telemetry_adapters.hpp"
+#include "boards/common/telemetry_dashboard.hpp"
 
 #include <type_traits>
 
@@ -101,10 +102,15 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     inline static constexpr bool has_internal_rf = !std::is_void_v<InternalRFModule>;
     inline static constexpr bool has_external_rf = !std::is_void_v<ExternalRFModule>;
     inline static constexpr bool minimal_ui = features::minimal_sender_ui && !Input::touch;
+    inline static constexpr bool has_telemetry_dashboard = features::telemetry_dashboard && !minimal_ui;
+    inline static constexpr bool has_crsf_sensors =
+        has_telemetry_dashboard && has_external_rf && features::crsf_sensor_catalog;
+    static_assert(!has_crsf_sensors || crsf_count <= telemetry::crsf_field_link_limit);
     using TelemetryPool = telemetry::FixedPool<(has_internal_rf || has_external_rf)
                                                    ? (has_second_external_rf
-                                                          ? std::min(crsf_count * 16, std::size_t{255}) :
-                                                      minimal_ui ? 6 : telemetry::Pool::capacity)
+                                                          ? std::min(crsf_count * 24, std::size_t{255}) :
+                                                      minimal_ui ? 6 : has_external_rf ? 24
+                                                                                       : telemetry::Pool::capacity)
                                                    : 1>;
     inline static constexpr bool has_crsf_ui = has_external_rf && !minimal_ui;
     inline static constexpr bool has_touch_trace = features::i6s_touch_trace && Input::touch;
@@ -140,6 +146,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         sampled_at_ = {};
         diagnostics_.invalidate();
         telemetry_ = {};
+        if constexpr (has_crsf_sensors) {
+            crsf_sensors_.clear();
+        }
         dashboard_draw_.reset();
         Board::power_off();
         if constexpr (has_bluetooth) {
@@ -661,6 +670,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         diagnostics_.set_model_available(!storage_.models.replacing_model());
         if (storage_.models.take_changed()) {
+            if constexpr (has_telemetry_dashboard) {
+                telemetry_dashboard_.reset();
+            }
             if constexpr (has_external_rf) {
                 if (!model_applied_ && storage_.input.writable() &&
                     diagnostics_.input_setup().crsf_baud == unset_crsf_baud) {
@@ -944,13 +956,19 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 }
                 const auto& model = diagnostics_.model();
                 const auto& channels = diagnostics_.evaluation().frame.channels;
+                const auto channel_block = [&](const std::size_t link) {
+                    const auto blocks = model.crsf_channel_blocks();
+                    const bool upper = link < blocks.size() && blocks[link];
+                    crsf::Channels wire{};
+                    std::copy_n(channels.begin() + (upper ? wire.size() : 0), wire.size(), wire.begin());
+                    return wire;
+                };
                 if (!has_second_external_rf || diagnostics_.input_setup().external_module) {
+                    observe_crsf_sensors<ExternalRFModule>(0);
                     const auto error = ExternalRFModule::service(
                         Board::now_us(), [&]() -> decltype(auto) {
                             if constexpr (features::x9e && channel_count != crsf::CRSF_NUM_CHANNELS) {
-                                crsf::Channels wire{};
-                                std::copy_n(channels.begin(), wire.size(), wire.begin());
-                                return wire;
+                                return channel_block(0);
                             } else {
                                 return (channels);
                             }
@@ -970,8 +988,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                             return;
                         }
                     }
-                    publish_telemetry(ExternalRFModule::telemetry(), telemetry_, Board::now_us(),
-                                      model.rx_voltage_source, model.rx_voltage_instance);
+                    publish_telemetry(
+                        ExternalRFModule::telemetry(), telemetry_, Board::now_us(),
+                        model.rx_voltage_source, model.rx_voltage_instance);
+                    invalidate_crsf_sensors(0, error);
                     if constexpr (has_second_external_rf) {
                         if (error != CrsfError::none) {
                             telemetry_.clear(telemetry::Source::crsf);
@@ -985,10 +1005,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                             if (!(diagnostics_.input_setup().*Enabled)) {
                                 return;
                             }
-                            crsf::Channels wire{};
-                            std::copy_n(channels.begin(), wire.size(), wire.begin());
+                            observe_crsf_sensors<Module>(Index);
                             const auto error = Module::service(
-                                Board::now_us(), wire,
+                                Board::now_us(), channel_block(Index),
                                 state_ == ApplicationState::running && diagnostics_.output_valid(),
                                 sampled_at_, [&]() constexpr -> coretx::multiswitch::Pages* {
                                     if constexpr (has_multiswitch) {
@@ -998,8 +1017,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                                     }
                                 }());
                             const auto selection = model.rx_voltage(Index);
-                            publish_telemetry(Module::telemetry(), telemetry_, Board::now_us(),
-                                              selection.source, selection.instance, Source);
+                            publish_telemetry(
+                                Module::telemetry(), telemetry_, Board::now_us(), selection.source,
+                                selection.instance, Source);
+                            invalidate_crsf_sensors(Index, error);
                             if (error != CrsfError::none) {
                                 telemetry_.clear(Source);
                                 Module::config().transport_lost();
@@ -1137,8 +1158,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 context.layout = diagnostics_.model().multiswitch[*slot].layout;
             }
         }
-        context.taps = !context.active && (crsf_dashboard_page() || menu_.visible() ||
+        context.taps = !context.active && (telemetry_dashboard_page() || crsf_dashboard_page() ||
+                                           menu_.visible() ||
                                            (diagnostics_.phase() != CalibrationPhase::idle));
+        if constexpr (Input::touch && has_crsf_sensors) {
+            context.long_back = telemetry_dashboard_page() && sensor_catalog() != nullptr;
+        }
         if constexpr (requires { input_.rear_buttons(); }) {
             context.jog_enabled = diagnostics_.valid() && !input_menu_.visible() &&
                                   (diagnostics_.phase() == CalibrationPhase::idle);
@@ -1171,9 +1196,16 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             return diagnostics_.model().crsf_dashboard && !menu_.visible() &&
                    !input_menu_.visible() && (diagnostics_.phase() == CalibrationPhase::idle) &&
                    (diagnostics_.page() ==
-                    (Diagnostics::page_count +
+                    (diagnostics_.base_dashboard_pages() +
                      (features::multiswitch ? coretx::multiswitch::count(diagnostics_.model())
                                             : 0)));
+        }
+        return false;
+    }
+    [[nodiscard]] constexpr bool telemetry_dashboard_page() const noexcept {
+        if constexpr (has_telemetry_dashboard) {
+            return diagnostics_.on_telemetry_page() && !menu_.visible() && !input_menu_.visible() &&
+                   !crsf_menu_visible() && diagnostics_.phase() == CalibrationPhase::idle;
         }
         return false;
     }
@@ -1209,9 +1241,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if constexpr (has_multiswitch) {
             if (!menu_.visible() && !crsf_menu_visible() && !input_menu_.visible() &&
                 (diagnostics_.phase() == CalibrationPhase::idle) &&
-                (diagnostics_.page() >= Diagnostics::page_count)) {
+                (diagnostics_.page() >= diagnostics_.base_dashboard_pages())) {
                 return coretx::multiswitch::slot(diagnostics_.model(),
-                                                 diagnostics_.page() - Diagnostics::page_count);
+                                                 diagnostics_.page() - diagnostics_.base_dashboard_pages());
             }
         }
         return std::nullopt;
@@ -1256,6 +1288,25 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
     }
     template <typename Module>
+    constexpr void observe_crsf_sensors(std::uint8_t link) noexcept {
+        if constexpr (has_crsf_sensors && requires { Module::telemetry().observe_sensors(crsf_sensors_, link); }) {
+            Module::telemetry().observe_sensors(crsf_sensors_, link);
+        }
+    }
+    constexpr void invalidate_crsf_sensors(std::uint8_t link, CrsfError error) noexcept {
+        if constexpr (has_crsf_sensors) {
+            if (error != CrsfError::none) {
+                crsf_sensors_.invalidate(link);
+            }
+        }
+    }
+    [[nodiscard]] constexpr const crsf::SensorCatalog* sensor_catalog() const noexcept {
+        if constexpr (has_crsf_sensors) {
+            return output_ == RadioOutput::external ? &crsf_sensors_ : nullptr;
+        }
+        return nullptr;
+    }
+    template <typename Module>
     static constexpr void select_crsf_voltage(const RxVoltageSelection selection) noexcept {
         if constexpr (requires { Module::telemetry().select_voltage(0, 0); }) {
             const auto type =
@@ -1273,6 +1324,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         telemetry_.clear(telemetry::Source::afhds2a);
         telemetry_.clear(telemetry::Source::crsf);
+        if constexpr (has_crsf_sensors) {
+            crsf_sensors_.clear();
+        }
         for_each_auxiliary_crsf([&]<typename Module, std::size_t, telemetry::Source Source,
                                     auto, auto>() {
             telemetry_.clear(Source);
@@ -1342,6 +1396,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             if (output == RadioOutput::external) {
                 if (!has_second_external_rf || diagnostics_.input_setup().external_module) {
                     ExternalRFModule::initialize(now);
+                    observe_crsf_sensors<ExternalRFModule>(0);
                     select_crsf_voltage<ExternalRFModule>(diagnostics_.model().rx_voltage(0));
                 }
                 for_each_auxiliary_crsf(
@@ -1350,6 +1405,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                             return;
                         }
                         Module::initialize(now);
+                        observe_crsf_sensors<Module>(Index);
                         select_crsf_voltage<Module>(diagnostics_.model().rx_voltage(Index));
                         if (!Module::set_baud(
                                 supported_crsf_baud(diagnostics_.input_setup().*Baud), now)) {
@@ -1385,6 +1441,14 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         if (key != Key::none) {
             dashboard_draw_.reset();
+        }
+        if constexpr (has_telemetry_dashboard) {
+            if (!telemetry_dashboard_page() || key == Key::page) {
+                telemetry_dashboard_.reset();
+            } else if (telemetry_dashboard_.handle(key, telemetry_.entries(), storage_.models,
+                                                   sensor_catalog())) {
+                return;
+            }
         }
         if constexpr (features::x9e) {
             if (key == Key::page) {
@@ -1483,7 +1547,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 }
             }
         }
-        if ((key == Key::ok_long) && !menu_.visible() &&
+        if ((key == Key::ok_long ||
+             (features::x9e && key == Key::menu && diagnostics_.page() == Diagnostics::overview_page)) &&
+            !menu_.visible() &&
             (diagnostics_.phase() == CalibrationPhase::idle)) {
             menu_.open();
             if constexpr (minimal_ui) {
@@ -2123,6 +2189,15 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             return;
         }
         const auto model = model_view();
+        if constexpr (has_telemetry_dashboard) {
+            if (telemetry_dashboard_page()) {
+                begin_menu_band();
+                telemetry_dashboard_.render(framebuffer_, diagnostics_.model().telemetry_dashboard,
+                                            telemetry_, Board::now_us(), sensor_catalog());
+                finish_menu_band();
+                return;
+            }
+        }
         if constexpr (has_multiswitch) {
             if (const auto slot = multiswitch_slot()) {
                 begin_menu_band();
@@ -2336,7 +2411,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
              Watchdog::resets(), storage_.input.message(), Board::name, Watchdog::last_fault()},
             telemetry_, output_, input_.message(), Board::now_us(), model.name, model.error,
             crsf_count);
-        if ((diagnostics_.page() != Diagnostics::system_page) && storage_.input.message()) {
+        if (!diagnostics_.on_system_page() && storage_.input.message()) {
             draw_notice(storage_.input.message());
         } else if ((!minimal_ui || has_internal_rf || has_external_rf) &&
                  model_review_required() && !input_notice() &&
@@ -2401,6 +2476,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     [[no_unique_address]]
     std::conditional_t<has_bluetooth, BluetoothControl<Bluetooth>, DisabledFeature> bluetooth_{};
     TelemetryPool telemetry_{};
+    [[no_unique_address]]
+    std::conditional_t<has_crsf_sensors, crsf::SensorCatalog, DisabledFeature> crsf_sensors_{};
+    [[no_unique_address]]
+    std::conditional_t<has_telemetry_dashboard, TelemetryDashboard, DisabledFeature>
+        telemetry_dashboard_{};
     [[no_unique_address]]
     std::conditional_t<has_internal_rf, InternalRFModule, DisabledFeature> internal_{};
     coretx::ui::Framebuffer& framebuffer_{Display::framebuffer()};

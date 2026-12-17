@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/application.hpp"
+#include "boards/common/button_navigation.hpp"
 #if CORETX_CRSF
 #include "boards/common/multi_crsf_menu.hpp"
 #endif
@@ -38,6 +39,163 @@ struct EepromImage {
 
 using Store = fw::StorageSet<EepromImage, EepromImage>;
 constexpr coretx::afhds2a::TxId transmitter{0x38234567};
+
+constexpr bool menu_key_is_debounced_and_does_not_repeat() {
+    fw::BasicButtonNavigation<fw::ButtonOrder::cancel_first_page> navigation{};
+    constexpr auto menu = fw::button_detail::menu_mask;
+    const auto step = [&](std::uint32_t time, std::uint8_t buttons) {
+        return navigation.service(coretx::TimestampUs{time}, buttons, 0);
+    };
+    return step(1, menu) == fw::Key::none &&
+           step(20'001, menu) == fw::Key::menu &&
+           step(1'000'001, menu) == fw::Key::none &&
+           step(1'000'002, 0) == fw::Key::none &&
+           step(1'020'002, 0) == fw::Key::none &&
+           step(1'020'003, menu) == fw::Key::none &&
+           step(1'040'003, menu) == fw::Key::menu;
+}
+static_assert(menu_key_is_debounced_and_does_not_repeat());
+
+constexpr bool telemetry_dashboard_uses_two_columns() {
+    namespace tm = coretx::telemetry;
+    constexpr tm::Key voltage{tm::Source::afhds2a, tm::Quantity::receiver_voltage};
+    constexpr tm::Key current{tm::Source::crsf, tm::Quantity::current};
+    tm::FixedPool<4> pool{};
+    pool.publish(current, 0, coretx::TimestampUs{1});
+    const tm::DashboardSettings settings{true, {tm::sensor_id(voltage)}};
+    coretx::ui::Framebuffer display{};
+    fw::TelemetryDashboard{}.render(display, settings, pool, coretx::TimestampUs{2});
+    const auto visible = [&](const int x, const int y) {
+        for (int row = y; row < y + 6; ++row) {
+            for (int column = x; column < x + 24; ++column) {
+                if (display.pixel_at(column, row)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    return visible(0, 10) && visible(106, 10) && !visible(0, 18);
+}
+static_assert(telemetry_dashboard_uses_two_columns());
+
+constexpr bool telemetry_dashboard_scrolls_without_ok() {
+    namespace tm = coretx::telemetry;
+    using coretx::TimestampUs;
+    using fw::Key;
+    struct Store {
+        struct Data {
+            coretx::Model model{};
+        } data_;
+        constexpr Data& data() noexcept { return data_; }
+        constexpr bool save() const noexcept { return true; }
+        constexpr const char* message() const noexcept { return nullptr; }
+    } store;
+    tm::FixedPool<24> pool{};
+    const auto sensor = [](std::uint8_t instance) {
+        return tm::Key{tm::Source::crsf, tm::Quantity::current, instance};
+    };
+    for (std::uint8_t i = 0; i < 16; ++i) {
+        pool.publish(sensor(i), 1000, TimestampUs{1});
+    }
+    fw::TelemetryDashboard page{};
+    coretx::ui::Framebuffer display{};
+    const auto& settings = store.data().model.telemetry_dashboard;
+    const auto arrows = [&](bool up, bool down) {
+        page.render(display, settings, pool, TimestampUs{2});
+        const int width = coretx::ui::Framebuffer::width;
+        return (display.pixel_at(width - 10, 59) == up) &&
+               (display.pixel_at(width - 4, 61) == down);
+    };
+    if (!arrows(false, true)) {
+        return false;
+    }
+    for (int i = 1; i <= 15; ++i) {
+        if (!page.handle(Key::down, pool.entries(), store) ||
+            (i == 12 && !arrows(true, true))) {
+            return false;
+        }
+    }
+    if (!arrows(true, false) || !page.handle(Key::ok, pool.entries(), store) ||
+        settings.pins[0] != tm::sensor_id(sensor(15)) || !arrows(false, true)) {
+        return false;
+    }
+    page.reset();
+    store.data().model.telemetry_dashboard.pins = {};
+    for (std::uint8_t i = 0; i < 12; ++i) {
+        if (!page.handle(Key::ok, pool.entries(), store) ||
+            settings.pins[i] != tm::sensor_id(sensor(i)) ||
+            !page.handle(Key::down, pool.entries(), store)) {
+            return false;
+        }
+    }
+    const auto full = settings;
+    if (!page.handle(Key::ok, pool.entries(), store) || settings != full) {
+        return false;
+    }
+    if constexpr (fw::features::crsf_sensor_catalog) {
+        namespace crsf = coretx::crsf;
+        page.reset();
+        store.data().model.telemetry_dashboard.pins = {};
+        crsf::SensorCatalog catalog{};
+        constexpr std::array<std::uint8_t, 17> payload{128, 0x13, 0xFA};
+        catalog.observe(0, crsf::CRSF_FRAMETYPE_CELLS, payload, TimestampUs{1});
+        const auto group_arrows = [&](bool up, bool down) {
+            page.render(display, settings, pool, TimestampUs{2}, &catalog);
+            const int width = coretx::ui::Framebuffer::width;
+            return (display.pixel_at(width - 10, 59) == up) &&
+                   (display.pixel_at(width - 4, 61) == down);
+        };
+        const auto handle = [&](Key key) { return page.handle(key, pool.entries(), store, &catalog); };
+        if (!group_arrows(false, false) || !handle(Key::menu) || !group_arrows(false, true)) {
+            return false;
+        }
+        for (int i = 0; i < 7; ++i) {
+            if (!handle(Key::down)) {
+                return false;
+            }
+        }
+        if (!group_arrows(true, false) || !handle(Key::cancel) || !handle(Key::ok) ||
+            settings.pins[0] != tm::crsf_group_id(0, crsf::CRSF_FRAMETYPE_CELLS, 128)) {
+            return false;
+        }
+        constexpr std::array<std::uint8_t, 8> battery{0, 48, 0, 12};
+        catalog.observe(1, crsf::CRSF_FRAMETYPE_BATTERY_SENSOR, battery, TimestampUs{1});
+        const auto group = tm::crsf_group_id(1, crsf::CRSF_FRAMETYPE_BATTERY_SENSOR, 0);
+        const auto current = tm::crsf_field_id(group, 1);
+        if (!handle(Key::down) || !handle(Key::menu) || !handle(Key::down) ||
+            !handle(Key::ok) || settings.pins[1] != current || !handle(Key::cancel)) {
+            return false;
+        }
+        if (!group_arrows(false, false)) {
+            return false;
+        }
+        coretx::ui::Framebuffer expected{};
+        expected.compact();
+        constexpr auto right = coretx::ui::Framebuffer::width - 3;
+        const auto shows_value = [&](std::string_view value) {
+            expected.clear();
+            const int left = right - 4 * static_cast<int>(value.size());
+            expected.text(left, 10, value);
+            for (int x = left; x < right; ++x) {
+                for (int y = 10; y < 16; ++y) {
+                    if (expected.pixel_at(x, y) != display.pixel_at(x, y)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        };
+        if (!shows_value("1.2 A")) {
+            return false;
+        }
+        page.render(display, settings, pool, TimestampUs{5'000'001}, &catalog);
+        return shows_value("--") && handle(Key::up) && handle(Key::cancel_long) && handle(Key::ok) &&
+               settings.pins[1] == 0;
+    }
+    return true;
+}
+static_assert(telemetry_dashboard_scrolls_without_ok());
 
 bool check_dual_crsf_telemetry() {
     using namespace coretx;
@@ -304,12 +462,14 @@ template <unsigned Index> struct FakeDualRf {
         return fault ? fw::CrsfError::dma : active ? fw::CrsfError::none
                                                     : fw::CrsfError::not_initialized;
     }
-    static fw::CrsfError service(coretx::TimestampUs now, const coretx::crsf::Channels&,
+    inline static coretx::crsf::Channels last_channels{};
+    static fw::CrsfError service(coretx::TimestampUs now, const coretx::crsf::Channels& channels,
                                  bool valid, coretx::TimestampUs,
                                  coretx::multiswitch::Pages* pages) noexcept {
         ++services;
         if (error() != fw::CrsfError::none) return error();
         if (!valid) return fw::CrsfError::none;
+        last_channels = channels;
         if (pages) {
             if (const auto slot = pages->due(now)) {
                 last_set4 = pages->frame(*slot);
@@ -383,6 +543,8 @@ bool check_single_rf_application() {
     fw::models::Data model{};
     model.radio.transmitter = transmitter;
     model.radio.output = fw::RadioOutput::external;
+    model.model.crsf_channel_blocks()[0] = true;
+    model.model.outputs[16].subtrim_permille = SubtrimPermille::constant<250>();
     fw::models::Record record{};
     if (!fw::models::encode(model, 0, true, 0, record)) return false;
     std::ranges::copy(record, EepromImage::bytes.begin() + fw::models::base);
@@ -415,8 +577,11 @@ bool check_single_rf_application() {
         (void)app.service(Board::time);
     }
     const auto& restored = app.diagnostics().input_setup();
+    const auto channels = std::span{app.diagnostics().evaluation().frame.channels};
     return app.output() == fw::RadioOutput::external && First::starts == 1 &&
            First::services > 0 && Second::starts == 0 && Third::starts == 0 &&
+           channels.front() != channels[16] &&
+           std::ranges::equal(First::last_channels, channels.last<16>()) &&
            restored.crsf2_enabled && restored.crsf3_enabled &&
            restored.crsf2_baud == 2 && restored.crsf3_baud == 3;
 }
@@ -656,6 +821,9 @@ bool check_triple_rf_application(const bool third_only) {
     model.radio.transmitter = transmitter;
     model.radio.output = fw::RadioOutput::external;
     model.model.crsf_dashboard = true;
+    model.model.crsf_channel_blocks()[1] = true;
+    model.model.crsf_channel_blocks()[2] = third_only;
+    model.model.outputs[16].subtrim_permille = SubtrimPermille::constant<250>();
     fw::models::Record record{};
     if (!fw::models::encode(model, 0, true, 0, record)) return false;
     std::ranges::copy(record, EepromImage::bytes.begin() + fw::models::base);
@@ -688,15 +856,19 @@ bool check_triple_rf_application(const bool third_only) {
     const tm::Key second_lq{tm::Source::crsf2, tm::Quantity::link_quality};
     const tm::Key third_lq{tm::Source::crsf3, tm::Quantity::link_quality};
     const auto* third = app.telemetry().find(third_lq);
+    const auto channels = std::span{app.diagnostics().evaluation().frame.channels};
     if (app.output() != fw::RadioOutput::external || Third::starts != 1 ||
         First::starts != static_cast<unsigned>(!third_only) ||
         Second::starts != static_cast<unsigned>(!third_only) ||
         Third::baud != 2 || (!third_only && Second::baud != 3) ||
-        !third || !third->valid || third->value != 33) return false;
+        !third || !third->valid || third->value != 33 || channels.front() == channels[16] ||
+        !std::ranges::equal(Third::last_channels, channels.subspan(third_only ? 16 : 0, 16))) return false;
     if (!third_only) {
         const auto* first = app.telemetry().find(first_lq);
         const auto* second = app.telemetry().find(second_lq);
-        if (!first || !second || first->value != 97 || second->value != 51) return false;
+        if (!first || !second || first->value != 97 || second->value != 51 ||
+            !std::ranges::equal(First::last_channels, channels.first<16>()) ||
+            !std::ranges::equal(Second::last_channels, channels.last<16>())) return false;
 
         step(fw::Key::ok_long);
         step(fw::Key::down);
@@ -895,8 +1067,29 @@ bool check_rf_off_dashboard() {
     if (diagnostics.page() != fw::Diagnostics::overview_page) {
         return false;
     }
+    step(fw::Key::menu);
+    if (app.menu().screen() != fw::MenuScreen::root) {
+        return false;
+    }
+    step(fw::Key::ok);
+    if (app.menu().screen() != fw::MenuScreen::models) {
+        return false;
+    }
+    step(fw::Key::down);
+    step(fw::Key::menu);
+    if (app.menu().screen() != fw::MenuScreen::model_actions) {
+        return false;
+    }
+    step(fw::Key::cancel_long);
+    if (app.menu().visible()) {
+        return false;
+    }
     step(fw::Key::page);
     if (diagnostics.page() != fw::Diagnostics::system_page) {
+        return false;
+    }
+    step(fw::Key::menu);
+    if (app.menu().visible()) {
         return false;
     }
     step(fw::Key::page);
@@ -921,6 +1114,7 @@ bool check_default_stick_channels() {
 
 bool check_full_model() {
     namespace models = fw::models;
+    namespace tm = coretx::telemetry;
     models::Data data{models::empty_model};
     data.radio.transmitter = transmitter;
     data.model.dashboard_channels[15] = 32;
@@ -946,12 +1140,29 @@ bool check_full_model() {
     data.model.set_rx_voltage(0, {coretx::RxVoltageSource::battery, 255});
     data.model.set_rx_voltage(1, {coretx::RxVoltageSource::cells_sum, 127});
     data.model.set_rx_voltage(2, {coretx::RxVoltageSource::cells_minimum, 4});
+    data.model.crsf_channel_blocks()[1] = true;
+    data.model.telemetry_dashboard = {
+        true, {tm::crsf_field_id(tm::crsf_group_id(2, coretx::crsf::CRSF_FRAMETYPE_TEMP, 0xEC), 19),
+               tm::sensor_id({tm::Source::afhds2a, tm::Quantity::receiver_voltage, 1}),
+               tm::sensor_id({tm::crsf_source(0), tm::Quantity::consumption}),
+               (257U << 12) + (static_cast<unsigned>(tm::Quantity::battery_remaining) << 8) + 256}};
+    for (std::size_t i = 4; i < data.model.telemetry_dashboard.pins.size(); ++i) {
+        data.model.telemetry_dashboard.pins[i] = tm::sensor_id(
+            {tm::Source::crsf, tm::Quantity::temperature, static_cast<std::uint8_t>(i)});
+    }
+    data.model.inputs[7].curve = 4;
+    auto& button = data.model.multiswitch.back().controls.back();
+    if (!button.set_address(255) ||
+        !button.set_condition({true, 1, coretx::SwitchPosition::down, true})) {
+        return false;
+    }
     models::Record record{};
     models::Data decoded{models::empty_model};
     models::Info info{};
     if (models::count != 8 || !models::encode(data, 7, true, 42, record) ||
         models::decode(record, 7, transmitter, decoded, info) != 1 ||
         decoded.model.inputs.size() != 64 || decoded.model.mixes.size() != 64 ||
+        decoded.model.inputs[7].curve != 4 ||
         decoded.model.mixes[63].source.index != 63 ||
         decoded.model.mixes[63].condition.index() != last_mix.condition.index() ||
         decoded.model.dashboard_channels[15] != 32 ||
@@ -959,7 +1170,27 @@ bool check_full_model() {
         decoded.model.logical_switches[63].threshold != -coretx::resolution ||
         decoded.model.rx_voltage(0) != data.model.rx_voltage(0) ||
         decoded.model.rx_voltage(1) != data.model.rx_voltage(1) ||
-        decoded.model.rx_voltage(2) != data.model.rx_voltage(2)) {
+        decoded.model.rx_voltage(2) != data.model.rx_voltage(2) ||
+        !std::ranges::equal(decoded.model.crsf_channel_blocks(), std::array{false, true, false}) ||
+        decoded.model.telemetry_dashboard != data.model.telemetry_dashboard ||
+        decoded.model.multiswitch.back().controls.back().bytes != button.bytes) {
+        return false;
+    }
+    namespace storage = coretx::storage;
+    coretx::ControlSetup setup{};
+    setup.calibration.fill({0, 2048, 4095});
+    storage::Record snapshot{};
+    storage::State restored{};
+    if (!storage::encode(data.model, setup, 42, snapshot) ||
+        !storage::decode(snapshot, restored) ||
+        !std::ranges::equal(restored.model.crsf_channel_blocks(), std::array{false, true, false})) {
+        return false;
+    }
+    const auto length = static_cast<std::size_t>(snapshot[6] | (std::uint16_t{snapshot[7]} << 8));
+    snapshot[storage::header_size + length - 1] |= 0x80;
+    storage::detail::Writer checksum{std::span{snapshot}.subspan(storage::detail::checksum_offset, 4)};
+    checksum.word(storage::detail::record_crc(snapshot));
+    if (storage::decode(snapshot, restored).status.code != storage::Error::field) {
         return false;
     }
     coretx::LogicalState state{};
@@ -972,20 +1203,32 @@ bool check_full_model() {
 bool check_legacy_conversion(const std::uint8_t version) {
     namespace models = fw::models;
     namespace packed = coretx::storage::detail;
+    namespace tm = coretx::telemetry;
     const auto legacy = [version] {
         models::Data data{models::empty_model};
         models::four_channel_model(data.model);
         data.model.outputs[15].reversed = true;
         data.model.dashboard_channels[0] = 16;
-        if (version == 18) {
+        if (version >= 18) {
             data.model.dashboard_channels[15] = 32;
             data.model.outputs[31].reversed = true;
         }
         data.model.set_rx_voltage(0, {coretx::RxVoltageSource::battery, 34});
+        if (version >= 19) {
+            data.model.set_rx_voltage(1, {coretx::RxVoltageSource::cells_sum, 7});
+            data.model.set_rx_voltage(2, {coretx::RxVoltageSource::cells_minimum, 8});
+        }
+        if (version >= 20) {
+            data.model.telemetry_dashboard =
+                {true, {tm::sensor_id({tm::Source::crsf, tm::Quantity::current})}};
+        }
+        if (version >= 21) {
+            data.model.inputs[0].curve = 4;
+        }
         data.model.mixes[0].source = {coretx::SourceKind::switch_position,
                                      coretx::multiswitch_switch_base, false};
         data.model.mixes[0].condition = {
-            true, static_cast<std::uint8_t>(version == 18
+            true, static_cast<std::uint8_t>(version >= 18
                 ? coretx::multiswitch_switch_base
                 : coretx::switch_count + coretx::legacy_logical_switch_count),
             coretx::SwitchPosition::down};
@@ -1009,14 +1252,28 @@ bool check_legacy_conversion(const std::uint8_t version) {
     }
     out.field(legacy.model.rx_voltage_instance);
     if (!packed::transfer_model_counts(out, legacy.model) ||
-        !packed::transfer_model_lines(out, legacy.model, true, true, version) ||
+        !packed::transfer_model_lines(out, legacy.model, true, true, version, version >= 21) ||
         !packed::transfer_model_extension(out, legacy.model, version) ||
         !packed::transfer_multiswitch(out, legacy.model, true, true) ||
-        !packed::transfer_dashboard_options(out, legacy.model, true, true) ||
-        !packed::transfer_multiswitch_controls(out, legacy.model) ||
+        !packed::transfer_dashboard_options(out, legacy.model, true, true, version >= 20) ||
+        !(version >= 20 ? packed::transfer_native_multiswitch_controls(out, legacy.model)
+                        : packed::transfer_multiswitch_controls(out, legacy.model)) ||
         !models::transfer_curves(out, legacy.model, true) ||
         !packed::transfer_tank(out, legacy.model, true, true, version >= 18)) {
         return false;
+    }
+    if (version >= 19) {
+        for (const auto selection : legacy.model.auxiliary_rx_voltage()) {
+            out.field(static_cast<std::uint8_t>(selection.source));
+            out.field(selection.instance);
+        }
+        if (version >= 20) {
+            out.field(std::uint16_t{0x2301}); // CRSF current, instance zero.
+            out.field(std::uint8_t{0});
+            for (int i = 0; i < (version >= 21 ? 33 : 9); ++i) {
+                out.field(std::uint8_t{0});
+            }
+        }
     }
     packed::Writer crc{std::span{record}.last(4)};
     crc.word(coretx::storage::crc32(std::span{record}.first(record.size() - 4)));
@@ -1033,12 +1290,15 @@ bool check_legacy_conversion(const std::uint8_t version) {
     }
     std::copy_n(upgraded.begin() + address, record.size(), record.begin());
     return models::decode(record, 7, transmitter, decoded, info) == 1 && info.generation == 42 &&
-           decoded.model.outputs[15].reversed && decoded.model.outputs[31].reversed == (version == 18) &&
+           decoded.model.outputs[15].reversed && decoded.model.outputs[31].reversed == (version >= 18) &&
            decoded.model.dashboard_channels[0] == 16 &&
-           decoded.model.dashboard_channels[15] == (version == 18 ? 32 : 16) &&
+           decoded.model.dashboard_channels[15] == (version >= 18 ? 32 : 16) &&
            decoded.model.rx_voltage(0) == legacy.model.rx_voltage(0) &&
-           decoded.model.rx_voltage(1) == legacy.model.rx_voltage(0) &&
-           decoded.model.rx_voltage(2) == legacy.model.rx_voltage(0) &&
+           decoded.model.rx_voltage(1) == legacy.model.rx_voltage(version >= 19 ? 1 : 0) &&
+           decoded.model.rx_voltage(2) == legacy.model.rx_voltage(version >= 19 ? 2 : 0) &&
+           decoded.model.telemetry_dashboard == legacy.model.telemetry_dashboard &&
+           decoded.model.inputs[0].curve == legacy.model.inputs[0].curve &&
+           std::ranges::none_of(decoded.model.crsf_channel_blocks(), std::identity{}) &&
            decoded.model.mixes[0].source.index == coretx::multiswitch_switch_base &&
            decoded.model.mixes[0].condition.index() == coretx::multiswitch_switch_base;
 }
@@ -1184,9 +1444,31 @@ bool check_second_crsf_settings() {
     rx_key(fw::Key::up);
     if (rx_key(fw::Key::ok) != fw::MenuCommand::rx_voltage_changed) return false;
     if (menu.editing() || !run_until_ready(station, diagnostics)) return false;
+    (void)rx_key(fw::Key::cancel);
+    for (std::size_t i = 0; i <= fw::menu_detail::telemetry_row + 2; ++i) {
+        (void)rx_key(fw::Key::down);
+    }
+    (void)rx_key(fw::Key::ok);
+    if (menu.screen() != fw::MenuScreen::crsf_channel_blocks) return false;
+    (void)rx_key(fw::Key::down);
+    (void)rx_key(fw::Key::ok);
+    if (menu.editing()) return false;
+    const auto block_key = [&](fw::Key key) {
+        return menu.handle(key, station.models, diagnostics, fw::RadioOutput::off);
+    };
+    (void)block_key(fw::Key::ok);
+    (void)block_key(fw::Key::up);
+    (void)rx_key(fw::Key::ok);
+    if (menu.editing() || station.models.data().model.crsf_channel_blocks()[1]) return false;
+    (void)block_key(fw::Key::ok);
+    (void)block_key(fw::Key::up);
+    (void)block_key(fw::Key::ok);
+    if (menu.editing() || !run_until_ready(station, diagnostics)) return false;
     Store reloaded{InputSetup{true}};
     reloaded.initialize(transmitter);
     if (!run_until_ready(reloaded, diagnostics) ||
+        !std::ranges::equal(reloaded.models.data().model.crsf_channel_blocks(),
+                           std::array{false, true, false}) ||
         reloaded.models.data().model.rx_voltage(0) != coretx::RxVoltageSelection{} ||
         reloaded.models.data().model.rx_voltage(1) !=
             coretx::RxVoltageSelection{coretx::RxVoltageSource::cells_sum, 1} ||
@@ -1393,7 +1675,8 @@ int main(int argc, char** argv) {
         std::fputs("X9E expanded model round trip failed\n", stderr);
         return 1;
     }
-    for (const auto version : {std::uint8_t{17}, std::uint8_t{18}}) {
+    for (const auto version : {std::uint8_t{17}, std::uint8_t{18}, std::uint8_t{19},
+                               std::uint8_t{20}, std::uint8_t{21}}) {
         if (!check_legacy_conversion(version)) {
             std::fprintf(stderr, "X9E format %u conversion failed\n", static_cast<unsigned>(version));
             return 1;

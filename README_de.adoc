@@ -148,7 +148,7 @@ eine dieser vier Trimmungen einstellbar; im Mischer lässt sich die Übernahme a
 
 https://wimalopaan.github.io/CoreTx/[Browser-Simulator online öffnen]
 (nach Veröffentlichung über GitHub Pages).
-Mit i6X-, i6S- und T12-Profilen, Geberpanel, nativem LCD, 16 Kanalbalken
+Mit i6X-, i6S-, T12- und X9E-Profilen, Geberpanel, nativem LCD, 16 Kanalbalken (32 bei X9E)
 und lokalem EEPROM-Dateiimport/-export:
 link:BUILDING_de.adoc#web-simulator[Bauen und GitHub Pages].
 Die Berechnung erfolgt lokal im Browser; Modelldaten werden nicht hochgeladen.
@@ -276,6 +276,29 @@ den WASM-Simulator, nicht Sender-Firmware oder Modelldatenformat.
   Aus-/Einschalten des dritten Motors oder Kettenmischers erhalten.
 * *Externes CRSF:* bidirektionale UART für Kanalausgabe, Telemetrie und
   Modulkonfiguration. Es ist immer nur ein HF-Pfad aktiv.
+* *Telemetrie-Seite:* im Modell-Setup ein- und ausschaltbar, standardmäßig aus.
+  Liegt zwischen Übersicht und System; auf der X9E zweispaltig. Erkannte Sensoren
+  erscheinen in Erkennungsreihenfolge. Bis zu sechs Favoriten auf einspaltigen
+  Displays bzw. zwölf auf der X9E stehen oben und werden
+  im nativen Modell gespeichert. Auf der X9E bewegt Hoch/Runter die Auswahl direkt;
+  Pfeile zeigen weitere Zeilen, PAGE wechselt die Dashboard-Seite. Auf anderen
+  Sendern erst OK drücken, um die Liste zu betreten. OK heftet den markierten Sensor
+  an oder ab. Auf einem Favoriten OK halten, dann mit Hoch/Runter verschieben.
+  Zurück beendet das Verschieben; auf anderen Sendern verlässt es danach die Liste.
+  Fehlende oder veraltete Werte erscheinen als `--`, nicht als Null.
+  AFHDS2A zeigt Empfängerspannung und Fehlerrate. CRSF fasst die nativen Mess- und
+  Statusframes nach Link, Typ und Quell-ID zusammen. MENU (X9E) oder Zurück lang
+  öffnet die Details,
+  etwa Einzelzellen, weitere Spannungen, Temperaturen, GPS- oder Achsenwerte.
+  In den Details wählt Hoch/Runter einen Einzelwert; OK heftet ihn als eigenen
+  Favoriten an oder löst ihn wieder.
+  Spannungsgruppen mit IDs ab `0x80` sind keine Akkuzellen. Eingebettete Protokolle
+  werden nicht ausgewertet. `CORETX_CRSF_FULL_SENSOR_CATALOG` wählt den
+  vollständigen Katalog beim Bauen. Bei der FS-i6S mit USB ist er standardmäßig
+  aus; für USB und den vollständigen Katalog kann AFHDS 2A abgeschaltet werden.
+  Die originale FS-i6 behält die bisherige Übersicht. Der Web-Simulator übersetzt ihre UART-Modelle
+  beim Transfer und Live-Editieren; Modelle mit aktivierter Telemetrie-Seite oder
+  Favoriten werden beim Senden an die FS-i6 abgewiesen.
 * *MultiSwitch:* CRSF-Dashboards und SET4-Befehle für kompatible Empfänger/Module.
   Pro Seite ist das Layout 2x4 (Standard), 2x2 oder 1x2 (Zeilen x Spalten)
   einstellbar. Nicht angezeigte Tasten sind deaktiviert; ihre Einstellungen

@@ -10,7 +10,7 @@
     !defined(CORETX_CRSF_PARAMETER_IDS) || !defined(CORETX_CRSF_CACHE_BYTES) ||                    \
     !defined(CORETX_I6S_TOUCH_THRESHOLD) || !defined(CORETX_MODUL_TANKMIX) ||                      \
     !defined(CORETX_STORAGE_CONVERTER) || !defined(CORETX_BLUETOOTH) ||                           \
-    !defined(CORETX_FULL_MODEL_SCAN_ON_STARTUP)
+    !defined(CORETX_FULL_MODEL_SCAN_ON_STARTUP) || !defined(CORETX_CRSF_FULL_SENSOR_CATALOG)
 #error "Define firmware features through the coretx CMake target"
 #endif
 
@@ -61,6 +61,9 @@ inline constexpr bool minimal_sender_ui = true;
 inline constexpr bool minimal_sender_ui = false;
 #endif
 inline constexpr bool crsf_cells = crsf && !minimal_sender_ui;
+inline constexpr bool telemetry_dashboard = !minimal_sender_ui && (a7105 || crsf);
+inline constexpr bool crsf_sensor_catalog = crsf_cells && CORETX_CRSF_FULL_SENSOR_CATALOG != 0;
+inline constexpr bool crsf_basic_battery_details = crsf && telemetry_dashboard && !crsf_sensor_catalog;
 #if defined(CORETX_SINGLE_MODEL_STORAGE) && CORETX_SINGLE_MODEL_STORAGE
 inline constexpr bool single_model_storage = true;
 #else

@@ -69,7 +69,7 @@ inline constexpr std::size_t page_size = 64;
                 continue;
             }
             if (status == 3 || status == 4 ||
-                (status == 1 && record[4] != 16 && record[4] != models::format_version)) {
+                (status == 1 && (record[4] < 16 || record[4] > models::format_version))) {
                 return "Unsupported model format";
             }
             auto destination = target.subspan(offset, record.size());
@@ -79,7 +79,7 @@ inline constexpr std::size_t page_size = 64;
                 continue;
             }
             transmitter = recorded;
-            if (record[4] == 16) {
+            if (record[4] != models::format_version) {
                 if (!models::encode(data, slot, banks[bank].present, banks[bank].generation,
                                     record)) {
                     return "Model cannot be encoded";
@@ -98,7 +98,7 @@ inline constexpr std::size_t page_size = 64;
             }
         }
     }
-    return converted ? nullptr : "No format 16 models";
+    return converted ? nullptr : "No older models found";
 }
 
 // Work on separate images so validation never writes to the original storage.

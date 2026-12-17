@@ -1020,6 +1020,40 @@ try {
   await importFile("#import-file", t12EEPROM);
   await t12.waitForFunction(() => document.querySelector("#notice").textContent.includes("32768 bytes instead of exactly 16384"));
   await t12Context.close();
+
+  const x9eContext = await browser.newContext({ acceptDownloads: true });
+  const x9e = await x9eContext.newPage();
+  x9e.on("pageerror", error => errors.push(error.message));
+  x9e.on("dialog", dialog => dialog.accept());
+  await x9e.goto(url);
+  await x9e.locator("#profile").selectOption("x9e");
+  await x9e.waitForFunction(() => document.querySelector("#lcd").width === 212 &&
+    document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+  assert.equal(await x9e.locator("#lcd").getAttribute("height"), "64");
+  assert.equal(await x9e.locator(".channel-value").count(), 32);
+  assert.deepEqual(await x9e.locator(".navigation [data-key]").evaluateAll(
+    buttons => buttons.map(button => button.textContent)), ["Hoch", "Runter", "PAGE", "MENU", "ENTER", "EXIT"]);
+  await x9e.locator("#expert-mode").check();
+  assert.equal(await x9e.locator("#eeprom-size").textContent(), "32 KiB");
+  assert.ok(await x9e.locator("#firmware-open").isDisabled());
+  assert.deepEqual(await x9e.locator("#serial-link option").allTextContents(), ["M1", "M2 (BT)", "M3 (P12)"]);
+  const [x9eDownload] = await Promise.all([
+    x9e.waitForEvent("download"), x9e.locator("#t12-model-export").click(),
+  ]);
+  const x9eModel = await readFile(await x9eDownload.path());
+  assert.equal(x9eModel.length, 1792);
+  assert.equal(x9eModel[4], 22);
+  await x9e.locator("#t12-model-input").setInputFiles({
+    name: "x9e.bin", mimeType: "application/octet-stream", buffer: x9eModel,
+  });
+  await x9e.waitForFunction(() => document.querySelector("#notice").textContent.includes("X9E-Modell aus Datei gespeichert"));
+  await x9e.locator("#language").selectOption("en");
+  await x9e.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Valid"));
+  assert.equal(await x9e.locator("#profile").inputValue(), "x9e");
+  await x9e.locator("#profile").selectOption("i6x");
+  await x9e.waitForFunction(() => document.querySelector("#lcd").width === 128 &&
+    document.querySelectorAll(".channel-value").length === 16);
+  await x9eContext.close();
   assert.deepEqual(errors, []);
   await page.close();
 
@@ -1453,6 +1487,15 @@ try {
   await usbPage.locator("#usb-write-model").click();
   await usbPage.waitForFunction(() => document.querySelector("#usb-model-status").textContent.includes("auf dem Sender gespeichert"));
   await usbPage.locator("#usb-transport").selectOption("i6-uart");
+  await usbPage.evaluate(async () => {
+    const { default: create } = await import("./coretx-i6x.js");
+    const module = await create();
+    const start = module._sim_model_buffer();
+    module.HEAPU8.set(usbMock.model, start);
+    if (module._sim_model_convert_i6(1) !== 0) throw new Error("Unable to prepare FS-i6 UART model");
+    usbMock.model = Array.from(module.HEAPU8.subarray(start, start + 768));
+    if (usbMock.model[4] !== 16) throw new Error("Expected FS-i6 format 16");
+  });
   await usbPage.locator("#usb-read-model").click();
   await usbPage.waitForFunction(() => document.querySelector("#usb-model-status").textContent.includes("im Simulator gespeichert"));
   await usbPage.locator("#usb-write-model").click();

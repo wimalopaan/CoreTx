@@ -4,6 +4,7 @@
 #include "boards/t12/hardware.hpp"
 #include "boards/t12/input_setup.hpp"
 #include "boards/t12/keys.hpp"
+#include "boards/common/button_navigation.hpp"
 #include "platform/web/model_editor.hpp"
 
 #include "boards/i6s/setup_controls.hpp"
@@ -30,16 +31,17 @@ namespace fw = coretx::firmware;
 using coretx::TimestampUs;
 using coretx::web::translate;
 inline constexpr auto extra_analog_count = fw::input_profile.extra_adc_count();
+using Lcd = coretx::ui::Framebuffer;
 
 struct Peripherals {
     std::array<std::uint8_t, fw::models::memory_size> eeprom{};
     fw::models::Record model_transfer{};
     std::array<std::uint16_t, fw::adc_input_count> adc{};
-    std::array<std::uint8_t, 128 * 64> lcd{};
+    std::array<std::uint8_t, Lcd::width * Lcd::height> lcd{};
     coretx::firmware::CrsfClient crsf{};
-    coretx::crsf::Telemetry telemetry{};
     std::array<std::uint8_t, coretx::crsf::CRSF_MAX_PACKET_LEN> serial{};
     std::uint32_t serial_baud{};
+    int serial_link{};
     fw::i6s::TouchSample contact{};
     std::array<fw::i6s::TouchSample, 64> touch_events{};
     std::uint32_t now{}, revision{}, touch_polled{};
@@ -70,19 +72,11 @@ void queue(const fw::Key key) {
 
 struct Keys {
     static void initialize() {}
-    static fw::Key service(TimestampUs) {
+    static fw::Key directions() {
         if (io.event_read != io.event_write) {
             const auto key = io.events[io.event_read];
             io.event_read = (io.event_read + 1) % io.events.size();
             return key;
-        }
-        for (std::size_t key{5}; key <= 6; ++key) {
-            const auto index = key - 5;
-            if (io.keys[key] && !io.long_sent[index] &&
-                (io.now - io.long_started[index] >= 800'000)) {
-                io.long_sent[index] = true;
-                return key == 5 ? fw::Key::ok_long : fw::Key::cancel_long;
-            }
         }
         if ((io.repeat_key != 0) && io.keys[static_cast<std::size_t>(io.repeat_key)] &&
             (io.now - io.repeat_started >= 400'000) && (io.now - io.repeated_at >= 100'000)) {
@@ -91,8 +85,37 @@ struct Keys {
         }
         return fw::Key::none;
     }
+    static fw::Key service(TimestampUs) {
+        if (io.event_read == io.event_write) {
+            for (std::size_t key{5}; key <= 6; ++key) {
+                const auto index = key - 5;
+                if (io.keys[key] && !io.long_sent[index] &&
+                    (io.now - io.long_started[index] >= 800'000)) {
+                    io.long_sent[index] = true;
+                    return key == 5 ? fw::Key::ok_long : fw::Key::cancel_long;
+                }
+            }
+        }
+        return directions();
+    }
     static bool ok_held() { return io.keys[5]; }
     static std::uint8_t trim_buttons() { return io.trims; }
+};
+
+struct X9eKeys {
+    inline static fw::BasicButtonNavigation<fw::ButtonOrder::cancel_first_page> navigation{};
+    static std::uint8_t buttons() {
+        return static_cast<std::uint8_t>((io.keys[6] ? 1U : 0U) | (io.keys[5] ? 2U : 0U) |
+            (io.keys[3] ? 8U : 0U) | (io.keys[4] ? fw::button_detail::menu_mask : 0U));
+    }
+    static void initialize() { navigation = {}; }
+    static fw::Key service(TimestampUs now) {
+        const auto key = navigation.service(now, buttons(), io.trims);
+        return key == fw::Key::none ? Keys::directions() : key;
+    }
+    static bool ok_held() { return navigation.ok_held(); }
+    static std::uint8_t trim_buttons() { return navigation.trims(); }
+    static bool active() { return buttons() != 0 || io.keys[1] || io.keys[2] || io.trims != 0; }
 };
 
 struct T12Keys {
@@ -149,7 +172,7 @@ struct Adc {
     static fw::ScanEvent service(TimestampUs) { return fw::ScanEvent::complete; }
     static auto samples() {
         auto values = io.adc;
-        if (!io.extended) {
+        if (!fw::features::x9e && !io.extended) {
             std::fill(values.begin() + 11, values.end(), std::uint16_t{2048});
         }
         return values;
@@ -167,8 +190,8 @@ struct Display {
         io.backlight = true;
         return {};
     }
-    template <bool T12 = fw::features::t12>
-        requires T12
+    template <bool Backlight = fw::features::t12 || fw::features::x9e>
+        requires Backlight
     static void set_backlight(const bool enabled) {
         io.backlight = enabled;
     }
@@ -176,9 +199,9 @@ struct Display {
         if (!io.display_busy) {
             return {};
         }
-        for (int y{0}; y < 64; ++y) {
-            for (int x{0}; x < 128; ++x) {
-                io.lcd[static_cast<std::size_t>(y * 128 + x)] = frame.pixel_at(x, y) ? 1 : 0;
+        for (int y{0}; y < Lcd::height; ++y) {
+            for (int x{0}; x < Lcd::width; ++x) {
+                io.lcd[static_cast<std::size_t>(y * Lcd::width + x)] = frame.pixel_at(x, y) ? 1 : 0;
             }
         }
         io.display_busy = false;
@@ -273,13 +296,44 @@ class Internal {
     bool active_{};
 };
 
-struct External {
+template <int Link> struct ExternalLink {
+    inline static constexpr bool multi = fw::features::x9e && CORETX_MULTI_CRSF;
+    inline static coretx::crsf::Telemetry telemetry_{};
+    inline static fw::CrsfDiscoveryClient discovery_{};
+    inline static fw::CrsfClient* bound_{};
+
+    struct Frames {
+        void on_frame(std::span<const std::uint8_t> frame, TimestampUs now) const {
+            if constexpr (multi) {
+                discovery_.on_frame(frame, now);
+                if (bound_) bound_->on_frame(frame, now);
+            } else {
+                io.crsf.on_frame(frame, now);
+            }
+        }
+    };
+    static void bind_config(bool enabled) { bound_ = enabled ? &io.crsf : nullptr; }
+    static void bind_config(fw::CrsfClient* client) { bound_ = client; }
+    static auto& discovery() { return discovery_; }
+    static auto& config() {
+        if constexpr (Link == 0) return io.crsf;
+        else return discovery_;
+    }
+    static void disconnect() {
+        if constexpr (multi) {
+            discovery_.transport_lost();
+            if (bound_) bound_->transport_lost();
+        } else {
+            io.crsf.close();
+        }
+        telemetry_.invalidate();
+    }
     static void set_power_inverted(bool) {}
     static void power_off() {
         active_ = valid_ = false;
         pages_ = nullptr;
-        io.crsf.close();
-        io.telemetry.invalidate();
+        disconnect();
+        bound_ = nullptr;
     }
     static void initialize(TimestampUs) {
         power_off();
@@ -304,8 +358,14 @@ struct External {
         valid_ = valid;
         sampled_at_ = sampled_at;
         pages_ = pages;
-        io.telemetry.service(now, io.crsf);
-        io.crsf.service(now);
+        Frames receiver{};
+        telemetry_.service(now, receiver);
+        if constexpr (multi) {
+            discovery_.service(now);
+            if (bound_) bound_->service(now);
+        } else {
+            io.crsf.service(now);
+        }
         return {};
     }
     static int transmit(bool channels_due) {
@@ -325,7 +385,8 @@ struct External {
                 slot = pages_->due(now);
             }
         }
-        if (last_multiswitch_ && io.crsf.next_frame_size() != 0) {
+        if (last_multiswitch_ && (multi ? (bound_ && bound_->next_frame_size() != 0)
+                                        : io.crsf.next_frame_size() != 0)) {
             slot.reset();
         }
         last_multiswitch_ = slot.has_value();
@@ -335,29 +396,43 @@ struct External {
             pages_->sent(*slot, now);
             return static_cast<int>(frame.size());
         }
-        return static_cast<int>(io.crsf.next_frame(now, io.serial));
+        if constexpr (multi) {
+            if (bound_) {
+                if (const auto size = bound_->next_frame(now, io.serial)) return static_cast<int>(size);
+            }
+            return static_cast<int>(discovery_.next_frame(now, io.serial));
+        } else {
+            return static_cast<int>(io.crsf.next_frame(now, io.serial));
+        }
     }
-    static auto& telemetry() { return io.telemetry; }
-    static auto& config() { return io.crsf; }
+    static void receive(std::span<const std::uint8_t> bytes) {
+        if (!active_) return;
+        Frames receiver{};
+        for (const auto byte : bytes) telemetry_.push(byte, TimestampUs{io.now}, receiver);
+    }
+    static auto& telemetry() { return telemetry_; }
     static fw::CrsfError error() { return {}; }
     static std::uint32_t baudrate() { return fw::crsf_baudrates[baud_].rate; }
-    static std::uint32_t actual_baudrate() { return io.serial_baud ? io.serial_baud : baudrate(); }
+    static std::uint32_t actual_baudrate() {
+        return io.serial_baud && io.serial_link == Link ? io.serial_baud : baudrate();
+    }
     static std::uint32_t frames() { return frames_; }
     static std::uint32_t receive_errors_per_second() { return 0; }
     static std::uint32_t receive_overruns() { return 0; }
-    inline static std::size_t baud_{fw::crsf_default_baudrate_index};
+    [[maybe_unused]] inline static std::size_t baud_{fw::crsf_default_baudrate_index};
     inline static coretx::crsf::Channels channels_{};
     inline static coretx::multiswitch::Pages* pages_{};
     inline static TimestampUs sampled_at_{};
-    inline static std::uint32_t frames_{};
+    [[maybe_unused]] inline static std::uint32_t frames_{};
     inline static bool active_{}, valid_{}, last_multiswitch_{};
 };
+using External = ExternalLink<0>;
 
 struct Board {
     inline static constexpr auto name =
-        fw::features::t12 ? "Jumper T12" : fw::stm32f072::Hardware::name;
+        fw::features::x9e ? "X9E" : fw::features::t12 ? "Jumper T12" : fw::stm32f072::Hardware::name;
     inline static constexpr bool sb_three_position =
-        fw::features::t12 || fw::stm32f072::Hardware::sb_three_position;
+        fw::features::x9e || fw::features::t12 || fw::stm32f072::Hardware::sb_three_position;
     using Adc = ::Adc;
     using Display = ::Display;
     using Inputs = ::Inputs;
@@ -366,15 +441,35 @@ struct Board {
     using Radio = ::Radio;
     using InternalRFModule = std::conditional_t<fw::features::a7105, Internal, void>;
     using ExternalRFModule = std::conditional_t<fw::features::crsf, External, void>;
+#if defined(CORETX_X9E) && CORETX_X9E
+    inline static constexpr char second_label[] = "BT";
+    inline static constexpr char third_label[] = "P12";
+    using CrsfModules = std::tuple<
+        fw::CrsfModule<External, &coretx::InputSetup::external_module, &coretx::InputSetup::crsf_baud>,
+        fw::CrsfModule<ExternalLink<1>, &coretx::InputSetup::crsf2_enabled,
+                      &coretx::InputSetup::crsf2_baud, second_label>,
+        fw::CrsfModule<ExternalLink<2>, &coretx::InputSetup::crsf3_enabled,
+                      &coretx::InputSetup::crsf3_baud, third_label>>;
+#endif
     using Input =
         std::conditional_t<fw::features::i6s, fw::TouchInput<Touch, SetupControls>,
-                           fw::PhysicalInput<std::conditional_t<fw::features::t12, T12Keys, Keys>>>;
+                           fw::PhysicalInput<std::conditional_t<fw::features::x9e, X9eKeys,
+                           std::conditional_t<fw::features::t12, T12Keys, Keys>>>>;
     static constexpr coretx::InputSetup input_defaults() {
+        if constexpr (fw::features::x9e) {
+            coretx::InputSetup setup{true};
+            std::fill_n(setup.modes.begin(), 4, coretx::InputMode::three_position);
+            std::fill_n(setup.modes.begin() + 6, extra_analog_count, coretx::InputMode::pot);
+            setup.external_module = false;
+            return setup;
+        }
         return fw::features::t12 ? coretx::t12::input_defaults()
                                  : coretx::InputSetup{sb_three_position};
     }
     static std::int32_t battery_millivolts(const std::uint16_t raw) {
-        if constexpr (fw::features::t12) {
+        if constexpr (fw::features::x9e) {
+            return raw == 0 ? 0 : static_cast<std::int32_t>((std::uint32_t{raw} * 100'000U) / 26'214U) + 200;
+        } else if constexpr (fw::features::t12) {
             return coretx::t12::battery_millivolts(raw);
         } else {
             return fw::stm32f072::battery_millivolts(raw);
@@ -396,11 +491,20 @@ struct Board {
     static coretx::afhds2a::TxId transmitter_id() { return {0x12345678}; }
 };
 
+template <typename Function>
+decltype(auto) serial_module(Function call) {
+    if constexpr (External::multi) {
+        if (io.serial_link == 1) return call.template operator()<ExternalLink<1>>();
+        if (io.serial_link == 2) return call.template operator()<ExternalLink<2>>();
+    }
+    return call.template operator()<External>();
+}
+
 using Application = fw::Application<Board, Board::Input>;
 Application app{};
 coretx::web::ModelEditor model_editor{};
 std::array<std::int32_t, coretx::web::model_template::capacity> template_buffer{};
-std::array<std::int16_t, 16> channels{};
+std::array<std::int16_t, coretx::channel_count> channels{};
 struct TextBridge {
     std::uint32_t token{}, id{}, input_revision{};
     std::string label{}, value{}, characters{};
@@ -499,7 +603,8 @@ int sim_version() { return coretx::firmware_version; }
 EMSCRIPTEN_KEEPALIVE const char* sim_profile() {
     static const std::string json =
         std::string{"{\"id\":\""} +
-        (fw::features::t12   ? "t12"
+        (fw::features::x9e   ? "x9e"
+         : fw::features::t12 ? "t12"
          : fw::features::i6s ? "i6s"
                              : "i6x") +
         "\",\"eepromSize\":" + std::to_string(fw::models::memory_size) +
@@ -556,7 +661,7 @@ const char* sim_hardware_state() {
         json += "{\"name\":";
         coretx::web::editor_detail::quote(json, fw::switch_names[coretx::auxiliary_count + i]);
         json +=
-            ",\"available\":" + std::to_string(i < fw::input_profile.digital_slots) +
+            ",\"available\":" + std::to_string(!fw::features::x9e && i < fw::input_profile.digital_slots) +
             ",\"mode\":" + std::to_string(static_cast<unsigned>(setup.digital_mode(i))) +
             ",\"pair\":" + std::to_string((i == 0 || i == 2) && i + 1 < fw::input_profile.digital_slots) +
             "}";
@@ -682,7 +787,17 @@ void sim_init() {
     hardware.advance();
     hardware.error = nullptr;
     io.serial_baud = 0;
+    io.serial_link = 0;
     External::power_off();
+    External::telemetry() = {};
+    if constexpr (External::multi) {
+        fw::power_off_crsf_modules<fw::ActiveCrsfModules<Board>>();
+        External::discovery() = {};
+        ExternalLink<1>::discovery() = {};
+        ExternalLink<2>::discovery() = {};
+        ExternalLink<1>::telemetry() = {};
+        ExternalLink<2>::telemetry() = {};
+    }
     io.adc.fill(2048);
     for (const auto index : fw::switch_indices) {
         io.adc[index] = 0;
@@ -700,7 +815,6 @@ void sim_init() {
     io.touch_read = io.touch_write = 0;
     io.contact = {};
     io.crsf = {};
-    io.telemetry = {};
     io.memory_error = {};
     io.extended = io.display_busy = false;
     io.started = true;
@@ -819,6 +933,11 @@ int sim_text_submit(const std::uint32_t token, const int size) {
     return text.error ? -1 : 0;
 }
 std::uint8_t* sim_crsf_buffer() { return io.serial.data(); }
+EMSCRIPTEN_KEEPALIVE int sim_crsf_select(int link) {
+    if (io.serial_baud || link < 0 || link >= (External::multi ? 3 : 1)) return -1;
+    io.serial_link = link;
+    return 0;
+}
 int sim_crsf_connect(int baudrate) {
     if (baudrate != 0 &&
         std::none_of(fw::crsf_baudrates.begin(), fw::crsf_baudrates.end(), [baudrate](auto baud) {
@@ -827,8 +946,7 @@ int sim_crsf_connect(int baudrate) {
         return -1;
     }
     io.serial_baud = static_cast<std::uint32_t>(baudrate);
-    io.crsf.close();
-    io.telemetry.invalidate();
+    serial_module([]<typename Module> { Module::disconnect(); });
     return 0;
 }
 int sim_crsf_receive(int size) {
@@ -836,9 +954,9 @@ int sim_crsf_receive(int size) {
         return -1;
     }
     if (io.serial_baud && sim_output() == 2) {
-        for (int i{0}; i < size; ++i) {
-            io.telemetry.push(io.serial[static_cast<std::size_t>(i)], TimestampUs{io.now}, io.crsf);
-        }
+        serial_module([&]<typename Module> {
+            Module::receive(std::span{io.serial}.first(static_cast<std::size_t>(size)));
+        });
     }
     return 0;
 }
@@ -846,11 +964,15 @@ int sim_crsf_transmit(int channels_due) {
     if (sim_output() != 2 || (sim_status() & 4) == 0) {
         return 0;
     }
-    return External::transmit(channels_due != 0);
+    return serial_module([&]<typename Module> { return Module::transmit(channels_due != 0); });
 }
-std::uint32_t sim_crsf_received_frames() { return io.telemetry.frames(); }
+std::uint32_t sim_crsf_received_frames() {
+    return serial_module([]<typename Module> { return Module::telemetry().frames(); });
+}
 std::uint32_t sim_crsf_receive_errors() {
-    return io.telemetry.crc_errors() + io.telemetry.framing_errors();
+    return serial_module([]<typename Module> {
+        return Module::telemetry().crc_errors() + Module::telemetry().framing_errors();
+    });
 }
 // Analog indices: sticks 0..3, VRA/VRB 4..5, then the additional inputs VRC.. of the board.
 int sim_analog_count() { return static_cast<int>(6 + extra_analog_count); }
@@ -894,7 +1016,12 @@ void sim_key(int key, int down) {
     if constexpr (fw::features::i6s) {
         return;
     }
-    if constexpr (fw::features::t12) {
+    if constexpr (fw::features::x9e) {
+        if (key >= 3 && key <= 6) {
+            io.keys[static_cast<std::size_t>(key)] = down != 0;
+            return;
+        }
+    } else if constexpr (fw::features::t12) {
         if (key >= 1 && key <= 6) {
             io.keys[static_cast<std::size_t>(key)] = down != 0;
         }
@@ -959,6 +1086,36 @@ int sim_model_export() {
 }
 int sim_model_import() {
     return io.started && app.import_active_model(app.models().active(), io.model_transfer) ? 0 : -1;
+}
+EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6(const int to_sender) {
+    if constexpr (fw::models::wide_layout) {
+        return -1;
+    } else {
+        auto& record = io.model_transfer;
+        const auto slot = record[5];
+        if (record[4] != (to_sender ? fw::models::format_version : fw::models::previous_format_version) ||
+            slot >= fw::models::count) {
+            return -1;
+        }
+        coretx::storage::detail::Reader header{record};
+        header.position = 12;
+        coretx::afhds2a::TxId transmitter{};
+        header.word(transmitter.value);
+        fw::models::Data data{fw::models::empty_model};
+        fw::models::Info info{};
+        if (fw::models::decode<true>(record, slot, transmitter, data, info) != 1 ||
+            !info.present) {
+            return -1;
+        }
+        if (to_sender) {
+            if (data.model.telemetry_dashboard != coretx::telemetry::DashboardSettings{}) {
+                return -2;
+            }
+            return fw::models::encode_native<true>(data, slot, true, info.generation, record)
+                       ? 0 : -1;
+        }
+        return fw::models::encode(data, slot, true, info.generation, record) ? 0 : -1;
+    }
 }
 int sim_status() {
     if (!io.started) {

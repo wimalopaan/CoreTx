@@ -188,10 +188,14 @@ and the side sliders LS/RS can be calibrated. SA–SD, trims and the encoder
 are also mapped.
 New X9E models assign LH, LV, RV and RH to channels 1, 2, 3 and 4 respectively.
 The `x9e` preset builds in German. PAGE cycles the dashboard pages; the encoder
-selects items and ENTER confirms. MultiSwitch also works as a local mixer source.
+selects items and ENTER confirms. MENU opens the main menu from Overview, actions
+for the selected model from the model list, or sensor details from the telemetry
+list. MultiSwitch also works as a local mixer source.
 Each model supports 64 virtual inputs with 64 input lines, 64 mixer lines,
 64 logical switches and 32 internal outputs. The 16 dashboard bars can be assigned
-in model setup. The CRSF module still receives channels 1–16.
+in model setup. Under *Model setup → CRSF channel blocks*, choose channels 1–16
+or 17–32 for each module. Changes require RF off. The default is 1–16 on every
+module; with 17–32 selected, receiver channel 1 carries internal channel 17.
 The top LCD is not driven.
 
 [[x9e-crsf]]
@@ -238,11 +242,11 @@ For USB model transfer, configure with
 `cmake --preset x9e -B build-x9e-usb -DCORETX_USB=ON` and build with
 `cmake --build build-x9e-usb`. In the web simulator's expert mode, select
 *FrSky X9E USB (model file)*. With RF off and menus closed, the active model can
-be saved or replaced as a native file (1792 bytes, format 19). Confirm replacement
-on the transmitter. This requires Web Serial; it does not add a virtual X9E
-profile or browser flashing.
+be saved or replaced as a native file (1792 bytes, format 22). Confirm replacement
+on the transmitter. This requires Web Serial and is separate from the virtual X9E
+profile. Browser flashing is not available for X9E.
 
-All eight model slots retain A/B journals. To upgrade X9E EEPROM models in format 17 or 18,
+All eight model slots retain A/B journals. To upgrade X9E EEPROM models in formats 17–21,
 back up the entire EEPROM, flash `build-x9e/coretx-x9e-converter.bin`, and hold ENTER
 on the radio. Format 19 copies the old shared RX selection to each link.
 After successful conversion, flash the main firmware. Restore the EEPROM backup
@@ -279,6 +283,16 @@ It fetches TinyUSB 0.18.0; include its MIT license,
 link:COPYING.TinyUSB[COPYING.TinyUSB], when distributing USB-enabled builds.
 USB ID `CAFE:4001` is an experimental TinyUSB test ID, not a production identity.
 The USB connection has not yet been verified on physical transmitters.
+
+The full CRSF sensor catalog is selectable with `CORETX_CRSF_FULL_SENSOR_CATALOG`.
+It defaults to off on the FS-i6S with USB; to keep USB and enable the full catalog
+on either STM32 FlySky radio, disable AFHDS 2A explicitly, for example:
+
+[source,shell]
+----
+cmake --preset i6s -B build-i6s-crsf-usb -DCORETX_USB=ON -DCORETX_A7105=OFF -DCORETX_CRSF_FULL_SENSOR_CATALOG=ON
+cmake --build build-i6s-crsf-usb
+----
 
 *Raw Serial is intended as a future replacement for USB CDC if flash space
 becomes scarce as features are added.* USB remains the default for now.
@@ -364,9 +378,9 @@ Error codes: `1` unavailable/inactive slot, `2` PUT, `3` DATA, `4` COMMIT,
 == Model storage recovery and converter
 
 Before enabling RF, the main firmware checks the model directory and both banks
-of all eight model slots. FlySky main firmware requires exactly the current format 16
+of all eight model slots. i6X and i6S firmware require format 18; the original FS-i6 still requires format 16
 in every valid model record, including inactive slots and older journal banks.
-The shared converter can read native model formats 6 through 16.
+The separate converter can read formats 6 through the current format of its target.
 Any different format version, unrecoverable model data, a missing required module or an
 unfinished conversion/reset blocks normal operation and all model writes.
 The LCD shows the reason and, when available, the stored/required versions:
@@ -402,13 +416,13 @@ with matching HEX/ELF/resource-report files. These are not operating firmware.
 * Back up the *external EEPROM*, not only internal flash.
 * Flash the converter matching the transmitter through <<dfu-update,ROM DFU>>.
 * Start normally (hold both front power buttons for 3 s on i6S). Inspect source
-  versions, target format 16 and model count. Release the controls, then confirm
+  versions, target format 18 and model count. Release the controls, then confirm
   with OK (i6X) or the left rear button (i6S); Cancel/right rear cancels.
 * Keep power stable until conversion and read-back verification finish.
 * Switch off, enter ROM DFU again and flash the matching normal firmware.
 
-The converter upgrades native CoreTX model formats 6 through 15 to 16, preserves model
-names, receiver settings and active-model selection, and resumes interrupted
+The i6X/i6S converter upgrades native CoreTX model formats 6 through 17 to 18, preserves model
+names, receiver settings, telemetry favorites and active-model selection, and resumes interrupted
 conversion using the journal and migration marker. It does not import Flysky
 factory/EdgeTX EEPROMs, repair arbitrary corrupt data or downgrade future formats.
 Unknown formats and ambiguous journals are refused without starting conversion.
@@ -629,7 +643,7 @@ transmitter firmware and storage formats do not change.
 
 === Building and running
 
-Build all three profiles in both languages with Emscripten 7.x, CMake >= 3.30 and Ninja.
+Build all four profiles in both languages with Emscripten 7.x, CMake >= 3.30 and Ninja.
 The workflow assembles the site in `build-web-site/`. Serve it over HTTP (not `file://`):
 
 [source,shell]
@@ -650,7 +664,7 @@ storage warnings must also be resolved. Gamepad and CRSF connections are stopped
 and require explicit reactivation. User model names and template contents are
 not translated.
 
-Each profile automatically saves its native EEPROM image (16 KiB for i6X/i6S, 32 KiB for T12) locally after
+Each profile automatically saves its native EEPROM image (16 KiB for i6X/i6S, 32 KiB for T12/X9E) locally after
 edits and writes finish, including models, calibration and radio settings.
 Concurrent browser tabs cannot silently overwrite a changed saved image.
 Download important EEPROMs as files: browser storage is not a backup.
@@ -665,13 +679,20 @@ reuse virtual calibration values on a physical transmitter without verification.
 
 The original *Jumper T12* profile has physical navigation keys, trims, and
 64 input lines, 64 mixer lines and 64 logical switches per model. The expert
-panel imports and exports the active T12 model as a 1792-byte format-17 file,
+panel imports and exports the active T12 model as a 1792-byte format-19 file,
 or transfers it directly to/from compatible T12 USB CDC firmware with RF off.
 T12 JSON templates use version 2 and are not interchangeable with i6 templates.
 Browser flashing is not available for T12. Convert old T12 storage separately
 as described in link:boards/t12/README.adoc[the T12 hardware guide].
 
-The `Browser simulator` Action builds/tests all three profiles in both languages on pushes/PRs and
+The *FrSky X9E* profile runs the native 212×64 main LCD, MENU/PAGE and 32 internal
+channels. Use Up/Down for the encoder, `M` for MENU and Page Down for PAGE.
+The native radio setup controls which of the three CRSF modules are enabled;
+model setup assigns their channel blocks. The Web Serial bridge connects to one
+selected module at a time. In expert mode, use native format-22 model files rather
+than JSON templates. Browser flashing is not available for X9E.
+
+The `Browser simulator` Action builds/tests all four profiles in both languages on pushes/PRs and
 uploads a website artifact. Version tags (`v...`) and manual runs additionally
 deploy to GitHub Pages. The same version tags build the firmware and attach
 `coretx-browser-simulator.zip` to the shared GitHub release. Extract the ZIP and
@@ -682,7 +703,7 @@ in the `github-pages` environment if required.
 After deployment, https://wimalopaan.github.io/CoreTx/[open the simulator on GitHub Pages].
 
 CTest includes the native engine tests. Run `node --test tests/web_controls_test.mjs`
-and `node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en` for the frontend
+and `node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en build-web-x9e build-web-x9e-en` for the frontend
 helpers and compiled modules. CI additionally exercises the actual website
 using Playwright/Chromium.
 
@@ -728,6 +749,9 @@ requires `CORETX_STM32F072=ON`, a special cable and `CORETX_USB=OFF`.
 |Internal A7105/AFHDS 2A support.
 |`CORETX_CRSF` |`ON`
 |External UART CRSF support.
+|`CORETX_CRSF_FULL_SENSOR_CATALOG` |`ON` with CRSF, except on FS-i6S with USB and on KL16
+|Full CRSF sensor discovery and detail views. `OFF` keeps basic telemetry and
+ RX voltage. Does not change USB or AFHDS 2A settings.
 |`CORETX_MULTISWITCH` |`ON`
 |MultiSwitch dashboards and SET4 commands; effective only with `CORETX_CRSF=ON`.
 |`CORETX_BLUETOOTH` |STM32 with CRSF and MultiSwitch: `ON`; otherwise `OFF`

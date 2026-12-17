@@ -87,7 +87,7 @@ template <typename Touch, typename SetupControls = NoSetupControls> class TouchI
                 return physical_key != Key::none ? physical_key : key;
             }
         }
-        const auto key = state_.navigation.service(now, sample, ready, context.taps);
+        const auto key = state_.navigation.service(now, sample, ready, context.taps, context.long_back);
         return physical_key != Key::none ? physical_key : key;
     }
     constexpr void set_setup_mode(const TimestampUs now, const bool active) noexcept

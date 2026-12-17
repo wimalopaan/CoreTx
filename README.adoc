@@ -133,8 +133,8 @@ link:boards/i6/README.adoc[SWD image], which replaces the stock flash bootloader
 
 https://wimalopaan.github.io/CoreTx/[Open the browser simulator]
 (after deployment to GitHub Pages).
-With i6X, i6S and T12 profiles, transmitter controls, the native LCD,
-16 output bars and local EEPROM file import/export:
+With i6X, i6S, T12 and X9E profiles, transmitter controls, the native LCD,
+16 output bars (32 for X9E) and local EEPROM file import/export:
 link:BUILDING.adoc#web-simulator[building and GitHub Pages].
 Simulation runs locally in the browser; model data is not uploaded.
 Optional Web Serial connects the simulator to a real CRSF module, with full-duplex
@@ -245,6 +245,26 @@ WASM simulator, not transmitter firmware or model-storage formats.
   editor. Customizations survive disabling/re-enabling the third motor or module.
 * *External CRSF:* bidirectional UART for channel output, telemetry and module
   configuration. Only one RF path is active at a time.
+* *Telemetry page:* enabled per model in model setup, off by default. It appears
+  between Overview and System, with two columns on the X9E. Sensors appear in
+  discovery order, after the favorites saved in the native model (up to six on
+  single-column displays and twelve on the X9E). On the
+  X9E, Up/Down selects directly, arrows indicate more rows, and PAGE switches
+  dashboards. On other radios, press OK to enter the list first. Press OK to
+  pin/unpin the selected entry. Hold OK on a favorite and use Up/Down to move it.
+  Back exits move mode or, on other radios, the list. Missing or stale values show
+  `--`, not zero. AFHDS2A shows receiver voltage and error rate. CRSF groups native
+  measurements and status by link, frame type and source ID. Press MENU on the X9E
+  or hold Back for details,
+  such as individual cells, further voltages, temperatures, GPS data or axes.
+  In the details, Up/Down selects a reading and OK toggles it as its own favorite.
+  Voltage groups with IDs `0x80` or above are not battery cells. Encapsulated
+  protocols are not decoded. `CORETX_CRSF_FULL_SENSOR_CATALOG` selects the full
+  catalog at build time. It defaults to off on the USB-enabled FS-i6S; for USB
+  and the full catalog on that radio, build with AFHDS 2A disabled.
+  The original FS-i6 keeps its existing overview. The web simulator
+  converts its UART models for transfer and live editing without silently
+  dropping the page setting or favorites.
 * *MultiSwitch:* CRSF dashboards and SET4 commands for compatible receivers/modules.
   Each page has a selectable 2x4 (default), 2x2 or 1x2 layout (rows x columns).
   Hidden buttons are disabled but retain their settings for later use.

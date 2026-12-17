@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "coretx/features.hpp"
 #include "coretx/utility/time.hpp"
 
 #include <array>
@@ -49,7 +50,8 @@ enum class Quantity : std::uint8_t {
     link_quality,
     receiver_error,
     cell_voltage_sum,
-    cell_voltage_minimum
+    cell_voltage_minimum,
+    battery_remaining
 };
 enum class Unit : std::uint8_t {
     millivolt,
@@ -68,6 +70,67 @@ struct Key {
     Quantity quantity{};
     std::uint8_t instance{};
     constexpr bool operator==(const Key&) const noexcept = default;
+};
+
+// Stable across profiles. Group IDs use a separate namespace within the stored 24 bits.
+using SensorId = std::uint32_t;
+inline constexpr SensorId crsf_group_bit = 0x800000;
+inline constexpr SensorId crsf_field_tag = 0xC00000;
+inline constexpr std::size_t crsf_field_link_limit = 8;
+[[nodiscard]] constexpr SensorId crsf_group_id(std::uint8_t link, std::uint8_t type,
+                                                std::uint8_t instance) noexcept {
+    return crsf_group_bit | (SensorId{link} << 14) | (SensorId{type} << 8) | instance;
+}
+[[nodiscard]] constexpr bool is_crsf_group(SensorId id) noexcept {
+    return (id & crsf_field_tag) == crsf_group_bit;
+}
+[[nodiscard]] constexpr std::uint8_t group_link(SensorId id) noexcept {
+    return static_cast<std::uint8_t>(id >> 14);
+}
+[[nodiscard]] constexpr std::uint8_t group_type(SensorId id) noexcept {
+    return static_cast<std::uint8_t>((id >> 8) & 0x3F);
+}
+[[nodiscard]] constexpr std::uint8_t group_instance(SensorId id) noexcept {
+    return static_cast<std::uint8_t>(id);
+}
+[[nodiscard]] constexpr bool is_crsf_field(SensorId id) noexcept {
+    return (id & crsf_field_tag) == crsf_field_tag;
+}
+// Field pins use the spare group tag: 3 bits link, 6 type, 8 instance, 5 field.
+[[nodiscard]] constexpr SensorId crsf_field_id(SensorId group, std::size_t field) noexcept {
+    return crsf_field_tag | (SensorId{group_link(group)} << 19) |
+           (SensorId{group_type(group)} << 13) | (SensorId{group_instance(group)} << 5) |
+           static_cast<SensorId>(field);
+}
+[[nodiscard]] constexpr SensorId crsf_field_group(SensorId pin) noexcept {
+    return crsf_group_id(static_cast<std::uint8_t>((pin >> 19) & 7U),
+                         static_cast<std::uint8_t>((pin >> 13) & 0x3FU),
+                         static_cast<std::uint8_t>(pin >> 5));
+}
+[[nodiscard]] constexpr std::size_t crsf_field_index(SensorId pin) noexcept {
+    return pin & 31U;
+}
+[[nodiscard]] constexpr SensorId sensor_id(const Key key) noexcept {
+    return 1 + ((static_cast<SensorId>(key.source) << 12) |
+                (static_cast<SensorId>(key.quantity) << 8) | key.instance);
+}
+[[nodiscard]] constexpr std::uint16_t sensor_source(const SensorId id) noexcept {
+    return static_cast<std::uint16_t>((id - 1) >> 12);
+}
+[[nodiscard]] constexpr Quantity sensor_quantity(const SensorId id) noexcept {
+    return static_cast<Quantity>(((id - 1) >> 8) & 15U);
+}
+
+inline constexpr std::size_t dashboard_rows = 6;
+inline constexpr int dashboard_columns = firmware::features::x9e ? 2 : 1;
+inline constexpr std::size_t legacy_dashboard_pin_capacity = 4;
+inline constexpr std::size_t dashboard_pin_capacity = firmware::features::minimal_sender_ui
+    ? legacy_dashboard_pin_capacity : dashboard_rows * dashboard_columns;
+
+struct DashboardSettings {
+    bool enabled{};
+    std::array<SensorId, dashboard_pin_capacity> pins{};
+    constexpr bool operator==(const DashboardSettings&) const noexcept = default;
 };
 
 [[nodiscard]] constexpr Unit unit(const Quantity quantity) noexcept {
@@ -92,6 +155,7 @@ struct Key {
         return Unit::db;
     case Quantity::link_quality:
     case Quantity::receiver_error:
+    case Quantity::battery_remaining:
         return Unit::percent;
     }
     return Unit::unknown;
@@ -106,6 +170,8 @@ inline constexpr DurationUs crsf_battery_freshness{5'000'000};
 [[nodiscard]] constexpr DurationUs freshness(const Key key) noexcept {
     return (key.source >= crsf_source(0) && key.source <= crsf_source(crsf_source_count - 1) &&
             (key.quantity == Quantity::flight_battery_voltage ||
+             key.quantity == Quantity::current || key.quantity == Quantity::consumption ||
+             key.quantity == Quantity::battery_remaining ||
              key.quantity == Quantity::cell_voltage_sum || key.quantity == Quantity::cell_voltage_minimum))
                ? crsf_battery_freshness
                : freshness(key.source);
@@ -116,6 +182,7 @@ struct Entry {
     TimestampUs updated_at{};
     Key key{};
     bool valid{};
+    bool overview{};
 
     [[nodiscard]] constexpr bool fresh(const TimestampUs now) const noexcept {
         return valid && ((now - updated_at) < freshness(key));
@@ -128,7 +195,7 @@ template <std::size_t Capacity> class FixedPool {
     inline static constexpr std::size_t capacity = Capacity;
 
     constexpr void publish(const Key key, const std::int32_t value,
-                           const TimestampUs sampled_at) noexcept {
+                           const TimestampUs sampled_at, const bool overview = true) noexcept {
         for (auto& entry : mutable_entries()) {
             if (entry.key == key) {
                 // Re-reading a decoder snapshot must not rejuvenate an expired sample.
@@ -137,6 +204,7 @@ template <std::size_t Capacity> class FixedPool {
                 }
                 entry.value = value;
                 entry.updated_at = sampled_at;
+                entry.overview |= overview;
                 return;
             }
         }
@@ -144,7 +212,7 @@ template <std::size_t Capacity> class FixedPool {
             full_ = true;
             return;
         }
-        values_[size_++] = {value, sampled_at, key, true};
+        values_[size_++] = {value, sampled_at, key, true, overview};
     }
 
     constexpr void service(const TimestampUs now) noexcept {

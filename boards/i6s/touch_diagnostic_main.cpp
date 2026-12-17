@@ -40,6 +40,7 @@ constexpr const char* key_name(const fw::Key key) noexcept {
     case fw::Key::cancel_long:
         return "BACK LONG";
     case fw::Key::page:
+    case fw::Key::menu:
         return "PAGE";
     }
     return "?";

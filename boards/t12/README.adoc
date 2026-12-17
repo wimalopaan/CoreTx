@@ -95,7 +95,8 @@ channel 4; USART2 switches the bay back to receive after the final stop bit.
 
 By default, the application uses the onboard 32 KiB I²C EEPROM. It provides eight
 model slots, each with up to 64 input lines, 64 mixer lines and 64 logical switches.
-T12 models use format 17; the FlySky models use format 16 and keep their existing limits.
+T12 models use format 19; i6X and i6S models use format 18, and the original FS-i6
+continues to use format 16. Model line limits are unchanged.
 Input and mixer line limits are totals per model, not per input or channel.
 Back up existing OpenTX settings and models before starting CoreTX. They are
 not imported, and CoreTX writes may overwrite them. If CoreTX offers to reset
@@ -125,7 +126,7 @@ ranges and confirm again. Hold ENTER to open the normal menu; UP/LEFT and
 DOWN/RIGHT navigate, ENTER confirms and EXIT goes back. The power button requests
 normal shutdown and waits for storage to finish.
 
-=== Upgrade EEPROM models from format 15 or 16
+=== Upgrade EEPROM models from formats 15–18
 
 Back up the complete EEPROM before upgrading. Do not confirm a model reset in
 the new firmware if you want to keep your old models.

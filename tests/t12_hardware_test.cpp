@@ -377,7 +377,9 @@ void legacy_t12_banks_convert_without_changing_sender_settings() {
     CHECK(data.model.rx_voltage_source == RxVoltageSource::automatic);
     auto format16 = target;
     auto bank = std::span{format16}.subspan(models::bank_address(slot, 1), current.size());
-    std::ranges::copy(current, bank.begin());
+    models::Record previous{};
+    CHECK(models::encode_native<true>(data, slot, true, info.generation, previous));
+    std::ranges::copy(previous, bank.begin());
     bank[4] = 16; // The default RX selection uses the same zero bits as format 16.
     codec::Writer previous_crc{bank.last(4)};
     previous_crc.word(storage::crc32(bank.first(bank.size() - 4)));

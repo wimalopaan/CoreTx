@@ -170,7 +170,7 @@ test("sender detection decodes the physical board and selects only its released 
   }, { i6Uart: true }), /Senderkennung/);
 });
 
-test("X9E file transfer requires X9E firmware and a native format 19 record", async () => {
+test("X9E file transfer requires X9E firmware and a native format 22 record", async () => {
   const link = {
     async write(command) { assert.equal(command, 7); },
     async expect(type, _timeout, length) {
@@ -190,8 +190,8 @@ test("X9E file transfer requires X9E firmware and a native format 19 record", as
   bytes[4] = 17;
   const seal = () => fields.setUint32(bytes.length - 4, modelCRC32(bytes.subarray(0, -4)), true);
   seal();
-  assert.throws(() => validateX9eModelRecord(bytes), /Format 19/);
-  bytes[4] = 19;
+  assert.throws(() => validateX9eModelRecord(bytes), /Format 22/);
+  bytes[4] = 22;
   seal();
   validateX9eModelRecord(bytes);
   bytes[100] = 1;

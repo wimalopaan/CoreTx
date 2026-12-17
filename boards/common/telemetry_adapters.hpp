@@ -33,6 +33,35 @@ constexpr void publish_telemetry(const crsf::Telemetry& decoder, telemetry::Fixe
     } else {
         pool.invalidate(voltage);
     }
+    if constexpr (features::crsf_basic_battery_details) {
+        for (const auto& sample : decoder.batteries()) {
+            if (!sample.received || now - sample.updated_at >= telemetry::crsf_battery_freshness) {
+                continue;
+            }
+            const auto publish = [&](const telemetry::Quantity quantity, const std::int32_t value,
+                                     const bool valid) {
+                const telemetry::Key key{source, quantity, sample.instance};
+                if (valid) {
+                    pool.publish(key, value, sample.updated_at);
+                } else {
+                    pool.invalidate(key);
+                }
+            };
+            if (sample.instance != battery.instance) {
+                const telemetry::Key key{source, flight_battery_voltage, sample.instance};
+                if (sample.decivolts != 0xFFFF) {
+                    pool.publish(key, std::int32_t{sample.decivolts} * 100, sample.updated_at,
+                                 false);
+                } else {
+                    pool.invalidate(key);
+                }
+            }
+            publish(current, std::int32_t{sample.deciamps} * 100, sample.deciamps != 0xFFFF);
+            publish(consumption, static_cast<std::int32_t>(sample.consumption),
+                    sample.consumption != 0xFFFFFF);
+            publish(battery_remaining, sample.remaining, sample.remaining <= 100);
+        }
+    }
     if constexpr (features::crsf_cells) {
         if (rx_source == RxVoltageSource::cells_sum || rx_source == RxVoltageSource::cells_minimum) {
             const telemetry::Key key{source, crsf_voltage_quantity(rx_source), rx_instance};

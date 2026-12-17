@@ -98,10 +98,16 @@ constexpr bool roundtrip() {
         original.model.multiswitch[i].layout = static_cast<coretx::MultiSwitchLayout>(i % 3);
     }
     original.model.multiswitch[2].address = -1;
+    namespace tm = coretx::telemetry;
+    original.model.telemetry_dashboard.enabled = true;
+    for (std::size_t i = 0; i < original.model.telemetry_dashboard.pins.size(); ++i) {
+        original.model.telemetry_dashboard.pins[i] =
+            tm::sensor_id({tm::Source::crsf, tm::Quantity::consumption, static_cast<std::uint8_t>(i)});
+    }
     store::Record record{};
     if (!store::encode(original, 0x12345678, record) || (record[0] != 'R') || (record[1] != 'C') ||
         (record[2] != 'C') || (record[3] != 'S') || (record[4] != store::format_version) ||
-        (record[5] != 0) || (record[6] != 87) || (record[7] != 3) || (record[8] != 0x78) ||
+        (record[5] != 0) || (record[6] != 106) || (record[7] != 3) || (record[8] != 0x78) ||
         (record[9] != 0x56) || (record[10] != 0x34) || (record[11] != 0x12) || (record[20] != 1) ||
         (record[22] != 0xFF) || (record[23] != 0xFF) || (record[66] != 7) || (record[67] != 1)) {
         return false;
@@ -115,6 +121,7 @@ constexpr bool roundtrip() {
         (restored.model.inputs[1].condition.position() != coretx::SwitchPosition::down) ||
         !restored.model.inputs[1].condition.inverted() ||
         (restored.model.multiswitch != original.model.multiswitch) ||
+        (restored.model.telemetry_dashboard != original.model.telemetry_dashboard) ||
         !restored.model.crsf_dashboard) {
         return false;
     }
@@ -471,7 +478,7 @@ constexpr bool curve_storage() {
         }
     }
     const auto original = fixture();
-    for (std::uint16_t version{store::oldest_format_version}; version < store::format_version;
+    for (std::uint16_t version{store::oldest_format_version}; version < store::telemetry_format_version;
          ++version) {
         record.fill(0xFF);
         store::detail::Writer payload{std::span{record}.subspan(store::header_size)};
@@ -553,7 +560,8 @@ constexpr bool tank_storage() {
         return false;
     }
     const auto length = static_cast<std::size_t>(record[6] | (std::uint16_t{record[7]} << 8));
-    const auto extension = store::header_size + length - 11;
+    constexpr auto telemetry_bytes = 1 + 3 * coretx::telemetry::dashboard_pin_capacity;
+    const auto extension = store::header_size + length - 11 - telemetry_bytes;
     // Reject reserved config bits, altered ownership and truncated extension.
     for (const unsigned mutation : {0U, 1U, 2U}) {
         auto damaged = record;
@@ -630,7 +638,7 @@ constexpr bool tank_storage() {
         return false;
     }
     const auto short_length = static_cast<std::size_t>(record[6] | (std::uint16_t{record[7]} << 8));
-    record[store::header_size + short_length - 1] |= 0x80;
+    record[store::header_size + short_length - telemetry_bytes - 1] |= 0x80;
     reseal(record);
     return store::decode(record, restored).status.code == store::Error::field;
 }
@@ -656,7 +664,9 @@ constexpr bool tank_unavailable_storage() {
         return false;
     }
     const auto length = static_cast<std::size_t>(record[6] | (std::uint16_t{record[7]} << 8));
-    const auto extension = store::header_size + length - 5 - (state.model.mixes.size() + 3) / 4;
+    constexpr auto telemetry_bytes = 1 + 3 * coretx::telemetry::DashboardSettings{}.pins.size();
+    const auto extension =
+        store::header_size + length - telemetry_bytes - 5 - (state.model.mixes.size() + 3) / 4;
     record[extension] |= 1;
     reseal(record);
     const auto unsupported = store::decode(record, restored);

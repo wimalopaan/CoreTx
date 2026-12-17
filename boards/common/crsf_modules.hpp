@@ -12,7 +12,10 @@ template <typename Transport, auto Enabled, auto Baud, const char* Label = nullp
     using Module = Transport;
     static constexpr auto enabled = Enabled;
     static constexpr auto baud = Baud;
-    static constexpr std::string_view label = Label ? std::string_view{Label} : std::string_view{};
+    static constexpr std::string_view label = [] {
+        if constexpr (Label == nullptr) return std::string_view{};
+        else return std::string_view{Label};
+    }();
 };
 
 template <typename Board, typename = void> struct BoardCrsfModules {

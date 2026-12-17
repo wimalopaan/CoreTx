@@ -11,8 +11,10 @@ inline constexpr std::size_t slot_size =
     (firmware::features::t12 || firmware::features::x9e) ? 2048 : 1024;
 inline constexpr std::size_t header_size = 16;
 inline constexpr std::uint16_t oldest_format_version = 6;
+inline constexpr std::uint16_t telemetry_format_version =
+    firmware::features::x9e ? 19 : firmware::features::t12 ? 17 : 16;
 inline constexpr std::uint16_t format_version =
-    firmware::features::x9e ? 18 : firmware::features::t12 ? 16 : 15;
+    telemetry_format_version + !firmware::features::minimal_sender_ui + firmware::features::x9e;
 using Record = std::array<std::uint8_t, slot_size>;
 
 struct State {

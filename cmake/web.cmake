@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 include("${PROJECT_SOURCE_DIR}/cmake/cmsis.cmake")
 
-set(CORETX_BOARD "I6X" CACHE STRING "Virtual transmitter: I6X, I6S or T12")
-set_property(CACHE CORETX_BOARD PROPERTY STRINGS I6X I6S T12)
-if(NOT CORETX_BOARD MATCHES "^(I6X|I6S|T12)$")
-    message(FATAL_ERROR "CORETX_BOARD must be I6X, I6S or T12")
+set(CORETX_BOARD "I6X" CACHE STRING "Virtual transmitter: I6X, I6S, T12 or X9E")
+set_property(CACHE CORETX_BOARD PROPERTY STRINGS I6X I6S T12 X9E)
+if(NOT CORETX_BOARD MATCHES "^(I6X|I6S|T12|X9E)$")
+    message(FATAL_ERROR "CORETX_BOARD must be I6X, I6S, T12 or X9E")
 endif()
 string(TOLOWER "${CORETX_BOARD}" web_profile)
 set(web_base "coretx-${web_profile}")
@@ -15,6 +15,8 @@ add_executable(coretx_web platform/web/simulator.cpp)
 target_compile_definitions(coretx_web PRIVATE CORETX_WEB_INPUT_HELP=1)
 if(CORETX_BOARD STREQUAL "T12")
     target_compile_definitions(coretx_web PRIVATE CORETX_T12=1)
+elseif(CORETX_BOARD STREQUAL "X9E")
+    target_compile_definitions(coretx_web PRIVATE CORETX_X9E=1)
 endif()
 target_link_libraries(coretx_web PRIVATE coretx coretx_stm32f072_cmsis)
 set_target_properties(coretx_web PROPERTIES

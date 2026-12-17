@@ -26,7 +26,7 @@ jobs:
         run: python3 -m pip install --user 'cmake>=3.30,<5' ninja
       - name: Build all virtual transmitters
         run: |
-          for profile in i6x i6s t12; do
+          for profile in i6x i6s t12 x9e; do
             for language in DE EN; do
               directory="build-web-$profile"
               if [ "$language" = EN ]; then directory="$directory-en"; fi
@@ -39,13 +39,13 @@ jobs:
       - name: Test WebAssembly and controls
         run: |
           node --test tests/web_controls_test.mjs
-          node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en
+          node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en build-web-x9e build-web-x9e-en
       - name: Assemble website
         run: |
           mkdir -p _site/boards/i6
           cp platform/web/index.html platform/web/simulator.js platform/web/simulator.css platform/web/logo.png _site/
           cp boards/i6/i6-uart-pads.html _site/boards/i6/
-          for profile in i6x i6s t12; do
+          for profile in i6x i6s t12 x9e; do
             for suffix in "" -en; do
               cp "build-web-$profile$suffix/coretx-$profile$suffix".{js,wasm,json} _site/
             done
@@ -155,7 +155,9 @@ jobs:
             coretx-i6x-en.js coretx-i6x-en.wasm coretx-i6x-en.json \
             coretx-i6s-en.js coretx-i6s-en.wasm coretx-i6s-en.json \
             coretx-t12.js coretx-t12.wasm coretx-t12.json \
-            coretx-t12-en.js coretx-t12-en.wasm coretx-t12-en.json
+            coretx-t12-en.js coretx-t12-en.wasm coretx-t12-en.json \
+            coretx-x9e.js coretx-x9e.wasm coretx-x9e.json \
+            coretx-x9e-en.js coretx-x9e-en.wasm coretx-x9e-en.json
       - name: Publish with firmware release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -2,6 +2,8 @@
 // RC arithmetic derived from EdgeTX, radio/src/mixer.cpp and edgetx_helpers.h.
 #pragma once
 
+#include "coretx/radio/telemetry.hpp"
+
 #include "coretx/core/mix_value.hpp"
 #include "coretx/features.hpp"
 #include "coretx/utility/bounded_value.hpp"
@@ -422,6 +424,7 @@ struct RxVoltageSelection {
     constexpr bool operator==(const RxVoltageSelection&) const noexcept = default;
 };
 inline constexpr std::size_t auxiliary_rx_voltage_count = firmware::features::x9e ? 2 : 0;
+inline constexpr std::size_t crsf_channel_block_link_count = firmware::features::x9e ? 3 : 0;
 [[nodiscard]] constexpr bool valid_rx_voltage(const RxVoltageSource source,
                                                const std::uint8_t instance) noexcept {
     return source == RxVoltageSource::automatic ? instance == 0
@@ -450,6 +453,7 @@ struct Model {
     }();
     std::array<MultiSwitchPage, multiswitch_page_count> multiswitch{};
     bool crsf_dashboard : 1 {};
+    telemetry::DashboardSettings telemetry_dashboard{};
     bool multiswitch_beep : 1 {true};
     RxVoltageSource rx_voltage_source{RxVoltageSource::automatic};
     std::uint8_t rx_voltage_instance{};
@@ -459,6 +463,19 @@ struct Model {
     [[no_unique_address]] std::conditional_t<firmware::features::x9e,
         std::array<RxVoltageSelection, auxiliary_rx_voltage_count>, firmware::DisabledFeature>
         auxiliary_rx_voltage_storage{};
+#if defined(CORETX_X9E) && CORETX_X9E
+    std::array<bool, crsf_channel_block_link_count> crsf_upper_blocks{};
+#endif
+
+    [[nodiscard]] constexpr auto crsf_channel_blocks(this auto& self) noexcept {
+        using Element = std::conditional_t<std::is_const_v<std::remove_reference_t<decltype(self)>>,
+                                           const bool, bool>;
+        if constexpr (firmware::features::x9e) {
+            return std::span<Element>{self.crsf_upper_blocks};
+        } else {
+            return std::span<Element>{};
+        }
+    }
 
     [[nodiscard]] constexpr auto auxiliary_rx_voltage(this auto& self) noexcept {
         using Element = std::conditional_t<std::is_const_v<std::remove_reference_t<decltype(self)>>,
