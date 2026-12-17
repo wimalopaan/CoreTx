@@ -294,14 +294,12 @@ reserviert. Die Beispiele verwenden die X9E. Für die Pocket
 
 Der EdgeTX-Bootloader für STM32F407
 https://github.com/EdgeTX/edgetx/blob/aeed03f75b1466a7d063934eb31ce0fc45d712e4/radio/src/bootloader/bin_fw_files.cpp[überspringt die ersten 32 KiB der Updatedatei].
-Die unveränderte CoreTX-`.bin` beginnt direkt mit der Anwendung. Für den
-Bootloader eine separate SD-Updatedatei mit 32 KiB Vorspann erzeugen:
-
-[source,shell]
-----
-image=build-x9e/coretx-x9e
-{ dd if=/dev/zero bs=32768 count=1 status=none && cat "${image}.bin"; } > "${image}-edgetx-sd.bin"
-----
+Die unveränderte CoreTX-`.bin` beginnt direkt mit der Anwendung. Nur die
+passende `-edgetx-sd.bin` enthält den nötigen Vorspann:
+`coretx-x9e-edgetx-sd.bin` oder `coretx-pocket-edgetx-sd.bin` aus den
+https://github.com/wimalopaan/CoreTx/releases[GitHub Releases] herunterladen
+oder die beim Build automatisch erzeugte Datei in `build-x9e/` bzw.
+`build-pocket/` verwenden.
 
 . Nur die `*-edgetx-sd.bin` in den Ordner `/FIRMWARE` auf der SD-Karte kopieren.
 . Bei ausgeschaltetem Sender die beiden horizontalen Trimmungen T1 und T4

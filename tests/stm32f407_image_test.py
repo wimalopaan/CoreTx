@@ -6,7 +6,7 @@ import sys
 
 
 def main():
-    nm, elf, firmware, crsf, internal_crsf, cache_bytes, discovery_count, usb = sys.argv[1:]
+    nm, elf, firmware, crsf, internal_crsf, cache_bytes, discovery_count, usb, *sd_image = sys.argv[1:]
     entries = {
         fields[2]: (int(fields[0], 16), fields[1])
         for line in subprocess.check_output([nm, "--defined-only", "-C", elf], text=True).splitlines()
@@ -16,6 +16,11 @@ def main():
     image = pathlib.Path(firmware).read_bytes()
     base = 0x08008000
     assert 392 < len(image) <= 480 * 1024
+    if sd_image:
+        (update_path,) = sd_image
+        update = pathlib.Path(update_path).read_bytes()
+        assert update[:0x8000] == bytes(0x8000)
+        assert update[0x8000:] == image
     assert symbols["vector_table"] == base
     assert symbols["__bss_end"] <= symbols["__stack_limit"] < symbols["__stack_top"]
     ccm_start, ccm_end = symbols["__ccm_bss_start"], symbols["__ccm_bss_end"]

@@ -1,0 +1,39 @@
+name: X9E and Pocket firmware
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    container: archlinux:base
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        board: [x9e, pocket]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install C++26 ARM toolchain and build tools
+        run: |
+          pacman -Syu --noconfirm --needed \
+            arm-none-eabi-gcc arm-none-eabi-newlib gcc cmake git ninja python
+      - uses: actions/checkout@v7
+      - name: Build and verify firmware and EdgeTX SD image
+        run: |
+          cmake --preset "${{ matrix.board }}"
+          cmake --build --preset "${{ matrix.board }}" --parallel 2
+          ctest --test-dir "build-${{ matrix.board }}" --output-on-failure
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coretx-${{ matrix.board }}-edgetx-sd
+          path: build-${{ matrix.board }}/coretx-${{ matrix.board }}-edgetx-sd.bin
+          if-no-files-found: error

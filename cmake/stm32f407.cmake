@@ -82,6 +82,17 @@ foreach(target IN LISTS firmware_targets)
             "--output=${PROJECT_BINARY_DIR}/${target}-resource-report.txt"
             "--target=${target} / STM32F407xE (${target_rf}; bootloader reserved)"
         VERBATIM)
+    set(sd_image "")
+    if(target STREQUAL "coretx-${board}")
+        set(sd_image "${PROJECT_BINARY_DIR}/${target}-edgetx-sd.bin")
+        set(sd_packager "${PROJECT_SOURCE_DIR}/tools/package_edgetx_sd.py")
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${sd_packager}")
+        add_custom_command(TARGET ${target} POST_BUILD
+            BYPRODUCTS "${sd_image}"
+            COMMAND Python3::Interpreter -B "${sd_packager}"
+                "${PROJECT_BINARY_DIR}/${target}.bin" "${sd_image}"
+            VERBATIM)
+    endif()
     if(BUILD_TESTING)
         set(discovery_count 0)
         if(target_crsf AND CORETX_MULTI_CRSF)
@@ -96,6 +107,6 @@ foreach(target IN LISTS firmware_targets)
                 "${CMAKE_NM}" "$<TARGET_FILE:${target}>" "${PROJECT_BINARY_DIR}/${target}.bin"
                 "$<BOOL:${target_crsf}>"
                 "$<AND:$<BOOL:${target_crsf}>,$<STREQUAL:${board},pocket>,$<BOOL:${CORETX_MULTI_CRSF}>>"
-                "${CORETX_CRSF_CACHE_BYTES}" "${discovery_count}" "$<BOOL:${target_usb}>")
+                "${CORETX_CRSF_CACHE_BYTES}" "${discovery_count}" "$<BOOL:${target_usb}>" ${sd_image})
     endif()
 endforeach()

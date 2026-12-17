@@ -285,6 +285,10 @@ Artifact names and filenames are board-specific;
 rerunning one board's workflow does not remove the other board's assets.
 Build locally when no matching release image exists.
 
+Each X9E and Pocket application build also produces `coretx-<board>-edgetx-sd.bin`.
+Version-tagged releases include both files for the
+link:INSTALLING.adoc#stm32f407-flash[EdgeTX SD bootloader], not for SWD.
+
 For electrical assignments and resource conflicts, see
 link:../PERIPHERALS.adoc#i6x[FS-i6X peripherals] and
 link:../PERIPHERALS.adoc#i6s[FS-i6S peripherals].

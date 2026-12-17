@@ -287,14 +287,11 @@ The examples use X9E. For Pocket, replace `build-x9e/coretx-x9e` with
 
 The EdgeTX STM32F407 bootloader
 https://github.com/EdgeTX/edgetx/blob/aeed03f75b1466a7d063934eb31ce0fc45d712e4/radio/src/bootloader/bin_fw_files.cpp[skips the first 32 KiB of an update file].
-CoreTX's raw `.bin` starts directly with the application. Create a separate SD
-update file with a 32 KiB prefix that the bootloader skips:
-
-[source,shell]
-----
-image=build-x9e/coretx-x9e
-{ dd if=/dev/zero bs=32768 count=1 status=none && cat "${image}.bin"; } > "${image}-edgetx-sd.bin"
-----
+CoreTX's raw `.bin` starts directly with the application. For SD updates, use
+the `-edgetx-sd.bin` image, which already includes the required prefix.
+Download `coretx-x9e-edgetx-sd.bin` or `coretx-pocket-edgetx-sd.bin` from
+https://github.com/wimalopaan/CoreTx/releases[GitHub Releases], or use the file
+created automatically in `build-x9e/` or `build-pocket/`.
 
 . Copy only the `*-edgetx-sd.bin` to the SD card's `/FIRMWARE` directory.
 . With the radio off, hold the two horizontal trims (T1 and T4) toward the
