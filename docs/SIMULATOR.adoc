@@ -112,6 +112,11 @@ or input-setup changes create a conflict instead of overwriting external edits.
 Enabling RF or opening an LCD input locks editing without discarding the draft.
 Curve points, multi-selection and undo/redo are outside this editor's scope.
 
+Under *MultiSwitch*, all four pages can be configured in the draft: page
+address and layout, plus each button's label, switch condition, output,
+custom or inherited address, and momentary mode. Disabled pages remain visible
+and can be configured. Duplicate destinations on enabled pages block applying.
+
 *RX display (CRSF)* is a per-model setting, editable only here. *Default*
 keeps the previous display. Choose *CRSF Battery Sensor* and enter its ID
 (0–255; unnumbered frames use 0), or on i6X, i6S and T12 choose the sum or
@@ -289,7 +294,7 @@ reuse virtual calibration values on a physical transmitter without verification.
 
 The original *Jumper T12* profile has physical navigation keys, trims, and
 64 input lines, 64 mixer lines and 64 logical switches per model. The expert
-panel imports and exports the active T12 model as a 1792-byte format-20 file,
+panel imports and exports the active T12 model as a 1792-byte format-21 file,
 or transfers it directly to/from compatible T12 USB CDC firmware with RF off.
 T12 JSON templates use version 2 and are not interchangeable with i6 templates.
 Browser flashing is not available for T12. Convert old T12 storage separately
@@ -302,8 +307,8 @@ model setup assigns their channel blocks. The Web Serial bridge connects to one
 selected module at a time. The simulator mirrors input setup and shows enabled
 controls. The radio overview shows receiver voltage and `LQ/RSSI` only for the
 enabled CRSF modules, using their original module numbers. It upgrades older X9E
-EEPROM models on load and accepts format-22 and
-format-23 model files for local import. In expert mode, exports use native format 24 rather than
+EEPROM models on load and accepts model files in formats 22 through 25 for local
+import. In expert mode, exports use native format 25 rather than
 JSON templates. USB transfers require the file format expected by the connected
 firmware. Browser flashing is not available for X9E.
 

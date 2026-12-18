@@ -146,12 +146,21 @@ die link:INSTALLING_de.adoc#x9e-crsf[Build- und Anschlusshinweise] beachten.
 == Schalterbelegung
 
 Auf X9E, Pocket und T12 lässt sich bei HF AUS unter *Modell-Setup → Schalterbelegung*
-eine Dashboardseite pro Modell aktivieren. Sie zeigt aktive physische Schalter
-und Taster. Benannte MultiSwitch-Zuordnungen haben Vorrang und zeigen ihre
-Schalterstellung. Freie Texte mit bis zu sechs Zeichen lassen sich auf X9E und
-Pocket sowie im Reiter *Schalterbelegung* des X9E-/T12-Web-Modell-Editors
-bearbeiten. Neben dem Freitext steht die Vorschau der Senderanzeige. Am Sender bewegt OK
-den Cursor; langes OK speichert. Bei sehr vollen Modellen gegebenenfalls freie
+eine Dashboardseite pro Modell aktivieren. Sie zeigt nur verwendete Positionen
+wie `SC^` oder `SD-`. Ein Schalter als direkte Quelle zählt mit allen verfügbaren
+Stellungen; bei einer negierten Bedingung zählen die Stellungen, in denen sie
+zutrifft. Die Anzeige nennt auch die Verwendung, z. B. `SD^/M12` (MultiSwitch),
+`SD^/I3` (Input), `SD^/CH4` (Mischer) oder `SD^/L1` (logischer Schalter).
+Der Web-Editor zeigt alle Verwendungen; auf dem Sender steht `+` für weitere.
+Positionen auf aktiven MultiSwitch-Seiten sind hier schreibgeschützt,
+auch wenn die Taste keine Beschriftung hat. Der Web-Editor zeigt alle Zuordnungen
+pro Position, das Dashboard den ersten vorhandenen Text. Andere Positionen
+lassen sich auf X9E und Pocket sowie im
+X9E-/T12-Web-Modell-Editor mit bis zu sechs Zeichen beschriften. Beim Ändern
+dieser Texte kann HF eingeschaltet bleiben. Im Web-Editor werden sie bei
+aktiver HF direkt gespeichert, sofern kein Modellentwurf offen ist. Ältere
+Schaltertexte dienen als Rückfall. Am Sender bewegt OK den Cursor; langes OK
+speichert. Bei sehr vollen Modellen gegebenenfalls freie
 Texte löschen, damit das Modell in seinen Speicherplatz passt. Modell- und
 EEPROM-Dateien erhalten die Texte; T12-JSON-Templates nicht. FS-i6, i6X und i6S
 haben diese Seite nicht.

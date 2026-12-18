@@ -107,6 +107,15 @@ inline ui::detail::SwitchChoices model_switch_choices(const firmware::Diagnostic
     }
     return choices;
 }
+
+inline constexpr auto multiswitch_condition_count = switch_count + legacy_logical_switch_count;
+
+inline ui::detail::SwitchChoices multiswitch_choices(const firmware::Diagnostics& diagnostics,
+                                                     const Model& model) {
+    auto choices = model_switch_choices(diagnostics, model);
+    choices.multiswitch = 0;
+    return choices;
+}
 } // namespace editor_detail
 
 class ModelEditor {
@@ -174,36 +183,74 @@ class ModelEditor {
     }
 
     template <typename App>
-    int set_live_multiswitch(const App& app, const std::uint32_t token, const int page_index,
-                             const int button_index, const int address, const int output,
-                             const int momentary) {
-        if (!live_source_ || !editable(app, token)) {
+    int set_multiswitch_target(const App& app, const std::uint32_t token, const int page_index,
+                               const int button_index, const int address, const int output,
+                               const int momentary) {
+        error_.clear();
+        if (!editable(app, token)) {
             return -1;
         }
-        const auto invalid = [this] {
-            return fail(translate("Ungueltige MultiSwitch-Einstellung.",
-                                  "Invalid MultiSwitch setting."));
-        };
-        if (page_index < 0 || static_cast<std::size_t>(page_index) >= draft_.multiswitch.size() ||
-            button_index < -1 || address < -1 || address > 255) {
-            return invalid();
+        auto* page = multiswitch_page(page_index);
+        if (!page || button_index < -1 || address < -1 || address > 255) {
+            return invalid_multiswitch();
         }
-        auto& page = draft_.multiswitch[static_cast<std::size_t>(page_index)];
         if (button_index == -1) {
-            page.address = static_cast<std::int16_t>(address);
+            page->address = static_cast<std::int16_t>(address);
         } else {
             const auto button = static_cast<std::size_t>(button_index);
-            if (button >= multiswitch_buttons(page.layout) || output < 1 ||
+            if (button >= multiswitch_buttons(page->layout) || output < 1 ||
                 output > static_cast<int>(multiswitch_function_count) ||
                 momentary < 0 || momentary > 1) {
-                return invalid();
+                return invalid_multiswitch();
             }
-            auto& control = page.controls[button];
+            auto& control = page->controls[button];
             (void)control.set_address(address);
             (void)control.set_output(static_cast<std::uint8_t>(output - 1));
             const auto mask = 1U << button;
-            page.momentary = static_cast<std::uint8_t>((page.momentary & ~mask) |
-                                                       (momentary ? mask : 0U));
+            page->momentary = static_cast<std::uint8_t>((page->momentary & ~mask) |
+                                                        (momentary ? mask : 0U));
+        }
+        changed();
+        service(app);
+        return 0;
+    }
+
+    template <typename App>
+    int set_multiswitch_detail(const App& app, const std::uint32_t token, const int page_index,
+                               const int button_index, const int value,
+                               const std::optional<std::string_view> label) {
+        error_.clear();
+        if (!editable(app, token)) return -1;
+        auto* page = multiswitch_page(page_index);
+        if (live_source_ || !page) return invalid_multiswitch();
+        if (button_index == -1 && !label) {
+            if (value < 0 || value > std::to_underlying(MultiSwitchLayout::rows1_columns2)) {
+                return invalid_multiswitch();
+            }
+            page->layout = static_cast<MultiSwitchLayout>(value);
+        } else {
+            const auto button = static_cast<std::size_t>(button_index);
+            if (button >= multiswitch_buttons(page->layout)) return invalid_multiswitch();
+            if (label) {
+                if (label->size() > multiswitch_label_length ||
+                    !std::ranges::all_of(*label, [](char ch) { return ch >= ' ' && ch <= '~'; })) {
+                    return fail(translate("MultiSwitch-Beschriftung: Bis zu sechs druckbare ASCII-Zeichen erlaubt.",
+                                          "MultiSwitch label: At most six printable ASCII characters allowed."));
+                }
+                page->labels[button] = {};
+                std::ranges::copy(*label, page->labels[button].begin());
+            } else {
+                constexpr auto limit = static_cast<int>(editor_detail::multiswitch_condition_count) *
+                                       ui::detail::condition_positions;
+                if (value < -limit || value > limit) return invalid_multiswitch();
+                const auto condition = ui::detail::select_condition(value);
+                if ((condition.enabled() && !ui::detail::condition_available(
+                                                condition, editor_detail::multiswitch_choices(
+                                                               app.diagnostics(), draft_))) ||
+                    !page->controls[button].set_condition(condition)) {
+                    return invalid_multiswitch();
+                }
+            }
         }
         changed();
         service(app);
@@ -257,27 +304,47 @@ class ModelEditor {
     }
 
     template <typename App>
-    int set_switch_label(const App& app, const std::uint32_t token, const int index,
-                         const std::string_view text) {
+    int set_switch_label(App& app, const std::uint32_t token, const std::uint32_t stamp,
+                         const int index, const std::string_view text) {
         error_.clear();
-        if (!editable(app, token)) return -1;
         if constexpr (firmware::features::switch_labels) {
             if (!live_source_) {
+                if (!active_) {
+                    common(app);
+                    if (token != token_ || stamp != stamp_) {
+                        return fail(translate("Modell oder Geberkonfiguration wurde geaendert.",
+                                              "The model or input configuration changed."));
+                    }
+                    if (!app.live_switch_label_ready() || index < 0) {
+                        return fail(ui::tr::bad_request);
+                    }
+                } else if (!editable(app, token)) {
+                    return -1;
+                }
                 std::remove_cvref_t<decltype(app.models().data().model)>& draft = draft_;
                 auto& draft_settings = draft.switch_label_settings();
                 if (index == -1 && (text == "0" || text == "1")) {
                     draft_settings.enabled = text == "1";
-                } else if (index >= 0 && static_cast<std::size_t>(index) < physical_switch_count &&
+                } else if (index >= 0 &&
+                           (!active_ || firmware::SwitchLabelUsage{draft_, app.diagnostics()}.editable(
+                                            static_cast<std::size_t>(index))) &&
                            text.size() <= multiswitch_label_length &&
                            text.find_first_not_of(firmware::menu_detail::label_characters) ==
                                text.npos) {
-                    auto& label = draft_settings.text[static_cast<std::size_t>(index)];
-                    label = {};
+                    MultiSwitchLabel label{};
                     if (text.find_first_not_of(' ') != text.npos) {
                         std::ranges::copy(text, label.begin());
                     }
+                    if (!active_) {
+                        if (const auto error = app.save_live_switch_label(static_cast<std::size_t>(index), label)) {
+                            return fail(error);
+                        }
+                        return 0;
+                    }
+                    draft_settings.position_text[static_cast<std::size_t>(index)] = label;
                 } else {
-                    return fail(translate("Ungueltiger Schaltertext.", "Invalid switch label."));
+                    return fail(translate("Schalterposition nicht editierbar oder ungueltiger Schaltertext.",
+                                          "Switch position is not editable or the label is invalid."));
                 }
                 changed();
                 service(app);
@@ -591,37 +658,50 @@ class ModelEditor {
                 const auto& labels = model.switch_label_settings();
                 json_ += ",\"switchLabels\":{\"enabled\":" + std::to_string(labels.enabled) +
                          ",\"inputs\":[";
-                const auto mask = app.diagnostics().switch_mask();
+                const firmware::SwitchLabelUsage usage{model, app.diagnostics()};
                 bool first = true;
-                for (std::size_t i{}; i < labels.text.size(); ++i) {
-                    if (!(mask & (1U << i))) continue;
+                usage.visit([&](const auto, const auto input, const auto position, const bool locked) {
                     if (!first) json_ += ',';
                     first = false;
-                    json_ += "{\"index\":" + std::to_string(i) + ",\"name\":";
-                    editor_detail::quote(json_, firmware::switch_names[i]);
+                    const auto key = SwitchLabels::key(input, position);
+                    json_ += "{\"index\":" + std::to_string(key) + ",\"name\":";
+                    ui::detail::ConditionLabelBuffer name{};
+                    editor_detail::quote(json_, firmware::switch_condition_label(
+                        {true, static_cast<std::uint8_t>(input), position}, name));
+                    json_ += ",\"references\":[";
+                    bool first_reference = true;
+                    usage.references(model, input, position, [&](const std::string_view reference) {
+                        if (!first_reference) json_ += ',';
+                        first_reference = false;
+                        editor_detail::quote(json_, reference);
+                    });
+                    json_ += ']';
+                    json_ += ",\"locked\":" + std::to_string(locked);
                     json_ += ",\"text\":";
-                    const auto& label = labels.text[i];
-                    const std::string_view stored{label.data(), label.size()};
-                    editor_detail::quote(json_, stored.substr(0, stored.find_last_not_of('\0') + 1));
-                    json_ += ",\"preview\":[";
-                    firmware::visit_switch_labels(model, 1U << i,
-                        [&](std::size_t row, std::size_t, std::string_view text, Condition condition) {
-                            if (row) json_ += ',';
-                            json_ += "{\"text\":";
-                            MultiSwitchLabel display{};
-                            std::ranges::transform(text, display.begin(),
-                                                   [](char ch) { return ch == '\0' ? ' ' : ch; });
-                            editor_detail::quote(json_, {display.data(), text.size()});
-                            json_ += ",\"position\":";
-                            if (condition.enabled()) {
-                                json_ += std::to_string(std::to_underlying(condition.position()));
-                            } else {
-                                json_ += "null";
-                            }
-                            json_ += ",\"inverted\":" + std::to_string(condition.inverted()) + '}';
+                    const auto quote_label = [&](const std::string_view text) {
+                        MultiSwitchLabel display{};
+                        std::ranges::transform(text, display.begin(),
+                                               [](char ch) { return ch == '\0' ? ' ' : ch; });
+                        editor_detail::quote(json_, {display.data(), text.size()});
+                    };
+                    quote_label(firmware::switch_label_text(labels.position_text[key]));
+                    json_ += ",\"fallback\":";
+                    quote_label(firmware::switch_label_text(labels.text[input]));
+                    json_ += ",\"assignments\":[";
+                    if (locked) {
+                        bool first_assignment = true;
+                        usage.assignments(model, input, position, [&](const auto page, const auto button,
+                                                                     const auto text) {
+                            if (!first_assignment) json_ += ',';
+                            first_assignment = false;
+                            json_ += "{\"name\":\"M" + std::to_string(page + 1) +
+                                     std::to_string(button + 1) + "\",\"text\":";
+                            quote_label(text);
+                            json_ += '}';
                         });
+                    }
                     json_ += "]}";
-                }
+                });
                 json_ += "]}";
             }
         }
@@ -665,8 +745,8 @@ class ModelEditor {
             json_ += "]}";
         }
         json_ += "]";
-        if (live_source_) {
-            append_live_multiswitch();
+        if (live_source_ || (firmware::features::multiswitch && app.models().loaded())) {
+            append_multiswitch(app.diagnostics(), model);
         }
         json_ += "}";
         return json_.c_str();
@@ -707,14 +787,36 @@ class ModelEditor {
         return 0;
     }
 
-    void append_live_multiswitch() {
+    MultiSwitchPage* multiswitch_page(const int index) {
+        return (live_source_ || firmware::features::multiswitch) && index >= 0 &&
+                       static_cast<std::size_t>(index) < draft_.multiswitch.size()
+                   ? &draft_.multiswitch[static_cast<std::size_t>(index)]
+                   : nullptr;
+    }
+
+    int invalid_multiswitch() {
+        return fail(translate("Ungueltige MultiSwitch-Einstellung.",
+                              "Invalid MultiSwitch setting."));
+    }
+
+    void append_multiswitch(const firmware::Diagnostics& diagnostics, const Model& model) {
+        if (!live_source_) {
+            ui::ValueInput conditions{};
+            ui::detail::condition_options(conditions, editor_detail::multiswitch_choices(diagnostics, model),
+                                          editor_detail::multiswitch_condition_count,
+                                          &firmware::switch_names);
+            json_ += ",\"multiswitchConditions\":";
+            append_options(conditions);
+        }
         json_ += ",\"multiswitch\":[";
-        for (std::size_t i{0}; i < draft_.multiswitch.size(); ++i) {
+        for (std::size_t i{0}; i < model.multiswitch.size(); ++i) {
             if (i) {
                 json_ += ',';
             }
-            const auto& page = draft_.multiswitch[i];
-            json_ += "{\"address\":" + std::to_string(page.address) + ",\"buttons\":[";
+            const auto& page = model.multiswitch[i];
+            json_ += "{\"address\":" + std::to_string(page.address) +
+                     ",\"layout\":" + std::to_string(std::to_underlying(page.layout)) +
+                     ",\"buttons\":[";
             for (std::size_t button{0}; button < multiswitch_buttons(page.layout); ++button) {
                 if (button) {
                     json_ += ',';
@@ -723,6 +825,7 @@ class ModelEditor {
                 json_ += "{\"address\":" + std::to_string(control.address()) +
                          ",\"output\":" + std::to_string(control.output() + 1) +
                          ",\"momentary\":" + std::to_string((page.momentary >> button) & 1) +
+                         ",\"condition\":" + std::to_string(ui::detail::condition_choice(control.condition())) +
                          ",\"label\":";
                 const auto& label = page.labels[button];
                 editor_detail::quote(json_, {label.data(), label.size()});
@@ -1014,7 +1117,12 @@ class ModelEditor {
                  ",\"maximum\":" + std::to_string(field.maximum) +
                  ",\"step\":" + std::to_string(field.step) + ",\"unit\":";
         editor_detail::quote(json_, field.unit);
-        json_ += ",\"options\":[";
+        json_ += ",\"options\":";
+        append_options(field);
+        json_ += "}";
+    }
+    void append_options(const ui::ValueInput& field) {
+        json_ += "[";
         for (std::size_t i{0}; i < field.options.size(); ++i) {
             if (i) {
                 json_ += ',';
@@ -1023,7 +1131,7 @@ class ModelEditor {
             editor_detail::quote(json_, field.options[i].label);
             json_ += "]";
         }
-        json_ += "]}";
+        json_ += "]";
     }
     template <typename App> void common(const App& app) {
         Record current{};
@@ -1049,6 +1157,8 @@ class ModelEditor {
                 ",\"conflict\":" + std::to_string(conflict(app)) +
                 ",\"saving\":" + std::to_string(app.models().busy()) +
                 ",\"ready\":" + std::to_string(app.model_editor_ready()) +
+                ",\"liveSwitchLabelReady\":" +
+                    std::to_string(!active_ && app.live_switch_label_ready()) +
                 ",\"reviewRequired\":" + std::to_string(app.model_review_required()) +
                 ",\"reviewReady\":" + std::to_string(!active_ && app.model_review_ready()) +
                 ",\"loaded\":" + std::to_string(loaded) +

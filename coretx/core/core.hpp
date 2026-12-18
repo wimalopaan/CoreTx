@@ -310,11 +310,22 @@ inline constexpr std::size_t multiswitch_function_count = 8;
 inline constexpr std::size_t multiswitch_label_length = 6;
 using MultiSwitchLabel = std::array<char, multiswitch_label_length>;
 struct SwitchLabels {
+    static constexpr auto positions = static_cast<std::size_t>(SwitchPosition::pos6) + 2;
+    [[nodiscard]] static constexpr std::size_t key(const std::size_t input,
+                                                    const SwitchPosition position) noexcept {
+        return input * positions + static_cast<std::size_t>(static_cast<int>(position) + 1);
+    }
+
+    // Older records label a switch rather than individual positions.
     std::array<MultiSwitchLabel, physical_switch_count> text{};
+    std::array<MultiSwitchLabel, physical_switch_count * positions> position_text{};
     bool enabled{};
     [[nodiscard]] constexpr bool used() const noexcept {
         if (enabled) return true;
         for (const auto& label : text) {
+            if (label != MultiSwitchLabel{}) return true;
+        }
+        for (const auto& label : position_text) {
             if (label != MultiSwitchLabel{}) return true;
         }
         return false;

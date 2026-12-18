@@ -78,7 +78,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_model_export(), 0);
     const base = module._sim_model_buffer();
     const record = module.HEAPU8.slice(base, base + metadata.recordSize);
-    assert.equal(record[4], 24);
+    assert.equal(record[4], 25);
     assert.equal(record.findLast((value, index) => index < record.length - 4 && value !== 255), 2,
       "Only M2 uses the upper channel block");
     module.HEAPU8.set(record, base);
@@ -106,13 +106,24 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(updatedHardware.aux[11].mode, 2);
     assert.equal(updatedHardware.digital[13].mode, 2);
     assert.equal(module._sim_editor_begin(), 0);
-    const labels = json(module._sim_editor_snapshot()).switchLabels;
-    assert.deepEqual(labels.inputs.map(input => input.name), ["SA", "SB", "SC", "SD", "SE", "SF", "SG", "SH", "SR"]);
-    const setLabel = (index, label) => {
+    const snapshot = () => json(module._sim_editor_snapshot());
+    const token = () => json(module._sim_editor_state()).token;
+    assert.deepEqual(snapshot().switchLabels.inputs, []);
+    const mixers = snapshot().sections[1].rows;
+    const [srDown] = mixers.at(-1).fields[7].options.find(([, name]) => name === "SRv");
+    const [srUp] = snapshot().multiswitchConditions.find(([, name]) => name === "SR^");
+    assert.equal(module._sim_editor_set(token(), 1, mixers.length - 1, 7, srDown), 0);
+    assert.equal(module._sim_editor_multiswitch_target(token(), 0, -1, 0, 0, 0), 0);
+    assert.equal(module._sim_editor_multiswitch_detail(token(), 0, 0, srUp, -1), 0);
+    const labels = snapshot().switchLabels;
+    assert.deepEqual(labels.inputs.map(({ name, locked }) => [name, locked]), [["SR^", 1], ["SRv", 0]]);
+    assert.deepEqual(labels.inputs[0].assignments, [{ name: "M11", text: "" }]);
+    const setLabel = (index, label, state = json(module._sim_editor_state())) => {
       module.HEAPU8.set(new TextEncoder().encode(label), module._sim_text_buffer());
-      return module._sim_editor_switch_label(json(module._sim_editor_state()).token, index, label.length);
+      return module._sim_editor_switch_label(state.token, state.stamp, index, label.length);
     };
-    assert.equal(setLabel(labels.inputs.at(-1).index, "Lights"), 0);
+    assert.equal(setLabel(labels.inputs[0].index, "Locked"), -1);
+    assert.equal(setLabel(labels.inputs[1].index, "Lights"), 0);
     assert.equal(setLabel(-1, "1"), 0);
     assert.equal(module._sim_editor_apply(json(module._sim_editor_state()).token), 0);
     step(30);
@@ -121,7 +132,7 @@ for (const directory of process.argv.slice(2)) {
     const savedLabels = json(module._sim_editor_snapshot()).switchLabels;
     assert.equal(savedLabels.enabled, 1);
     assert.equal(savedLabels.inputs.at(-1).text, "Lights");
-    assert.deepEqual(savedLabels.inputs.at(-1).preview, [{ text: "Lights", position: null, inverted: 0 }]);
+    assert.deepEqual(savedLabels.inputs.at(-1).assignments, []);
 
     // Enable M2 from Radio setup, confirm hardware review and enable external RF.
     press(4);
@@ -158,6 +169,20 @@ for (const directory of process.argv.slice(2)) {
     module._sim_set_analog(3, 0); // CH1 non-neutral, CH17 still neutral.
     step();
     assert.notEqual(module.HEAP16[module._sim_channels() / 2], module.HEAP16[module._sim_channels() / 2 + 16]);
+    const channels = () => module.HEAP16.slice(module._sim_channels() / 2, module._sim_channels() / 2 + 32);
+    const beforeLabels = channels();
+    const liveLabelState = json(module._sim_editor_state());
+    assert.equal(liveLabelState.liveSwitchLabelReady, 1);
+    assert.equal(module._sim_editor_begin(), -1, "The general model draft still requires RF off");
+    assert.equal(setLabel(-1, "0"), -1, "RF-on text editing does not enable dashboard settings");
+    assert.equal(setLabel(labels.inputs[0].index, "Locked"), -1);
+    assert.equal(setLabel(labels.inputs[1].index, "Winch"), 0);
+    step(30);
+    assert.equal(setLabel(labels.inputs[1].index, "Old", liveLabelState), -1, "Stale labels cannot overwrite a newer save");
+    assert.equal(module._sim_output(), 2);
+    assert.equal(module._sim_model_review(), 0);
+    assert.deepEqual(channels(), beforeLabels);
+    assert.equal(snapshot().switchLabels.inputs.at(-1).text, "Winch");
     assert.equal(module._sim_crsf_transmit(1), 26);
     const payload = module._sim_crsf_buffer() + 3;
     assert.equal((module.HEAPU8[payload] | module.HEAPU8[payload + 1] << 8) & 0x7ff, 992);
@@ -165,6 +190,27 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_crsf_select(0), 0);
     assert.equal(module._sim_crsf_connect(420000), 0);
     assert.equal(module._sim_crsf_transmit(1), 0, "Disabled M1 does not send");
+    press(6, 3);
+    press(4);
+    press(2);
+    press(5);
+    press(2, 15); // Switch labels
+    press(5);
+    press(2, 2); // SRv, after the dashboard toggle and the locked SR^ row.
+    press(5);
+    assert.equal(json(module._sim_editor_state()).liveSwitchLabelReady, 0,
+      "The web editor cannot overwrite an open LCD label edit");
+    press(1);
+    module._sim_key(5, 1);
+    step(12);
+    module._sim_key(5, 0);
+    step(30);
+    assert.equal(module._sim_output(), 2);
+    assert.equal(snapshot().switchLabels.inputs.at(-1).text, "Xinch",
+      "The native label editor saves with RF on");
+    module._sim_init();
+    step(50);
+    assert.equal(snapshot().switchLabels.inputs.at(-1).text, "Xinch");
     console.log("x9e: native LCD, MENU/PAGE, model format and CRSF M2 routing passed");
     continue;
   }
@@ -231,7 +277,7 @@ for (const directory of process.argv.slice(2)) {
     module.HEAPU8.set(record, base);
     module.HEAPU8[base + metadata.recordSize - 1] ^= 1;
     assert.equal(module._sim_model_import(), -1, "Corrupt native model rejected");
-    assert.equal(record[4], 20);
+    assert.equal(record[4], 21);
     record[4] = 19; // Without labels the previous native payload is identical.
     new DataView(record.buffer).setUint32(record.length - 4, modelCRC32(record.subarray(0, -4)), true);
     module.HEAPU8.set(record, base);

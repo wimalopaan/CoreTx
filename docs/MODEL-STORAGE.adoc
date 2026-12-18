@@ -178,7 +178,7 @@ release; the i6X workflow also runs migration/recovery tests with the main tank 
 
 == Upgrading SD model storage
 
-To upgrade SD storage from the immediately preceding native format (X9E 23,
-T12 19, Pocket 18), back up `CORETX.DAT` and use the Web simulator's expert
+To upgrade SD storage (X9E 23/24 to 25, T12 19/20 to 21, Pocket 18/19 to 20),
+back up `CORETX.DAT` and use the Web simulator's expert
 option *Upgrade SD model storage*. Copy the downloaded `CORETX.DAT` back to the
 card only after keeping the original.

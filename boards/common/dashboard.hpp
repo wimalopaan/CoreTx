@@ -657,27 +657,30 @@ class DashboardDrawProgress {
 };
 
 template <typename ModelType>
-constexpr void render_switch_labels(const ModelType& model, const std::uint32_t mask,
+constexpr void render_switch_labels(const ModelType& model, const Diagnostics& diagnostics,
                                     const std::size_t page, ui::Framebuffer& display) noexcept {
     display.compact();
     display.text(0, 0, ui::tr::menu_switch_labels);
     const auto first = page * switch_labels_per_page;
     constexpr auto width = ui::Framebuffer::width / (features::x9e ? 2 : 1);
-    constexpr std::array positions{"UP", "MID", "DN", "1", "2", "3", "4", "5", "6"};
-    visit_switch_labels(model, mask, [&](const auto index, const auto input, const auto text,
-                                         const Condition condition) {
+    const SwitchLabelUsage usage{model, diagnostics};
+    usage.visit([&](const auto index, const auto input, const auto position, const bool locked) {
         if (index < first || index >= first + switch_labels_per_page) return;
         const auto row = index - first;
         const int x = static_cast<int>(row / switch_label_rows) * width;
         const int y = 8 + static_cast<int>(row % switch_label_rows) * 7;
-        display.text(x, y, switch_names[input]);
-        if (condition.enabled() && valid_switch_position(condition.position())) {
-            if (condition.inverted()) display.text(x + 16, y, "!");
-            display.text(x + 20, y, positions[static_cast<std::size_t>(static_cast<int>(condition.position()) + 1)]);
-        }
+        ui::detail::ConditionLabelBuffer name{};
+        const auto key = ui::detail::condition_label(
+            {true, static_cast<std::uint8_t>(input), position}, name, switch_names);
+        SwitchLabelUsage::Suffix suffix{};
+        display.text(x, y, key);
+        display.text(x + static_cast<int>(key.size()) * display.character_width(), y,
+                     usage.suffix(model, input, position, suffix));
+        const auto text = usage.display_text(model, input, position, locked);
         MultiSwitchLabel label{};
-        std::ranges::transform(text, label.begin(), [](char ch) { return ch == '\0' ? ' ' : ch; });
-        display.text(x + 36, y, text.empty() ? "-" : std::string_view{label.data(), text.size()});
+        const auto clipped = text.substr(0, label.size());
+        std::ranges::transform(clipped, label.begin(), [](char ch) { return ch == '\0' ? ' ' : ch; });
+        display.text(x + 42, y, text.empty() ? "-" : std::string_view{label.data(), clipped.size()});
     });
     display.compact(false);
 }
@@ -712,7 +715,7 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
     if constexpr (features::switch_labels) {
         if (state.phase() == CalibrationPhase::idle && state.model().switch_labels_enabled() &&
             state.page() >= state.switch_label_start() && state.page() < state.base_dashboard_pages()) {
-            render_switch_labels(state.model(), state.switch_mask(),
+            render_switch_labels(state.model(), state,
                                  state.page() - state.switch_label_start(), display);
             return;
         }

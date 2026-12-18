@@ -421,7 +421,7 @@ For USB model transfer, configure with
 `cmake --preset x9e -B build-x9e-usb -DCORETX_USB=ON` and build with
 `cmake --build build-x9e-usb`. In the web simulator's expert mode, select
 *FrSky X9E USB (model file)*. With RF off and menus closed, the active model can
-be saved or replaced as a native file (1792 bytes, format 24). Confirm replacement
+be saved or replaced as a native file (1792 bytes, format 25). Confirm replacement
 on the transmitter. This requires Web Serial and is separate from the virtual X9E
 profile. Browser flashing is not available for X9E.
 

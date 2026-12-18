@@ -422,14 +422,51 @@ template <typename CrsfModules>
 }
 
 template <typename Board, typename Input>
-[[nodiscard]] inline bool Application<Board, Input>::model_editor_ready() const noexcept
+[[nodiscard]] inline bool Application<Board, Input>::editor_storage_ready() const noexcept
     requires(features::web_input_help)
 {
-    return output_ == RadioOutput::off && state_ == ApplicationState::running &&
+    return state_ == ApplicationState::running &&
            recovery_ == Recovery::none && !shutting_down() && !storage_pending() &&
            storage_.models.editable() && !input_menu_.visible() &&
            (!has_crsf_ui || !crsf_menu_visible()) && menu_.screen() != MenuScreen::logical_editor &&
            menu_.screen() != MenuScreen::rename;
+}
+
+template <typename Board, typename Input>
+[[nodiscard]] inline bool Application<Board, Input>::model_editor_ready() const noexcept
+    requires(features::web_input_help)
+{
+    return output_ == RadioOutput::off && editor_storage_ready();
+}
+
+template <typename Board, typename Input>
+[[nodiscard]] inline bool Application<Board, Input>::live_switch_label_ready() const noexcept
+    requires(features::web_input_help)
+{
+    return features::switch_labels && output_ != RadioOutput::off && editor_storage_ready() &&
+           !menu_.editing() && !model_transfer_active();
+}
+
+template <typename Board, typename Input>
+inline const char* Application<Board, Input>::save_live_switch_label(
+    const std::size_t index, const MultiSwitchLabel& label) noexcept
+    requires(features::web_input_help && features::switch_labels)
+{
+    auto& store = storage_.models;
+    auto& model = store.data().model;
+    if (!live_switch_label_ready() || !SwitchLabelUsage{model, diagnostics_}.editable(index)) {
+        return coretx::ui::tr::bad_request;
+    }
+    auto& stored = model.switch_label_settings().position_text[index];
+    if (stored == label) return nullptr;
+    const auto previous = stored;
+    stored = label;
+    if (!store.save()) {
+        stored = previous;
+        return store.message() ? store.message() : coretx::ui::tr::bad_request;
+    }
+    request_redraw(Board::now_us());
+    return nullptr;
 }
 
 template <typename Board, typename Input>

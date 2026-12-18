@@ -721,8 +721,8 @@ export function validateX9eModelRecord(bytes) {
   if (bytes.length !== X9E_MODEL_RECORD_SIZE)
     throw new Error(t("Ungueltige Modellgroesse"));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== 0x314c444d || ![22, 23, 24].includes(bytes[4]))
-    throw new Error(t("Keine gueltige X9E-Modelldatei (Format 22, 23 oder 24)."));
+  if (view.getUint32(0, true) !== 0x314c444d || ![22, 23, 24, 25].includes(bytes[4]))
+    throw new Error(t("Keine gueltige X9E-Modelldatei (Format 22 bis 25)."));
   if (modelCRC32(bytes.subarray(0, -4)) !== view.getUint32(bytes.length - 4, true))
     throw new Error(t("Transfermodell unvollstaendig oder CRC falsch"));
 }
@@ -747,12 +747,12 @@ function upgradeLabelModelBanks(image, previous, wide) {
         record.subarray(1, 4).every(byte => byte === 255)))) continue;
     const view = new DataView(record.buffer, record.byteOffset, size);
     if (view.getUint32(0, true) !== 0x314c444d || record[5] !== Math.floor(bank / 2) ||
-      ![previous, previous + 1].includes(record[4]) ||
+      ![previous, previous + 1, previous + 2].includes(record[4]) ||
       view.getUint32(size - 4, true) !== modelCRC32(record.subarray(0, -4)))
       throw new Error(t`Ungueltiger oder nicht unterstuetzter Modellspeicher ${Math.floor(bank / 2) + 1}.`);
-    if (record[4] === previous) {
-      // The new format only adds an optional suffix; an old record has no suffix.
-      record[4] = previous + 1;
+    if (record[4] < previous + 2) {
+      // Both format changes only append optional fields; keep existing switch labels.
+      record[4] = previous + 2;
       view.setUint32(size - 4, modelCRC32(record.subarray(0, -4)), true);
       ++updated;
     }
@@ -1339,6 +1339,13 @@ const ENGLISH = {
   "Gamepad-Zuordnung nicht lesbar: {0}. Standardbelegung ist aktiv.": "Cannot read gamepad mappings: {0}. Default mappings are active.",
   "Taste": "Button",
   "MultiSwitch-Seite": "MultiSwitch page",
+  "Seite deaktiviert": "Page disabled",
+  "Seite aktiv": "Page enabled",
+  "Seitenadresse übernehmen": "Use page address",
+  "Eigene Adresse": "Custom address",
+  "Beschriftung": "Label",
+  "Tastenlayout": "Button layout",
+  "Gespeichert (inaktiv)": "Stored (inactive)",
   "Seitenadresse": "Page address",
   "Adresse": "Address",
   "Ausgang": "Output",
@@ -1510,7 +1517,7 @@ const ENGLISH = {
   "{0} · Modell {1}: {2}": "{0} · Model {1}: {2}",
   "Konflikt: Modell oder Eingangssetup wurde ausserhalb des Editors geaendert. Entwurf verwerfen und neu laden.": "Conflict: model or input setup changed outside the editor. Discard the draft and reload.",
   "Modell noch nicht bereit.": "Model not ready.",
-  "HF ist aktiv. Zum Bearbeiten und Uebernehmen HF ausschalten.": "RF is active. Turn RF off before editing or applying.",
+  "HF ist aktiv. Fuer einen Modellentwurf HF ausschalten.": "RF is active. Turn RF off to edit or apply a model draft.",
   "Modell wird gespeichert. Bitte warten.": "Saving model. Please wait.",
   "Offene LCD-Eingaben, Kalibrierung oder Speichervorgaenge zuerst abschliessen.": "Finish LCD edits, calibration or storage operations first.",
   "Entwurf geaendert / noch nicht uebernommen.": "Draft changed / not yet applied.",
@@ -1557,7 +1564,7 @@ const ENGLISH = {
   "Datei → X9E": "File → X9E",
   "X9E-Modell herunterladen": "Download X9E model",
   "X9E-Modell heruntergeladen.": "X9E model downloaded.",
-  "Keine gueltige X9E-Modelldatei (Format 22, 23 oder 24).": "Not a valid X9E model file (format 22, 23 or 24).",
+  "Keine gueltige X9E-Modelldatei (Format 22 bis 25).": "Not a valid X9E model file (format 22 to 25).",
   "Eine alte Modellkonvertierung ist noch offen.": "A previous model conversion is still pending.",
   "Ungueltiger oder nicht unterstuetzter Modellspeicher {0}.": "Invalid or unsupported model slot {0}.",
   "Keine gueltige CoreTX-SD-Datei.": "Not a valid CoreTX SD file.",
@@ -2358,7 +2365,7 @@ function startBrowser() {
     module.HEAPU8.set(bytes, module._sim_eeprom());
     let migration = profile === "x9e" ? module._sim_x9e_upgrade_eeprom() : 0;
     if (profile === "t12" && labelModelBanks(true).offsets.some(offset =>
-      bytes[offset] === 77 && bytes[offset + 4] === 19)) {
+      bytes[offset] === 77 && [19, 20].includes(bytes[offset + 4]))) {
       const converted = bytes.slice();
       const wasProtected = protectedStorage;
       protectedStorage = true;
@@ -3385,6 +3392,10 @@ function startBrowser() {
       editorState.ready && !editorState.conflict && !templateBusy;
     elements["model-view"].disabled = changing;
     elements["model-editor-fields"].disabled = !editing;
+    $("model-switch-label-controls").disabled = !(editing ||
+      (available && !liveEditing && !templateBusy && editorState.liveSwitchLabelReady));
+    $("model-switch-label-page").disabled = !editing;
+    $("model-switch-label-live-hint").hidden = !editorState?.output || Boolean(editorState.active);
     elements["model-edit"].disabled = !available || !editorState.ready || Boolean(editorState.active) || templateBusy;
     elements["model-apply"].disabled = !available || !editing || !editorState.dirty ||
       Boolean(editorState.validation.message || editorError);
@@ -3396,7 +3407,7 @@ function startBrowser() {
     $("i6-live-rf").hidden = !liveEditing || typeof module?._sim_editor_live_radio !== "function";
     $("i6-live-rf").disabled = !editing;
     $("i6-live-multiswitch").hidden = !liveEditing ||
-      typeof module?._sim_editor_live_multiswitch !== "function";
+      typeof module?._sim_editor_multiswitch_target !== "function";
     $("i6-live-multiswitch").disabled = !editing;
     for (const id of ["i6-live-save", "i6-live-discard", "i6-live-status"])
       $(id).hidden = !liveEditing;
@@ -3583,8 +3594,8 @@ function startBrowser() {
     nativeCall(() => editorResult(module._sim_editor_action(editorState.token, section, row, action)));
   }
 
-  function renderLiveMultiswitch(pages = []) {
-    const root = $("i6-live-multiswitch-pages");
+  function renderMultiswitch(root, pages = [], conditions) {
+    const local = Boolean(conditions);
     const opened = new Set([...root.children].filter(section => section.open).map(section => section.id));
     const focused = root.contains(document.activeElement) ? document.activeElement.id : "";
     const input = (id, value, min, max, caption) => {
@@ -3598,10 +3609,28 @@ function startBrowser() {
       field.setAttribute("aria-label", caption);
       return field;
     };
+    const select = (id, value, options, caption) => {
+      const field = document.createElement("select");
+      field.id = id;
+      field.setAttribute("aria-label", caption);
+      for (const [key, label] of options) field.add(new Option(label, String(key)));
+      field.value = String(value);
+      return field;
+    };
     const update = (page, button, address, output = 0, momentary = 0) => {
-      if (!liveI6?.ready || $("i6-live-multiswitch").disabled) return;
-      nativeCall(() => editorResult(module._sim_editor_live_multiswitch(
+      if (local ? $("model-editor-fields").disabled
+        : !liveI6?.ready || $("i6-live-multiswitch").disabled) return;
+      nativeCall(() => editorResult(module._sim_editor_multiswitch_target(
         editorState.token, page, button, address, output, momentary)));
+    };
+    const detail = (page, button, value, label) => {
+      if ($("model-editor-fields").disabled) return;
+      nativeCall(() => {
+        const bytes = label === undefined ? null : new TextEncoder().encode(label);
+        if (bytes && bytes.length <= 6) module.HEAPU8.set(bytes, module._sim_text_buffer());
+        editorResult(module._sim_editor_multiswitch_detail(
+          editorState.token, page, button, value, bytes ? Math.min(bytes.length, 7) : -1));
+      });
     };
     const valid = (field, initial) => {
       if (field.checkValidity()) return true;
@@ -3611,13 +3640,32 @@ function startBrowser() {
     };
     root.replaceChildren(...pages.map((page, index) => {
       const section = document.createElement("details");
-      section.id = `i6-live-ms-${index}`;
+      section.id = `${local ? "model-ms" : "i6-live-ms"}-${index}`;
       section.open = opened.has(section.id);
       const summary = document.createElement("summary");
       summary.textContent = `${t("MultiSwitch-Seite")} ${index + 1}`;
-      const pageLabel = document.createElement("label");
-      const address = input(`${section.id}-address`, page.address, -1, 255, t("Seitenadresse"));
-      pageLabel.append(`${t("Seitenadresse")} `, address);
+      const pageControls = document.createElement("div");
+      pageControls.className = "storage-actions";
+      const address = input(`${section.id}-address`, page.address, local ? 0 : -1, 255, t("Seitenadresse"));
+      if (local) {
+        const layouts = ["2 x 4", "2 x 2", "1 x 2"];
+        summary.textContent += ` · ${page.address < 0 ? t("Seite deaktiviert")
+          : `${t("Seitenadresse")} ${page.address}`} · ${layouts[page.layout]}`;
+        const mode = select(`${section.id}-mode`, Number(page.address >= 0),
+          [[0, t("Seite deaktiviert")], [1, t("Seite aktiv")]], t("Seitenadresse"));
+        mode.addEventListener("change", () => update(index, -1, mode.value === "0" ? -1 : 0));
+        address.hidden = page.address < 0;
+        const layout = select(`${section.id}-layout`, page.layout,
+          layouts.map((label, key) => [key, label]), t("Tastenlayout"));
+        layout.addEventListener("change", () => detail(index, -1, Number(layout.value)));
+        const layoutLabel = document.createElement("label");
+        layoutLabel.append(`${t("Tastenlayout")} `, layout);
+        pageControls.append(mode, address, layoutLabel);
+      } else {
+        const pageLabel = document.createElement("label");
+        pageLabel.append(`${t("Seitenadresse")} `, address);
+        pageControls.append(pageLabel);
+      }
       address.addEventListener("change", () => {
         if (valid(address, page.address)) update(index, -1, address.valueAsNumber);
       });
@@ -3627,7 +3675,8 @@ function startBrowser() {
       const table = document.createElement("table");
       table.className = "model-table";
       const header = table.createTHead().insertRow();
-      for (const caption of ["Taste", "Adresse", "Ausgang", "Momenttaster"]) {
+      for (const caption of ["Taste", ...(local ? ["Beschriftung", "Bedingung"] : []),
+        "Adresse", "Ausgang", "Momenttaster"]) {
         const cell = document.createElement("th");
         cell.scope = "col";
         cell.textContent = t(caption);
@@ -3636,10 +3685,30 @@ function startBrowser() {
       const body = table.createTBody();
       page.buttons.forEach((button, n) => {
         const row = body.insertRow();
-        const name = button.label.replace(/\0+$/, "") || `${t("Taste")} ${n + 1}`;
-        row.insertCell().textContent = name;
+        const text = button.label.replace(/\0+$/, "").replace(/\0/g, " ");
+        const name = (!local && text) || `${t("Taste")} ${n + 1}`;
+        const header = document.createElement("th");
+        header.scope = "row";
+        header.textContent = name;
+        row.append(header);
         const id = `${section.id}-button-${n}`;
-        const target = input(`${id}-address`, button.address, -1, 255, `${name}: ${t("Adresse")}`);
+        if (local) {
+          const label = document.createElement("input");
+          label.id = `${id}-label`;
+          label.type = "text";
+          label.maxLength = 6;
+          label.size = 6;
+          label.value = text;
+          label.setAttribute("aria-label", `${name}: ${t("Beschriftung")}`);
+          label.addEventListener("change", () => detail(index, n, 0, label.value));
+          row.insertCell().append(label);
+          const options = conditions.some(([key]) => key === button.condition) ? conditions
+            : [...conditions, [button.condition, `${t("Gespeichert (inaktiv)")}: ${button.condition}`]];
+          const condition = select(`${id}-condition`, button.condition, options, `${name}: ${t("Bedingung")}`);
+          condition.addEventListener("change", () => detail(index, n, Number(condition.value)));
+          row.insertCell().append(condition);
+        }
+        const target = input(`${id}-address`, button.address, local ? 0 : -1, 255, `${name}: ${t("Adresse")}`);
         const output = input(`${id}-output`, button.output, 1, 8, `${name}: ${t("Ausgang")}`);
         const momentary = document.createElement("input");
         momentary.id = `${id}-momentary`;
@@ -3647,17 +3716,29 @@ function startBrowser() {
         momentary.checked = Boolean(button.momentary);
         momentary.setAttribute("aria-label", `${name}: ${t("Momenttaster")}`);
         const send = () => {
-          if (valid(target, button.address) && valid(output, button.output)) {
-            update(index, n, target.valueAsNumber, output.valueAsNumber, Number(momentary.checked));
+          if ((target.hidden || valid(target, button.address)) && valid(output, button.output)) {
+            update(index, n, target.hidden ? -1 : target.valueAsNumber,
+              output.valueAsNumber, Number(momentary.checked));
           }
         };
-        for (const field of [target, output, momentary]) {
+        const addressCell = row.insertCell();
+        if (local) {
+          const mode = select(`${id}-mode`, Number(button.address >= 0),
+            [[0, t("Seitenadresse übernehmen")], [1, t("Eigene Adresse")]], `${name}: ${t("Adresse")}`);
+          target.hidden = button.address < 0;
+          mode.addEventListener("change", () => update(index, n,
+            mode.value === "0" ? -1 : Math.max(0, page.address), button.output, button.momentary));
+          addressCell.append(mode);
+        }
+        target.addEventListener("change", send);
+        addressCell.append(target);
+        for (const field of [output, momentary]) {
           field.addEventListener("change", send);
           row.insertCell().append(field);
         }
       });
       scroll.append(table);
-      section.append(summary, pageLabel, scroll);
+      section.append(summary, pageControls, scroll);
       return section;
     }));
     if (focused) $(focused)?.focus({ preventScroll: true });
@@ -3808,7 +3889,10 @@ function startBrowser() {
       (!state.active && state.stamp !== editorSnapshot.stamp)) {
       editorSnapshot = JSON.parse(module.UTF8ToString(module._sim_editor_snapshot()));
       buildModelTables(editorSnapshot);
-      renderLiveMultiswitch(editorSnapshot.multiswitch);
+      const conditions = editorSnapshot.multiswitchConditions;
+      $("model-multiswitch").hidden = !conditions;
+      renderMultiswitch($("model-multiswitch-pages"), conditions ? editorSnapshot.multiswitch : [], conditions);
+      renderMultiswitch($("i6-live-multiswitch-pages"), conditions ? [] : editorSnapshot.multiswitch);
       renderRxVoltage(editorSnapshot.rxVoltage);
       renderSwitchLabels(editorSnapshot.switchLabels);
     }
@@ -3833,8 +3917,8 @@ function startBrowser() {
     elements["model-editor-status"].textContent = state.conflict
       ? t("Konflikt: Modell oder Eingangssetup wurde ausserhalb des Editors geaendert. Entwurf verwerfen und neu laden.")
       : !state.loaded ? t("Modell noch nicht bereit.")
-      : state.output !== 0 ? t("HF ist aktiv. Zum Bearbeiten und Uebernehmen HF ausschalten.")
       : state.saving ? t("Modell wird gespeichert. Bitte warten.")
+      : state.output !== 0 ? t("HF ist aktiv. Fuer einen Modellentwurf HF ausschalten.")
       : !state.ready ? t("Offene LCD-Eingaben, Kalibrierung oder Speichervorgaenge zuerst abschliessen.")
       : state.active ? state.dirty ? t("Entwurf geaendert / noch nicht uebernommen.") : t("Entwurf offen / unveraendert.")
       : t("Gespeichertes Modell. Zum Aendern 'Modell bearbeiten' waehlen.");
@@ -3873,7 +3957,8 @@ function startBrowser() {
       const bytes = new TextEncoder().encode(text);
       const label = module._sim_text_buffer();
       if (bytes.length <= 6) module.HEAPU8.set(bytes, label);
-      const result = module._sim_editor_switch_label(editorState.token, index, Math.min(bytes.length, 7));
+      const { token, stamp } = editorSnapshot;
+      const result = module._sim_editor_switch_label(token, stamp, index, Math.min(bytes.length, 7));
       if (result !== 0) renderSwitchLabels(editorSnapshot.switchLabels);
       editorResult(result);
     });
@@ -3884,36 +3969,47 @@ function startBrowser() {
     selectEditorTab(!settings && editorTab === switchLabelTab ? 0 : editorTab);
     if (!settings) return;
     $("model-switch-label-page").checked = Boolean(settings.enabled);
-    const positions = ["Oben", "Mitte", "Unten", "1", "2", "3", "4", "5", "6"];
     const body = $("model-switch-label-fields");
-    if (body.rows.length !== settings.inputs.length || settings.inputs.some(({ index, name }, i) =>
-      body.rows[i].dataset.input !== String(index) || body.rows[i].cells[0].textContent !== name)) {
-      body.replaceChildren(...settings.inputs.map(({ index, name }) => {
+    if (body.rows.length !== settings.inputs.length || settings.inputs.some(({ index, name, locked }, i) =>
+      body.rows[i].dataset.input !== String(index) || body.rows[i].dataset.name !== name ||
+      body.rows[i].dataset.locked !== String(locked))) {
+      body.replaceChildren(...settings.inputs.map(({ index, name, locked }) => {
         const row = document.createElement("tr");
         row.dataset.input = index;
+        row.dataset.name = name;
+        row.dataset.locked = locked;
         const header = document.createElement("th");
         header.scope = "row";
-        header.textContent = name;
         row.append(header);
-        const field = document.createElement("input");
-        field.type = "text";
-        field.maxLength = 6;
-        field.setAttribute("aria-label", name);
-        field.addEventListener("change", () => changeSwitchLabel(index, field.value));
-        row.insertCell().append(field);
+        const label = row.insertCell();
+        if (locked) {
+          label.textContent = "MultiSwitch";
+        } else {
+          const field = document.createElement("input");
+          field.type = "text";
+          field.maxLength = 6;
+          field.setAttribute("aria-label", name);
+          field.addEventListener("change", () => changeSwitchLabel(index, field.value));
+          label.append(field);
+        }
         row.insertCell();
         return row;
       }));
     }
-    settings.inputs.forEach(({ text, preview }, i) => {
-      const [, input, display] = body.rows[i].cells;
-      if (input.firstElementChild.value !== text) input.firstElementChild.value = text;
+    settings.inputs.forEach(({ name, references, text, fallback, assignments, locked }, i) => {
+      const [header, input, display] = body.rows[i].cells;
+      header.textContent = [name, ...references].join("/");
+      if (!locked) {
+        const field = input.firstElementChild;
+        if (field.value !== text) field.value = text;
+        field.placeholder = fallback;
+        display.textContent = text || fallback || "--";
+        return;
+      }
       display.replaceChildren();
-      for (const { text, position, inverted } of preview) {
+      for (const { name, text } of assignments) {
         const line = document.createElement("div");
-        const label = positions[position + 1];
-        line.textContent = position === null || !label ? text || "--"
-          : `${text} (${inverted ? "!" : ""}${position <= 1 ? t(label) : label})`;
+        line.textContent = text ? `${name}: ${text}` : name;
         display.append(line);
       }
     });

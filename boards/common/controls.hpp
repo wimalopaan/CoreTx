@@ -348,7 +348,7 @@ class Diagnostics {
         if constexpr (features::switch_labels) {
             if (model_->switch_labels_enabled()) {
                 return switch_label_start() + switch_label_pages(
-                    *model_, switch_mask() & ((1U << physical_switch_count) - 1U));
+                    *model_, *this);
             }
         }
         return switch_label_start();

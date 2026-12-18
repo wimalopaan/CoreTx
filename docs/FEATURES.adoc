@@ -135,12 +135,20 @@ link:INSTALLING.adoc#x9e-crsf[build and wiring instructions].
 == Switch labels
 
 On X9E, Pocket and T12, enable the per-model *Switch labels* dashboard under
-*Model setup → Switch labels* with RF off. It lists active physical switches and
-buttons; named MultiSwitch assignments take precedence and show their positions.
-Edit custom labels (up to six characters) on X9E and Pocket, or in the *Switch
-labels* tab of the X9E/T12 Web model editor. The tab previews the effective
-transmitter display alongside the custom text. Press OK to move the cursor
-and hold OK to save on the radio.
+*Model setup → Switch labels* with RF off. It lists only positions used by the
+model, such as `SC^` or `SD-`. A direct switch source uses all its available
+positions; an inverted condition uses the positions where it is true. Position
+names also show their use, e.g. `SD^/M12` (MultiSwitch), `SD^/I3` (input),
+`SD^/CH4` (mixer), or `SD^/L1` (logical switch). The web editor shows all uses;
+on the radio, `+` indicates more uses.
+Positions assigned on enabled MultiSwitch pages are read-only here, even if the
+button has no label. The web editor lists all assignments for each position;
+the radio dashboard shows the first named assignment.
+Edit other positions (up to six characters) on X9E and Pocket or in the *Switch
+labels* tab of the X9E/T12 Web model editor. Text can be changed with RF on;
+the web editor then saves it directly when no model draft is open. Older
+per-switch labels are used as
+a fallback. On the radio, press OK to move the cursor and hold OK to save.
 For very full models, remove custom labels if the model no longer fits in its
 slot. Use native model files or EEPROM backups to retain labels; T12 JSON templates
 do not carry them. FS-i6, i6X and i6S do not have this page.

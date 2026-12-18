@@ -212,7 +212,8 @@ inline constexpr std::size_t maximum_base_payload =
 static_assert(header_size + maximum_base_payload <= slot_size);
 inline constexpr std::size_t maximum_payload = firmware::features::switch_labels
     ? std::min(slot_size - header_size,
-               maximum_base_payload + 1 + physical_switch_count * (1 + multiswitch_label_length))
+               maximum_base_payload + 2 + physical_switch_count * (1 + SwitchLabels::positions) *
+                                              (1 + multiswitch_label_length))
     : maximum_base_payload;
 
 template <typename Archive> class PackedFields {
@@ -1247,44 +1248,74 @@ constexpr bool transfer_crsf_channel_blocks(Archive& archive, Snapshot& model,
     return archive.good;
 }
 
-template <typename Archive, typename Snapshot>
-constexpr bool transfer_switch_labels(Archive& archive, Snapshot& model,
-                                      const bool present) noexcept {
-    if constexpr (firmware::features::switch_labels) {
-        auto& labels = model.switch_labels;
-        if constexpr (std::is_const_v<Snapshot>) {
-            if (!present) return true;
-            std::uint8_t count{};
-            for (const auto& label : labels.text) count += label != MultiSwitchLabel{};
-            if (!labels.enabled && count == 0) return true;
-            archive.field(static_cast<std::uint8_t>(count | (labels.enabled ? 0x80U : 0U)));
-            for (std::size_t i{}; i < labels.text.size(); ++i) {
-                if (labels.text[i] == MultiSwitchLabel{}) continue;
+template <typename Archive, typename Labels>
+constexpr bool transfer_switch_label_entries(Archive& archive, Labels& labels,
+                                             const std::size_t count) noexcept {
+    if constexpr (std::is_const_v<Labels>) {
+        for (std::size_t i{}; i < labels.size(); ++i) {
+            if (labels[i] != MultiSwitchLabel{}) {
                 archive.field(static_cast<std::uint8_t>(i));
-                for (const auto ch : labels.text[i]) archive.field(static_cast<std::uint8_t>(ch));
+                for (const auto ch : labels[i]) archive.field(static_cast<std::uint8_t>(ch));
             }
-        } else {
-            labels = {};
-            if (!present || archive.position == archive.bytes.size() ||
-                archive.bytes[archive.position] == 0xFF) return archive.good;
-            const auto header = archive.byte();
-            labels.enabled = (header & 0x80U) != 0;
-            const auto count = static_cast<std::size_t>(header & 0x7FU);
-            std::size_t minimum{};
-            for (std::size_t n{}; n < count; ++n) {
-                const auto index = archive.byte();
-                if (index < minimum || index >= labels.text.size()) {
+        }
+    } else {
+        std::size_t minimum{};
+        for (std::size_t n{}; n < count; ++n) {
+            const auto index = archive.byte();
+            if (index < minimum || index >= labels.size()) {
+                archive.reject(archive.position - 1);
+                return false;
+            }
+            minimum = static_cast<std::size_t>(index) + 1;
+            for (auto& ch : labels[index]) {
+                const auto byte = archive.byte();
+                if (byte != 0 && (byte < ' ' || byte > '~')) {
                     archive.reject(archive.position - 1);
                     return false;
                 }
-                minimum = static_cast<std::size_t>(index) + 1;
-                for (auto& ch : labels.text[index]) {
-                    const auto byte = archive.byte();
-                    if (byte != 0 && (byte < ' ' || byte > '~')) {
-                        archive.reject(archive.position - 1);
-                        return false;
-                    }
-                    ch = static_cast<char>(byte);
+                ch = static_cast<char>(byte);
+            }
+        }
+    }
+    return archive.good;
+}
+
+template <typename Archive, typename Snapshot>
+constexpr bool transfer_switch_labels(Archive& archive, Snapshot& model,
+                                      const bool present, const bool position_format) noexcept {
+    if constexpr (firmware::features::switch_labels) {
+        static_assert(physical_switch_count * SwitchLabels::positions < 255);
+        auto& labels = model.switch_labels;
+        if constexpr (std::is_const_v<Snapshot>) {
+            if (!present) return true;
+            const auto count = static_cast<std::size_t>(
+                std::ranges::count_if(labels.text, [](const auto& label) { return label != MultiSwitchLabel{}; }));
+            const auto positions = position_format
+                ? static_cast<std::size_t>(std::ranges::count_if(
+                      labels.position_text, [](const auto& label) { return label != MultiSwitchLabel{}; }))
+                : 0;
+            if (!labels.enabled && count == 0 && positions == 0) return true;
+            archive.field(static_cast<std::uint8_t>(count | (labels.enabled ? 0x80U : 0U)));
+            if (!transfer_switch_label_entries(archive, labels.text, count)) return false;
+            if (positions) {
+                archive.field(static_cast<std::uint8_t>(positions));
+                return transfer_switch_label_entries(archive, labels.position_text, positions);
+            }
+        } else {
+            labels = {};
+            const auto has_data = [&] {
+                return archive.good && archive.position < archive.bytes.size() &&
+                       archive.bytes[archive.position] != 0xFF;
+            };
+            if (present && has_data()) {
+                const auto header = archive.byte();
+                labels.enabled = (header & 0x80U) != 0;
+                if (!transfer_switch_label_entries(archive, labels.text, header & 0x7FU)) {
+                    return false;
+                }
+                if (position_format && has_data()) {
+                    const auto positions = archive.byte();
+                    return transfer_switch_label_entries(archive, labels.position_text, positions);
                 }
             }
         }
@@ -1325,7 +1356,8 @@ constexpr bool transfer(Archive& archive, Snapshot& state, const bool sound_opti
                                         source_format >= telemetry_format_version, true,
                                         source_format == telemetry_format_version) &&
            transfer_crsf_channel_blocks(archive, state.model, source_format >= 21) &&
-           transfer_switch_labels(archive, state.model, source_format >= switch_labels_format);
+           transfer_switch_labels(archive, state.model, source_format >= switch_labels_format,
+                                  source_format > switch_labels_format);
 }
 
 [[nodiscard]] constexpr std::uint32_t crc_byte(std::uint32_t crc,

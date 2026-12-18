@@ -1003,7 +1003,7 @@ try {
   assert.equal(t12EEPROM.length, 32768);
   const t12Model = await getDownload("#t12-model-export");
   assert.equal(t12Model.length, 1792);
-  assert.equal(t12Model[4], 20);
+  assert.equal(t12Model[4], 21);
   const importFile = (selector, buffer) => t12.locator(selector).setInputFiles({
     name: "model.bin", mimeType: "application/octet-stream", buffer,
   });
@@ -1043,7 +1043,7 @@ try {
   ]);
   const x9eModel = await readFile(await x9eDownload.path());
   assert.equal(x9eModel.length, 1792);
-  assert.equal(x9eModel[4], 24);
+  assert.equal(x9eModel[4], 25);
   await x9e.locator("#t12-model-input").setInputFiles({
     name: "x9e.bin", mimeType: "application/octet-stream", buffer: x9eModel,
   });
@@ -1062,10 +1062,22 @@ try {
   await x9e.locator("#model-view").selectOption("both");
   await x9e.getByRole("tab", { name: "Inputs" }).press("End");
   assert.equal(await x9e.getByRole("tab", { name: "Switch labels" }).getAttribute("aria-selected"), "true");
-  const label = x9e.getByRole("textbox", { name: "SR", exact: true });
-  const preview = x9e.locator("#model-switch-label-fields tr").filter({ has: label }).locator("td").last();
-  assert.ok(await label.isDisabled());
+  const rows = x9e.locator("#model-switch-label-fields tr");
+  assert.equal(await rows.count(), 0, "Unused switches do not appear in switch labels");
   await x9e.locator("#model-edit").click();
+  await x9e.locator("#model-tab-0").click();
+  await x9e.locator("#model-field-0-2-8").selectOption({ label: "SRv" });
+  await x9e.locator("#model-tab-1").click();
+  await x9e.locator("#model-field-1-0-7").selectOption({ label: "SRv" });
+  await x9e.locator("#model-ms-0 summary").click();
+  await x9e.locator("#model-ms-0-mode").selectOption("1");
+  await x9e.locator("#model-ms-0-button-0-condition").selectOption({ label: "SR^" });
+  await x9e.getByRole("tab", { name: "Switch labels" }).click();
+  assert.deepEqual(await rows.locator("th").allTextContents(), ["SR^/M11", "SRv/I3/CH1"]);
+  const locked = rows.filter({ hasText: "M11" });
+  assert.equal(await locked.getByRole("textbox").count(), 0);
+  const label = x9e.getByRole("textbox", { name: "SRv", exact: true });
+  const preview = rows.filter({ has: label }).locator("td").last();
   await label.fill("Lights");
   await x9e.locator("#model-switch-label-page").check();
   assert.equal(await preview.textContent(), "Lights");
@@ -1073,6 +1085,32 @@ try {
   await x9e.waitForFunction(() => document.querySelector("#storage-status").textContent === "Browser data saved");
   assert.equal(await label.inputValue(), "Lights");
   assert.equal(await x9e.locator("#model-switch-label-page").isChecked(), true);
+  const pressX9e = async (...keys) => {
+    await x9e.locator("#lcd").focus();
+    for (const key of keys) {
+      await x9e.keyboard.press(key, { delay: 70 });
+      await x9e.waitForTimeout(70);
+    }
+  };
+  await pressX9e("m", "ArrowDown", "ArrowDown", "Enter", ...Array(6).fill("ArrowDown"),
+    "Enter", "ArrowUp", "Enter"); // Enable M2 in Radio setup before activating external RF.
+  await x9e.waitForFunction(() => document.querySelector("#storage-status").textContent === "Browser data saved");
+  await pressX9e("Escape", "Escape");
+  if (await x9e.locator("#model-review-check").isVisible()) {
+    await x9e.locator("#model-review-check").check();
+    await x9e.locator("#model-review-confirm").click();
+    await x9e.locator("#model-review-check").waitFor({ state: "hidden" });
+  }
+  await pressX9e("m", "ArrowDown", "Enter", "ArrowDown", "ArrowDown", "ArrowDown",
+    "Enter", "Enter", "ArrowUp", "Enter");
+  await x9e.locator("#model-switch-label-live-hint").waitFor();
+  await x9e.locator("#model-view").selectOption("editor");
+  assert.ok(await x9e.locator("#model-edit").isDisabled());
+  assert.ok(await x9e.locator("#model-switch-label-page").isDisabled());
+  await label.fill("Winch");
+  await label.press("Tab");
+  await x9e.waitForFunction(() => document.querySelector("#storage-status").textContent === "Browser data saved");
+  assert.equal(await preview.textContent(), "Winch");
   await x9e.locator("#profile").selectOption("i6x");
   await x9e.waitForFunction(() => document.querySelector("#lcd").width === 128 &&
     document.querySelectorAll(".channel-value").length === 16);
@@ -1770,7 +1808,40 @@ try {
     assert.equal(await editor.locator("#model-table-3 tbody tr").count(), 8);
     await editor.locator("#model-tab-2").click();
     assert.equal(await editor.locator("#model-table-2 tbody tr").count(), 16);
+    const ms = "#model-ms-0";
+    const button = `${ms}-button-0`;
+    let msCondition;
+    if (profile === "i6x") {
+      assert.equal(await editor.locator("#model-multiswitch-pages > details").count(), 4);
+      await editor.locator(`${ms} summary`).click();
+      assert.equal(await editor.locator(`${ms}-mode`).isDisabled(), true);
+      await editor.locator("#model-edit").click();
+      await editor.locator(`${ms}-mode`).selectOption("1");
+      await editor.locator(`${ms}-layout`).selectOption("2");
+      assert.equal(await editor.locator(`${ms} tbody tr`).count(), 2);
+      await editor.locator("#model-discard").click();
+      assert.equal(await editor.locator(`${ms}-mode`).inputValue(), "0");
+      assert.equal(await editor.locator(`${ms} tbody tr`).count(), 8);
+    }
     await editor.locator("#model-edit").click();
+    if (profile === "i6x") {
+      await editor.locator(`${ms}-mode`).selectOption("1");
+      await field(`${ms}-address`, "17");
+      await editor.locator(`${ms}-layout`).selectOption("2");
+      await field(`${button}-output`, "2");
+      assert.equal(await editor.locator("#model-apply").isDisabled(), true,
+        "Two active buttons cannot share the same MultiSwitch destination");
+      await editor.locator(`${button}-mode`).selectOption("1");
+      await field(`${button}-address`, "18");
+      await editor.locator(`${button}-momentary`).check();
+      await field(`${button}-label`, "\u00e4");
+      assert.equal(await editor.locator("#model-apply").isDisabled(), true);
+      await field(`${button}-label`, "Licht");
+      const condition = editor.locator(`${button}-condition`);
+      msCondition = await condition.locator("option").first().getAttribute("value");
+      assert.notEqual(msCondition, "0");
+      await condition.selectOption(msCondition);
+    }
     await field("#model-field-2-0-2", "10");
     await editor.waitForFunction(() =>
       document.querySelector('#model-table-2 [data-live-row="0"]').textContent === "10%");
@@ -1786,6 +1857,16 @@ try {
     await editor.locator("#model-tab-2").click();
     assert.equal(await editor.locator("#model-field-2-0-2").inputValue(), "10",
       "Table edits survive EEPROM persistence and a browser reload");
+    if (profile === "i6x") {
+      await editor.locator(`${ms} summary`).click();
+      assert.equal(await editor.locator(`${ms}-address`).inputValue(), "17");
+      assert.equal(await editor.locator(`${ms} tbody tr`).count(), 2);
+      assert.equal(await editor.locator(`${button}-address`).inputValue(), "18");
+      assert.equal(await editor.locator(`${button}-output`).inputValue(), "2");
+      assert.equal(await editor.locator(`${button}-momentary`).isChecked(), true);
+      assert.equal(await editor.locator(`${button}-label`).inputValue(), "Licht");
+      assert.equal(await editor.locator(`${button}-condition`).inputValue(), msCondition);
+    }
     await editor.locator(".model-templates summary").click();
     const exportTemplate = async () => {
       const download = editor.waitForEvent("download");

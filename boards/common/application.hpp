@@ -318,6 +318,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     [[nodiscard]] constexpr const auto& menu() const noexcept { return menu_; }
     [[nodiscard]] bool model_editor_ready() const noexcept
         requires(features::web_input_help);
+    [[nodiscard]] bool live_switch_label_ready() const noexcept
+        requires(features::web_input_help);
+    const char* save_live_switch_label(std::size_t index, const MultiSwitchLabel& label) noexcept
+        requires(features::web_input_help && features::switch_labels);
     [[nodiscard]] bool input_setup_ready() const noexcept
         requires(features::web_input_help);
     const char* apply_input_setup(const InputSetup& setup) noexcept
@@ -1652,6 +1656,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             menu_.handle(Key::cancel_long, storage_.models, diagnostics_, output_);
         }
     }
+    [[nodiscard]] bool editor_storage_ready() const noexcept
+        requires(features::web_input_help);
     [[nodiscard]] constexpr bool ready_with_rf_off() const noexcept {
         return (output_ == RadioOutput::off) && (state_ == ApplicationState::running) &&
                (recovery_ == Recovery::none) && !shutting_down() && !input_menu_.visible() &&

@@ -760,10 +760,21 @@ EMSCRIPTEN_KEEPALIVE int sim_editor_live_radio(const std::uint32_t token, const 
                                               const int mode) {
     return model_editor.set_live_radio(app, token, output, mode);
 }
-EMSCRIPTEN_KEEPALIVE int sim_editor_live_multiswitch(const std::uint32_t token, const int page,
-                                                   const int button, const int address,
-                                                   const int output, const int momentary) {
-    return model_editor.set_live_multiswitch(app, token, page, button, address, output, momentary);
+EMSCRIPTEN_KEEPALIVE int sim_editor_multiswitch_target(const std::uint32_t token, const int page,
+                                                     const int button, const int address,
+                                                     const int output, const int momentary) {
+    return model_editor.set_multiswitch_target(app, token, page, button, address, output,
+                                               momentary);
+}
+EMSCRIPTEN_KEEPALIVE int sim_editor_multiswitch_detail(const std::uint32_t token, const int page,
+                                                     const int button, const int value,
+                                                     const int length) {
+    const auto size = length < 0 ? text.buffer.size()
+                                 : std::min(static_cast<std::size_t>(length), text.buffer.size());
+    return model_editor.set_multiswitch_detail(
+        app, token, page, button, value,
+        length == -1 ? std::nullopt
+                     : std::optional{std::string_view{text.buffer.data(), size}});
 }
 int sim_model_review() { return app.model_review_required() ? 1 : 0; }
 int sim_editor_review(const std::uint32_t token, const std::uint32_t stamp) {
@@ -773,10 +784,11 @@ int sim_editor_set(const std::uint32_t token, const int section, const int row, 
                    const double value) {
     return model_editor.set(app, token, section, row, field, value);
 }
-EMSCRIPTEN_KEEPALIVE int sim_editor_switch_label(const std::uint32_t token, const int index,
+EMSCRIPTEN_KEEPALIVE int sim_editor_switch_label(const std::uint32_t token,
+                                                const std::uint32_t stamp, const int index,
                                                 const int length) {
     if (length < 0 || static_cast<std::size_t>(length) > text.buffer.size()) return -1;
-    return model_editor.set_switch_label(app, token, index,
+    return model_editor.set_switch_label(app, token, stamp, index,
                                          {text.buffer.data(), static_cast<std::size_t>(length)});
 }
 int sim_editor_action(const std::uint32_t token, const int section, const int row,

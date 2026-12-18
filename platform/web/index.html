@@ -240,24 +240,32 @@
           <label id="model-rx-instance-label" for="model-rx-instance" data-en="Sensor ID">Sensor-ID</label>
           <input id="model-rx-instance" type="number" min="0" max="255" step="1">
         </div>
-        <div id="model-switch-labels" role="tabpanel" hidden>
+        <div id="model-editor-tables"></div>
+        <section id="model-multiswitch" hidden>
+          <h3>MultiSwitch</h3>
+          <div id="model-multiswitch-pages"></div>
+        </section>
+      </fieldset>
+      <div id="model-switch-labels" role="tabpanel" hidden>
+        <fieldset id="model-switch-label-controls" disabled>
+          <legend class="sr-only" data-en="Switch labels">Schalterbelegung</legend>
           <label><input id="model-switch-label-page" type="checkbox">
             <span data-en="Show dashboard page">Dashboard-Seite anzeigen</span>
           </label>
-          <p class="hint" data-en="Named MultiSwitch assignments take precedence. The custom label is kept as a fallback (up to six characters).">Benannte MultiSwitch-Zuordnungen haben Vorrang. Der Freitext bleibt als Rückfall gespeichert (bis zu sechs Zeichen).</p>
+          <p id="model-switch-label-live-hint" class="hint" hidden data-en="With RF on, only the labels can be edited. Changes are saved directly without a draft.">Bei aktiver HF lassen sich nur die Texte ändern. Änderungen werden direkt ohne Entwurf gespeichert.</p>
+          <p class="hint" data-en="Only positions used by the model are listed. Label MultiSwitch positions in MultiSwitch. Other positions accept up to six characters; older switch labels are used as a fallback.">Nur im Modell verwendete Positionen werden angezeigt. MultiSwitch-Positionen werden unter MultiSwitch beschriftet. Andere Positionen erlauben bis zu sechs Zeichen; ältere Schaltertexte dienen als Rückfall.</p>
           <div class="model-table-scroll">
             <table class="model-table switch-label-table">
               <thead><tr>
-                <th scope="col" data-en="Switch">Schalter</th>
+                <th scope="col" data-en="Switch position">Schalterposition</th>
                 <th scope="col" data-en="Custom label">Freitext</th>
                 <th scope="col" data-en="Transmitter display">Anzeige am Sender</th>
               </tr></thead>
               <tbody id="model-switch-label-fields"></tbody>
             </table>
           </div>
-        </div>
-        <div id="model-editor-tables"></div>
-      </fieldset>
+        </fieldset>
+      </div>
       <p class="hint" data-en="Percentages are integers; stored fractional values are preserved until the value is actually changed. Lines can be moved within the same destination. Tank mixer lines are read-only. Applying closes open LCD model menus. Apply or discard the draft before leaving or switching profiles.">Prozentwerte sind ganzzahlig; gespeicherte Zwischenwerte bleiben bis zur
         tatsaechlichen Wertaenderung erhalten. Verschieben ist innerhalb desselben Ziels moeglich.
         Kettenmischer-Zeilen sind schreibgeschuetzt. Uebernehmen schliesst offene LCD-Modellmenues.

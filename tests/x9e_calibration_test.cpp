@@ -1258,27 +1258,48 @@ bool check_switch_labels() {
     data.radio.transmitter = transmitter;
     auto& labels = data.model.switch_label_settings();
     constexpr auto sr = coretx::physical_switch_count - 1;
-    constexpr auto mask = (1U << sr) | 1U;
+    using enum coretx::SwitchPosition;
+    struct {
+        std::uint32_t switch_mask() const { return (1U << sr) | 3U; }
+        std::uint32_t analog_mask() const { return 0; }
+        std::uint32_t six_mask() const { return 0; }
+        bool three_position(std::size_t) const { return true; }
+    } diagnostics;
     labels.text[0] = {'M', 'a', 'n', 'u', 'a', 'l'};
     labels.text[sr] = {'L', 'i', 'g', 'h', 't', 's'};
-    if (fw::switch_label_pages(data.model, mask) != 0) return false;
+    if (fw::switch_label_pages(data.model, diagnostics) != 0) return false;
     labels.enabled = true;
+    if (fw::switch_label_pages(data.model, diagnostics) != 0) return false;
     auto& page = data.model.multiswitch.front();
     page.address = 0;
     page.labels[0] = {'R', 'u', 'n'};
     page.labels[1] = {'S', 't', 'o', 'p'};
-    if (!page.controls[0].set_condition({true, 0, coretx::SwitchPosition::up}) ||
-        !page.controls[1].set_condition({true, 0, coretx::SwitchPosition::down, true})) return false;
-    std::array<std::string_view, 3> names{};
-    coretx::Condition second{};
-    const auto rows = fw::visit_switch_labels(data.model, mask,
-        [&](std::size_t row, std::size_t, std::string_view text, coretx::Condition condition) {
-            if (row < names.size()) names[row] = text;
-            if (row == 1) second = condition;
-        });
-    if (rows != 3 || names != std::array<std::string_view, 3>{"Run", "Stop", "Lights"} ||
-        !second.inverted() || second.position() != coretx::SwitchPosition::down ||
-        fw::switch_label_pages(data.model, (1U << coretx::physical_switch_count) - 1U) != 2) {
+    if (!page.controls[0].set_condition({true, 0, up}) ||
+        !page.controls[1].set_condition({true, 0, down, true}) ||
+        !page.controls[2].set_condition({true, 0, down}) ||
+        !data.model.multiswitch[1].controls[0].set_condition({true, sr, up})) return false;
+    coretx::MixLine mixer{};
+    mixer.source = {coretx::SourceKind::switch_position, sr};
+    mixer.condition = {true, sr, up};
+    if (!data.model.mixes.try_push_back(mixer)) return false;
+    const fw::SwitchLabelUsage usage{data.model, diagnostics};
+    std::array<std::string_view, 6> names{};
+    std::size_t shared{};
+    usage.visit([&](std::size_t row, std::size_t input, auto position, bool locked) {
+        if (row < names.size()) names[row] = usage.display_text(data.model, input, position, locked);
+        if (input == 0 && position == up) {
+            usage.assignments(data.model, input, position, [&](auto, auto, auto) { ++shared; });
+        }
+    });
+    const auto sr_up = coretx::SwitchLabels::key(sr, up);
+    fw::SwitchLabelUsage::Suffix suffix{};
+    if (usage.size() != names.size() || names != std::array<std::string_view, 6>{
+            "Run", "Stop", "MS", "Lights", "Lights", "Lights"} ||
+        shared != 2 || usage.editable(coretx::SwitchLabels::key(0, down)) ||
+        usage.editable(coretx::SwitchLabels::key(1, up)) || !usage.editable(sr_up) ||
+        usage.suffix(data.model, 0, up, suffix) != "/M11+" ||
+        usage.suffix(data.model, sr, up, suffix) != "/CH1" ||
+        fw::switch_label_pages(data.model, diagnostics) != 1) {
         return false;
     }
     models::Record native{};
@@ -1289,12 +1310,23 @@ bool check_switch_labels() {
     setup.calibration.fill({0, 2048, 4095});
     storage::Record portable{};
     storage::State restored{};
+    if (!models::encode(data, 0, true, 1, native)) return false;
+    native[4] = models::format_version - 1;
+    storage::detail::Writer crc{std::span{native}.last(4)};
+    crc.word(storage::crc32(std::span{native}.first(native.size() - 4)));
+    if (models::decode(native, 0, transmitter, decoded, info) != 3 ||
+        models::decode<true>(native, 0, transmitter, decoded, info) != 1 ||
+        decoded.model.switch_label_settings().text != labels.text ||
+        decoded.model.switch_label_settings().position_text != labels.position_text) return false;
+    labels.position_text[sr_up] = {'U', 'p'};
     return models::encode(data, 0, true, 1, native) &&
            models::decode(native, 0, transmitter, decoded, info) == 1 &&
            decoded.model.crsf_channel_blocks()[1] &&
            decoded.model.switch_labels_enabled() && decoded.model.switch_label_settings().text == labels.text &&
+           decoded.model.switch_label_settings().position_text == labels.position_text &&
            storage::encode(data.model, setup, 1, portable) && storage::decode(portable, restored) &&
-           restored.model.switch_labels_enabled() && restored.model.switch_label_settings().text == labels.text;
+           restored.model.switch_labels_enabled() && restored.model.switch_label_settings().text == labels.text &&
+           restored.model.switch_label_settings().position_text == labels.position_text;
 }
 
 bool check_legacy_conversion(const std::uint8_t version) {

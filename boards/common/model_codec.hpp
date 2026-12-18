@@ -204,7 +204,7 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
                 return false;
             }
         }
-        if (!coretx::storage::detail::transfer_switch_labels(out, data.model, !Previous)) return false;
+        if (!coretx::storage::detail::transfer_switch_labels(out, data.model, !Previous, !Previous)) return false;
     }
     coretx::storage::detail::Writer crc{std::span{record}.last(4)};
     crc.word(coretx::storage::crc32(std::span{record}.first(record_size - 4)));
@@ -371,7 +371,8 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
         }
     }
     if (!coretx::storage::detail::transfer_switch_labels(
-            in, data.model, source_format > pre_switch_labels_format)) return 2;
+            in, data.model, source_format > pre_switch_labels_format,
+            source_format > pre_switch_labels_format + 1)) return 2;
     if (!std::all_of(record.begin() + static_cast<std::ptrdiff_t>(in.position),
                      record.end() - 4, [](auto b) { return b == 0xFF; })) {
         return 2;

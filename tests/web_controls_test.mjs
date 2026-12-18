@@ -36,12 +36,16 @@ test("SD label migration updates both wide and narrow banks without changing oth
     place(source);
     const original = source.slice();
     const converted = upgradeSwitchLabelsSdFile(source);
-    record[4]++;
+    record[4] = version + 2;
     seal();
     const expected = original.slice();
     place(expected);
     assert.deepEqual(converted, expected);
     assert.deepEqual(source, original);
+    record[4] = version + 1;
+    seal();
+    place(source);
+    assert.deepEqual(upgradeSwitchLabelsSdFile(source), expected);
     source[firstSector + 8] ^= 1;
     assert.throws(() => upgradeSwitchLabelsSdFile(source), /Modellspeicher/);
   }
