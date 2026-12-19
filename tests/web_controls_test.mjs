@@ -400,7 +400,11 @@ test("STM32 DFU erases only touched pages and writes and verifies a partial fina
   vectors.setUint32(0, 0x20004000, true);
   vectors.setUint32(4, 0x08000009, true);
   const progress = [];
-  await assert.rejects(dfu.flash(new Uint8Array(8), () => {}), /Firmware-BIN/);
+  await assert.rejects(dfu.flash(new Uint8Array(1024), () => {}), /Firmware-BIN/);
+  for (const massErase of [false, true]) {
+    await assert.rejects(dfu.flash(image.slice(0, 512), () => assert.fail("DFU write started"), { massErase }),
+      /Firmware-Datei zu klein/);
+  }
   assert.equal(erased.length, 0);
   const setTimeout = globalThis.setTimeout;
   test.mock.method(globalThis, "setTimeout", (callback, delay) =>

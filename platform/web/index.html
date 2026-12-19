@@ -437,8 +437,9 @@
           <option value="local" data-en="Local BIN file">Lokale BIN-Datei</option>
         </select>
       </label>
-      <input id="firmware-file" type="file" accept=".bin,application/octet-stream" aria-label="Lokale BIN-Datei" data-en-aria-label="Local BIN file" hidden>
+      <input id="firmware-file" type="file" accept=".bin,application/octet-stream" aria-label="Lokale BIN-Datei" data-en-aria-label="Local BIN file" aria-describedby="firmware-file-error" hidden>
     </div>
+    <p id="firmware-file-error" class="notice error" role="alert" hidden></p>
     <p id="firmware-release" class="hint" role="status"></p>
     <p><label><input id="firmware-mass-erase" type="checkbox">
       <span data-en="Mass erase before writing (all 128 KiB of internal flash)">Mass Erase vor dem Schreiben (alle 128 KiB des internen Flashs)</span>

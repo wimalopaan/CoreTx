@@ -339,6 +339,7 @@ export class ModelSerial {
 
 const FLASH_START = 0x08000000;
 const FLASH_SIZE = 128 * 1024;
+const MIN_FIRMWARE_SIZE = 1024;
 const DFU_FILTER = { vendorId: 0x0483, productId: 0xdf11 };
 const DFU = { download: 1, upload: 2, status: 3, clear: 4, abort: 6 };
 const DFUSE_READ_UNPROTECT = 0x92;
@@ -360,15 +361,28 @@ export async function readTransmitterInfo(link, { i6Uart = false, x9eTransfer = 
   return { board, language, version, dfu: dfu === 1 };
 }
 
-export function validateFirmwareImage(bytes) {
-  if (bytes.length < 8 || bytes.length > FLASH_SIZE)
+function validateFirmwareSize(size) {
+  if (size < MIN_FIRMWARE_SIZE)
+    throw new Error(t("Firmware-Datei zu klein (mindestens 1 KiB). EEPROM-Backups nicht als Firmware flashen."));
+  if (size > FLASH_SIZE)
     throw new Error(t("Ungueltige Firmwaregroesse"));
+}
+
+export function validateFirmwareImage(bytes) {
+  validateFirmwareSize(bytes.length);
   const vectors = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const stack = vectors.getUint32(0, true);
   const reset = vectors.getUint32(4, true);
   if (stack <= 0x20000000 || stack > 0x20004000 || stack % 8 ||
       !(reset & 1) || reset < FLASH_START + 8 || reset >= FLASH_START + bytes.length)
     throw new Error(t("Keine gueltige STM32F072-Firmware-BIN"));
+}
+
+async function readFirmwareFile(file) {
+  validateFirmwareSize(file.size);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  validateFirmwareImage(bytes);
+  return bytes;
 }
 
 export function dfuFlashPages(name) {
@@ -1130,6 +1144,7 @@ const ENGLISH = {
   "Firmware auf dem Sender:": "Firmware on the transmitter:",
   "Firmwareversion nicht abrufbar.": "Firmware version unavailable.",
   "Ungueltige Firmwaregroesse": "Invalid firmware size",
+  "Firmware-Datei zu klein (mindestens 1 KiB). EEPROM-Backups nicht als Firmware flashen.": "Firmware file too small (minimum 1 KiB). Do not flash EEPROM backups as firmware.",
   "Keine gueltige STM32F072-Firmware-BIN": "Not a valid STM32F072 firmware BIN",
   "DFU meldet keinen kompatiblen internen 128-KiB-Flash": "DFU does not report compatible 128 KiB internal flash",
   "DFU-Flash-Geometrie konnte nicht aus dem USB-Deskriptor gelesen werden": "Could not read the DFU flash layout from the USB descriptor",
@@ -4406,7 +4421,7 @@ function startBrowser() {
   elements.language.addEventListener("change", () => void changeProfile(profile, false, elements.language.value));
 
   const flashUI = Object.fromEntries(["open", "close", "detect", "reboot", "board", "language",
-    "source", "file", "mass-erase", "connect", "read", "verify", "write", "unprotect", "stop", "progress",
+    "source", "file", "file-error", "mass-erase", "connect", "read", "verify", "write", "unprotect", "stop", "progress",
     "counter", "device", "rdp", "release", "status"]
     .map(name => [name, $(`firmware-${name}`)]));
   const boardLabels = { i6x: "FlySky FS-i6X", i6s: "FlySky FS-i6S" };
@@ -4415,23 +4430,30 @@ function startBrowser() {
   let detected = null;
   let dfu = null;
   let firmwareCatalog = null;
+  let checkedFirmwareFile = null;
   let eraseAbort = null;
+
+  function localFirmwareBlocksDfu() {
+    const file = flashUI.file.files[0];
+    return flashUI.source.value === "local" && Boolean(file) && file !== checkedFirmwareFile;
+  }
 
   function updateFlasher() {
     const local = flashUI.source.value === "local";
+    const imageReady = local ? checkedFirmwareFile === flashUI.file.files[0] : Boolean(firmwareCatalog);
     const rdp = dfu?.rdpLevel;
     flashUI.close.disabled = flasherBusy;
     flashUI.detect.disabled = flasherBusy || !serialSupported || Boolean(dfu);
     flashUI.reboot.disabled = flashUI.detect.disabled || !detected?.dfu;
-    flashUI.connect.disabled = flasherBusy || !webUSB || Boolean(dfu);
+    flashUI.connect.disabled = flasherBusy || !webUSB || Boolean(dfu) || localFirmwareBlocksDfu();
     flashUI.board.disabled = flasherBusy || Boolean(detected);
     flashUI.language.disabled = flashUI.source.disabled = flashUI.file.disabled = flasherBusy;
     flashUI["mass-erase"].disabled = flasherBusy || Boolean(dfu && rdp !== 0);
     flashUI.file.hidden = !local;
+    flashUI["file-error"].hidden = !local || !flashUI["file-error"].textContent;
     flashUI.release.hidden = local;
     flashUI.read.disabled = flasherBusy || rdp !== 0;
-    flashUI.verify.disabled = flashUI.write.disabled = flasherBusy || rdp !== 0 || !flashUI.board.value ||
-      !(local ? flashUI.file.files.length : firmwareCatalog);
+    flashUI.verify.disabled = flashUI.write.disabled = flasherBusy || rdp !== 0 || !flashUI.board.value || !imageReady;
     flashUI.unprotect.hidden = rdp !== 1;
     flashUI.unprotect.disabled = flasherBusy || rdp !== 1;
     flashUI.rdp.textContent = rdp === 0 ? t("RDP Level 0: Interner Flash ist lesbar.")
@@ -4499,7 +4521,10 @@ function startBrowser() {
   });
   firmwareDialog.addEventListener("close", () => {
     detected = firmwareCatalog = null;
+    checkedFirmwareFile = null;
     flashUI.board.value = flashUI.file.value = "";
+    flashUI["file-error"].textContent = "";
+    flashUI.file.removeAttribute("aria-invalid");
     flashUI.source.value = "release";
     flashUI["mass-erase"].checked = false;
     flashUI.progress.hidden = true;
@@ -4509,8 +4534,25 @@ function startBrowser() {
     dfu = null;
     if (device) void flashOperation(() => device.close());
   });
-  for (const field of [flashUI.board, flashUI.language, flashUI.source, flashUI.file])
+  for (const field of [flashUI.board, flashUI.language, flashUI.source])
     field.addEventListener("change", updateFlasher);
+  flashUI.file.addEventListener("change", async () => {
+    const file = flashUI.file.files[0];
+    checkedFirmwareFile = null;
+    flashUI["file-error"].textContent = "";
+    flashUI.file.removeAttribute("aria-invalid");
+    updateFlasher();
+    if (!file) return;
+    try {
+      await readFirmwareFile(file);
+      if (file === flashUI.file.files[0]) checkedFirmwareFile = file;
+    } catch (error) {
+      if (file !== flashUI.file.files[0]) return;
+      flashUI.file.setAttribute("aria-invalid", "true");
+      flashUI["file-error"].textContent = error.message;
+    }
+    updateFlasher();
+  });
 
   flashUI.detect.addEventListener("click", () => void flashOperation(async () => {
     detected = null;
@@ -4577,6 +4619,7 @@ function startBrowser() {
   }));
 
   flashUI.connect.addEventListener("click", () => void flashOperation(async () => {
+    if (localFirmwareBlocksDfu()) return;
     const device = await navigator.usb.requestDevice({ filters: [DFU_FILTER] });
     flashUI.status.textContent = t("DFU-Geraet wird geprueft: Flash-Layout und Leseschutz. Bitte warten; der Flash wird nicht veraendert.");
     const session = new Stm32Dfu();
@@ -4644,9 +4687,8 @@ function startBrowser() {
     const language = flashUI.language.value;
     const file = flashUI.source.value === "local" ? flashUI.file.files[0] : null;
     const entry = file ? null : releaseFirmwareEntry(firmwareCatalog, board, language);
-    if (file && file.size > FLASH_SIZE) throw new Error(t("Ungueltige Firmwaregroesse"));
-    const bytes = file ? new Uint8Array(await file.arrayBuffer()) : await fetchReleaseFirmware(entry);
-    validateFirmwareImage(bytes);
+    const bytes = file ? await readFirmwareFile(file) : await fetchReleaseFirmware(entry);
+    if (!file) validateFirmwareImage(bytes);
     const image = file?.name ?? `CoreTX ${entry.tag} (${language.toUpperCase()})`;
     return { board, file, bytes, image };
   }

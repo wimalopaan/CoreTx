@@ -194,15 +194,35 @@ try {
   await page.waitForFunction(() => document.querySelector("#firmware-status").textContent.startsWith("DFU-Entsperrung gestartet."));
   assert.equal(await page.evaluate(() => window.unprotectCalls()), 1);
   assert.ok(await page.locator("#firmware-write").isDisabled(), "a new DFU connection is required");
+  await page.locator("#firmware-source").selectOption("local");
+  assert.ok(await page.locator("#firmware-file").isVisible());
+  const image = Buffer.alloc(1024);
+  image.writeUInt32LE(0x20004000, 0);
+  image.writeUInt32LE(0x08000009, 4);
+  await page.locator("#firmware-file").setInputFiles({
+    name: "renamed.bin", mimeType: "application/octet-stream", buffer: image.subarray(0, 512),
+  });
+  const fileError = page.locator("#firmware-file-error");
+  await fileError.filter({ hasText: "Firmware-Datei zu klein" }).waitFor();
+  assert.ok(await page.locator("#firmware-connect").isDisabled());
+  assert.ok(await page.locator("#firmware-write").isDisabled());
+  assert.ok(await page.locator("#firmware-verify").isDisabled());
+  await page.locator("#firmware-source").selectOption("release");
+  assert.ok(await page.locator("#firmware-connect").isEnabled());
+  assert.ok(await fileError.isHidden());
+  await page.locator("#firmware-source").selectOption("local");
+  await page.locator("#firmware-file").setInputFiles({
+    name: "invalid.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(1024),
+  });
+  await fileError.filter({ hasText: "Keine gueltige STM32F072-Firmware-BIN" }).waitFor();
+  assert.ok(await page.locator("#firmware-connect").isDisabled());
+  assert.ok(await page.locator("#firmware-write").isDisabled());
+  await page.locator("#firmware-file").setInputFiles({ name: "test.bin", mimeType: "application/octet-stream", buffer: image });
   await page.locator("#firmware-connect").click();
   await page.waitForFunction(() => document.querySelector("#firmware-rdp").textContent.includes("RDP Level 0"));
   assert.equal(await unprotect.isVisible(), false);
-  assert.ok(await page.locator("#firmware-write").isEnabled());
-  await page.locator("#firmware-source").selectOption("local");
-  assert.ok(await page.locator("#firmware-file").isVisible());
-  const image = Buffer.from([0, 0x40, 0, 0x20, 9, 0, 0, 8, 0, 0]);
-  await page.locator("#firmware-file").setInputFiles({ name: "test.bin", mimeType: "application/octet-stream", buffer: image });
   await page.locator("#firmware-write").click();
+  assert.equal(await fileError.textContent(), "");
   await page.waitForFunction(() => document.querySelector("#firmware-status").textContent.includes("Schreibbloecke bestaetigt, aber Lesepruefung fehlgeschlagen: DFU busy"));
   assert.ok(await page.locator("#firmware-verify").isDisabled());
   await page.locator("#firmware-connect").click();
