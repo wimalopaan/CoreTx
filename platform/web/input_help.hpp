@@ -541,7 +541,10 @@ template <typename Board, typename Input>
     if (storage_.models.busy() || !storage_.models.editable() || storage_.settings_busy()) {
         return {};
     }
-    return menu_.value_input(storage_.models, diagnostics_, output_);
+    if constexpr (!minimal_ui) {
+        return menu_.value_input(storage_.models, diagnostics_, output_);
+    }
+    return {};
 }
 
 template <typename Board, typename Input>
@@ -568,7 +571,7 @@ inline const char* Application<Board, Input>::submit_value(const std::int64_t va
             handle_input_menu(Key::ok);
             error = input_menu_.value_notice();
         }
-    } else {
+    } else if constexpr (!minimal_ui) {
         error = menu_.prepare_value(value, storage_.models, diagnostics_, output_);
         if (!error && menu_.value_needs_confirmation()) {
             if (field.kind != coretx::ui::InputKind::toggle || value != field.value ||
@@ -581,6 +584,8 @@ inline const char* Application<Board, Input>::submit_value(const std::int64_t va
             }
             error = menu_.value_notice();
         }
+    } else {
+        return coretx::ui::tr::bad_request;
     }
     drawn_at_ = Board::now_us() - redraw_interval;
     return error ? error : radio_message_;
@@ -602,7 +607,10 @@ template <typename Board, typename Input>
     if (storage_.models.busy() || !storage_.models.editable()) {
         return {};
     }
-    return menu_.text_input(storage_.models);
+    if constexpr (!minimal_ui) {
+        return menu_.text_input(storage_.models);
+    }
+    return {};
 }
 
 template <typename Board, typename Input>
@@ -616,11 +624,14 @@ inline const char* Application<Board, Input>::submit_text(const std::string_view
     if constexpr (has_crsf_ui) {
         if (crsf_menu_visible()) {
             error = crsf_.menu.submit_text(text, ExternalRFModule::config(), Board::now_us());
-        } else {
-            error = menu_.submit_text(text, storage_.models, diagnostics_, output_);
+            drawn_at_ = Board::now_us() - redraw_interval;
+            return error;
         }
-    } else {
+    }
+    if constexpr (!minimal_ui) {
         error = menu_.submit_text(text, storage_.models, diagnostics_, output_);
+    } else {
+        return coretx::ui::tr::bad_request;
     }
     drawn_at_ = Board::now_us() - redraw_interval;
     return error;

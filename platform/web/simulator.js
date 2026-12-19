@@ -16,9 +16,10 @@ function t(text, ...values) {
 }
 
 export const EEPROM_SIZE = 16384;
-const PROFILE_EEPROM = { i6x: EEPROM_SIZE, i6s: EEPROM_SIZE, t12: 32768, x9e: 32768 };
-const BOARD_LABELS = { i6x: "FlySky FS-i6X", i6s: "FlySky FS-i6S", t12: "Jumper T12", x9e: "FrSky X9E" };
+const PROFILE_EEPROM = { i6x: EEPROM_SIZE, i6s: EEPROM_SIZE, i6: EEPROM_SIZE, t12: 32768, x9e: 32768 };
+const BOARD_LABELS = { i6x: "FlySky FS-i6X", i6s: "FlySky FS-i6S", i6: "FS-I6", t12: "Jumper T12", x9e: "FrSky X9E" };
 const wideModel = profile => profile === "t12" || profile === "x9e";
+const nativeModelFiles = profile => profile === "i6" || wideModel(profile);
 const crsfBaudChoices = ["115200", "400000", "416666", "420000", "921600", "1870000", "3750000", "5250000"];
 export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
@@ -841,7 +842,7 @@ const AXES = [
 const STICK_AXES = 4;
 const PANEL_AXES = 6;
 const DIGITAL_INPUTS = 5;
-const DIGITAL_NAMES = { i6x: ["SE", "SF"], i6s: ["SG", "SH", "SN", "SO", "SP"], t12: ["SG", "SH"], x9e: [] };
+const DIGITAL_NAMES = { i6: ["SE", "SF"], i6x: ["SE", "SF"], i6s: ["SG", "SH", "SN", "SO", "SP"], t12: ["SG", "SH"], x9e: [] };
 const X9E_AXES = ["RH", "RV", "LV", "LH", "F1", "F2", "S1", "S2", "LS", "RS", "F3", "F4"];
 const STATUS = { loaded: 1, editable: 2, valid: 4, busy: 8, recovery: 16, off: 32, fatal: 64 };
 const STORAGE_PREFIX = "coretx.simulator.eeprom.v1.";
@@ -1441,6 +1442,11 @@ const ENGLISH = {
   "X9E-Modell aus Datei gespeichert; HF bleibt aus.": "X9E model saved from file; RF remains off.",
   "Aktives X9E-Modell exportieren": "Export active X9E model",
   "X9E-Modell importieren (.bin)": "Import X9E model (.bin)",
+  "Aktives FS-i6-Modell exportieren": "Export active FS-i6 model",
+  "FS-i6-Modell importieren (.bin)": "Import FS-i6 model (.bin)",
+  "Aktives FS-i6-Modell durch die Datei ersetzen? Vorher das EEPROM sichern.": "Replace the active FS-i6 model with this file? Back up the EEPROM first.",
+  "FS-i6-Modell aus Datei gespeichert; HF bleibt aus.": "FS-i6 model saved from file; RF stays off.",
+  "Der originale FS-i6 erwartet Modellformat 16. Eine i6X-/i6S-Datei im Format 18 ist nicht kompatibel.": "The original FS-i6 requires model format 16. An i6X/i6S file in format 18 is not compatible.",
   "Aktives T12-Modell exportieren": "Export active T12 model",
   "T12-Modell importieren (.bin)": "Import T12 model (.bin)",
   "CRSF-Modul konnte nicht ausgewaehlt werden.": "Could not select CRSF module.",
@@ -2264,7 +2270,7 @@ function startBrowser() {
     $("i6-cal-connect").disabled = usbUnavailable || usbBusy || Boolean(editorState?.active);
     $("t12-model-import").disabled = $("t12-model-export").disabled =
       !active || busy() || staged || protectedStorage;
-    $("firmware-open").disabled = wideModel(profile) || usbBusy || serialTransition || Boolean(serialLink);
+    $("firmware-open").disabled = nativeModelFiles(profile) || usbBusy || serialTransition || Boolean(serialLink);
     elements["commit-import"].hidden = !staged;
     elements["commit-import"].disabled = !active ||
       !(flags & STATUS.loaded) || Boolean(flags & (STATUS.recovery | STATUS.fatal | STATUS.off)) ||
@@ -2480,6 +2486,7 @@ function startBrowser() {
       const metadata = JSON.parse(nextModule.UTF8ToString(nextModule._sim_profile()));
       const t12 = nextProfile === "t12";
       const x9e = nextProfile === "x9e";
+      const i6 = nextProfile === "i6";
       const wide = wideModel(nextProfile);
       if (metadata.id !== nextProfile || metadata.eepromSize !== PROFILE_EEPROM[nextProfile] ||
           metadata.recordSize !== modelRecordSize(nextProfile) || metadata.inputLines !== (wide ? 64 : 16) ||
@@ -2500,12 +2507,14 @@ function startBrowser() {
       $("serial-link-field").hidden = !x9e;
       if (!languageChange) $("serial-link").value = "0";
       $("eeprom-size").textContent = `${metadata.eepromSize / 1024} KiB`;
-      $("t12-model-files").hidden = !wide;
-      $("t12-model-export").textContent = t(x9e ? "Aktives X9E-Modell exportieren" : "Aktives T12-Modell exportieren");
-      $("t12-model-import").textContent = t(x9e ? "X9E-Modell importieren (.bin)" : "T12-Modell importieren (.bin)");
-      if (!languageChange) elements["usb-transport"].value = wide ? profile : "usb";
+      $("t12-model-files").hidden = !nativeModelFiles(profile);
+      $("t12-model-export").textContent = t(i6 ? "Aktives FS-i6-Modell exportieren"
+        : x9e ? "Aktives X9E-Modell exportieren" : "Aktives T12-Modell exportieren");
+      $("t12-model-import").textContent = t(i6 ? "FS-i6-Modell importieren (.bin)"
+        : x9e ? "X9E-Modell importieren (.bin)" : "T12-Modell importieren (.bin)");
+      if (!languageChange) elements["usb-transport"].value = wide ? profile : i6 ? "i6-uart" : "usb";
       for (const transport of ["raw", "i6-uart", "usb"])
-        elements["usb-transport"].querySelector(`[value="${transport}"]`).disabled = wide;
+        elements["usb-transport"].querySelector(`[value="${transport}"]`).disabled = wide || (i6 && transport !== "i6-uart");
       hardwareState = null;
       hardwareDirty = false;
       hardwarePollAt = 0;
@@ -2691,7 +2700,7 @@ function startBrowser() {
       if (!select) return;
       if (profile === "x9e") return;
       const paired = index > 0 && $(`hardware-digital-${index - 1}`)?.value === "2";
-      select.disabled = !hardwareState.extended || paired ||
+      select.disabled = (!hardwareState.extended && profile !== "i6") || paired ||
         (elements["hardware-external"].checked && Boolean(hardwareState.module & (1 << index)));
     });
   }
@@ -2702,9 +2711,9 @@ function startBrowser() {
     hardwareError();
     elements["hardware-extra"].checked = Boolean(hardwareState.extra);
     elements["hardware-extra"].disabled = !hardwareState.extended;
-    elements["hardware-extra"].closest("label").hidden = profile === "x9e";
+    elements["hardware-extra"].closest("label").hidden = profile === "x9e" || profile === "i6";
     elements["hardware-external"].checked = Boolean(hardwareState.external);
-    $("hardware-pair-hint").hidden = profile === "x9e";
+    $("hardware-pair-hint").hidden = profile === "x9e" || profile === "i6";
     const baud = elements["hardware-crsf-baud"];
     $("hardware-crsf-baud-field").hidden = hardwareState.crsfBaudCount === undefined;
     baud.replaceChildren(...crsfBaudChoices.slice(0, hardwareState.crsfBaudCount ?? 0)
@@ -4783,7 +4792,7 @@ function startBrowser() {
   }
 
   $("t12-model-export").addEventListener("click", () => {
-    if (!wideModel(profile) || $("t12-model-export").disabled) return;
+    if (!nativeModelFiles(profile) || $("t12-model-export").disabled) return;
     if (module._sim_model_export() !== 0) {
       notice(t("Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten."), true);
       return;
@@ -4796,7 +4805,7 @@ function startBrowser() {
   $("t12-model-input").addEventListener("change", async event => {
     const file = event.target.files[0];
     event.target.value = "";
-    if (!file || !wideModel(profile) || $("t12-model-import").disabled) return;
+    if (!file || !nativeModelFiles(profile) || $("t12-model-import").disabled) return;
     if (file.size !== modelRecordSize(profile)) {
       notice(t("Ungueltige Modellgroesse"), true);
       return;
@@ -4805,18 +4814,24 @@ function startBrowser() {
       notice(t("Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten."), true);
       return;
     }
-    if (!window.confirm(t(profile === "x9e"
+    if (!window.confirm(t(profile === "i6"
+      ? "Aktives FS-i6-Modell durch die Datei ersetzen? Vorher das EEPROM sichern."
+      : profile === "x9e"
       ? "Aktives X9E-Modell durch die Datei ersetzen? Vorher das EEPROM sichern."
       : "Aktives T12-Modell durch die Datei ersetzen? Vorher das EEPROM sichern."))) return;
     usbBusy = true;
     releaseAll();
     updateEnabled();
     try {
-      module.HEAPU8.set(new Uint8Array(await file.arrayBuffer()), module._sim_model_buffer());
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (profile === "i6" && bytes[4] !== 16)
+        throw new Error(t("Der originale FS-i6 erwartet Modellformat 16. Eine i6X-/i6S-Datei im Format 18 ist nicht kompatibel."));
+      module.HEAPU8.set(bytes, module._sim_model_buffer());
       if (module._sim_model_import() !== 0)
         throw new Error(t("Modelldatei ungueltig oder Simulator nicht bereit."));
       await waitForModelSave();
-      notice(t(profile === "x9e" ? "X9E-Modell aus Datei gespeichert; HF bleibt aus."
+      notice(t(profile === "i6" ? "FS-i6-Modell aus Datei gespeichert; HF bleibt aus."
+        : profile === "x9e" ? "X9E-Modell aus Datei gespeichert; HF bleibt aus."
         : "T12-Modell aus Datei gespeichert; HF bleibt aus."));
     } catch (error) {
       notice(t`Modelltransfer fehlgeschlagen: ${error.message}`, true);

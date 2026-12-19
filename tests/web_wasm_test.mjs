@@ -13,7 +13,7 @@ const emptyTemplate = parseModelTemplate(await readFile(new URL("../templates/le
 
 for (const directory of process.argv.slice(2)) {
   const profile = directory.includes("x9e") ? "x9e" : directory.includes("t12") ? "t12"
-    : directory.includes("i6s") ? "i6s" : "i6x";
+    : directory.includes("i6s") ? "i6s" : directory.includes("i6x") ? "i6x" : "i6";
   const cache = await readFile(resolve(directory, "CMakeCache.txt"), "utf8");
   const converterEnabled = /^CORETX_STORAGE_CONVERTER:BOOL=ON$/m.test(cache);
   const tankmixEnabled = /^CORETX_MODUL_TANKMIX:BOOL=ON$/m.test(cache);
@@ -29,6 +29,53 @@ for (const directory of process.argv.slice(2)) {
   for (let i = 0; i < 50; i++) module._sim_step(100);
   assert.equal(module._sim_status() & 7, 7, module.UTF8ToString(module._sim_error()));
   assert.equal(module._sim_busy(), 0);
+  if (profile === "i6") {
+    const json = pointer => JSON.parse(module.UTF8ToString(pointer));
+    const step = () => { for (let i = 0; i < 30; i++) module._sim_step(100); };
+    assert.deepEqual(metadata, { id: "i6", eepromSize: 16384, recordSize: 768,
+      inputLines: 16, mixLines: 24, logicalSwitches: 8 });
+    assert.equal(module._sim_analog_count(), 6);
+    assert.equal(module._sim_digital_inputs(), 0);
+    const hardware = json(module._sim_hardware_state());
+    assert.equal(hardware.swd, 3);
+    assert.deepEqual(hardware.digital.filter(input => input.available).map(({ name, pair }) => [name, pair]),
+      [["SE", 0], ["SF", 0]]);
+    const settings = [hardware.extra, hardware.external, ...hardware.aux.map(input => input.mode),
+      ...hardware.digital.map(input => input.mode), hardware.crsfBaud];
+    settings[2 + hardware.aux.length] = 1;
+    new Int32Array(module.HEAPU8.buffer, module._sim_hardware_buffer(), settings.length).set(settings);
+    assert.equal(module._sim_hardware_apply(hardware.token, settings.length), 0,
+      module.UTF8ToString(module._sim_hardware_error()));
+    step();
+    assert.equal(module._sim_digital_inputs(), 1);
+    assert.equal(module._sim_editor_begin(), 0, module.UTF8ToString(module._sim_editor_error()));
+    const draft = json(module._sim_editor_snapshot());
+    assert.equal(draft.rxVoltage.cells, 0);
+    const state = json(module._sim_editor_state());
+    assert.equal(module._sim_editor_set(state.token, 0, 0, 1, 75), 0);
+    assert.equal(module._sim_editor_apply(json(module._sim_editor_state()).token), 0,
+      module.UTF8ToString(module._sim_editor_error()));
+    step();
+    assert.equal(json(module._sim_editor_snapshot()).sections[0].rows[0].fields[1].value, 75);
+    assert.equal(module._sim_model_export(), 0);
+    const record = module._sim_model_buffer();
+    assert.equal(module.HEAPU8[record + 4], 16);
+    assert.equal(module._sim_model_import(), 0);
+    step();
+    module.HEAPU8[record + 4] = 18;
+    const recordView = module.HEAPU8.subarray(record, record + metadata.recordSize);
+    new DataView(recordView.buffer, recordView.byteOffset).setUint32(metadata.recordSize - 4,
+      modelCRC32(recordView.subarray(0, -4)), true);
+    assert.equal(module._sim_model_import(), -1, "Same-size FS-i6X format is rejected");
+    const start = module._sim_lcd();
+    const lcd = () => module.HEAPU8.slice(start, start + 128 * 64);
+    const overview = lcd();
+    module._sim_key(5, 1);
+    step();
+    assert.notDeepEqual(lcd(), overview, "Holding OK opens the native compact LCD menu");
+    console.log("i6: compact LCD, optional SWD switches and native model format 16 passed");
+    continue;
+  }
   if (profile === "x9e") {
     const json = pointer => JSON.parse(module.UTF8ToString(pointer));
     const step = (count = 1) => { for (let i = 0; i < count; ++i) module._sim_step(100); };

@@ -140,6 +140,19 @@ struct T12Keys {
     static bool active() { return buttons() != 0 || trim_buttons() != 0; }
 };
 
+struct I6Keys {
+    inline static fw::BasicButtonNavigation<fw::ButtonOrder::down_first> navigation{};
+    static std::uint8_t buttons() {
+        return static_cast<std::uint8_t>((io.keys[2] ? 1U : 0U) | (io.keys[1] ? 2U : 0U) |
+                                         (io.keys[5] ? 4U : 0U) | (io.keys[6] ? 8U : 0U));
+    }
+    static void initialize() { navigation = {}; }
+    static fw::Key service(TimestampUs now) { return navigation.service(now, buttons(), io.trims); }
+    static bool ok_held() { return navigation.ok_held(); }
+    static std::uint8_t trim_buttons() { return navigation.trims(); }
+    static bool active() { return buttons() != 0 || io.trims != 0; }
+};
+
 struct Touch {
     static void initialize() {}
     static fw::i6s::TouchEvent service(TimestampUs) {
@@ -309,6 +322,13 @@ template <int Link> struct ExternalLink {
     inline static coretx::crsf::Telemetry telemetry_{};
     inline static fw::CrsfDiscoveryClient discovery_{};
     inline static fw::CrsfClient* bound_{};
+    [[maybe_unused]] inline static coretx::crsf::config::CompactClient compact_{};
+
+    static auto& config() {
+        if constexpr (fw::virtual_i6) return compact_;
+        else if constexpr (Link == 0) return io.crsf;
+        else return discovery_;
+    }
 
     struct Frames {
         void on_frame(std::span<const std::uint8_t> frame, TimestampUs now) const {
@@ -316,23 +336,19 @@ template <int Link> struct ExternalLink {
                 discovery_.on_frame(frame, now);
                 if (bound_) bound_->on_frame(frame, now);
             } else {
-                io.crsf.on_frame(frame, now);
+                config().on_frame(frame, now);
             }
         }
     };
     static void bind_config(bool enabled) { bound_ = enabled ? &io.crsf : nullptr; }
     static void bind_config(fw::CrsfClient* client) { bound_ = client; }
     static auto& discovery() { return discovery_; }
-    static auto& config() {
-        if constexpr (Link == 0) return io.crsf;
-        else return discovery_;
-    }
     static void disconnect() {
         if constexpr (multi) {
             discovery_.transport_lost();
             if (bound_) bound_->transport_lost();
         } else {
-            io.crsf.close();
+            config().close();
         }
         telemetry_.invalidate();
     }
@@ -349,7 +365,7 @@ template <int Link> struct ExternalLink {
         frames_ = 0;
         last_multiswitch_ = false;
     }
-    static bool set_baud(std::size_t index, TimestampUs) {
+    static bool set_baud(std::size_t index, TimestampUs = {}) {
         if (index >= fw::crsf_baudrates.size()) {
             return false;
         }
@@ -372,7 +388,7 @@ template <int Link> struct ExternalLink {
             discovery_.service(now);
             if (bound_) bound_->service(now);
         } else {
-            io.crsf.service(now);
+            config().service(now);
         }
         return {};
     }
@@ -394,7 +410,7 @@ template <int Link> struct ExternalLink {
             }
         }
         if (last_multiswitch_ && (multi ? (bound_ && bound_->next_frame_size() != 0)
-                                        : io.crsf.next_frame_size() != 0)) {
+                                        : config().next_frame_size() != 0)) {
             slot.reset();
         }
         last_multiswitch_ = slot.has_value();
@@ -410,7 +426,7 @@ template <int Link> struct ExternalLink {
             }
             return static_cast<int>(discovery_.next_frame(now, io.serial));
         } else {
-            return static_cast<int>(io.crsf.next_frame(now, io.serial));
+            return static_cast<int>(config().next_frame(now, io.serial));
         }
     }
     static void receive(std::span<const std::uint8_t> bytes) {
@@ -438,9 +454,11 @@ using External = ExternalLink<0>;
 
 struct Board {
     inline static constexpr auto name =
-        fw::features::x9e ? "X9E" : fw::features::t12 ? "Jumper T12" : fw::stm32f072::Hardware::name;
+        fw::virtual_i6 ? "FlySky FS-i6" : fw::features::x9e ? "X9E"
+        : fw::features::t12 ? "Jumper T12" : fw::stm32f072::Hardware::name;
     inline static constexpr bool sb_three_position =
         fw::features::x9e || fw::features::t12 || fw::stm32f072::Hardware::sb_three_position;
+    inline static constexpr bool uart_model_transfer = fw::virtual_i6;
     using Adc = ::Adc;
     using Display = ::Display;
     using Inputs = ::Inputs;
@@ -462,16 +480,25 @@ struct Board {
     using Input =
         std::conditional_t<fw::features::i6s, fw::TouchInput<Touch, SetupControls>,
                            fw::PhysicalInput<std::conditional_t<fw::features::x9e, X9eKeys,
-                           std::conditional_t<fw::features::t12, T12Keys, Keys>>>>;
+                           std::conditional_t<fw::features::t12, T12Keys,
+                           std::conditional_t<fw::virtual_i6, I6Keys, Keys>>>>>;
     static constexpr coretx::InputSetup input_defaults() {
         if constexpr (fw::features::x9e) {
             return coretx::x9e_input_defaults();
+        }
+        if constexpr (fw::virtual_i6) {
+            coretx::InputSetup setup{};
+            setup.external_module = false;
+            setup.trim_beep = false;
+            return setup;
         }
         return fw::features::t12 ? coretx::t12::input_defaults()
                                  : coretx::InputSetup{sb_three_position};
     }
     static std::int32_t battery_millivolts(const std::uint16_t raw) {
-        if constexpr (fw::features::x9e) {
+        if constexpr (fw::virtual_i6) {
+            return static_cast<std::int32_t>((std::uint32_t{raw} * 6600U + 2047U) / 4095U);
+        } else if constexpr (fw::features::x9e) {
             return raw == 0 ? 0 : static_cast<std::int32_t>((std::uint32_t{raw} * 100'000U) / 26'214U) + 200;
         } else if constexpr (fw::features::t12) {
             return coretx::t12::battery_millivolts(raw);
@@ -607,7 +634,8 @@ int sim_version() { return coretx::firmware_version; }
 EMSCRIPTEN_KEEPALIVE const char* sim_profile() {
     static const std::string json =
         std::string{"{\"id\":\""} +
-        (fw::features::x9e   ? "x9e"
+        (fw::virtual_i6    ? "i6"
+         : fw::features::x9e ? "x9e"
          : fw::features::t12 ? "t12"
          : fw::features::i6s ? "i6s"
                              : "i6x") +
@@ -668,7 +696,7 @@ const char* sim_hardware_state() {
         json +=
             ",\"available\":" + std::to_string(i < fw::input_profile.digital_slots) +
             ",\"mode\":" + std::to_string(static_cast<unsigned>(setup.digital_mode(i))) +
-            ",\"pair\":" + std::to_string(coretx::digital_three_position(i)) +
+            ",\"pair\":" + std::to_string(!fw::virtual_i6 && coretx::digital_three_position(i)) +
             "}";
     }
     json += "]}";
@@ -718,10 +746,11 @@ int sim_hardware_apply(const std::uint32_t token, const int length) {
     }
     for (std::size_t i{0}; i < coretx::digital_input_count; ++i) {
         const auto mode = values[2 + coretx::auxiliary_count + i];
-        const auto max_mode = fw::features::x9e ? coretx::DigitalInputMode::momentary
+        const auto max_mode = fw::virtual_i6 ? coretx::DigitalInputMode::two_position
+                            : fw::features::x9e ? coretx::DigitalInputMode::momentary
                                                 : coretx::DigitalInputMode::three_position;
         if (mode < 0 || mode > static_cast<int>(max_mode) ||
-            (((!fw::features::extended_inputs && !fw::features::x9e) ||
+            (((!fw::features::extended_inputs && !fw::features::x9e && !fw::virtual_i6) ||
               i >= fw::input_profile.digital_slots ||
               (setup.external_module && fw::input_profile.external_module_input(i))) &&
              mode != static_cast<int>(original.digital_mode(i)))) {
@@ -1058,7 +1087,7 @@ void sim_key(int key, int down) {
             io.keys[static_cast<std::size_t>(key)] = down != 0;
             return;
         }
-    } else if constexpr (fw::features::t12) {
+    } else if constexpr (fw::features::t12 || fw::virtual_i6) {
         if (key >= 1 && key <= 6) {
             io.keys[static_cast<std::size_t>(key)] = down != 0;
         }

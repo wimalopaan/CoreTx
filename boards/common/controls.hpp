@@ -526,7 +526,7 @@ class Diagnostics {
         if constexpr (features::i6_swd_switches) {
             return index < 2;
         }
-        return (features::x9e || features::extended_inputs || features::t12) &&
+        return (features::x9e || features::extended_inputs || features::t12 || virtual_i6) &&
                (index < input_profile.digital_slots) &&
                (input_setup_.digital_mode(index) != DigitalInputMode::off) &&
                !(input_profile.external_module_input(index) && input_setup_.external_module);

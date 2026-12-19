@@ -9,7 +9,7 @@ link:SIMULATOR.adoc[English] | link:../README_de.adoc[Projektübersicht]
 
 https://wimalopaan.github.io/CoreTx/[Browser-Simulator online öffnen]
 (nach Veröffentlichung über GitHub Pages).
-Mit i6X-, i6S-, T12- und X9E-Profilen, Geberpanel, nativem LCD, Kanalbalken
+Mit Profilen für den originalen FS-i6, i6X, i6S, T12 und X9E, Geberpanel, nativem LCD, Kanalbalken
 und lokalem EEPROM-Dateiimport/-export.
 Die Berechnung erfolgt lokal im Browser; Modelldaten werden nicht hochgeladen.
 Optional verbindet Web Serial den Simulator mit einem echten CRSF-Modul:
@@ -18,7 +18,7 @@ Full Duplex fuer Telemetrie/Parameter, waehlbare UART-Baudrate und Kanalpakete m
 ohne Echtzeitgarantie. Zum Senden externe HF im virtuellen Sender aktivieren.
 
 Der Browser-Simulator verwendet dieselbe Senderanwendung, Menues, Kalibrierung und
-Mischer wie die Firmware, mit virtueller i6X-/i6S-Hardware. Geberpanel, echtes
+Mischer wie die Firmware, mit virtueller Senderhardware. Geberpanel, echtes
 128x64-LCD und 16 Kanalbalken bleiben gleichzeitig nutzbar. Neue Sitzungen erhalten
 ein Vierkanalmodell mit kalibrierten virtuellen Gebern. Das LCD der i6S laesst sich
 mit Maus oder Touch bedienen. Der i6X bietet nur seine vier Sendertasten Hoch,
@@ -30,6 +30,12 @@ wie der reale Sender. Der interne HF-Ausgang bleibt simuliert; der externe
 CRSF-Ausgang kann optional ueber Web Serial mit echter Hardware verbunden werden.
 Die Rueckstelloptionen der Knueppel werden getrennt von Modelldaten pro Profil
 gespeichert; Geberstellungen starten bewusst neutral.
+
+*FS-I6* simuliert das kompakte KL16-Sendermenü der originalen FlySky FS-i6. SE/SF
+lassen sich im Eingangssetup einzeln als Zweistufenschalter an den SWD-Pins
+aktivieren. Das Profil hat einen eigenen Browserspeicher und importiert bzw.
+exportiert native Modelldateien im Format 16. Dateien im Format 18 von i6X/i6S
+sind nicht austauschbar. Der USB-DFU-Flasher unterstützt den originalen FS-i6 nicht.
 
 [[simulator-inputs]]
 == Senderumbau und Erweiterungen
@@ -346,7 +352,7 @@ muss die Datei zum Format der angeschlossenen Firmware passen.
 
 == Bauen und starten
 
-Mit Emscripten 7.x, CMake >= 3.30 und Ninja alle vier Profile in beiden Sprachen bauen.
+Mit Emscripten 7.x, CMake >= 3.30 und Ninja alle fünf Profile in beiden Sprachen bauen.
 Der Workflow legt die Website in `build-web-site/` ab. Sie muss ueber HTTP ausgeliefert
 werden; direktes Oeffnen per `file://` funktioniert nicht:
 
@@ -361,7 +367,7 @@ Falls das Emscripten-Paket seine Werkzeuge nicht in `PATH` eintraegt, zuerst des
 Umgebung aktivieren beziehungsweise beispielsweise `/usr/lib/emscripten` zu `PATH`
 hinzufuegen.
 
-Die Action `Browser simulator` baut und prueft alle vier Profile in beiden Sprachen auf Push/PR und
+Die Action `Browser simulator` baut und prueft alle fünf Profile in beiden Sprachen auf Push/PR und
 stellt die Website als Artefakt bereit. Bei `v...`-Tags sowie manuellem Start
 wird sie auch nach GitHub Pages veroeffentlicht. Derselbe Versions-Tag startet
 die Firmware-Builds; der Simulator wird als `coretx-browser-simulator.zip`
@@ -373,6 +379,6 @@ freigeben. Danach ist der
 https://wimalopaan.github.io/CoreTx/[Browser-Simulator auf GitHub Pages] erreichbar.
 
 Native Engine-Tests laufen mit CTest. Die WebAssembly-/Gebertests lassen sich mit
-`node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en build-web-x9e build-web-x9e-en` und
+`node tests/web_wasm_test.mjs build-web-i6 build-web-i6-en build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en build-web-x9e build-web-x9e-en` und
 `node --test tests/web_controls_test.mjs` starten. Die Action prueft zusaetzlich
 die reale Browserbedienung mit Playwright/Chromium.

@@ -9,7 +9,7 @@ link:SIMULATOR_de.adoc[Deutsch] | link:../README.adoc[Project overview]
 
 https://wimalopaan.github.io/CoreTx/[Open the browser simulator]
 (after deployment to GitHub Pages).
-With i6X, i6S, T12 and X9E profiles, transmitter controls, the native LCD,
+With original FS-i6, i6X, i6S, T12 and X9E profiles, transmitter controls, the native LCD,
 channel output bars and local EEPROM file import/export.
 Simulation runs locally in the browser; model data is not uploaded.
 Optional Web Serial connects the simulator to a real CRSF module, with full-duplex
@@ -18,7 +18,7 @@ packets. Requires Chromium on HTTPS/localhost; background operation is best-effo
 not real-time. Enable external RF in the virtual sender to transmit.
 
 The browser simulator runs the real sender application, menus, calibration and
-mixing on virtual i6X/i6S hardware. It combines physical controls, the actual
+mixing on virtual transmitter hardware. It combines physical controls, the actual
 128x64 LCD framebuffer and 16 output bars. New sessions have a four-channel model
 and calibrated virtual controls. The i6S supports LCD touch/mouse gestures and
 the real rear-button/pot setup navigation. The i6X offers only its four real
@@ -28,6 +28,12 @@ follow the same profile-specific controls. The internal RF hardware is simulated
 the external CRSF output can optionally connect to real hardware through Web Serial.
 Stick centering preferences are saved separately per profile; control positions
 intentionally start neutral.
+
+*FS-I6* simulates the compact KL16 sender menu of the original FlySky FS-i6. SE/SF can
+be enabled separately as two-position SWD inputs in the hardware panel.
+This profile has separate browser storage and imports and exports native
+format-16 model files. Format-18 i6X/i6S files are not interchangeable.
+The USB DFU flasher does not support the original FS-i6.
 
 [[simulator-inputs]]
 == Transmitter modifications and extensions
@@ -314,7 +320,7 @@ firmware. Browser flashing is not available for X9E.
 
 == Building and running
 
-Build all four profiles in both languages with Emscripten 7.x, CMake >= 3.30 and Ninja.
+Build all five profiles in both languages with Emscripten 7.x, CMake >= 3.30 and Ninja.
 The workflow assembles the site in `build-web-site/`. Serve it over HTTP (not `file://`):
 
 [source,shell]
@@ -327,7 +333,7 @@ Open `http://127.0.0.1:8080`. Activate the Emscripten environment first if neces
 some distributions install its tools in `/usr/lib/emscripten` without updating
 `PATH`.
 
-The `Browser simulator` Action builds/tests all four profiles in both languages on pushes/PRs and
+The `Browser simulator` Action builds/tests all five profiles in both languages on pushes/PRs and
 uploads a website artifact. Version tags (`v...`) and manual runs additionally
 deploy to GitHub Pages. The same version tags build the firmware and attach
 `coretx-browser-simulator.zip` to the shared GitHub release. Extract the ZIP and
@@ -338,6 +344,6 @@ in the `github-pages` environment if required.
 After deployment, https://wimalopaan.github.io/CoreTx/[open the simulator on GitHub Pages].
 
 CTest includes the native engine tests. Run `node --test tests/web_controls_test.mjs`
-and `node tests/web_wasm_test.mjs build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en build-web-x9e build-web-x9e-en` for the frontend
+and `node tests/web_wasm_test.mjs build-web-i6 build-web-i6-en build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en build-web-x9e build-web-x9e-en` for the frontend
 helpers and compiled modules. CI additionally exercises the actual website
 using Playwright/Chromium.

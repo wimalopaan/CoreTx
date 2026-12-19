@@ -970,6 +970,45 @@ try {
     assert.equal(await weight.inputValue(), "37", "Switching back preserves model settings");
     await languageContext.close();
   }
+  const i6Context = await browser.newContext({ acceptDownloads: true });
+  const i6 = await i6Context.newPage();
+  await i6.goto(url);
+  await i6.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+  await i6.locator("#profile").selectOption("i6");
+  await i6.waitForFunction(() => document.querySelector("#usb-transport").value === "i6-uart");
+  await i6.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+  assert.equal(await i6.locator("#usb-transport").inputValue(), "i6-uart");
+  assert.ok(await i6.locator("#firmware-open").isDisabled());
+  assert.equal(await i6.locator(".channel-value").count(), 16);
+  await i6.locator("#expert-mode").check();
+  await i6.locator("#hardware-panel summary").click();
+  await i6.locator("#hardware-digital-0").selectOption("1");
+  await i6.locator("#hardware-apply").click();
+  await i6.getByRole("button", { name: "Schalter SE", exact: true }).waitFor();
+  const [i6Download] = await Promise.all([
+    i6.waitForEvent("download"), i6.locator("#t12-model-export").click(),
+  ]);
+  const i6Model = await readFile(await i6Download.path());
+  assert.equal(i6Model.length, 768);
+  assert.equal(i6Model[4], 16);
+  i6.on("dialog", dialog => dialog.accept());
+  const setI6File = buffer => i6.locator("#t12-model-input").setInputFiles({
+    name: "model.bin", mimeType: "application/octet-stream", buffer,
+  });
+  const i6xModel = Buffer.from(i6Model);
+  i6xModel[4] = 18;
+  await setI6File(i6xModel);
+  await i6.locator("#notice").filter({ hasText: "erwartet Modellformat 16" }).waitFor();
+  await setI6File(i6Model);
+  await i6.locator("#notice").filter({ hasText: "FS-i6-Modell aus Datei gespeichert" }).waitFor();
+  await i6.locator("#model-view").selectOption("both");
+  await i6.locator("#model-edit").click();
+  assert.ok(await i6.locator('#model-rx-source option[value="2"]').isDisabled());
+  await i6.locator("#model-discard").click();
+  await i6.locator("#language").selectOption("en");
+  await i6.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Valid"));
+  assert.equal(await i6.locator("#profile").inputValue(), "i6");
+  await i6Context.close();
   const t12Context = await browser.newContext({ acceptDownloads: true });
   const t12 = await t12Context.newPage();
   t12.on("pageerror", error => errors.push(error.message));

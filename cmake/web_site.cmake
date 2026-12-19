@@ -8,7 +8,7 @@ foreach(asset index.html simulator.js simulator.css logo.png)
     list(APPEND site_files "${PROJECT_SOURCE_DIR}/platform/web/${asset}")
 endforeach()
 
-foreach(board I6X I6S T12 X9E)
+foreach(board I6 I6X I6S T12 X9E)
     string(TOLOWER "${board}" profile)
     foreach(language DE EN)
         set(variant "${profile}")

@@ -37,13 +37,17 @@ inline constexpr InputProfile i6s{.optional_analogs = 5,
                                   .swd_digital_mask = 0b11};
 inline constexpr InputProfile x9e{.fixed_analogs = 6, .digital_slots = 14};
 inline constexpr InputProfile fixed{}; // FS-i6, Pocket and T12 have no optional analog bank.
+inline constexpr InputProfile web_i6{.swd_digital_mask = 0b11};
 } // namespace input_profiles
+
+inline constexpr bool virtual_i6 = features::web_input_help && features::minimal_sender_ui;
 
 #if defined(CORETX_POCKET) && CORETX_POCKET
 inline constexpr auto input_profile = input_profiles::fixed;
 #else
 inline constexpr auto input_profile =
     features::x9e ? input_profiles::x9e
+    : virtual_i6 ? input_profiles::web_i6
     : features::t12 || features::minimal_sender_ui ? input_profiles::fixed
     : features::i6s ? input_profiles::i6s : input_profiles::i6x;
 #endif
