@@ -167,6 +167,12 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: gh release upload "$RELEASE_TAG" coretx-browser-simulator.zip --clobber
 
+  release-retention:
+    needs: release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-retention.yml
+
   deploy:
     if: >-
       always() && needs.site.result == 'success' &&

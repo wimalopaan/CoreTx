@@ -1,0 +1,33 @@
+name: Release retention
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: release-retention
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Keep the 16 newest published releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          obsolete=$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" |
+            jq -r '[.[][] | select(.draft == false and .published_at != null)]
+              | sort_by(.published_at, .id) | reverse | .[16:][]
+              | [.id, .tag_name] | @tsv')
+          while IFS=$'\t' read -r id tag; do
+            [[ -n "$id" ]] || continue
+            echo "Deleting release $tag (keeping its Git tag)"
+            gh api --method DELETE "repos/$GH_REPO/releases/$id"
+          done <<< "$obsolete"
