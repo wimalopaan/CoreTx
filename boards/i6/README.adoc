@@ -445,9 +445,14 @@ WARNING: The following commands erase/write internal flash. Do not run them
 until the two matching original dumps and the separate EEPROM backup are
 safe. The build never flashes a device automatically.
 
-Build with the `i6` preset. From the repository root, write the addressed
-HEX and verify the programmed bytes. The example uses English (`-en`);
-use `-de` in both paths for German:
+Build with the `i6` preset. From the repository root, use the addressed
+CoreTX firmware HEX for the original FS-i6, not an EEPROM dump or an
+FS-i6X/FS-i6S image. Use the same HEX file for writing and verification.
+After verification succeeds, disconnect the probe and power-cycle the radio.
+
+==== CMSIS-DAP with OpenOCD
+
+This example uses English (`-en`); use `-de` in both paths for German:
 
 [source,shell]
 ----
@@ -455,8 +460,32 @@ openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/klx.cfg \
   -c "init; reset halt; kinetis fcf_source write; flash write_image erase build-i6/coretx-i6-en.hex; verify_image build-i6/coretx-i6-en.hex; shutdown"
 ----
 
-After verification succeeds, disconnect the probe and power-cycle. If SE/SF
-use the SWD pins, follow the connection requirements below.
+[[i6-flash-stlink]]
+==== ST-LINK with OpenOCD
+
+Use a probe and firmware that support OpenOCD's direct-DAP driver. Wire
+SWDIO, SWCLK, GND and VTref as for the backup above. Disconnect both SE/SF
+contacts if wired to the SWD pins. If the running firmware uses those pins
+for SE/SF, use connect-under-reset.
+
+The ST-LINK is only the SWD probe: OpenOCD programs the NXP Kinetis KL16
+with `target/klx.cfg`. `st-flash` and STM32CubeProgrammer cannot program the
+KL16 because they target STM32 devices.
+
+This example uses German (`-de`); use `-en` in both paths for English:
+
+[source,shell]
+----
+openocd -f interface/stlink-dap.cfg -c "transport select dapdirect_swd" -f target/klx.cfg \
+  -c "init; reset halt; kinetis fcf_source write; flash write_image erase build-i6/coretx-i6-de.hex; verify_image build-i6/coretx-i6-de.hex; shutdown"
+----
+
+For connect-under-reset, wire the probe's reset output to `RESET_b` (`PTA20`)
+and insert `-c "reset_config srst_only srst_nogate connect_assert_srst"` after
+`-f target/klx.cfg`, before `init`. If the probe still cannot connect, check
+wiring and probe support before retrying. Do not unlock or mass erase.
+
+==== Restore the original firmware
 
 To restore, use only the verified 65,536-byte dump from this same radio, not
 a vendor serial updater file. Run from the backup directory. `kinetis

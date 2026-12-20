@@ -488,6 +488,11 @@ link:../boards/i6/README.adoc#i6-swd-backup[Originalfirmware inklusive Bootloade
 und das externe EEPROM separat sichern. Abbilder für i6X, i6S und T12
 sind nicht mit der originalen FS-i6 kompatibel.
 
+Mit einem ST-LINK nach der
+link:../boards/i6/README.adoc#i6-flash-stlink[Flash-Anleitung für OpenOCD]
+vorgehen. `st-flash` unterstützt nur STM32 und kann den Kinetis KL16
+der originalen FS-i6 nicht flashen.
+
 [[i6-uart2]]
 === PC-Anschluss und Bedienung im Web-Simulator
 

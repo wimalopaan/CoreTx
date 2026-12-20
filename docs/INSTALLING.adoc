@@ -446,3 +446,6 @@ and HEX format with SE/SF enabled; install these images via SWD only.
 RF starts off. UART2 supports model transfer and transmitter setup, not
 firmware updates. Back up stock flash and external EEPROM before installing the
 link:../boards/i6/README.adoc[SWD image], which replaces the stock flash bootloader.
+For an ST-LINK, follow the
+link:../boards/i6/README.adoc#i6-flash-stlink[OpenOCD flashing instructions].
+`st-flash` supports STM32 devices, not the Kinetis KL16.
