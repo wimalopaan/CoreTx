@@ -312,6 +312,8 @@ oder die beim Build automatisch erzeugte Datei in `build-x9e/` bzw.
 
 Der Vorspann ist kein Bootloader-Code. Die SD-Updatedatei nie per SWD schreiben
 und die unveränderte CoreTX-`.bin` nicht im EdgeTX-Bootloader verwenden.
+Das X9E-Abbild enthält eine Modellkennung für Bootloader, die sie prüfen.
+Auf der Bestätigungsseite erscheint die Firmware als `CoreTX`.
 Wenn der vorhandene Bootloader die Datei ablehnt, stattdessen per SWD
 flashen. Die Prüfung des Bootloaders ersetzt nicht die Wahl des richtigen
 Abbilds.

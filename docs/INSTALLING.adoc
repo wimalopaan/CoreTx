@@ -305,6 +305,8 @@ created automatically in `build-x9e/` or `build-pocket/`.
 
 The prefix is not bootloader code. Never use the SD update file with an SWD
 programmer or flash the unmodified CoreTX `.bin` through the EdgeTX bootloader.
+The X9E update includes a model tag for bootloaders that check it; the
+confirmation screen identifies the firmware as `CoreTX`.
 If the installed bootloader rejects the file, use SWD instead; the bootloader's
 checks are not a substitute for selecting the correct board image.
 

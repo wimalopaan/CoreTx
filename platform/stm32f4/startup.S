@@ -53,6 +53,11 @@ vector_table:
     .word Default_Handler
     .endr
 
+#if defined(CORETX_X9E_EDGETX_SD)
+.section .edgetx_compat, "a", %progbits
+    .asciz "edgetx-x9e-CoreTX"
+#endif
+
 .section .text.Reset_Handler, "ax", %progbits
 .global Reset_Handler
 .type Reset_Handler, %function

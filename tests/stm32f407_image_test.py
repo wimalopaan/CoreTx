@@ -21,6 +21,10 @@ def main():
         update = pathlib.Path(update_path).read_bytes()
         assert update[:0x8000] == bytes(0x8000)
         assert update[0x8000:] == image
+        if pathlib.Path(update_path).name == "coretx-x9e-edgetx-sd.bin":
+            tag = b"edgetx-x9e-CoreTX\0"
+            header = update[0x8000:0x8400]
+            assert header.find(tag) >= 392
     assert symbols["vector_table"] == base
     assert symbols["__bss_end"] <= symbols["__stack_limit"] < symbols["__stack_top"]
     ccm_start, ccm_end = symbols["__ccm_bss_start"], symbols["__ccm_bss_end"]
