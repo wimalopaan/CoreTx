@@ -297,10 +297,9 @@ Artefaktnamen und Dateinamen sind boardspezifisch; ein erneuter Workflow-Lauf
 eines Boards entfernt nicht die Dateien des anderen Boards.
 Lokal bauen, solange kein passendes Release-Abbild vorliegt.
 
-Versionsreleases enthalten für X9E und Pocket die Anwendungsdateien `.bin`,
-`.hex` und `.elf` für SWD. Für den
-link:INSTALLING_de.adoc#stm32f407-flash[EdgeTX-Bootloader per SD-Karte] enthalten
-sie zusätzlich `coretx-<Board>-edgetx-sd.bin`.
+Versionsreleases enthalten für X9E, Pocket und T12 die Anwendungsdateien
+`.bin`, `.hex` und `.elf` für SWD. Für *Write Firmware* im vorhandenen
+EdgeTX-Bootloader enthalten sie zusätzlich `coretx-<Board>-edgetx-sd.bin`.
 
 Elektrische Belegung und Ressourcenkonflikte:
 link:../PERIPHERALS_de.adoc#i6x[FS-i6X-Peripherie] und

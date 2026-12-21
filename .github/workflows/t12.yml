@@ -5,12 +5,13 @@ on:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: t12-firmware-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -62,6 +63,7 @@ jobs:
             build-t12/coretx-t12.elf
             build-t12/coretx-t12.bin
             build-t12/coretx-t12.hex
+            build-t12/coretx-t12-edgetx-sd.bin
             build-t12/coretx-t12-resource-report.txt
             build-t12/coretx-t12-converter.elf
             build-t12/coretx-t12-converter.bin
