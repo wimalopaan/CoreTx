@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
@@ -1113,13 +1114,49 @@ try {
     buttons => buttons.map(button => button.textContent)), ["Hoch", "Runter", "PAGE", "MENU", "ENTER", "EXIT"]);
   await x9e.locator("#expert-mode").check();
   assert.equal(await x9e.locator("#eeprom-size").textContent(), "32 KiB");
+  const x9eImage = Buffer.alloc(144 * 1024);
+  x9eImage.writeUInt32LE(0x20020000, 0);
+  x9eImage.writeUInt32LE(0x08008009, 4);
+  await x9e.route("**/firmware/latest.json", route => route.fulfill({
+    json: { tag: "v43", images: { x9e: {
+      size: x9eImage.length, sha256: createHash("sha256").update(x9eImage).digest("hex"),
+    } } },
+  }));
+  await x9e.route("**/firmware/v43/coretx-x9e.bin", route => route.fulfill({ body: x9eImage }));
   await x9e.locator("#firmware-open").click();
+  await x9e.locator("#firmware-release").filter({ hasText: "Release v43." }).waitFor();
   assert.equal(await x9e.locator("#firmware-board").textContent(), "FrSky X9E");
-  assert.equal(await x9e.locator("#firmware-source").inputValue(), "local");
+  assert.equal(await x9e.locator("#firmware-source").inputValue(), "release");
+  assert.ok(await x9e.locator("#firmware-language").isHidden());
   assert.ok(await x9e.locator("#firmware-mass-erase").isDisabled());
   assert.ok(await x9e.locator("#firmware-unprotect").isHidden());
   assert.ok(await x9e.locator("#firmware-backup").isDisabled());
   assert.ok(await x9e.locator("#firmware-write").isDisabled());
+  await x9e.evaluate(async () => {
+    const { ui } = await (await fetch("./coretx-x9e.json")).json();
+    const { Stm32Dfu } = await import(`./simulator.js?build=${ui}`);
+    const { open, verifyFirmware } = Stm32Dfu.prototype;
+    navigator.usb.requestDevice = async () => ({});
+    Stm32Dfu.prototype.open = async function (device) {
+      this.device = device;
+      this.rdpLevel = 0;
+      this.blockSize = 2048;
+    };
+    Stm32Dfu.prototype.verifyFirmware = async function (bytes) {
+      if (!this.preservesBootloader || bytes.length !== 144 * 1024) throw new Error("Wrong DFU target or image");
+    };
+    window.restoreDfu = () => {
+      delete navigator.usb.requestDevice;
+      Object.assign(Stm32Dfu.prototype, { open, verifyFirmware });
+    };
+  });
+  await x9e.locator("#firmware-connect").click();
+  await x9e.waitForFunction(() => !document.querySelector("#firmware-backup").disabled);
+  assert.ok(await x9e.locator("#firmware-write").isDisabled(), "release images also require a bootloader backup");
+  await x9e.locator("#firmware-verify").click();
+  await x9e.locator("#firmware-status").filter({ hasText: "X9E-Anwendung stimmt mit dem Abbild ueberein" }).waitFor();
+  await x9e.evaluate(() => window.restoreDfu());
+  await x9e.locator("#firmware-source").selectOption("local");
   await x9e.locator("#firmware-file").setInputFiles({
     name: "coretx-x9e-edgetx-sd.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(1024),
   });

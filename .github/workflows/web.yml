@@ -96,15 +96,17 @@ jobs:
           for attempt in {1..20}; do
             if gh release download "$tag" --dir "_site/firmware/$tag" --clobber \
               --pattern coretx-i6x-de.bin --pattern coretx-i6x-en.bin \
-              --pattern coretx-i6s-de.bin --pattern coretx-i6s-en.bin &&
+              --pattern coretx-i6s-de.bin --pattern coretx-i6s-en.bin \
+              --pattern coretx-x9e.bin &&
               test -s "_site/firmware/$tag/coretx-i6x-de.bin" &&
               test -s "_site/firmware/$tag/coretx-i6x-en.bin" &&
               test -s "_site/firmware/$tag/coretx-i6s-de.bin" &&
-              test -s "_site/firmware/$tag/coretx-i6s-en.bin"; then
+              test -s "_site/firmware/$tag/coretx-i6s-en.bin" &&
+              test -s "_site/firmware/$tag/coretx-x9e.bin"; then
               break
             fi
             if [[ "$attempt" = 20 ]]; then
-              echo "::error::Release $tag does not contain all four firmware images"
+              echo "::error::Release $tag does not contain all five firmware images"
               exit 1
             fi
             sleep 30
@@ -117,14 +119,15 @@ jobs:
 
           tag = sys.argv[1]
           root = Path("_site/firmware")
+          limits = {f"{board}-{language}": 128 * 1024
+                    for board in ("i6x", "i6s") for language in ("de", "en")}
+          limits["x9e"] = 480 * 1024  # 512 KiB minus the reserved bootloader
           images = {}
-          for board in ("i6x", "i6s"):
-              for language in ("de", "en"):
-                  image = f"{board}-{language}"
-                  data = (root / tag / f"coretx-{image}.bin").read_bytes()
-                  if not 8 <= len(data) <= 128 * 1024:
-                      raise SystemExit(f"Invalid size for {image}: {len(data)}")
-                  images[image] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+          for image, limit in limits.items():
+              data = (root / tag / f"coretx-{image}.bin").read_bytes()
+              if not 1024 <= len(data) <= limit:
+                  raise SystemExit(f"Invalid size for {image}: {len(data)}")
+              images[image] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
           (root / "latest.json").write_text(json.dumps({"tag": tag, "images": images}) + "\n")
           PY
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4

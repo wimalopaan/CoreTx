@@ -341,8 +341,9 @@ with OpenOCD).
 . Enter STM32 ROM DFU manually on the X9E. The EdgeTX SD bootloader is not
   ROM DFU. Connect only the intended X9E over USB.
 . Open the *FrSky X9E* profile in Chromium over HTTPS or on `localhost` and
-  select *Flash firmware*. Use the raw local `coretx-x9e.bin`, not
-  `coretx-x9e-edgetx-sd.bin`.
+  select *Flash firmware*. The published CoreTX release uses the raw
+  `coretx-x9e.bin` and its catalog checksum. For a local file, also use
+  `coretx-x9e.bin`, not `coretx-x9e-edgetx-sd.bin`.
 . Select the DFU device. The simulator requires the 512 KiB flash layout and
   readable flash. *Back up X9E bootloader* reads the first 32 KiB, checks the
   plausibility of its vectors and offers a backup download with a displayed

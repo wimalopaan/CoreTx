@@ -754,13 +754,16 @@ export class Stm32Dfu {
 
 export function releaseFirmwareEntry(manifest, board, language) {
   const tag = manifest?.tag;
-  const entry = manifest?.images?.[`${board}-${language}`];
+  const x9e = board === "x9e";
+  const image = x9e ? board : `${board}-${language}`;
+  const entry = manifest?.images?.[image];
+  const limit = x9e ? X9E_FLASH_SIZE - (X9E_APP_START - FLASH_START) : FLASH_SIZE;
   if (!/^v[1-9]\d*$/.test(tag) || !entry || !Number.isInteger(entry.size) ||
-      entry.size < 8 || entry.size > FLASH_SIZE || !/^[a-f0-9]{64}$/.test(entry.sha256) ||
-      !["i6x", "i6s"].includes(board) || !["de", "en"].includes(language))
+      entry.size < MIN_FIRMWARE_SIZE || entry.size > limit || !/^[a-f0-9]{64}$/.test(entry.sha256) ||
+      (!x9e && (!["i6x", "i6s"].includes(board) || !["de", "en"].includes(language))))
     throw new Error(t("Ungueltiger Firmware-Katalog"));
   return { tag, size: entry.size, sha256: entry.sha256,
-    path: `./firmware/${tag}/coretx-${board}-${language}.bin` };
+    path: `./firmware/${tag}/coretx-${image}.bin` };
 }
 
 async function sha256(bytes) {
@@ -4584,7 +4587,9 @@ function startBrowser() {
     flashUI.reboot.disabled = flashUI.detect.disabled || mismatch || !detected?.dfu;
     flashUI.connect.disabled = flasherBusy || !flashTarget || mismatch || !webUSB || Boolean(dfu) || localFirmwareBlocksDfu();
     flashUI.board.textContent = boardLabels[flashTarget] ?? "";
-    flashUI.language.disabled = flashUI.source.disabled = x9e || flasherBusy;
+    flashUI.language.closest("label").hidden = x9e;
+    flashUI.language.disabled = x9e || flasherBusy;
+    flashUI.source.disabled = flasherBusy;
     flashUI.file.disabled = flasherBusy;
     flashUI["mass-erase"].disabled = x9e || flasherBusy || Boolean(dfu && rdp !== 0);
     flashUI.file.hidden = !local;
@@ -4644,21 +4649,16 @@ function startBrowser() {
     releaseAll();
     flashTarget = profile;
     const x9e = flashTarget === "x9e";
-    if (x9e) flashUI.source.value = "local";
     flashUI.language.value = interfaceLanguage;
     flashUI.status.textContent = webUSB ? "" : t("WebUSB erfordert Chromium und HTTPS oder localhost.");
     firmwareDialog.showModal();
-    if (x9e) {
-      updateFlasher();
-      return;
-    }
     void flashOperation(async () => {
       try {
         const response = await fetch("./firmware/latest.json", { cache: "no-store", signal: AbortSignal.timeout(5000) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const catalog = await response.json();
-        for (const board of ["i6x", "i6s"])
-          for (const language of ["en", "de"]) releaseFirmwareEntry(catalog, board, language);
+        if (x9e) releaseFirmwareEntry(catalog, flashTarget);
+        else for (const language of ["en", "de"]) releaseFirmwareEntry(catalog, flashTarget, language);
         firmwareCatalog = catalog;
         flashUI.release.textContent = t`Release ${catalog.tag}.`;
       } catch (error) {
@@ -4847,8 +4847,8 @@ function startBrowser() {
     const file = flashUI.source.value === "local" ? flashUI.file.files[0] : null;
     const entry = file ? null : releaseFirmwareEntry(firmwareCatalog, board, language);
     const bytes = file ? await readFirmwareFile(file, board === "x9e") : await fetchReleaseFirmware(entry);
-    if (!file) validateFirmwareImage(bytes);
-    const image = file?.name ?? `CoreTX ${entry.tag} (${language.toUpperCase()})`;
+    if (!file) validateFirmwareImage(bytes, board === "x9e");
+    const image = file?.name ?? (board === "x9e" ? `CoreTX ${entry.tag}` : `CoreTX ${entry.tag} (${language.toUpperCase()})`);
     return { board, file, bytes, image };
   }
 

@@ -349,8 +349,10 @@ Verbindungsproblemen unter Reset verbinden (`--connect-under-reset` bei
 . Die X9E manuell in den STM32-ROM-DFU-Modus bringen. Der EdgeTX-SD-Bootloader ist
   nicht der ROM-DFU-Modus. Nur die vorgesehene X9E per USB verbinden.
 . Im Web-Simulator in Chromium unter HTTPS oder auf `localhost` das Profil
-  *FrSky X9E* wählen und *Firmware flashen* öffnen. Als lokale Datei nur die rohe
-  `coretx-x9e.bin` verwenden, nicht `coretx-x9e-edgetx-sd.bin`.
+  *FrSky X9E* wählen und *Firmware flashen* öffnen. Das veröffentlichte
+  CoreTX-Release lädt die rohe `coretx-x9e.bin` und prüft ihre Prüfsumme.
+  Als lokale Datei ebenfalls `coretx-x9e.bin` verwenden, nicht
+  `coretx-x9e-edgetx-sd.bin`.
 . Das DFU-Gerät auswählen. Der Simulator verlangt das 512-KiB-Flashlayout und
   lesbaren Flash. *X9E-Bootloader sichern* liest die ersten 32 KiB, prüft die
   Startvektoren auf Plausibilität und bietet eine Sicherungsdatei mit angezeigter

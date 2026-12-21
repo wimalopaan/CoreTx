@@ -181,6 +181,18 @@ for (const size of [768, 1792]) test(`USB model protocol validates ${size}-byte 
   assert.equal(upload.writes.length, size / 32 + 3);
 });
 
+test("X9E release catalog uses one raw image bounded by application flash", () => {
+  const image = { size: 480 * 1024, sha256: "a".repeat(64) };
+  const catalog = { tag: "v43", images: { x9e: image, "x9e-en": image } };
+  assert.deepEqual(releaseFirmwareEntry(catalog, "x9e", "en"), {
+    tag: "v43", ...image, path: "./firmware/v43/coretx-x9e.bin",
+  });
+  assert.throws(() => releaseFirmwareEntry({ ...catalog, images: { "x9e-en": image } }, "x9e", "en"), /Firmware-Katalog/);
+  assert.throws(() => releaseFirmwareEntry({
+    ...catalog, images: { x9e: { ...image, size: image.size + 1 } },
+  }, "x9e"), /Firmware-Katalog/);
+});
+
 test("sender detection decodes the physical board and selects only its released image", async () => {
   const link = {
     async write(command) { assert.equal(command, 7); },
