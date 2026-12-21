@@ -150,19 +150,23 @@ controls once; models, input settings and receiver bindings are kept.
 [[coretx-flasher]]
 === CoreTX simulator flasher
 
-Use the https://wimalopaan.github.io/CoreTx/[CoreTX browser simulator] and select
-*Flash firmware ...* in the header. Use a Chromium browser on HTTPS or localhost.
+In the https://wimalopaan.github.io/CoreTx/[CoreTX browser simulator], select
+the profile for the physical transmitter, then *Flash firmware ...* in the
+header. The profile fixes the flash target. Use Chromium on HTTPS or localhost.
 GitHub Pages and the release ZIP provide the official i6X and i6S images in
 both languages; no local compilation is needed. For a custom build, choose a
 local BIN and verify that it matches the physical board. See the
 <<dfu-update,manual DFU entry procedure>> if automatic entry is unavailable.
 
 *Detect running transmitter* uses Web Serial with a compatible CoreTX USB CDC
-build to read board, installed version and language. With RF off, menus
+build to read board, installed version and language. A different detected board
+blocks flashing. Switch to the matching profile or detect the intended
+transmitter again. With RF off, menus
 closed and storage idle, select *Restart in DFU mode* and confirm on the
 transmitter. This requests a one-shot software reset into ROM DFU before the
 watchdog starts. If identification or reboot is unavailable, enter DFU manually
-and select the board yourself. Raw Serial is not used for this operation.
+and check that the selected profile matches the transmitter. Raw Serial is not
+used for this operation.
 
 Select the ROM DFU device separately through WebUSB. It does not report the
 physical board model. Confirm the board and target image before writing.
@@ -331,6 +335,26 @@ SWDIO. Keep it released; if attaching fails, connect under reset
 (`--connect-under-reset` with `st-flash`, or add
 `-c "reset_config srst_only srst_nogate connect_assert_srst"` before `program`
 with OpenOCD).
+
+==== Option 3: WebUSB with STM32 ROM DFU (X9E only, experimental)
+
+. Enter STM32 ROM DFU manually on the X9E. The EdgeTX SD bootloader is not
+  ROM DFU. Connect only the intended X9E over USB.
+. Open the *FrSky X9E* profile in Chromium over HTTPS or on `localhost` and
+  select *Flash firmware*. Use the raw local `coretx-x9e.bin`, not
+  `coretx-x9e-edgetx-sd.bin`.
+. Select the DFU device. The simulator requires the 512 KiB flash layout and
+  readable flash. *Back up X9E bootloader* reads the first 32 KiB, checks the
+  plausibility of its vectors and offers a backup download with a displayed
+  SHA-256 checksum. Save the file before selecting *Write firmware*.
+. Only the touched application sectors at or above `0x08008000` are erased.
+  The simulator reads back the application and bootloader after writing.
+  Restart normally only after successful verification.
+
+The flash layout, filename and vectors do not prove the transmitter model
+or exact bootloader version. Mass erase and read unprotect are disabled
+for X9E. An unreadable or implausible bootloader blocks writing. Pocket and
+T12 are not enabled in the Web flasher.
 
 === Board setup
 

@@ -63,7 +63,7 @@ try {
   await page.locator("#firmware-open").click();
   await page.waitForFunction(() => document.querySelector("#firmware-release").textContent === "Release v23.");
   assert.ok(await page.locator("#firmware-dialog").isVisible());
-  assert.equal(await page.locator("#firmware-board").inputValue(), "", "physical board must not default to the simulator profile");
+  assert.equal(await page.locator("#firmware-board").textContent(), "FlySky FS-i6X");
   assert.ok(await page.locator("#firmware-read").isDisabled(), "reading requires a selected DFU device");
   assert.equal(await page.locator("#firmware-stop").isVisible(), false);
   assert.equal(await page.locator("#firmware-unprotect").isVisible(), false);
@@ -83,7 +83,7 @@ try {
           window.flasherCommands.push(command);
           if (command === 7) input.enqueue(window.legacyTransmitter
             ? encodeUSBFrame(0xff, Uint8Array.of(10))
-            : encodeUSBFrame(0x86, Uint8Array.of(2, 2, 23, 0, 1)));
+            : encodeUSBFrame(0x86, Uint8Array.of(window.correctTransmitter ? 1 : 2, 2, 23, 0, 1)));
           if (command === 8) {
             if (window.dfuUnavailable === "prepare") {
               input.enqueue(encodeUSBFrame(0xff, Uint8Array.of(1)));
@@ -111,14 +111,32 @@ try {
   await page.evaluate(() => { window.legacyTransmitter = true; });
   await page.locator("#firmware-detect").click();
   await page.waitForFunction(() => document.querySelector("#firmware-status").textContent.includes("USB verbunden, aber"));
-  assert.equal(await page.locator("#firmware-board").inputValue(), "");
+  assert.equal(await page.locator("#firmware-board").textContent(), "FlySky FS-i6X");
   assert.ok(await page.locator("#firmware-reboot").isDisabled());
   await page.evaluate(() => { window.legacyTransmitter = false; window.flasherCommands = []; });
   await page.locator("#firmware-detect").click();
-  await page.waitForFunction(() => document.querySelector("#firmware-device").textContent.includes("FS-i6S"));
+  await page.locator("#firmware-device").filter({ hasText: "FS-i6S erkannt. Bitte zuerst" }).waitFor();
   assert.equal(await page.locator("#profile").inputValue(), "i6x");
-  assert.equal(await page.locator("#firmware-board").inputValue(), "i6s");
-  assert.ok(await page.locator("#firmware-board").isDisabled());
+  assert.equal(await page.locator("#firmware-board").textContent(), "FlySky FS-i6X");
+  assert.ok(await page.locator("#firmware-connect").isDisabled());
+  assert.ok(await page.locator("#firmware-reboot").isDisabled());
+  assert.ok(await page.locator("#firmware-write").isDisabled());
+  assert.deepEqual(await page.evaluate(() => window.flasherCommands), [7]);
+  await page.evaluate(() => { window.legacyTransmitter = true; });
+  await page.locator("#firmware-detect").click();
+  await page.locator("#firmware-status").filter({ hasText: "USB verbunden, aber" }).waitFor();
+  assert.ok(await page.locator("#firmware-connect").isDisabled());
+  await page.evaluate(() => { window.legacyTransmitter = false; window.correctTransmitter = true; });
+  await page.locator("#firmware-detect").click();
+  await page.locator("#firmware-device").filter({ hasText: "Erkannt: FlySky FS-i6X" }).waitFor();
+  await page.evaluate(() => { window.correctTransmitter = false; window.flasherCommands = []; });
+  await page.locator("#firmware-reboot").click();
+  await page.locator("#firmware-device").filter({ hasText: "FS-i6S erkannt. Bitte zuerst" }).waitFor();
+  assert.ok(await page.locator("#firmware-connect").isDisabled());
+  assert.deepEqual(await page.evaluate(() => window.flasherCommands), [7], "revalidation must not reboot a different sender");
+  await page.evaluate(() => { window.correctTransmitter = true; window.flasherCommands = []; });
+  await page.locator("#firmware-detect").click();
+  await page.locator("#firmware-device").filter({ hasText: "Erkannt: FlySky FS-i6X" }).waitFor();
   assert.equal(await page.locator("#firmware-language").inputValue(), "en");
   const dfuRefused = () => document.querySelector("#firmware-status").textContent.includes("HF auf AUS stellen");
   await page.evaluate(() => { window.dfuUnavailable = "prepare"; });
@@ -1095,7 +1113,19 @@ try {
     buttons => buttons.map(button => button.textContent)), ["Hoch", "Runter", "PAGE", "MENU", "ENTER", "EXIT"]);
   await x9e.locator("#expert-mode").check();
   assert.equal(await x9e.locator("#eeprom-size").textContent(), "32 KiB");
-  assert.ok(await x9e.locator("#firmware-open").isDisabled());
+  await x9e.locator("#firmware-open").click();
+  assert.equal(await x9e.locator("#firmware-board").textContent(), "FrSky X9E");
+  assert.equal(await x9e.locator("#firmware-source").inputValue(), "local");
+  assert.ok(await x9e.locator("#firmware-mass-erase").isDisabled());
+  assert.ok(await x9e.locator("#firmware-unprotect").isHidden());
+  assert.ok(await x9e.locator("#firmware-backup").isDisabled());
+  assert.ok(await x9e.locator("#firmware-write").isDisabled());
+  await x9e.locator("#firmware-file").setInputFiles({
+    name: "coretx-x9e-edgetx-sd.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(1024),
+  });
+  await x9e.locator("#firmware-file-error").filter({ hasText: "keine SD-Updatedatei" }).waitFor();
+  assert.ok(await x9e.locator("#firmware-connect").isDisabled());
+  await x9e.locator("#firmware-close").click();
   assert.deepEqual(await x9e.locator("#serial-link option").allTextContents(), ["M1", "M2 (BT)", "M3 (P12)"]);
   const [x9eDownload] = await Promise.all([
     x9e.waitForEvent("download"), x9e.locator("#t12-model-export").click(),

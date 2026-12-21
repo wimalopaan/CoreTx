@@ -340,6 +340,8 @@ export class ModelSerial {
 
 const FLASH_START = 0x08000000;
 const FLASH_SIZE = 128 * 1024;
+const X9E_FLASH_SIZE = 512 * 1024;
+const X9E_APP_START = FLASH_START + 32 * 1024;
 const MIN_FIRMWARE_SIZE = 1024;
 const DFU_FILTER = { vendorId: 0x0483, productId: 0xdf11 };
 const DFU = { download: 1, upload: 2, status: 3, clear: 4, abort: 6 };
@@ -362,33 +364,39 @@ export async function readTransmitterInfo(link, { i6Uart = false, x9eTransfer = 
   return { board, language, version, dfu: dfu === 1 };
 }
 
-function validateFirmwareSize(size) {
+function validateFirmwareSize(size, x9e = false) {
   if (size < MIN_FIRMWARE_SIZE)
     throw new Error(t("Firmware-Datei zu klein (mindestens 1 KiB). EEPROM-Backups nicht als Firmware flashen."));
-  if (size > FLASH_SIZE)
+  if (size > (x9e ? X9E_FLASH_SIZE - (X9E_APP_START - FLASH_START) : FLASH_SIZE))
     throw new Error(t("Ungueltige Firmwaregroesse"));
 }
 
-export function validateFirmwareImage(bytes) {
-  validateFirmwareSize(bytes.length);
+export function validateFirmwareImage(bytes, x9e = false) {
+  validateFirmwareSize(bytes.length, x9e);
+  const start = x9e ? X9E_APP_START : FLASH_START;
   const vectors = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const stack = vectors.getUint32(0, true);
   const reset = vectors.getUint32(4, true);
-  if (stack <= 0x20000000 || stack > 0x20004000 || stack % 8 ||
-      !(reset & 1) || reset < FLASH_START + 8 || reset >= FLASH_START + bytes.length)
-    throw new Error(t("Keine gueltige STM32F072-Firmware-BIN"));
+  if (stack <= 0x20000000 || stack > (x9e ? 0x20020000 : 0x20004000) || stack % 8 ||
+      !(reset & 1) || reset < start + 8 || reset >= start + bytes.length)
+    throw new Error(t(x9e ? "Keine gueltige X9E-Anwendungs-BIN fuer 0x08008000."
+      : "Keine gueltige STM32F072-Firmware-BIN"));
 }
 
-async function readFirmwareFile(file) {
-  validateFirmwareSize(file.size);
+async function readFirmwareFile(file, x9e = false) {
+  if (x9e && file.name !== "coretx-x9e.bin")
+    throw new Error(t("Fuer X9E nur die rohe coretx-x9e.bin verwenden, keine SD-Updatedatei."));
+  validateFirmwareSize(file.size, x9e);
   const bytes = new Uint8Array(await file.arrayBuffer());
-  validateFirmwareImage(bytes);
+  validateFirmwareImage(bytes, x9e);
   return bytes;
 }
 
-export function dfuFlashPages(name) {
+export function dfuFlashPages(name, x9e = false) {
   const match = /^@Internal Flash\s*\/0x08000000\/(.+)$/.exec(name);
-  const invalid = () => new Error(t("DFU meldet keinen kompatiblen internen 128-KiB-Flash"));
+  const flashSize = x9e ? X9E_FLASH_SIZE : FLASH_SIZE;
+  const invalid = () => new Error(t(x9e ? "DFU meldet nicht das erwartete X9E-Flash-Layout (512 KiB)."
+    : "DFU meldet keinen kompatiblen internen 128-KiB-Flash"));
   if (!match) throw invalid();
   let offset = 0;
   const pages = [];
@@ -397,13 +405,18 @@ export function dfuFlashPages(name) {
     if (!geometry) throw invalid();
     const size = Number(geometry[2]) * (geometry[3] === "K" ? 1024 : 1);
     const count = Number(geometry[1]);
-    if (!size || !count || size * count + offset > FLASH_SIZE) throw invalid();
+    if (!size || !count || size * count + offset > flashSize) throw invalid();
     for (let i = 0; i < count; ++i) {
       pages.push(FLASH_START + offset);
       offset += size;
     }
   }
-  if (offset !== FLASH_SIZE) throw invalid();
+  if (offset !== flashSize) throw invalid();
+  if (x9e) {
+    const sectors = [0, 16, 32, 48, 64, 128, 256, 384];
+    if (pages.length !== sectors.length || pages.some((page, i) => page !== FLASH_START + sectors[i] * 1024))
+      throw invalid();
+  }
   return pages;
 }
 
@@ -421,6 +434,17 @@ class DfuReadoutProtectionError extends Error {
 }
 
 export class Stm32Dfu {
+  #x9e;
+  #bootloader = null;
+
+  constructor(board = "") {
+    this.#x9e = board === "x9e";
+  }
+
+  get preservesBootloader() { return this.#x9e; }
+  get bootloaderBackedUp() { return this.#bootloader !== null; }
+  get flashSize() { return this.#x9e ? X9E_FLASH_SIZE : FLASH_SIZE; }
+
   async stringDescriptor(index, language) {
     const setup = { requestType: "standard", recipient: "device", request: 6,
       value: 0x0300 | index, index: language };
@@ -437,6 +461,7 @@ export class Stm32Dfu {
   async open(device) {
     this.device = device;
     this.rdpLevel = undefined;
+    this.#bootloader = null;
     if (device.vendorId !== DFU_FILTER.vendorId || device.productId !== DFU_FILTER.productId)
       throw new Error(t("Kein STM32-ROM-DFU-Geraet"));
     await device.open();
@@ -487,7 +512,7 @@ export class Stm32Dfu {
         new Uint8Array(text.buffer, text.byteOffset + 2, text.byteLength - 2));
     }
     if (!name) throw new Error(t("DFU-Flash-Geometrie konnte nicht aus dem USB-Deskriptor gelesen werden"));
-    this.pages = dfuFlashPages(name);
+    this.pages = dfuFlashPages(name, this.#x9e);
     await device.claimInterface(this.index);
     await device.selectAlternateInterface(this.index, 0);
     const state = await this.status({ checkProtection: false });
@@ -500,6 +525,10 @@ export class Stm32Dfu {
       if (!(error instanceof DfuReadoutProtectionError)) throw error;
       await this.send(DFU.clear);
       await this.requireIdle();
+      if (this.#x9e) {
+        this.rdpLevel = null;
+        return;
+      }
       const result = await device.controlTransferIn(this.request(DFU.upload, 0), 16);
       if (result.status !== "ok" || !result.data?.byteLength || result.data.getUint8(0) !== 0)
         throw new Error(t("Leseschutz erkannt, aber die DFU-Befehlsliste konnte nicht gelesen werden."));
@@ -548,7 +577,7 @@ export class Stm32Dfu {
   }
 
   async unprotect() {
-    if (this.rdpLevel !== 1)
+    if (this.#x9e || this.rdpLevel !== 1)
       throw new Error(t("DFU-Aufhebung des Leseschutzes ist fuer dieses Geraet nicht verfuegbar."));
     await this.requireIdle();
     this.rdpLevel = undefined;
@@ -608,16 +637,21 @@ export class Stm32Dfu {
   }
 
   async address(command, address, options) {
+    if (this.#x9e && command === 0x41 &&
+        (address < X9E_APP_START || !this.pages.includes(address)))
+      throw new Error(t("Loeschadresse liegt ausserhalb der X9E-Anwendungssektoren."));
     const bytes = new Uint8Array(5);
     bytes[0] = command;
     new DataView(bytes.buffer).setUint32(1, address, true);
     await this.download(0, bytes, command === 0x41 ? "Seite loeschen" : "Adresse setzen", address, options);
   }
 
-  async readFlash(length, receive, addressOptions) {
+  async readFlash(length, receive, addressOptions, start = FLASH_START) {
     if (this.rdpLevel === 1 || this.rdpLevel === null) throw new DfuReadoutProtectionError();
+    if (!Number.isInteger(length) || length < 1 || start < FLASH_START || start + length > FLASH_START + this.flashSize)
+      throw new Error(t("Ungueltiger DFU-Lesebereich."));
     await this.requireIdle();
-    await this.address(0x21, FLASH_START, addressOptions);
+    await this.address(0x21, start, addressOptions);
     await this.send(DFU.abort);
     for (let offset = 0, block = 2; offset < length; offset += this.blockSize, ++block) {
       const size = Math.min(this.blockSize, length - offset);
@@ -635,9 +669,44 @@ export class Stm32Dfu {
     await this.requireIdle();
   }
 
+  async #readBootloader() {
+    const bytes = new Uint8Array(X9E_APP_START - FLASH_START);
+    await this.readFlash(bytes.length, (offset, block) => bytes.set(block, offset));
+    return bytes;
+  }
+
+  async backupBootloader(save) {
+    if (!this.#x9e) throw new Error(t("Bootloader-Sicherung ist nur fuer X9E verfuegbar."));
+    this.#bootloader = null;
+    const bytes = await this.#readBootloader();
+    const vectors = new DataView(bytes.buffer);
+    const stack = vectors.getUint32(0, true);
+    const reset = vectors.getUint32(4, true);
+    if (stack <= 0x20000000 || stack > 0x20020000 || stack % 8 ||
+        !(reset & 1) || reset < FLASH_START + 8 || reset >= X9E_APP_START ||
+        vectors.getUint16(reset - FLASH_START - 1, true) === 0xffff) {
+      throw new Error(t("Kein plausibler X9E-Bootloader im reservierten Bereich. Schreiben gesperrt."));
+    }
+    const hash = await sha256(bytes);
+    await save(bytes.slice(), hash);
+    this.#bootloader = bytes;
+  }
+
+  async #verifyBootloader() {
+    const bytes = await this.#readBootloader();
+    if (bytes.some((byte, index) => byte !== this.#bootloader[index]))
+      throw new Error(t("Der X9E-Bootloader stimmt nicht mehr mit der Sicherung ueberein."));
+  }
+
   async flash(bytes, progress, { onSlowErase = () => {}, signal, massErase = false } = {}) {
     if (this.rdpLevel !== 0) throw new DfuReadoutProtectionError();
-    validateFirmwareImage(bytes);
+    validateFirmwareImage(bytes, this.#x9e);
+    const start = this.#x9e ? X9E_APP_START : FLASH_START;
+    if (this.#x9e) {
+      if (massErase) throw new Error(t("Komplettloeschung ist fuer X9E gesperrt."));
+      if (!this.#bootloader) throw new Error(t("Vor dem Schreiben den X9E-Bootloader sichern."));
+      await this.#verifyBootloader();
+    }
     await this.requireIdle();
     const eraseOptions = { timeout: DFU_ERASE_WARNING_MS, onSlow: onSlowErase, signal };
     if (massErase) {
@@ -645,7 +714,7 @@ export class Stm32Dfu {
       await this.download(0, Uint8Array.of(0x41), "Komplettloeschung", FLASH_START, eraseOptions);
       progress(0.2, "mass-erase", 1, 1);
     } else {
-      const pages = this.pages.filter(address => address - FLASH_START < bytes.length);
+      const pages = this.pages.filter(address => address >= start && address - start < bytes.length);
       progress(0, "erase", 0, pages.length);
       for (const [index, address] of pages.entries()) {
         await this.address(0x41, address, eraseOptions);
@@ -654,18 +723,20 @@ export class Stm32Dfu {
     }
     const blocks = Math.ceil(bytes.length / this.blockSize);
     progress(0.2, "write", 0, blocks);
-    await this.address(0x21, FLASH_START);
+    await this.address(0x21, start);
     for (let offset = 0, block = 2; offset < bytes.length; offset += this.blockSize, ++block) {
       await this.download(block, bytes.subarray(offset, offset + this.blockSize),
-        "Schreiben", FLASH_START + offset, { timeout: DFU_WRITE_TIMEOUT_MS });
+        "Schreiben", start + offset, { timeout: DFU_WRITE_TIMEOUT_MS });
       progress(0.2 + 0.5 * Math.min(offset + this.blockSize, bytes.length) / bytes.length, "write", block - 1, blocks);
     }
     progress(0.7, "verify", 0, blocks);
     await this.send(DFU.abort);
     await this.verifyFirmware(bytes, (done, total) => progress(0.7 + 0.3 * done / total, "verify", done, total));
+    if (this.#x9e) await this.#verifyBootloader();
   }
 
   async verifyFirmware(bytes, progress) {
+    if (this.#x9e) validateFirmwareImage(bytes, true);
     const blocks = Math.ceil(bytes.length / this.blockSize);
     await this.readFlash(bytes.length, (offset, actual) => {
       for (let byte = 0; byte < actual.length; ++byte) {
@@ -673,7 +744,7 @@ export class Stm32Dfu {
           throw new Error(t`Firmware-Lesepruefung fehlgeschlagen bei Offset ${offset + byte}`);
       }
       progress(offset / this.blockSize + 1, blocks);
-    }, { timeout: DFU_VERIFY_ADDRESS_TIMEOUT_MS });
+    }, { timeout: DFU_VERIFY_ADDRESS_TIMEOUT_MS }, this.#x9e ? X9E_APP_START : FLASH_START);
   }
 
   async close() {
@@ -1174,6 +1245,23 @@ const ENGLISH = {
   "Firmware-Datei zu klein (mindestens 1 KiB). EEPROM-Backups nicht als Firmware flashen.": "Firmware file too small (minimum 1 KiB). Do not flash EEPROM backups as firmware.",
   "Keine gueltige STM32F072-Firmware-BIN": "Not a valid STM32F072 firmware BIN",
   "DFU meldet keinen kompatiblen internen 128-KiB-Flash": "DFU does not report compatible 128 KiB internal flash",
+  "DFU meldet nicht das erwartete X9E-Flash-Layout (512 KiB).": "DFU does not report the expected X9E flash layout (512 KiB).",
+  "Keine gueltige X9E-Anwendungs-BIN fuer 0x08008000.": "Invalid X9E application BIN for 0x08008000.",
+  "Fuer X9E nur die rohe coretx-x9e.bin verwenden, keine SD-Updatedatei.": "For X9E, use the raw coretx-x9e.bin, not the SD update image.",
+  "Ungueltiger DFU-Lesebereich.": "Invalid DFU read range.",
+  "Loeschadresse liegt ausserhalb der X9E-Anwendungssektoren.": "Erase address is outside the X9E application sectors.",
+  "Bootloader-Sicherung ist nur fuer X9E verfuegbar.": "Bootloader backup is available only for X9E.",
+  "Kein plausibler X9E-Bootloader im reservierten Bereich. Schreiben gesperrt.": "No plausible X9E bootloader in the reserved region. Writing is blocked.",
+  "Der X9E-Bootloader stimmt nicht mehr mit der Sicherung ueberein.": "The X9E bootloader no longer matches its backup.",
+  "Komplettloeschung ist fuer X9E gesperrt.": "Mass erase is disabled for X9E.",
+  "Vor dem Schreiben den X9E-Bootloader sichern.": "Back up the X9E bootloader before writing.",
+  "Leseschutz aktiv. Schreiben und Entsperren sind fuer X9E gesperrt.": "Readout protection is active. Writing and unprotecting are disabled for X9E.",
+  "X9E (experimentell): ROM-DFU manuell starten. Vor dem Schreiben den Bootloader sichern.": "X9E (experimental): enter ROM DFU manually. Back up the bootloader before writing.",
+  "SHA-256 des internen Flashs (512 KiB): {0}": "SHA-256 of internal flash (512 KiB): {0}",
+  "X9E-Bootloader ausgelesen; Sicherungsdatei speichern. SHA-256: {0}": "X9E bootloader read; save the backup file. SHA-256: {0}",
+  "Nur fortfahren, wenn die X9E-Bootloader-Sicherung gespeichert ist. Die Anwendung wird ab 0x08008000 geschrieben.": "Continue only if the X9E bootloader backup was saved. The application is written from 0x08008000.",
+  "X9E-Anwendung verifiziert; der Bootloader ist unveraendert. Sender normal neu starten.": "X9E application verified; the bootloader is unchanged. Restart the transmitter normally.",
+  "X9E-Anwendung stimmt mit dem Abbild ueberein. Bootloader separat mit der Sicherung vergleichen.": "The X9E application matches the image. Compare the bootloader with the backup separately.",
   "DFU-Flash-Geometrie konnte nicht aus dem USB-Deskriptor gelesen werden": "Could not read the DFU flash layout from the USB descriptor",
   "Ungueltiger DFU-USB-Deskriptor": "Invalid DFU USB descriptor",
   "Kein STM32-ROM-DFU-Geraet": "Not an STM32 ROM DFU device",
@@ -1211,13 +1299,14 @@ const ENGLISH = {
   "Ungueltiger Firmware-Katalog": "Invalid firmware catalog",
   "Firmware-Download fehlgeschlagen: HTTP {0}": "Firmware download failed: HTTP {0}",
   "Firmware-Pruefsumme oder Groesse stimmt nicht": "Firmware checksum or size mismatch",
-  "Kein Sender erkannt. Board bei manuellem DFU-Einstieg selbst waehlen.": "No transmitter detected. Select the board yourself when entering DFU manually.",
+  "Kein Sender erkannt. Bei manuellem ROM-DFU muss der Sender zum gewaehlten Profil passen.": "No transmitter detected. When entering ROM DFU manually, the transmitter must match the selected profile.",
+  "{0} erkannt. Bitte zuerst zum passenden Senderprofil wechseln.": "{0} detected. Switch to the matching transmitter profile first.",
   "Erkannt: {0}, CoreTX v{1}, {2}.": "Detected: {0}, CoreTX v{1}, {2}.",
   "Automatischer DFU-Neustart nicht verfuegbar.": "Automatic DFU restart unavailable.",
   "Release {0}.": "Release {0}.",
   "Kein Release-Katalog verfuegbar ({0}). Eine lokale BIN kann geladen werden.": "Release catalog unavailable ({0}). A local BIN can be loaded.",
   "WebUSB erfordert Chromium und HTTPS oder localhost.": "WebUSB requires Chromium and HTTPS or localhost.",
-  "USB verbunden, aber diese CoreTX-Firmware unterstuetzt keine Sendererkennung. DFU manuell starten und das Sendermodell selbst waehlen.": "USB connected, but this CoreTX firmware does not support transmitter detection. Enter DFU manually and select the transmitter model yourself.",
+  "USB verbunden, aber diese CoreTX-Firmware unterstuetzt keine Sendererkennung. ROM-DFU manuell starten und das Senderprofil pruefen.": "USB connected, but this CoreTX firmware does not support transmitter detection. Enter ROM DFU manually and check the selected profile.",
   "Am Sender DFU bestaetigen. HF muss ausgeschaltet und der Sender im Hauptbildschirm sein.": "Confirm DFU on the transmitter. RF must be off and the transmitter must be on its home screen.",
   "DFU-Neustart abgelehnt. Am Sender HF auf AUS stellen, Menues schliessen und laufende Speichervorgaenge abwarten.": "DFU restart rejected. Set RF to OFF on the transmitter, close its menus and wait for any pending saves.",
   "Senderidentitaet hat sich geaendert. Sender erneut erkennen.": "Transmitter identity changed. Detect the transmitter again.",
@@ -2302,7 +2391,8 @@ function startBrowser() {
     $("i6-cal-connect").disabled = usbUnavailable || usbBusy || Boolean(editorState?.active);
     $("t12-model-import").disabled = $("t12-model-export").disabled =
       !active || busy() || staged || protectedStorage;
-    $("firmware-open").disabled = nativeModelFiles(profile) || usbBusy || serialTransition || Boolean(serialLink);
+    $("firmware-open").disabled = (nativeModelFiles(profile) && profile !== "x9e") ||
+      usbBusy || serialTransition || Boolean(serialLink);
     elements["commit-import"].hidden = !staged;
     elements["commit-import"].disabled = !active ||
       !(flags & STATUS.loaded) || Boolean(flags & (STATUS.recovery | STATUS.fatal | STATUS.off)) ||
@@ -4462,17 +4552,21 @@ function startBrowser() {
   elements.language.addEventListener("change", () => void changeProfile(profile, false, elements.language.value));
 
   const flashUI = Object.fromEntries(["open", "close", "detect", "reboot", "board", "language",
-    "source", "file", "file-error", "mass-erase", "connect", "read", "verify", "write", "unprotect", "stop", "progress",
+    "source", "file", "file-error", "mass-erase", "connect", "read", "backup", "verify", "write", "unprotect", "stop", "progress",
     "counter", "device", "rdp", "release", "status"]
     .map(name => [name, $(`firmware-${name}`)]));
-  const boardLabels = { i6x: "FlySky FS-i6X", i6s: "FlySky FS-i6S" };
+  const boardLabels = { i6x: "FlySky FS-i6X", i6s: "FlySky FS-i6S", x9e: "FrSky X9E" };
   const webUSB = Boolean(window.isSecureContext && navigator.usb);
   let flasherBusy = false;
+  let flashTarget = null;
   let detected = null;
   let dfu = null;
   let firmwareCatalog = null;
   let checkedFirmwareFile = null;
   let eraseAbort = null;
+
+  const wrongFlashTarget = () => Boolean(detected && detected.board !== flashTarget);
+  const flashTargetMismatch = () => t`${boardLabels[detected.board]} erkannt. Bitte zuerst zum passenden Senderprofil wechseln.`;
 
   function localFirmwareBlocksDfu() {
     const file = flashUI.file.files[0];
@@ -4480,29 +4574,38 @@ function startBrowser() {
   }
 
   function updateFlasher() {
+    const x9e = flashTarget === "x9e";
+    const mismatch = wrongFlashTarget();
     const local = flashUI.source.value === "local";
     const imageReady = local ? checkedFirmwareFile === flashUI.file.files[0] : Boolean(firmwareCatalog);
     const rdp = dfu?.rdpLevel;
     flashUI.close.disabled = flasherBusy;
-    flashUI.detect.disabled = flasherBusy || !serialSupported || Boolean(dfu);
-    flashUI.reboot.disabled = flashUI.detect.disabled || !detected?.dfu;
-    flashUI.connect.disabled = flasherBusy || !webUSB || Boolean(dfu) || localFirmwareBlocksDfu();
-    flashUI.board.disabled = flasherBusy || Boolean(detected);
-    flashUI.language.disabled = flashUI.source.disabled = flashUI.file.disabled = flasherBusy;
-    flashUI["mass-erase"].disabled = flasherBusy || Boolean(dfu && rdp !== 0);
+    flashUI.detect.disabled = x9e || flasherBusy || !serialSupported || Boolean(dfu);
+    flashUI.reboot.disabled = flashUI.detect.disabled || mismatch || !detected?.dfu;
+    flashUI.connect.disabled = flasherBusy || !flashTarget || mismatch || !webUSB || Boolean(dfu) || localFirmwareBlocksDfu();
+    flashUI.board.textContent = boardLabels[flashTarget] ?? "";
+    flashUI.language.disabled = flashUI.source.disabled = x9e || flasherBusy;
+    flashUI.file.disabled = flasherBusy;
+    flashUI["mass-erase"].disabled = x9e || flasherBusy || Boolean(dfu && rdp !== 0);
     flashUI.file.hidden = !local;
     flashUI["file-error"].hidden = !local || !flashUI["file-error"].textContent;
     flashUI.release.hidden = local;
     flashUI.read.disabled = flasherBusy || rdp !== 0;
-    flashUI.verify.disabled = flashUI.write.disabled = flasherBusy || rdp !== 0 || !flashUI.board.value || !imageReady;
-    flashUI.unprotect.hidden = rdp !== 1;
-    flashUI.unprotect.disabled = flasherBusy || rdp !== 1;
+    flashUI.backup.hidden = !x9e;
+    flashUI.backup.disabled = flasherBusy || !x9e || rdp !== 0;
+    flashUI.verify.disabled = flasherBusy || mismatch || rdp !== 0 || !flashTarget || !imageReady;
+    flashUI.write.disabled = flashUI.verify.disabled || (x9e && !dfu?.bootloaderBackedUp);
+    flashUI.unprotect.hidden = x9e || rdp !== 1;
+    flashUI.unprotect.disabled = x9e || flasherBusy || mismatch || rdp !== 1;
     flashUI.rdp.textContent = rdp === 0 ? t("RDP Level 0: Interner Flash ist lesbar.")
       : rdp === 1 ? t("RDP Level 1: Leseschutz aktiv. Aufheben loescht den gesamten internen Flash.")
-      : rdp === null ? t("Leseschutz aktiv. RDP-Level nicht bestimmbar; der Bootloader bietet keine DFU-Entsperrung an.") : "";
-    flashUI.device.textContent = detected ? t`Erkannt: ${boardLabels[detected.board]}, CoreTX v${detected.version}, ${t(detected.language === "de" ? "Deutsch" : "Englisch")}.` +
+      : rdp === null ? t(x9e ? "Leseschutz aktiv. Schreiben und Entsperren sind fuer X9E gesperrt."
+        : "Leseschutz aktiv. RDP-Level nicht bestimmbar; der Bootloader bietet keine DFU-Entsperrung an.") : "";
+    flashUI.device.textContent = mismatch ? flashTargetMismatch() :
+      x9e ? t("X9E (experimentell): ROM-DFU manuell starten. Vor dem Schreiben den Bootloader sichern.") :
+      detected ? t`Erkannt: ${boardLabels[detected.board]}, CoreTX v${detected.version}, ${t(detected.language === "de" ? "Deutsch" : "Englisch")}.` +
       (detected.dfu ? "" : ` ${t("Automatischer DFU-Neustart nicht verfuegbar.")}`) :
-      t("Kein Sender erkannt. Board bei manuellem DFU-Einstieg selbst waehlen.");
+      t("Kein Sender erkannt. Bei manuellem ROM-DFU muss der Sender zum gewaehlten Profil passen.");
   }
 
   async function flashOperation(operation) {
@@ -4537,17 +4640,24 @@ function startBrowser() {
   }
 
   flashUI.open.addEventListener("click", () => {
-    if (flasherBusy) return;
+    if (flasherBusy || !Object.hasOwn(boardLabels, profile)) return;
     releaseAll();
+    flashTarget = profile;
+    const x9e = flashTarget === "x9e";
+    if (x9e) flashUI.source.value = "local";
     flashUI.language.value = interfaceLanguage;
     flashUI.status.textContent = webUSB ? "" : t("WebUSB erfordert Chromium und HTTPS oder localhost.");
     firmwareDialog.showModal();
+    if (x9e) {
+      updateFlasher();
+      return;
+    }
     void flashOperation(async () => {
       try {
         const response = await fetch("./firmware/latest.json", { cache: "no-store", signal: AbortSignal.timeout(5000) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const catalog = await response.json();
-        for (const board of Object.keys(boardLabels))
+        for (const board of ["i6x", "i6s"])
           for (const language of ["en", "de"]) releaseFirmwareEntry(catalog, board, language);
         firmwareCatalog = catalog;
         flashUI.release.textContent = t`Release ${catalog.tag}.`;
@@ -4561,9 +4671,9 @@ function startBrowser() {
     if (flasherBusy) event.preventDefault();
   });
   firmwareDialog.addEventListener("close", () => {
-    detected = firmwareCatalog = null;
+    flashTarget = detected = firmwareCatalog = null;
     checkedFirmwareFile = null;
-    flashUI.board.value = flashUI.file.value = "";
+    flashUI.file.value = "";
     flashUI["file-error"].textContent = "";
     flashUI.file.removeAttribute("aria-invalid");
     flashUI.source.value = "release";
@@ -4575,7 +4685,7 @@ function startBrowser() {
     dfu = null;
     if (device) void flashOperation(() => device.close());
   });
-  for (const field of [flashUI.board, flashUI.language, flashUI.source])
+  for (const field of [flashUI.language, flashUI.source])
     field.addEventListener("change", updateFlasher);
   flashUI.file.addEventListener("change", async () => {
     const file = flashUI.file.files[0];
@@ -4585,7 +4695,7 @@ function startBrowser() {
     updateFlasher();
     if (!file) return;
     try {
-      await readFirmwareFile(file);
+      await readFirmwareFile(file, flashTarget === "x9e");
       if (file === flashUI.file.files[0]) checkedFirmwareFile = file;
     } catch (error) {
       if (file !== flashUI.file.files[0]) return;
@@ -4596,29 +4706,28 @@ function startBrowser() {
   });
 
   flashUI.detect.addEventListener("click", () => void flashOperation(async () => {
-    detected = null;
-    flashUI.board.value = "";
+    if (!flashTarget || flashTarget === "x9e" || dfu) return;
+    if (!wrongFlashTarget()) detected = null;
     flashUI.status.textContent = "";
     const port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0xcafe, usbProductId: 0x4001 }] });
     try {
       detected = { ...await withTransmitter(port, readTransmitterInfo), port };
-      flashUI.board.value = detected.board;
-      flashUI.language.value = detected.language;
+      if (!wrongFlashTarget()) flashUI.language.value = detected.language;
     } catch (error) {
       if (error.transferCode !== 10) throw error;
-      flashUI.status.textContent = t("USB verbunden, aber diese CoreTX-Firmware unterstuetzt keine Sendererkennung. DFU manuell starten und das Sendermodell selbst waehlen.");
+      flashUI.status.textContent = t("USB verbunden, aber diese CoreTX-Firmware unterstuetzt keine Sendererkennung. ROM-DFU manuell starten und das Senderprofil pruefen.");
     }
   }));
 
   flashUI.reboot.addEventListener("click", () => void flashOperation(async () => {
     const sender = detected;
+    if (wrongFlashTarget() || !sender?.dfu) return;
     let disconnected = false;
     await withTransmitter(sender.port, async link => {
       const current = await readTransmitterInfo(link);
       if (!current.dfu || current.board !== sender.board || current.language !== sender.language ||
           current.version !== sender.version) {
-        detected = null;
-        flashUI.board.value = "";
+        detected = current.board === flashTarget ? null : { ...current, port: sender.port };
         throw new Error(t("Senderidentitaet hat sich geaendert. Sender erneut erkennen."));
       }
       flashUI.status.textContent = t("Am Sender DFU bestaetigen. HF muss ausgeschaltet und der Sender im Hauptbildschirm sein.");
@@ -4660,10 +4769,10 @@ function startBrowser() {
   }));
 
   flashUI.connect.addEventListener("click", () => void flashOperation(async () => {
-    if (localFirmwareBlocksDfu()) return;
+    if (!flashTarget || wrongFlashTarget() || localFirmwareBlocksDfu()) return;
     const device = await navigator.usb.requestDevice({ filters: [DFU_FILTER] });
     flashUI.status.textContent = t("DFU-Geraet wird geprueft: Flash-Layout und Leseschutz. Bitte warten; der Flash wird nicht veraendert.");
-    const session = new Stm32Dfu();
+    const session = new Stm32Dfu(flashTarget);
     try {
       await session.open(device);
     } catch (error) {
@@ -4683,7 +4792,7 @@ function startBrowser() {
   });
   flashUI.unprotect.addEventListener("click", () => void flashOperation(async () => {
     const session = dfu;
-    if (session?.rdpLevel !== 1 || !window.confirm(t("Leseschutz am ausgewaehlten STM32-Geraet aufheben? Dabei werden alle 128 KiB des internen Flashs geloescht. Der Sender startet erst nach dem erneuten Flashen wieder normal."))) return;
+    if (wrongFlashTarget() || session?.rdpLevel !== 1 || !window.confirm(t("Leseschutz am ausgewaehlten STM32-Geraet aufheben? Dabei werden alle 128 KiB des internen Flashs geloescht. Der Sender startet erst nach dem erneuten Flashen wieder normal."))) return;
     firmwareWriting = true;
     try {
       await session.unprotect();
@@ -4698,7 +4807,7 @@ function startBrowser() {
   }));
   flashUI.read.addEventListener("click", () => void flashOperation(async () => {
     const session = dfu;
-    const bytes = new Uint8Array(FLASH_SIZE);
+    const bytes = new Uint8Array(session.flashSize);
     const blocks = Math.ceil(bytes.length / session.blockSize);
     flashUI.status.textContent = t("Interner Flash wird nur gelesen ...");
     flashUI.progress.value = 0;
@@ -4710,11 +4819,19 @@ function startBrowser() {
         flashUI.progress.value = (offset + block.length) / bytes.length;
         flashUI.counter.textContent = t`Bloecke: ${offset / session.blockSize + 1}/${blocks}`;
       });
-      flashUI.status.textContent = t`SHA-256 des internen Flashs (128 KiB): ${await sha256(bytes)}`;
+      flashUI.status.textContent = session.preservesBootloader
+        ? t`SHA-256 des internen Flashs (512 KiB): ${await sha256(bytes)}`
+        : t`SHA-256 des internen Flashs (128 KiB): ${await sha256(bytes)}`;
     } finally {
       dfu = null;
       await session.close();
     }
+  }));
+  flashUI.backup.addEventListener("click", () => void flashOperation(async () => {
+    await dfu.backupBootloader((bytes, hash) => {
+      downloadModel(bytes, "x9e-bootloader-08000000.bin");
+      flashUI.status.textContent = t`X9E-Bootloader ausgelesen; Sicherungsdatei speichern. SHA-256: ${hash}`;
+    });
   }));
   flashUI.stop.addEventListener("click", () => {
     if (!eraseAbort || flashUI.stop.hidden) return;
@@ -4724,11 +4841,12 @@ function startBrowser() {
     }
   });
   async function selectedFirmware() {
-    const board = flashUI.board.value;
+    if (wrongFlashTarget()) throw new Error(flashTargetMismatch());
+    const board = flashTarget;
     const language = flashUI.language.value;
     const file = flashUI.source.value === "local" ? flashUI.file.files[0] : null;
     const entry = file ? null : releaseFirmwareEntry(firmwareCatalog, board, language);
-    const bytes = file ? await readFirmwareFile(file) : await fetchReleaseFirmware(entry);
+    const bytes = file ? await readFirmwareFile(file, board === "x9e") : await fetchReleaseFirmware(entry);
     if (!file) validateFirmwareImage(bytes);
     const image = file?.name ?? `CoreTX ${entry.tag} (${language.toUpperCase()})`;
     return { board, file, bytes, image };
@@ -4746,7 +4864,9 @@ function startBrowser() {
         flashUI.progress.value = done / total;
         flashUI.counter.textContent = t`Bloecke: ${done}/${total}`;
       });
-      flashUI.status.textContent = t("Firmware stimmt mit dem ausgewaehlten Abbild ueberein. Sender normal neu starten.");
+      flashUI.status.textContent = session.preservesBootloader
+        ? t("X9E-Anwendung stimmt mit dem Abbild ueberein. Bootloader separat mit der Sicherung vergleichen.")
+        : t("Firmware stimmt mit dem ausgewaehlten Abbild ueberein. Sender normal neu starten.");
     } finally {
       dfu = null;
       await session.close();
@@ -4754,10 +4874,11 @@ function startBrowser() {
   }));
   flashUI.write.addEventListener("click", () => void flashOperation(async () => {
     const session = dfu;
-    const massErase = flashUI["mass-erase"].checked;
+    const massErase = !session.preservesBootloader && flashUI["mass-erase"].checked;
     const { board, file, bytes, image } = await selectedFirmware();
     let confirmation = t`${image} auf ${boardLabels[board]} schreiben? Die Auswahl muss zum angeschlossenen DFU-Sender passen. Die aktuelle Firmware wird ersetzt.`;
     if (file) confirmation += `\n\n${t("Der Browser kann bei einer lokalen BIN weder Board noch Sprache verifizieren.")}`;
+    if (session.preservesBootloader) confirmation += `\n\n${t("Nur fortfahren, wenn die X9E-Bootloader-Sicherung gespeichert ist. Die Anwendung wird ab 0x08008000 geschrieben.")}`;
     if (massErase) confirmation += `\n\n${t("Alle 128 KiB des internen Flashs werden geloescht, auch der Bereich ausserhalb des Firmware-Abbilds.")}`;
     if (!window.confirm(confirmation)) return;
     flashUI.progress.value = 0;
@@ -4789,7 +4910,9 @@ function startBrowser() {
             : t`DFU loescht Seite ${address} seit mindestens 60 Sekunden. Der Bootloader ist weiter beschaeftigt; Abfragen laufen weiter.`;
         },
       });
-      flashUI.status.textContent = t("Firmware geschrieben und verifiziert. Sender normal neu starten.");
+      flashUI.status.textContent = session.preservesBootloader
+        ? t("X9E-Anwendung verifiziert; der Bootloader ist unveraendert. Sender normal neu starten.")
+        : t("Firmware geschrieben und verifiziert. Sender normal neu starten.");
     } catch (error) {
       flashUI.status.textContent = error === controller.signal.reason ? error.message
         : verifying ? t`Schreibbloecke bestaetigt, aber Lesepruefung fehlgeschlagen: ${error.message} Im ROM-DFU-Modus erneut verbinden und mit demselben Abbild ohne Schreiben pruefen.`

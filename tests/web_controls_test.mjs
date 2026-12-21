@@ -249,7 +249,7 @@ test("STM32 DFU erases only touched pages and writes and verifies a partial fina
     interfaceProtocol: 2, interfaceName: "@Internal Flash  /0x08000000/032*0002Kg" };
   const configuration = { configurationValue: 1, interfaces: [{ interfaceNumber: 0,
     alternates: [alternate, { ...alternate, alternateSetting: 1, interfaceName: "@Option Bytes  /0x1FFFF800/01*016 e" }] }] };
-  const flash = new Uint8Array(131072);
+  let flash = new Uint8Array(131072);
   const flashName = Buffer.from("@Internal Flash  /0x08000000/064*0002Kg", "utf16le");
   const flashString = Uint8Array.of(flashName.length + 2, 3, ...flashName);
   const erased = [];
@@ -292,7 +292,10 @@ test("STM32 DFU erases only touched pages and writes and verifies a partial fina
             const target = new DataView(bytes.buffer, bytes.byteOffset).getUint32(1, true);
             if (bytes[0] === 0x41) {
               erased.push(target);
-              flash.fill(255, target - 0x08000000, target - 0x08000000 + 2048);
+              const offset = target - 0x08000000;
+              const sectorSize = flash.length === 131072 ? 2048
+                : offset < 65536 ? 16384 : offset < 131072 ? 65536 : 131072;
+              flash.fill(255, offset, offset + sectorSize);
               if (slowErase) extraErasePolls = 2;
             } else { assert.equal(bytes[0], 0x21); address = target; }
           }
@@ -434,6 +437,7 @@ test("STM32 DFU erases only touched pages and writes and verifies a partial fina
   extraAddressPolls = 0;
   state = 2;
   writeDelay = 1;
+  unprotectCommands = 0;
   const massProgress = [];
   await dfu.flash(image, (...event) => massProgress.push(event), { massErase: true });
   assert.deepEqual(erased.slice(2), ["all"]);
@@ -469,6 +473,60 @@ test("STM32 DFU erases only touched pages and writes and verifies a partial fina
   await assert.rejects(dfu.flash(image, () => {}),
     /DFU-Zeitlimit: Schreiben bei 0x08000000.*Status 0, Zustand 4/);
   await dfu.close();
+
+  await test.test("X9E requires readable bootloader backup and preserves it across sector erases", async () => {
+    const x9e = new Stm32Dfu("x9e");
+    state = 2;
+    writeDelay = 1;
+    erased.length = 0;
+    flash = new Uint8Array(512 * 1024).fill(255);
+    alternate.interfaceName = "@Internal Flash  /0x08000000/256*0002Kg";
+    await assert.rejects(x9e.open(device), /X9E-Flash-Layout/);
+    await x9e.close();
+    alternate.interfaceName = "@Internal Flash  /0x08000000/04*016Kg,01*064Kg,03*128Kg";
+    rdp = true;
+    await x9e.open(device);
+    await assert.rejects(x9e.backupBootloader(() => assert.fail("Read protection must block backup")), /Leseschutz/);
+    await assert.rejects(x9e.unprotect(), /nicht verfuegbar/);
+    assert.equal(unprotectCommands, 0, "X9E must not issue an unprotect command");
+    await x9e.close();
+    state = 2;
+    rdp = false;
+    await x9e.open(device);
+    await assert.rejects(x9e.backupBootloader(() => assert.fail("An empty bootloader cannot be backed up")), /plausibler/);
+    assert.equal(x9e.bootloaderBackedUp, false);
+    const boot = new DataView(flash.buffer);
+    boot.setUint32(0, 0x20020000, true);
+    boot.setUint32(4, 0x08000101, true);
+    boot.setUint16(0x100, 0xb500, true);
+    const firmware = new Uint8Array(0x8001).fill(0x5a);
+    const header = new DataView(firmware.buffer);
+    header.setUint32(0, 0x20020000, true);
+    header.setUint32(4, 0x08008101, true);
+    await assert.rejects(x9e.flash(image, () => {}), /X9E-Anwendungs-BIN/);
+    await assert.rejects(x9e.flash(firmware, () => {}), /Bootloader sichern/);
+    await assert.rejects(x9e.address(0x41, 0x08004000), /Loeschadresse/);
+    assert.deepEqual(erased, []);
+    let backup;
+    await x9e.backupBootloader((bytes, hash) => {
+      backup = bytes;
+      assert.match(hash, /^[a-f0-9]{64}$/);
+    });
+    assert.equal(backup.length, 32768);
+    await assert.rejects(x9e.flash(firmware, () => {}, { massErase: true }), /Komplettloeschung.*gesperrt/);
+    flash[0x100] ^= 1;
+    await assert.rejects(x9e.flash(firmware, () => {}), /stimmt nicht mehr mit der Sicherung/);
+    assert.deepEqual(erased, []);
+    flash[0x100] ^= 1;
+    await x9e.flash(firmware, () => {});
+    assert.deepEqual(erased, [0x08008000, 0x0800c000, 0x08010000]);
+    assert.deepEqual(flash.slice(0, 32768), backup);
+    assert.deepEqual(flash.slice(32768, 32768 + firmware.length), firmware);
+    await assert.rejects(x9e.flash(firmware, (value, stage) => {
+      if (stage === "verify" && value === 1) flash[0x100] ^= 1;
+    }), /stimmt nicht mehr mit der Sicherung/);
+    await x9e.close();
+  });
 });
 
 test("USB serial frames tolerate fragmented input and release both stream locks", async () => {
