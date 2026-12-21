@@ -11,6 +11,10 @@
 #include "coretx/version.hpp"
 #include "boards/common/storage_probe.hpp"
 
+#ifdef CORETX_SHOW_BUILD_REVISION
+#include "coretx_build_revision.hpp"
+#endif
+
 namespace coretx::firmware {
 
 inline constexpr auto overview_channel_count = Model{}.dashboard_channels.size();
@@ -75,11 +79,8 @@ struct SystemLayout {
     static constexpr int radio_board_y = title_y + row_spacing;
     static constexpr int storage_y = radio_board_y + row_spacing;
     static constexpr int value_x = 32;
-    static constexpr int address_columns = 4;
-    static constexpr int address_spacing = coretx::ui::Framebuffer::width / address_columns;
-    static constexpr int address_y = storage_y + row_spacing;
-    static constexpr int address_row_spacing = 7;
-    static constexpr int board_name_x = coretx::ui::Framebuffer::width - address_spacing;
+    static constexpr int storage_error_y = storage_y + row_spacing;
+    static constexpr int board_name_x = coretx::ui::Framebuffer::width * 3 / 4;
     static constexpr int calibration_y = 39;
     static constexpr int calibration_value_x = 48;
     static constexpr int input_y = calibration_y + row_spacing;
@@ -136,9 +137,23 @@ constexpr void render_system(const SystemInfo& system, coretx::ui::Framebuffer& 
     using Layout = SystemLayout;
     display.compact();
     display.text(Layout::label_x, Layout::title_y, coretx::ui::tr::system_info);
+#ifdef CORETX_SHOW_BUILD_REVISION
+    constexpr std::string_view revision{build_revision};
+    constexpr auto character_width = OverviewLayout::character_width;
+    constexpr auto revision_x = coretx::ui::Framebuffer::width -
+                                static_cast<int>(revision.size()) * character_width;
+    constexpr auto version_right = revision_x - character_width;
+    constexpr auto version = coretx::firmware_version;
+    constexpr auto version_digits = version < 10 ? 1 : version < 100 ? 2 :
+                                    version < 1000 ? 3 : version < 10000 ? 4 : 5;
+    display.text(version_right - (version_digits + 3) * character_width, Layout::title_y, "FW");
+    display.unsigned_number(version_right, Layout::title_y, version);
+    display.text(revision_x, Layout::title_y, revision);
+#else
     display.text(Layout::board_name_x, Layout::title_y, "FW");
     display.unsigned_number(coretx::ui::Framebuffer::width - 1, Layout::title_y,
                             coretx::firmware_version);
+#endif
     display.text(Layout::label_x, Layout::radio_board_y, coretx::ui::tr::radio_board);
     if (system.watchdog_fault != 0) {
         constexpr std::string_view digits{"0123456789ABCDEF"};
@@ -165,26 +180,30 @@ constexpr void render_system(const SystemInfo& system, coretx::ui::Framebuffer& 
                      features::sd_storage ? coretx::ui::tr::storage_sd_error_short
                                           : coretx::ui::tr::i2c_error);
         if constexpr (!features::sd_storage) {
-            display.text(Layout::label_x, Layout::address_y, error_message(system.storage_error));
+            display.text(Layout::label_x, Layout::storage_error_y, error_message(system.storage_error));
         }
         break;
-    case StorageProbeState::found:
+    case StorageProbeState::found: {
         if constexpr (features::sd_storage) {
             display.text(Layout::value_x, Layout::storage_y, "CORETX.DAT");
             break;
         }
-        display.text(Layout::value_x, Layout::storage_y, coretx::ui::tr::eeprom_found);
-        for (std::uint8_t i{0}; i < 8; ++i) {
-            if ((system.storage_addresses & (1U << i)) != 0) {
-                const std::array<char, 4> address{'0', 'x', '5', static_cast<char>('0' + i)};
-                display.text(static_cast<int>(i % Layout::address_columns) *
-                                 Layout::address_spacing,
-                             Layout::address_y + static_cast<int>(i / Layout::address_columns) *
-                                                     Layout::address_row_spacing,
-                             std::string_view{address.data(), address.size()});
+        constexpr std::string_view found = coretx::ui::tr::eeprom_found;
+        display.text(Layout::value_x, Layout::storage_y, found);
+        std::array<char, 7> address{'0', 'x', '5', 0, ' ', '+', '0'};
+        for (char digit = '0'; digit < '8'; ++digit) {
+            if ((system.storage_addresses & (1U << (digit - '0'))) != 0) {
+                if (address[3] == 0) address[3] = digit;
+                else ++address[6];
             }
         }
+        if (address[3] != 0) {
+            constexpr auto x = Layout::value_x + (static_cast<int>(found.size()) + 1) *
+                                                   OverviewLayout::character_width;
+            display.text(x, Layout::storage_y, {address.data(), address[6] == '0' ? 4U : 7U});
+        }
         break;
+    }
     }
     display.text(Layout::label_x, Layout::calibration_y, coretx::ui::tr::calibration_status);
     display.text(Layout::calibration_value_x, Layout::calibration_y,

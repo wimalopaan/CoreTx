@@ -2126,13 +2126,9 @@ bool storage_detection() {
             expected.text(32, 16, coretx::ui::tr::not_found);
         } else {
             expected.text(32, 16, coretx::ui::tr::eeprom_found);
-            for (std::uint8_t i{0}; i < 8; ++i) {
-                if ((responders & (1U << i)) != 0) {
-                    const std::array<char, 4> address{'0', 'x', '5', static_cast<char>('0' + i)};
-                    expected.text(static_cast<int>(i % 4) * 32, 24 + static_cast<int>(i / 4) * 7,
-                                  std::string_view{address.data(), address.size()});
-                }
-            }
+            const int address_x = std::string_view{coretx::ui::tr::eeprom_found} == "Gefunden" ? 68 : 56;
+            expected.text(address_x, 16, responders == 1 ? "0x50" :
+                                         responders == 0x80 ? "0x57" : "0x50 +3");
         }
         if (display.bytes() != expected.bytes()) {
             return false;

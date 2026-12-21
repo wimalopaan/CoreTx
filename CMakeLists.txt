@@ -177,6 +177,20 @@ endif()
 add_library(coretx INTERFACE)
 target_include_directories(coretx INTERFACE "${PROJECT_SOURCE_DIR}")
 target_compile_features(coretx INTERFACE cxx_std_26)
+if(CORETX_STM32F407 OR CORETX_T12 OR (CORETX_WEB AND CORETX_BOARD MATCHES "^(T12|X9E)$"))
+    find_package(Git QUIET)
+    set(build_revision_dir "${PROJECT_BINARY_DIR}/generated")
+    add_custom_target(coretx_build_revision
+        COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+            "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            "-DOUTPUT=${build_revision_dir}/coretx_build_revision.hpp"
+            -P "${PROJECT_SOURCE_DIR}/cmake/build_revision.cmake"
+        BYPRODUCTS "${build_revision_dir}/coretx_build_revision.hpp"
+        VERBATIM)
+    add_dependencies(coretx coretx_build_revision)
+    target_include_directories(coretx INTERFACE "${build_revision_dir}")
+    target_compile_definitions(coretx INTERFACE CORETX_SHOW_BUILD_REVISION=1)
+endif()
 target_compile_definitions(coretx INTERFACE
     CORETX_A7105=$<BOOL:${CORETX_A7105}>
     CORETX_CRSF=$<BOOL:${CORETX_CRSF}>
