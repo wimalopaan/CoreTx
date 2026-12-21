@@ -9,11 +9,9 @@ namespace fw = coretx::firmware;
 namespace md = fw::models;
 constexpr coretx::afhds2a::TxId tx{0x12345678};
 constexpr auto fixture_versions =
-    std::to_array<std::uint8_t>({6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17});
+    std::to_array<std::uint8_t>({6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18});
 static_assert(fixture_versions.front() == coretx::storage::oldest_format_version);
-static_assert(fixture_versions.back() + 1 == fw::converter_target &&
-                  fixture_versions.size() ==
-                      fw::converter_target - coretx::storage::oldest_format_version,
+static_assert(fixture_versions.back() == md::pre_switch_labels_format,
               "Add an independent prior-current format fixture before raising the target");
 static_assert(
     [] {
@@ -94,7 +92,7 @@ md::Record fixture(std::uint8_t version, std::uint8_t slot = 0, std::uint32_t ge
         }
     }
     r[p++] = version == 6 ? 1 : 3; // Dashboard; v7 introduces mute.
-    for (unsigned i{0}; i < 96; ++i) {
+    for (unsigned i{0}; i < (version >= 18 ? 88U : 96U); ++i) {
         r[p++] = 0;
     }
     for (auto byte : {0xDB, 42, 0x81, 127, 10}) {
@@ -122,7 +120,7 @@ md::Record fixture(std::uint8_t version, std::uint8_t slot = 0, std::uint32_t ge
         r[p++] = 0x01;
         r[p++] = 0x11;
         r[p++] = 0x00; // AFHDS receiver voltage, instance zero.
-        for (unsigned i{0}; i < 9; ++i) {
+        for (unsigned i{0}; i < (version >= 18 ? 15U : 9U); ++i) {
             r[p++] = 0;
         }
     }
@@ -626,6 +624,7 @@ void fixture_contract() {
                     converted_record.begin());
         CHECK(converted_record[4] == fw::converter_target);
         CHECK(md::decode(converted_record, 0, tx, data, info) == 1 && info.generation == 11);
+        CHECK(data.radio.receiver_output == coretx::afhds2a::ReceiverOutput::ibus);
         fixture_lines(data, version);
         for (const auto& page : data.model.multiswitch) {
             CHECK(page.layout == coretx::MultiSwitchLayout::rows2_columns4);

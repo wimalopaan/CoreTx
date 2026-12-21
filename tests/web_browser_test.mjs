@@ -1009,7 +1009,7 @@ try {
   ]);
   const i6Model = await readFile(await i6Download.path());
   assert.equal(i6Model.length, 768);
-  assert.equal(i6Model[4], 16);
+  assert.equal(i6Model[4], 17);
   i6.on("dialog", dialog => dialog.accept());
   const setI6File = buffer => i6.locator("#t12-model-input").setInputFiles({
     name: "model.bin", mimeType: "application/octet-stream", buffer,
@@ -1017,7 +1017,7 @@ try {
   const i6xModel = Buffer.from(i6Model);
   i6xModel[4] = 18;
   await setI6File(i6xModel);
-  await i6.locator("#notice").filter({ hasText: "erwartet Modellformat 16" }).waitFor();
+  await i6.locator("#notice").filter({ hasText: "erwartet Modellformat 16 oder 17" }).waitFor();
   await setI6File(i6Model);
   await i6.locator("#notice").filter({ hasText: "FS-i6-Modell aus Datei gespeichert" }).waitFor();
   await i6.locator("#model-view").selectOption("both");
@@ -1735,6 +1735,7 @@ try {
       "A successful reconnect clears the timeout notice from the previous live session");
     await usbPage.locator("#i6-live-rf-output").selectOption("1");
     await usbPage.locator("#i6-live-afhds-mode").selectOption("1");
+    assert.ok(await usbPage.locator("#i6-live-receiver-output").isDisabled(), "Legacy FS-i6 firmware cannot preview S.BUS");
     assert.equal(await usbPage.locator("#i6-live-crsf-baud").count(), 0);
     const rxSource = usbPage.locator("#model-rx-source");
     assert.equal(await rxSource.inputValue(), "0", "Discarding restores the standard RX source");

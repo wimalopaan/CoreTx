@@ -188,6 +188,7 @@ inline constexpr auto menu_reverse = text<24>("Reverse");
 inline constexpr auto menu_move_up = text<24>("Move up");
 inline constexpr auto menu_move_down = text<24>("Move down");
 inline constexpr auto menu_format = text<13>("RC format");
+inline constexpr auto menu_receiver_output = text<12>("RX output");
 inline constexpr auto menu_bind = text<24>("Bind / cancel");
 inline constexpr auto menu_baud = text<24>("CRSF baud");
 inline constexpr auto menu_help = text<32>("OK: edit  CANCEL: back");

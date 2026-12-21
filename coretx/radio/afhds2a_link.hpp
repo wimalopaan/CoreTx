@@ -192,6 +192,9 @@ template <typename Bus> class Afhds2a {
     constexpr void set_channel_mode(const afhds2a::ChannelMode mode) noexcept {
         session_.set_channel_mode(mode);
     }
+    constexpr void set_receiver_output(const afhds2a::ReceiverOutput output) noexcept {
+        session_.set_receiver_output(output);
+    }
     constexpr void gio2_event() noexcept {
         if (stage_ == Stage::tx_poll) {
             tx_done_event_ = true;

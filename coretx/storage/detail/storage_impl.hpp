@@ -696,12 +696,20 @@ constexpr bool transfer_multiswitch(Archive& archive, Snapshot& model,
 }
 
 template <typename Archive, typename ModelType>
-constexpr bool transfer_model_counts(Archive& archive, ModelType& model) noexcept {
+constexpr bool transfer_model_counts(Archive& archive, ModelType& model,
+                                     bool* const sbus = nullptr) noexcept {
     auto inputs = static_cast<std::uint8_t>(model.inputs.size());
     auto mixes = static_cast<std::uint8_t>(model.mixes.size());
+    if constexpr (std::is_const_v<ModelType>) {
+        if (sbus && *sbus) inputs |= 0x80U;
+    }
     archive.field(inputs);
     archive.field(mixes);
     if constexpr (!std::is_const_v<ModelType>) {
+        if (sbus) {
+            *sbus = (inputs & 0x80U) != 0;
+            inputs &= 0x7FU;
+        }
         if (!model.inputs.try_resize(inputs) || !model.mixes.try_resize(mixes)) {
             archive.reject(0);
         }

@@ -34,7 +34,8 @@ gespeichert; Geberstellungen starten bewusst neutral.
 *FS-I6* simuliert das kompakte KL16-Sendermenü der originalen FlySky FS-i6. SE/SF
 lassen sich im Eingangssetup einzeln als Zweistufenschalter an den SWD-Pins
 aktivieren. Das Profil hat einen eigenen Browserspeicher und importiert bzw.
-exportiert native Modelldateien im Format 16. Dateien im Format 18 von i6X/i6S
+exportiert native Modelldateien im Format 17 und akzeptiert FS-i6-Dateien im
+Format 16. Dateien von i6X/i6S
 sind nicht austauschbar. Der USB-DFU-Flasher unterstützt den originalen FS-i6 nicht.
 
 [[simulator-inputs]]

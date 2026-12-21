@@ -17,7 +17,25 @@ inline constexpr std::uint8_t full_favorites_format_version =
 inline constexpr std::uint8_t channel_blocks_format_version =
     full_favorites_format_version + features::x9e;
 inline constexpr std::uint8_t pre_switch_labels_format = channel_blocks_format_version + features::x9e;
-inline constexpr std::uint8_t format_version = pre_switch_labels_format + 2 * features::switch_labels;
+inline constexpr std::uint8_t legacy_format_version =
+    pre_switch_labels_format + 2 * features::switch_labels;
+inline constexpr bool receiver_output_layout = !wide_layout && !features::pocket;
+inline constexpr std::uint8_t original_i6_legacy_format = 16;
+inline constexpr std::uint8_t original_i6_receiver_output_format = 17;
+inline constexpr std::uint8_t receiver_output_format =
+    features::minimal_sender_ui ? original_i6_receiver_output_format : 21;
+inline constexpr std::uint8_t format_version = receiver_output_layout
+    ? receiver_output_format + features::i6_switch_labels : legacy_format_version;
+
+[[nodiscard]] constexpr auto switch_labels_format(std::uint8_t version) noexcept {
+    if constexpr (receiver_output_layout) {
+        if (version >= receiver_output_format) {
+            return version == receiver_output_format ? pre_switch_labels_format
+                                                      : legacy_format_version;
+        }
+    }
+    return version;
+}
 inline constexpr std::uint16_t legacy_base = 2304;
 inline constexpr std::uint16_t base = wide_layout ? 2048 : legacy_base;
 inline constexpr std::size_t legacy_memory_size = 16'384;

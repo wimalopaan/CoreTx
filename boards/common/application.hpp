@@ -659,6 +659,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             if constexpr (has_internal_rf) {
                 internal_.initialize(settings_.transmitter, settings_.receiver, now);
                 internal_.set_channel_mode(settings_.channel_mode);
+                internal_.set_receiver_output(settings_.receiver_output);
             }
             select_output(RadioOutput::off, now);
         }
@@ -711,6 +712,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 internal_.deactivate();
                 internal_.initialize(settings_.transmitter, settings_.receiver, Board::now_us());
                 internal_.set_channel_mode(settings_.channel_mode);
+                internal_.set_receiver_output(settings_.receiver_output);
             }
             const auto selected_output =
                 minimal_ui || features::t12 || model_applied_ || shutting_down() ||
@@ -1431,6 +1433,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 if (internal_.error() != Afhds2aError::none) {
                     internal_.initialize(settings_.transmitter, settings_.receiver, now);
                     internal_.set_channel_mode(settings_.channel_mode);
+                    internal_.set_receiver_output(settings_.receiver_output);
                 }
                 internal_.activate();
             }
@@ -1733,6 +1736,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     }
                     return;
                 }
+                if (command == MenuCommand::receiver_output) {
+                    set_receiver_output(settings_.receiver_output == afhds2a::ReceiverOutput::ibus
+                                            ? afhds2a::ReceiverOutput::sbus
+                                            : afhds2a::ReceiverOutput::ibus);
+                    return;
+                }
             }
             if (command == MenuCommand::serial_model_transfer) {
                 menu_.handle(Key::cancel_long, storage_.models, diagnostics_, output_);
@@ -1746,6 +1755,18 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
         } else if constexpr (!minimal_ui) {
             handle_full_menu(command, now);
+        }
+    }
+
+    constexpr void set_receiver_output(const afhds2a::ReceiverOutput output) noexcept {
+        if constexpr (has_internal_rf) {
+            if (output_ != RadioOutput::off) {
+                radio_message_ = coretx::ui::tr::menu_rf_off;
+                return;
+            }
+            settings_.receiver_output = output;
+            internal_.set_receiver_output(output);
+            save_radio();
         }
     }
 
@@ -1806,6 +1827,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 internal_.set_channel_mode(settings_.channel_mode);
             }
             save_radio();
+            break;
+        case MenuCommand::receiver_output:
+            set_receiver_output(menu_.requested_receiver_output());
             break;
         case MenuCommand::bind:
             bind_internal(now);

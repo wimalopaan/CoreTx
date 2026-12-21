@@ -19,6 +19,7 @@ enum class MenuCommand : std::uint8_t {
     none,
     output,
     format,
+    receiver_output,
     bind,
     baud,
     calibrate,
@@ -271,6 +272,9 @@ template <typename CrsfModules = std::tuple<>> class Menu {
     }
     [[nodiscard]] constexpr afhds2a::ChannelMode requested_format() const noexcept {
         return static_cast<afhds2a::ChannelMode>(draft_value_);
+    }
+    [[nodiscard]] constexpr afhds2a::ReceiverOutput requested_receiver_output() const noexcept {
+        return static_cast<afhds2a::ReceiverOutput>(draft_value_);
     }
     [[nodiscard]] constexpr std::uint8_t requested_baud() const noexcept {
         return static_cast<std::uint8_t>(draft_value_);
@@ -948,7 +952,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     return {};
                 }
                 if constexpr (menu_detail::rf_settings) {
-                    return selected_ == 0 ? MenuCommand::output : MenuCommand::format;
+                    return selected_ == 0 ? MenuCommand::output
+                         : selected_ == 1 ? MenuCommand::format : MenuCommand::receiver_output;
                 }
             }
             return {};
@@ -1141,17 +1146,19 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     notice_ = store.message();
                     break;
                 }
-                if ((field != 0) && (field != 2) && features::secure_ui &&
-                    (output != RadioOutput::off)) {
+                const bool bind_row = field == 2 && show_rf_bind;
+                if (output != RadioOutput::off && field != 0 && !bind_row &&
+                    (features::secure_ui || field >= 2)) {
                     notice_ = coretx::ui::tr::menu_rf_off;
                     break;
                 }
-                if (field == 2) {
+                if (bind_row) {
                     return MenuCommand::bind;
                 }
                 draft_value_ = field == 0
                                    ? static_cast<int>(features::t12 ? output : store.data().radio.output)
-                                   : static_cast<int>(store.data().radio.channel_mode);
+                             : field == 1 ? static_cast<int>(store.data().radio.channel_mode)
+                                          : static_cast<int>(store.data().radio.receiver_output);
                 editing_ = true;
                 break;
             }
@@ -1465,8 +1472,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                            (screen_ == MenuScreen::model_review)) {
                     label = i == 0 ? tr::menu_no : tr::menu_yes;
                 } else if (menu_detail::rf_settings && screen_ == MenuScreen::rf) {
-                    constexpr std::array labels{tr::radio_output, tr::menu_format, tr::menu_bind};
-                    label = labels[i];
+                    label = i == 0 ? tr::radio_output : i == 1 ? tr::menu_format
+                         : i == 2 && show_rf_bind ? tr::menu_bind : tr::menu_receiver_output;
                 }
                 if (screen_ == MenuScreen::initialize_models) {
                     display.small_text(0, 36, tr::menu_erase_models);
@@ -1581,7 +1588,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     const auto field = i;
                     const int value = editing_ && (selected_ == i) ? draft_value_
                                       : field == 0 ? static_cast<int>(store.data().radio.output)
-                                                   : static_cast<int>(store.data().radio.channel_mode);
+                                      : field == 1 ? static_cast<int>(store.data().radio.channel_mode)
+                                                   : static_cast<int>(store.data().radio.receiver_output);
                     if (field == 0) {
                         const std::string_view backend =
                             value == 0   ? tr::radio_off
@@ -1591,8 +1599,10 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                                      y, backend, ink);
                     } else if (field == 1) {
                         display.text(98, y, value == 0 ? "14 RC" : "16 RC", ink);
-                    } else if ((field == 2) && binding) {
-                        display.small_text(96, y + 2, tr::radio_binding, ink);
+                    } else if (field == 2 && show_rf_bind) {
+                        if (binding) display.small_text(96, y + 2, tr::radio_binding, ink);
+                    } else {
+                        display.text(98, y, value == 0 ? "i-BUS" : "S.BUS", ink);
                     }
                 }
             }
@@ -1930,7 +1940,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                : screen_ == MenuScreen::logical_switches   ? logical_switch_count
                : screen_ == MenuScreen::logical_editor ? menu_detail::logical_fields.size()
                : screen_ == MenuScreen::rf
-                   ? 1U + features::a7105 + show_rf_bind
+                   ? 1U + 2U * features::a7105 + show_rf_bind
                : screen_ == MenuScreen::model_actions ? (can_initialize_ ? 6U : 5U)
                                                       : 2;
     }
@@ -2251,6 +2261,9 @@ class MinimalMenu {
                     notice_ = tr::menu_rf_off;
                 } else if (store.busy()) {
                     notice_ = store.message();
+                } else if (serial_afhds && !listing && selected_ == rows.receiver_output) {
+                    if (store.editable()) return MenuCommand::receiver_output;
+                    notice_ = store.message();
                 } else if (listing) {
                     if (!store.catalog_loaded() || !store.select(selected_)) {
                         notice_ = store.message();
@@ -2309,6 +2322,11 @@ class MinimalMenu {
             if (rows.show_crsf) {
                 row(display, rows.crsf, selected, first, tr::menu_crsf_config);
             }
+            if constexpr (serial_afhds) {
+                row(display, rows.receiver_output, selected, first,
+                    store.data().radio.receiver_output == afhds2a::ReceiverOutput::sbus
+                        ? "RX: S.BUS" : "RX: i-BUS");
+            }
             if (recover_inputs_) {
                 row(display, rows.input_recovery, selected, first, tr::inputs_reset);
             }
@@ -2331,10 +2349,11 @@ class MinimalMenu {
               show_bind{serial_afhds && menu_detail::bind_available(model.radio.output)},
               show_crsf{serial_crsf && model.radio.output == RadioOutput::external},
               rf{(features::i6_uart_transfer ? 2U : 1U) + show_review},
-              bind{rf + serial_rf}, crsf{bind + show_bind}, input_recovery{crsf + show_crsf} {}
+              bind{rf + serial_rf}, crsf{bind + show_bind},
+              receiver_output{crsf + show_crsf}, input_recovery{receiver_output + serial_afhds} {}
 
         bool show_review, show_bind, show_crsf;
-        std::size_t rf, bind, crsf, input_recovery;
+        std::size_t rf, bind, crsf, receiver_output, input_recovery;
     };
     MenuScreen screen_{};
     std::size_t selected_{};

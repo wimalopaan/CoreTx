@@ -842,22 +842,23 @@ void minimal_menu_uses_uart_for_configuration_and_offers_recovery() {
                                   fw::RadioOutput::off}) {
             const bool bind = fw::features::a7105 && output == fw::RadioOutput::internal;
             const bool crsf = fw::features::crsf && output == fw::RadioOutput::external;
-            const auto last = bind ? MenuCommand::bind
-                            : crsf ? MenuCommand::crsf_config
-                                   : MenuCommand::output;
+            const auto receiver = fw::features::a7105
+                ? (output == fw::RadioOutput::off ? MenuCommand::receiver_output : MenuCommand::none)
+                : (crsf ? MenuCommand::crsf_config : MenuCommand::output);
             store.model.radio.output = output;
             menu.offer_input_recovery(false);
             menu.open();
             check_label(2, output == fw::RadioOutput::off ? tr::uart_rf_on : tr::uart_rf_off,
                         output);
-            check_label(3, bind ? tr::menu_bind : crsf ? tr::menu_crsf_config : "", output);
+            check_label(3, bind ? tr::menu_bind : crsf ? tr::menu_crsf_config
+                                 : fw::features::a7105 ? "RX: i-BUS" : "", output);
             press(Key::down);
             press(Key::down);
             CHECK(press(Key::ok, output) == MenuCommand::output);
             press(Key::down);
-            CHECK(press(Key::ok, output) == last);
+            CHECK(press(Key::ok, output) == (bind ? MenuCommand::bind : crsf ? MenuCommand::crsf_config : receiver));
             press(Key::down);
-            CHECK(press(Key::ok, output) == last);
+            CHECK(press(Key::ok, output) == receiver);
         }
     }
     menu.offer_input_recovery(true);

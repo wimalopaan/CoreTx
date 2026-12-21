@@ -118,7 +118,8 @@ Fehlercodes: `1` nicht bereit/Slot nicht aktiv, `2` PUT, `3` DATA, `4` COMMIT,
 
 Vor der HF-Freigabe prüft die Hauptfirmware das Modellverzeichnis und beide Bänke
 aller acht Modellplätze. Die Hauptfirmware verlangt in jedem gültigen Modelldatensatz
-bei der i6X und i6S Format 18, bei der originalen FS-i6 weiterhin Format 16.
+bei der i6X und i6S Format 21 (22 mit Schalterbelegung), bei der originalen FS-i6
+Format 17.
 Das gilt auch für inaktive Plätze und ältere Journalbänke. Der separate Konverter
 kann Modellformate ab 6 bis zum aktuellen Format des Zielsenders lesen.
 Jede abweichende Formatversion, nicht wiederherstellbare Modelldaten, ein fehlendes
@@ -159,13 +160,15 @@ Diese Abbilder sind keine Betriebsfirmware.
 * Das *externe EEPROM* sichern, nicht nur den internen Flash.
 * Den zum Sender passenden Konverter über link:INSTALLING_de.adoc#dfu-update[ROM-DFU] flashen.
 * Normal einschalten (i6S: beide vorderen Tasten 3 s halten). Quellversionen,
-  Zielformat 18 und Modellanzahl prüfen. Tasten zunächst loslassen, dann mit OK
+  Zielformat 21 (22 für den Build mit Schalterbelegung) und Modellanzahl prüfen.
+  Tasten zunächst loslassen, dann mit OK
   (i6X) beziehungsweise der linken Rücktaste (i6S) bestätigen; Zurück/rechte
   Rücktaste bricht ab.
 * Versorgung bis zum Abschluss der Konvertierung und Rückleseprüfung stabil halten.
 * Ausschalten, erneut ROM-DFU starten und die passende normale Firmware flashen.
 
-Der i6X/i6S-Konverter hebt native CoreTX-Modellformate 6 bis 17 auf 18 an, erhält Modellnamen,
+Der i6X/i6S-Konverter hebt kompatible native CoreTX-Modelldatensätze auf das
+Format der passenden Firmware an, erhält Modellnamen,
 Empfängereinstellungen, Telemetriefavoriten und die aktive Modellauswahl und setzt eine unterbrochene
 Konvertierung über Journal und Migrationsmarker fort. Er importiert keine
 Flysky-Werks-/EdgeTX-EEPROMs, repariert keine beliebig beschädigten Daten und
@@ -175,6 +178,10 @@ Für die Umstellung auf feste physische Sticknamen liest er die bisherige Zuordn
 dem Kalibrierungsjournal und überträgt Quellen und Trimmungen aller Modelle. Bei leerem
 Journal gilt die bisherige Standardzuordnung; beschädigte oder mehrdeutige
 Kalibrierungsjournale werden ohne Schreibzugriff abgewiesen.
+
+Die neuen FlySky-Formate speichern den AFHDS-2A-Empfängerausgang pro Modell.
+Ältere Modelle übernehmen i-BUS. Der Web-Simulator sperrt die Übertragung
+von S.BUS-Modellen auf ältere Firmware, die diese Auswahl nicht speichern kann.
 
 === Speicherkompatibilität weiterpflegen
 

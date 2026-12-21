@@ -203,6 +203,9 @@ template <typename Test> struct Platform {
         constexpr void set_channel_mode(coretx::afhds2a::ChannelMode mode) {
             session_.set_channel_mode(mode);
         }
+        constexpr void set_receiver_output(coretx::afhds2a::ReceiverOutput output) {
+            session_.set_receiver_output(output);
+        }
         constexpr void deactivate() {
             auto& c = Test::context;
             active_ = false;
@@ -1867,8 +1870,16 @@ bool channel_mode_persistence() {
         (void)step(app, c, i);
     }
     set_format(app, c, Mode::extended16);
+    open_rf_setup(app, c);
+    press_key(app, c, Key::down);
+    press_key(app, c, Key::down);
+    press_key(app, c, Key::ok);
+    press_key(app, c, Key::up);
+    press_key(app, c, Key::ok);
+    settle_menu(app, c);
+    press_key(app, c, Key::cancel_long);
     if ((c.internal_mode != Mode::extended16) || c.internal_binding || c.internal_active ||
-        c.powered) {
+        c.powered || app.models().data().radio.receiver_output != coretx::afhds2a::ReceiverOutput::sbus) {
         return false;
     }
     c.key = Key::none;
@@ -1886,7 +1897,8 @@ bool channel_mode_persistence() {
     for (unsigned i{0}; i < 1000; ++i) {
         (void)step(restored, reboot, i);
     }
-    if (reboot.internal_mode != Mode::extended16) {
+    if (reboot.internal_mode != Mode::extended16 ||
+        restored.models().data().radio.receiver_output != coretx::afhds2a::ReceiverOutput::sbus) {
         return false;
     }
     set_output(restored, reboot, coretx::firmware::RadioOutput::internal);

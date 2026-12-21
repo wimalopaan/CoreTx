@@ -91,6 +91,13 @@ bool boot(Store& store, const coretx::Model& legacy = fw::diagnostic_model) {
 bool legacy_curve_record(const md::Data& data, const std::uint8_t version, md::Record& record,
                          const std::size_t index = 7, const bool present = true) {
     namespace codec = coretx::storage::detail;
+    if (version >= md::pre_switch_labels_format) {
+        if (!md::encode(data, index, present, 0xFFFFFFFF, record)) return false;
+        record[4] = version; // This fixture has neither labels nor an output-mode bit.
+        codec::Writer crc{std::span{record}.last(4)};
+        crc.word(coretx::storage::crc32(std::span{record}.first(md::record_size - 4)));
+        return crc.good;
+    }
     if (!md::encode(data, index, present, 0xFFFFFFFF, record)) {
         return false;
     }

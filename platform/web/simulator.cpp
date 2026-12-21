@@ -294,6 +294,7 @@ class Internal {
         session_.cancel_bind();
     }
     void set_channel_mode(coretx::afhds2a::ChannelMode mode) { session_.set_channel_mode(mode); }
+    void set_receiver_output(coretx::afhds2a::ReceiverOutput output) { session_.set_receiver_output(output); }
     void service(TimestampUs, const coretx::afhds2a::Channels&, bool, TimestampUs) {}
     bool bind(TimestampUs now) {
         if (!active_) {
@@ -786,8 +787,8 @@ EMSCRIPTEN_KEEPALIVE int sim_editor_live_export(const std::uint32_t token) {
 }
 EMSCRIPTEN_KEEPALIVE void sim_editor_live_end() { model_editor.reset(); }
 EMSCRIPTEN_KEEPALIVE int sim_editor_live_radio(const std::uint32_t token, const int output,
-                                              const int mode) {
-    return model_editor.set_live_radio(app, token, output, mode);
+                                              const int mode, const int receiver_output) {
+    return model_editor.set_live_radio(app, token, output, mode, receiver_output);
 }
 EMSCRIPTEN_KEEPALIVE int sim_editor_multiswitch_target(const std::uint32_t token, const int page,
                                                      const int button, const int address,
@@ -1143,6 +1144,39 @@ void sim_touch(int x, int y, int down) {
     }
 }
 std::uint8_t* sim_eeprom() { return io.eeprom.data(); }
+#if defined(CORETX_LEGACY_RADIO) && CORETX_LEGACY_RADIO
+EMSCRIPTEN_KEEPALIVE int sim_i6_upgrade_eeprom() {
+    namespace models = fw::models;
+    const auto marker = std::span{io.eeprom}.subspan(fw::model_migration::address, fw::model_migration::Record{}.size());
+    if (!std::ranges::all_of(marker, [](std::uint8_t byte) { return byte == 0xFF; })) return 0;
+    auto target = io.eeprom;
+    models::Data data{models::empty_model};
+    models::Record record{};
+    bool changed{};
+    for (std::size_t slot{}; slot < models::count; ++slot) {
+        for (std::size_t bank{}; bank < 2; ++bank) {
+            const auto bytes = std::span{target}.subspan(models::bank_address(slot, bank), models::record_size);
+            coretx::storage::detail::Reader header{bytes};
+            std::uint32_t magic{};
+            header.word(magic);
+            if (magic != models::magic || header.byte() != models::original_i6_legacy_format) continue;
+            coretx::afhds2a::TxId transmitter{};
+            header.position = 12;
+            header.word(transmitter.value);
+            std::ranges::copy(bytes, record.begin());
+            models::Info info{};
+            if (models::decode<true>(record, slot, transmitter, data, info) != 1) continue;
+            if (!models::encode(data, slot, info.present, info.generation, record))
+                return hardware.fail(translate("FS-i6-Modell konnte nicht konvertiert werden.",
+                                               "Could not convert FS-i6 model."));
+            std::ranges::copy(record, bytes.begin());
+            changed = true;
+        }
+    }
+    if (changed) io.eeprom = target;
+    return changed;
+}
+#endif
 #if defined(CORETX_X9E) && CORETX_X9E
 EMSCRIPTEN_KEEPALIVE int sim_x9e_upgrade_eeprom() {
     namespace models = fw::models;
@@ -1173,9 +1207,10 @@ int sim_model_slot() { return io.started ? static_cast<int>(app.models().active(
 int sim_model_export() {
     return io.started && app.export_active_model(app.models().active(), io.model_transfer) ? 0 : -1;
 }
-EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6_standard(const int allow_label_loss) {
-    return [&]<bool Enabled = fw::features::i6_switch_labels> {
-        if constexpr (Enabled) {
+EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6_standard(const int allow_label_loss,
+                                                       const int target_version) {
+    return [&]<bool Labels = fw::features::i6_switch_labels> {
+        if constexpr (fw::models::receiver_output_layout && !fw::features::minimal_sender_ui) {
             namespace models = fw::models;
             auto& record = io.model_transfer;
             const auto slot = record[5];
@@ -1188,16 +1223,32 @@ EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6_standard(const int allow_label_los
             if (models::decode(record, slot, transmitter, data, info) != 1 || !info.present) {
                 return -1;
             }
-            if (!allow_label_loss && data.model.has_switch_label_settings()) return -2;
-            return fw::models::encode_native<false, Enabled>(
-                data, slot, true, info.generation, record) ? 0 : -1;
+            const auto target = target_version == 0 ? models::pre_switch_labels_format : target_version;
+            if (target < models::receiver_output_format &&
+                data.radio.receiver_output == coretx::afhds2a::ReceiverOutput::sbus) return -4;
+            if (target == models::pre_switch_labels_format || target == models::receiver_output_format) {
+                if (!allow_label_loss && data.model.has_switch_label_settings()) return -2;
+                if (target == models::pre_switch_labels_format) {
+                    return models::encode_native<false, Labels, models::pre_switch_labels_format>(
+                        data, slot, true, info.generation, record) ? 0 : -1;
+                }
+                return models::encode_native<false, Labels, models::receiver_output_format>(
+                    data, slot, true, info.generation, record) ? 0 : -1;
+            }
+            if constexpr (Labels) {
+                if (target == models::legacy_format_version) {
+                    return models::encode_native<false, false, models::legacy_format_version>(
+                        data, slot, true, info.generation, record) ? 0 : -1;
+                }
+            }
+            return -1;
         } else {
             return -1;
         }
     }();
 }
 int sim_model_import() {
-    if constexpr (fw::features::x9e || fw::features::t12 || fw::features::i6_switch_labels) {
+    if constexpr (fw::features::x9e || fw::features::t12 || fw::models::receiver_output_layout) {
         namespace models = fw::models;
         auto& record = io.model_transfer;
         if (record[4] >= (fw::features::x9e ? models::channel_blocks_format_version
@@ -1218,14 +1269,14 @@ int sim_model_import() {
     }
     return io.started && app.import_active_model(app.models().active(), io.model_transfer) ? 0 : -1;
 }
-EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6(const int to_sender) {
-    if constexpr (fw::models::wide_layout) {
+EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6(const int to_sender, const int target_version) {
+    namespace models = fw::models;
+    if constexpr (!fw::models::receiver_output_layout) {
         return -1;
     } else {
         auto& record = io.model_transfer;
         const auto slot = record[5];
-        if (record[4] != (to_sender ? fw::models::format_version : fw::models::previous_format_version) ||
-            slot >= fw::models::count) {
+        if ((to_sender && record[4] != fw::models::format_version) || slot >= fw::models::count) {
             return -1;
         }
         coretx::storage::detail::Reader header{record};
@@ -1234,19 +1285,31 @@ EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6(const int to_sender) {
         header.word(transmitter.value);
         fw::models::Data data{fw::models::empty_model};
         fw::models::Info info{};
-        if (fw::models::decode<true>(record, slot, transmitter, data, info) != 1 ||
-            !info.present) {
+        const auto result = to_sender ? fw::models::decode(record, slot, transmitter, data, info)
+                                      : fw::models::decode<true, false, true>(record, slot, transmitter, data, info);
+        if (result != 1 || !info.present) {
             return -1;
         }
         if (to_sender) {
+            const auto target = target_version == 0 ? models::original_i6_legacy_format : target_version;
+            if (target == models::original_i6_legacy_format &&
+                data.radio.receiver_output == coretx::afhds2a::ReceiverOutput::sbus) {
+                return -4;
+            }
             if (data.model.telemetry_dashboard != coretx::telemetry::DashboardSettings{}) {
                 return -2;
             }
             if (data.model.has_switch_label_settings()) {
                 return -3;
             }
-            return fw::models::encode_native<true>(data, slot, true, info.generation, record)
-                       ? 0 : -1;
+            if (target == models::original_i6_legacy_format) {
+                return fw::models::encode_native<true>(data, slot, true, info.generation, record) ? 0 : -1;
+            }
+            if (target == models::original_i6_receiver_output_format) {
+                return fw::models::encode_native<true, false, models::original_i6_receiver_output_format>(
+                    data, slot, true, info.generation, record) ? 0 : -1;
+            }
+            return -1;
         }
         return fw::models::encode(data, slot, true, info.generation, record) ? 0 : -1;
     }

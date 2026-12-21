@@ -32,7 +32,8 @@ intentionally start neutral.
 *FS-I6* simulates the compact KL16 sender menu of the original FlySky FS-i6. SE/SF can
 be enabled separately as two-position SWD inputs in the hardware panel.
 This profile has separate browser storage and imports and exports native
-format-16 model files. Format-18 i6X/i6S files are not interchangeable.
+format-17 model files and accepts original FS-i6 files in format 16. i6X/i6S
+files are not directly interchangeable.
 The USB DFU flasher does not support the original FS-i6.
 
 [[simulator-inputs]]

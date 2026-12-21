@@ -60,7 +60,16 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(json(module._sim_editor_snapshot()).sections[0].rows[0].fields[1].value, 75);
     assert.equal(module._sim_model_export(), 0);
     const record = module._sim_model_buffer();
-    assert.equal(module.HEAPU8[record + 4], 16);
+    assert.equal(module.HEAPU8[record + 4], 17);
+    assert.equal(module._sim_model_convert_i6(1, 16), 0);
+    const legacy = module.HEAPU8.slice(record, record + metadata.recordSize);
+    module.HEAPU8.set(legacy, address + 2304);
+    module.HEAPU8.set(legacy, address + 2304 + metadata.recordSize);
+    assert.equal(module._sim_i6_upgrade_eeprom(), 1);
+    module._sim_init();
+    step();
+    assert.equal(json(module._sim_editor_snapshot()).sections[0].rows[0].fields[1].value, 75);
+    assert.equal(module._sim_model_export(), 0);
     assert.equal(module._sim_model_import(), 0);
     step();
     module.HEAPU8[record + 4] = 18;
@@ -74,7 +83,7 @@ for (const directory of process.argv.slice(2)) {
     module._sim_key(5, 1);
     step();
     assert.notDeepEqual(lcd(), overview, "Holding OK opens the native compact LCD menu");
-    console.log("i6: compact LCD, optional SWD switches and native model format 16 passed");
+    console.log("i6: compact LCD, optional SWD switches and native model format 17 passed");
     continue;
   }
   if (profile === "x9e") {
@@ -421,6 +430,27 @@ for (const directory of process.argv.slice(2)) {
     return module._sim_text_submit(token, bytes.length);
   };
   const readText = () => module.UTF8ToString(module._sim_text_value());
+  if (profile === "i6x") {
+    const backup = module.HEAPU8.slice(address, address + metadata.eepromSize);
+    press(5, true);
+    press(2);
+    press(5);
+    for (let i = 0; i < 3; ++i) press(2);
+    press(5);
+    press(2);
+    press(2);
+    const token = module._sim_input_token();
+    assert.equal(module.UTF8ToString(module._sim_input_label()), "RX-Ausgang");
+    assert.equal(module._sim_value_current(), 0);
+    assert.equal(module._sim_value_submit(token, 1), 0);
+    step(50);
+    press(6, true);
+    assert.equal(module._sim_model_export(), 0);
+    assert.ok(module.HEAPU8[transfer + 34] & 0x80, "The simulator menu stores S.BUS in the model");
+    module.HEAPU8.set(backup, address);
+    module._sim_init();
+    step(50);
+  }
   if (i6SwitchLabels) {
     const json = pointer => JSON.parse(module.UTF8ToString(pointer));
     const editorSnapshot = () => json(module._sim_editor_snapshot());
@@ -453,7 +483,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_editor_apply(editorState().token), 0);
     step(50);
     assert.equal(module._sim_model_export(), 0);
-    assert.equal(module.HEAPU8[transfer + 4], 20);
+    assert.equal(module.HEAPU8[transfer + 4], 22);
     assert.equal(module._sim_model_convert_i6(1), -3, "Cannot silently drop the labels");
     const labeled = module.HEAPU8.slice(transfer, transfer + recordSize);
     const linkFor = record => {
@@ -476,7 +506,22 @@ for (const directory of process.argv.slice(2)) {
     const downgraded = await prepareI6ModelUpload(linkFor(standard), 0, labeled, module, () => true);
     assert.equal(downgraded[4], 18);
     assert.equal(await prepareI6ModelUpload(linkFor(labeled), 0, labeled, module,
-      () => assert.fail("Format 20 needs no confirmation")), labeled);
+      () => assert.fail("Format 22 needs no confirmation")), labeled);
+    const sbus = labeled.slice();
+    sbus[34] |= 0x80;
+    new DataView(sbus.buffer).setUint32(sbus.length - 4, modelCRC32(sbus.subarray(0, -4)), true);
+    await assert.rejects(prepareI6ModelUpload(linkFor(standard), 0, sbus, module,
+      () => assert.fail("Do not offer to drop labels when S.BUS itself is unsupported")), /S\.BUS/);
+    const currentStandard = standard.slice();
+    currentStandard[4] = 21;
+    new DataView(currentStandard.buffer).setUint32(currentStandard.length - 4,
+      modelCRC32(currentStandard.subarray(0, -4)), true);
+    const convertedSbus = await prepareI6ModelUpload(linkFor(currentStandard), 0, sbus, module, () => true);
+    assert.equal(convertedSbus[4], 21);
+    assert.ok(convertedSbus[34] & 0x80, "Label conversion preserves the receiver output");
+    module.HEAPU8.set(sbus, transfer);
+    assert.equal(module._sim_model_convert_i6(1, 16), -4);
+    module.HEAPU8.set(labeled, transfer);
     assert.equal(module._sim_model_export(), 0);
     assert.deepEqual(module.HEAPU8.slice(transfer, transfer + recordSize), labeled,
       "Downgrade leaves the simulator model unchanged");
@@ -1111,7 +1156,7 @@ for (const directory of process.argv.slice(2)) {
   step(200);
   assert.equal(module._sim_status() & 7, 7,
     `Old EEPROM converts in the simulator: ${module.UTF8ToString(module._sim_error())}`);
-  assert.equal(module.HEAPU8[record + recordSize + 4], i6SwitchLabels ? 20 : 18,
+  assert.equal(module.HEAPU8[record + recordSize + 4], i6SwitchLabels ? 22 : 21,
     "Converted model uses the current native format");
   assert.equal(module._sim_model_review(), 1, "Converted models require explicit review");
   console.log(`${profile}: WASM application, controls, LCD and native EEPROM passed`);

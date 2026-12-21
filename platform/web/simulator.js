@@ -825,26 +825,28 @@ export async function receiveUSBModel(link, slot, size = MODEL_RECORD_SIZE) {
   return bytes;
 }
 
-export async function prepareI6ModelUpload(link, slot, source, module, confirmLabelLoss) {
-  const target = await receiveUSBModel(link, slot);
-  const view = new DataView(target.buffer, target.byteOffset, target.byteLength);
+function senderModelFormat(record, versions) {
+  const view = new DataView(record.buffer, record.byteOffset, record.byteLength);
   if (view.getUint32(0, true) !== 0x314c444d ||
-      view.getUint32(target.length - 4, true) !== modelCRC32(target.subarray(0, -4)) ||
-      ![18, 20].includes(target[4]))
+      view.getUint32(record.length - 4, true) !== modelCRC32(record.subarray(0, -4)) ||
+      !versions.includes(record[4]))
     throw new Error(t("Sender-Modellformat konnte nicht erkannt werden."));
-  if (target[4] === source[4]) return source;
-  if (target[4] !== 18 || source[4] !== 20)
-    throw new Error(t("Sender-Modellformat passt nicht zum Web-Simulator."));
+  return record[4];
+}
 
+export async function prepareI6ModelUpload(link, slot, source, module, confirmLabelLoss) {
+  const target = senderModelFormat(await receiveUSBModel(link, slot), [18, 20, 21, 22]);
+  if (target === source[4]) return source;
   const address = module._sim_model_buffer();
   try {
     module.HEAPU8.set(source, address);
-    let result = module._sim_model_convert_i6_standard(0);
+    let result = module._sim_model_convert_i6_standard(0, target);
+    if (result === -4) throw new Error(t("S.BUS-Modelle koennen nicht an diese aeltere Firmware uebertragen werden."));
     if (result === -2) {
       if (!confirmLabelLoss()) return null;
-      result = module._sim_model_convert_i6_standard(1);
+      result = module._sim_model_convert_i6_standard(1, target);
     }
-    if (result !== 0) throw new Error(t("Modell konnte nicht in Format 18 konvertiert werden."));
+    if (result !== 0) throw new Error(t("Sender-Modellformat passt nicht zum Web-Simulator."));
     return module.HEAPU8.slice(address, address + source.length);
   } finally {
     module.HEAPU8.set(source, address);
@@ -1582,7 +1584,7 @@ const ENGLISH = {
   "FS-i6-Modell importieren (.bin)": "Import FS-i6 model (.bin)",
   "Aktives FS-i6-Modell durch die Datei ersetzen? Vorher das EEPROM sichern.": "Replace the active FS-i6 model with this file? Back up the EEPROM first.",
   "FS-i6-Modell aus Datei gespeichert; HF bleibt aus.": "FS-i6 model saved from file; RF stays off.",
-  "Der originale FS-i6 erwartet Modellformat 16. Eine i6X-/i6S-Datei im Format 18 ist nicht kompatibel.": "The original FS-i6 requires model format 16. An i6X/i6S file in format 18 is not compatible.",
+  "Der originale FS-i6 erwartet Modellformat 16 oder 17. i6X-/i6S-Dateien sind nicht direkt kompatibel.": "The original FS-i6 requires model format 16 or 17. i6X/i6S files are not directly compatible.",
   "Aktives T12-Modell exportieren": "Export active T12 model",
   "T12-Modell importieren (.bin)": "Import T12 model (.bin)",
   "CRSF-Modul konnte nicht ausgewaehlt werden.": "Could not select CRSF module.",
@@ -1728,12 +1730,12 @@ const ENGLISH = {
   "Keine aelteren Modelle gefunden.": "No older models found.",
   "Konvertierte SD-Datei heruntergeladen. Original sichern.": "Converted SD file downloaded. Keep the original as a backup.",
   "Modelle ohne Aenderung der Geberzuordnung aktualisiert.": "Models upgraded without changing their control assignments.",
-  "X9E-EEPROM konnte nicht konvertiert werden. Die Originaldaten bleiben erhalten.": "Could not convert the X9E EEPROM. Original data remains unchanged.",
+  "EEPROM konnte nicht konvertiert werden. Die Originaldaten bleiben erhalten.": "Could not convert the EEPROM. Original data remains unchanged.",
   "Die FS-i6 unterstuetzt keine Telemetrie-Seite oder Sensorfavoriten.": "The FS-i6 does not support the telemetry page or sensor favorites.",
   "Die originale FS-i6 unterstuetzt keine Schalterbeschriftungen.": "The original FS-i6 does not support switch labels.",
   "Sender-Modellformat konnte nicht erkannt werden.": "Could not detect the transmitter model format.",
   "Sender-Modellformat passt nicht zum Web-Simulator.": "The transmitter model format does not match the Web simulator.",
-  "Modell konnte nicht in Format 18 konvertiert werden.": "Could not convert the model to format 18.",
+  "S.BUS-Modelle koennen nicht an diese aeltere Firmware uebertragen werden.": "S.BUS models cannot be transferred to this older firmware.",
   "Ohne Schalterbelegung an den Sender uebertragen? Die Schalterbelegung im Simulator bleibt erhalten.": "Send the model without switch labels? Switch labels in the simulator will be kept.",
   "Modelltransfer abgebrochen.": "Model transfer canceled.",
   "FS-i6-Modellformat konnte nicht konvertiert werden.": "Unable to convert the FS-i6 model format.",
@@ -2527,7 +2529,8 @@ function startBrowser() {
     elements.fatal.hidden = true;
     flags = 0;
     module.HEAPU8.set(bytes, module._sim_eeprom());
-    let migration = profile === "x9e" ? module._sim_x9e_upgrade_eeprom() : 0;
+    let migration = profile === "x9e" ? module._sim_x9e_upgrade_eeprom()
+      : profile === "i6" ? module._sim_i6_upgrade_eeprom() : 0;
     if (profile === "t12" && labelModelBanks(true).offsets.some(offset =>
       bytes[offset] === 77 && [19, 20].includes(bytes[offset + 4]))) {
       const converted = bytes.slice();
@@ -2539,7 +2542,7 @@ function startBrowser() {
     }
     if (migration < 0) {
       protectedStorage = true;
-      throw new Error(`${t("X9E-EEPROM konnte nicht konvertiert werden. Die Originaldaten bleiben erhalten.")} ` +
+      throw new Error(`${t("EEPROM konnte nicht konvertiert werden. Die Originaldaten bleiben erhalten.")} ` +
         module.UTF8ToString(module._sim_hardware_error()));
     }
     module._sim_init();
@@ -4071,6 +4074,9 @@ function startBrowser() {
     if (state.rfOutput !== undefined) {
       $("i6-live-rf-output").value = String(state.rfOutput);
       $("i6-live-afhds-mode").value = String(state.afhdsMode);
+      const receiverOutput = $("i6-live-receiver-output");
+      receiverOutput.value = String(state.receiverOutput);
+      receiverOutput.disabled = liveI6?.modelFormat !== 17;
     }
     elements["model-review-status"].textContent = !state.loaded ? t("Modell noch nicht bereit.")
       : state.reviewRequired
@@ -4995,8 +5001,8 @@ function startBrowser() {
     updateEnabled();
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (profile === "i6" && bytes[4] !== 16)
-        throw new Error(t("Der originale FS-i6 erwartet Modellformat 16. Eine i6X-/i6S-Datei im Format 18 ist nicht kompatibel."));
+      if (profile === "i6" && ![16, 17].includes(bytes[4]))
+        throw new Error(t("Der originale FS-i6 erwartet Modellformat 16 oder 17. i6X-/i6S-Dateien sind nicht direkt kompatibel."));
       module.HEAPU8.set(bytes, module._sim_model_buffer());
       if (module._sim_model_import() !== 0)
         throw new Error(t("Modelldatei ungueltig oder Simulator nicht bereit."));
@@ -5012,8 +5018,10 @@ function startBrowser() {
     }
   });
 
-  function convertI6Model(toSender) {
-    const result = module._sim_model_convert_i6(toSender ? 1 : 0);
+  function convertI6Model(toSender, targetFormat = 0) {
+    const result = module._sim_model_convert_i6(toSender ? 1 : 0, targetFormat);
+    if (result === -4)
+      throw new Error(t("S.BUS-Modelle koennen nicht an diese aeltere Firmware uebertragen werden."));
     if (result === -2)
       throw new Error(t("Die FS-i6 unterstuetzt keine Telemetrie-Seite oder Sensorfavoriten."));
     if (result === -3)
@@ -5061,11 +5069,7 @@ function startBrowser() {
     let error = null;
     try {
       let upload = source;
-      if (i6Uart && toSender) {
-        convertI6Model(true);
-        const start = module._sim_model_buffer();
-        upload = module.HEAPU8.slice(start, start + recordSize);
-      } else if (fileMode && toSender) {
+      if (fileMode && toSender) {
         if (!modelFile || modelFile.size !== recordSize)
           throw new Error(t("Ungueltige Modellgroesse"));
         upload = new Uint8Array(await modelFile.arrayBuffer());
@@ -5085,7 +5089,17 @@ function startBrowser() {
       link = new ModelSerial(port);
       if (x9eFileMode) await readTransmitterInfo(link, { x9eTransfer: true });
       if (toSender) {
-        if (!i6Uart && !fileMode && (profile === "i6x" || profile === "i6s")) {
+        if (i6Uart) {
+          const format = senderModelFormat(await receiveUSBModel(link, senderSlot, recordSize), [16, 17]);
+          const start = activeModule._sim_model_buffer();
+          activeModule.HEAPU8.set(source, start);
+          try {
+            convertI6Model(true, format);
+            upload = activeModule.HEAPU8.slice(start, start + recordSize);
+          } finally {
+            activeModule.HEAPU8.set(source, start);
+          }
+        } else if (!fileMode && (profile === "i6x" || profile === "i6s")) {
           upload = await prepareI6ModelUpload(link, senderSlot, source, activeModule,
             () => window.confirm(t("Ohne Schalterbelegung an den Sender uebertragen? Die Schalterbelegung im Simulator bleibt erhalten.")));
         }
@@ -5141,11 +5155,12 @@ function startBrowser() {
   elements["usb-transport"].addEventListener("change", updateEnabled);
   $("i6-live-connect").addEventListener("click", () => void startI6Live());
   $("i6-cal-connect").addEventListener("click", () => void i6Calibration());
-  for (const id of ["i6-live-rf-output", "i6-live-afhds-mode"]) {
+  for (const id of ["i6-live-rf-output", "i6-live-afhds-mode", "i6-live-receiver-output"]) {
     $(id).addEventListener("change", () => {
       if (!liveI6?.ready || $("i6-live-rf").disabled) return;
       nativeCall(() => editorResult(module._sim_editor_live_radio(editorState.token,
-        Number($("i6-live-rf-output").value), Number($("i6-live-afhds-mode").value))));
+        Number($("i6-live-rf-output").value), Number($("i6-live-afhds-mode").value),
+        Number($("i6-live-receiver-output").value))));
     });
   }
   $("i6-live-save").addEventListener("click", () => {
@@ -5383,6 +5398,7 @@ function startBrowser() {
       session.slot = slot;
       session.canSave = writable === 1;
       const record = await receiveUSBModel(link, slot);
+      session.modelFormat = senderModelFormat(record, [16, 17]);
       module.HEAPU8.set(record, module._sim_model_buffer());
       convertI6Model(false);
       if (module._sim_editor_live_begin() !== 0)
@@ -5443,7 +5459,7 @@ function startBrowser() {
       if (send) {
         if (module._sim_editor_live_export(token) !== 0)
           throw new Error(t("Live-Entwurf konnte nicht kodiert werden."));
-        convertI6Model(true);
+        convertI6Model(true, session.modelFormat);
         const start = module._sim_model_buffer();
         const bytes = module.HEAPU8.slice(start, start + MODEL_RECORD_SIZE);
         await sendModelChunks(link, 11, session.slot, bytes);

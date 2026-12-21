@@ -114,8 +114,9 @@ Error codes: `1` unavailable/inactive slot, `2` PUT, `3` DATA, `4` COMMIT,
 == Model storage recovery and converter
 
 Before enabling RF, the main firmware checks the model directory and both banks
-of all eight model slots. i6X and i6S firmware require format 18; the original FS-i6 still requires format 16
-in every valid model record, including inactive slots and older journal banks.
+of all eight model slots. Standard i6X/i6S firmware requires format 21 (22 with
+switch labels); the original FS-i6 requires format 17. This includes inactive
+slots and older journal banks.
 The separate converter can read formats 6 through the current format of its target.
 Any different format version, unrecoverable model data, a missing required module or an
 unfinished conversion/reset blocks normal operation and all model writes.
@@ -152,12 +153,13 @@ with matching HEX/ELF/resource-report files. These are not operating firmware.
 * Back up the *external EEPROM*, not only internal flash.
 * Flash the converter matching the transmitter through link:INSTALLING.adoc#dfu-update[ROM DFU].
 * Start normally (hold both front power buttons for 3 s on i6S). Inspect source
-  versions, target format 18 and model count. Release the controls, then confirm
+  versions, target format 21 (22 for the label build) and model count. Release the controls, then confirm
   with OK (i6X) or the left rear button (i6S); Cancel/right rear cancels.
 * Keep power stable until conversion and read-back verification finish.
 * Switch off, enter ROM DFU again and flash the matching normal firmware.
 
-The i6X/i6S converter upgrades native CoreTX model formats 6 through 17 to 18, preserves model
+The i6X/i6S converter upgrades compatible native CoreTX model records to the
+matching firmware's format, preserves model
 names, receiver settings, telemetry favorites and active-model selection, and resumes interrupted
 conversion using the journal and migration marker. It does not import Flysky
 factory/EdgeTX EEPROMs, repair arbitrary corrupt data or downgrade future formats.
@@ -165,6 +167,10 @@ Unknown formats and ambiguous journals are refused without starting conversion.
 It reads the previous stick mapping from the calibration journal and maps all model
 sources and trims to physical axes. An empty calibration journal means the former
 default mapping; damaged or ambiguous calibration journals are refused without writes.
+
+The new FlySky formats store the AFHDS 2A receiver output per model. Earlier
+records use i-BUS after conversion. The Web simulator refuses to transfer S.BUS
+models to older firmware that cannot store this choice.
 
 === Maintaining storage compatibility
 

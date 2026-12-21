@@ -11,6 +11,7 @@ struct RadioSettings {
     afhds2a::RxId receiver{};
     RadioOutput output{};
     afhds2a::ChannelMode channel_mode{};
+    afhds2a::ReceiverOutput receiver_output{};
     friend constexpr bool operator==(const RadioSettings&, const RadioSettings&) = default;
 };
 

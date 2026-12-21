@@ -165,8 +165,8 @@ benötigt `CORETX_STM32F072=ON`, Spezialkabel und `CORETX_USB=OFF`.
  beim Modelltransfer das Format des Senders und unterstützt beide Varianten.
  Bei einem älteren Web-Build-Verzeichnis die Option gegebenenfalls explizit auf `ON` setzen.
  Vor der Erstinstallation das EEPROM sichern und mit dem Konverter aus
- demselben Sender-Build von Format 18 auf 20 umstellen. Firmware ohne die
- Option liest Format 20 nicht.
+ demselben Sender-Build auf Format 22 umstellen. Firmware ohne die
+ Option verwendet Format 21.
 |`CORETX_CRSF` |`ON`
 |Externes UART-CRSF-Modul.
 |`CORETX_CRSF_FULL_SENSOR_CATALOG` |`ON` mit CRSF, außer auf der FS-i6S mit USB und auf KL16

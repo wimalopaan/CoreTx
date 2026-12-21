@@ -762,6 +762,16 @@ bool stale_idle_frame_resumes() {
 
 static_assert(packets_and_binding());
 static_assert(standard_channel_packets());
+static_assert([] {
+    protocol::Session session{};
+    if (!session.initialize({0x12345678}, {0xCAFEBABE})) return false;
+    session.set_receiver_output(protocol::ReceiverOutput::sbus);
+    if (session.prepare({}).packet[0] != 0x58 || session.prepare({}).packet[21] != 0xDD)
+        return false;
+    session.set_receiver_output(protocol::ReceiverOutput::ibus);
+    const auto packet = session.prepare({}).packet;
+    return packet[0] == 0xAA && packet[21] == 0xDE;
+}());
 static_assert(extended_channel_packets());
 static_assert(paired_receiver_lqi());
 } // namespace

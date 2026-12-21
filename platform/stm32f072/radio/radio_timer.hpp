@@ -138,6 +138,10 @@ template <typename Bus, typename Timer, typename Guard = InterruptGuard> class T
         const Guard guard{};
         core_.set_channel_mode(mode);
     }
+    void set_receiver_output(const afhds2a::ReceiverOutput output) noexcept {
+        const Guard guard{};
+        core_.set_receiver_output(output);
+    }
     [[nodiscard]] bool bind(const TimestampUs now) noexcept {
         const Guard guard{};
         return core_.bind(now);

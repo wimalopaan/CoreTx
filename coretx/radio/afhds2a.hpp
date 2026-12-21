@@ -65,6 +65,7 @@ inline constexpr std::uint16_t receiver_pwm_rate_hz = 50;
 inline constexpr std::uint8_t settings_format = 0xFD;
 inline constexpr std::uint8_t settings_output_tag = 0x05;
 inline constexpr std::uint8_t settings_ibus_output = 0xDE;
+inline constexpr std::uint8_t settings_sbus_output = 0xDD;
 
 namespace offset {
 inline constexpr std::size_t type = 0;
@@ -105,6 +106,7 @@ using Hops = std::array<std::uint8_t, hop_count>;
 using Channels = std::array<std::int16_t, extended_channels>;
 
 enum class ChannelMode : std::uint8_t { standard14, extended16 };
+enum class ReceiverOutput : std::uint8_t { ibus, sbus };
 [[nodiscard]] constexpr std::size_t control_channels(const ChannelMode mode) noexcept {
     return mode == ChannelMode::extended16 ? extended_channels : base_channels;
 }
@@ -216,7 +218,8 @@ sticks(const TxId tx, const RxId rx, const Channels& channels, const std::uint8_
     }
     return packet;
 }
-[[nodiscard]] constexpr Packet settings(const TxId tx, const RxId rx) noexcept {
+[[nodiscard]] constexpr Packet settings(const TxId tx, const RxId rx,
+                                        const ReceiverOutput output = ReceiverOutput::ibus) noexcept {
     auto packet = header(settings_type, tx, rx);
     std::fill(packet.begin() + offset::settings_unused, packet.begin() + offset::trailer,
               unused_byte);
@@ -227,7 +230,8 @@ sticks(const TxId tx, const RxId rx, const Channels& channels, const std::uint8_
     packet[offset::settings_center_high] = static_cast<std::uint8_t>(center_us >> 8);
     packet[offset::settings_center_low] = static_cast<std::uint8_t>(center_us);
     packet[offset::settings_output_tag] = settings_output_tag;
-    packet[offset::settings_output] = settings_ibus_output;
+    packet[offset::settings_output] =
+        output == ReceiverOutput::sbus ? settings_sbus_output : settings_ibus_output;
     return packet;
 }
 enum class BindPhase : std::uint8_t { first, second, third, confirm };
@@ -284,6 +288,12 @@ class Session {
                make_hops(tx, hops_);
     }
     constexpr void set_channel_mode(const ChannelMode mode) noexcept { channel_mode_ = mode; }
+    constexpr void set_receiver_output(const ReceiverOutput output) noexcept {
+        if (receiver_output_ != output && bound() && next_ != PacketKind::startup) {
+            next_ = PacketKind::settings;
+        }
+        receiver_output_ = output;
+    }
     [[nodiscard]] constexpr ChannelMode channel_mode() const noexcept { return channel_mode_; }
     constexpr void start_bind(const TimestampUs now) noexcept {
         previous_receiver_ = receiver_;
@@ -324,7 +334,7 @@ class Session {
         const auto kind = next_;
         next_ = kind == PacketKind::startup ? PacketKind::settings : PacketKind::channels;
         if (kind == PacketKind::settings) {
-            packet = settings(tx_, receiver_);
+            packet = settings(tx_, receiver_, receiver_output_);
             next_ = PacketKind::failsafe;
         } else if ((kind == PacketKind::failsafe) ||
                    ((kind == PacketKind::channels) &&
@@ -441,6 +451,7 @@ class Session {
     BindPhase phase_{};
     PacketKind next_{};
     ChannelMode channel_mode_{};
+    ReceiverOutput receiver_output_{};
     std::uint8_t rx_error_percent_{maximum_rx_error_percent};
     bool binding_{};
     bool receiver_changed_{};

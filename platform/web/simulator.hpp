@@ -27,7 +27,7 @@ std::uint8_t* sim_model_buffer();
 int sim_model_slot();
 int sim_model_export();
 int sim_model_import();
-int sim_model_convert_i6(int to_sender);
+int sim_model_convert_i6(int to_sender, int target_version);
 // The editor stages changes independently of the live transmitter model.
 const char* sim_editor_state();
 const char* sim_editor_snapshot();

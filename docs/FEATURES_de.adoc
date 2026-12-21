@@ -40,6 +40,12 @@ Telemetrie und Modulkonfiguration. Die FlySky-Sender nutzen entweder internes
 AFHDS 2A oder externes CRSF. Mehrere CRSF-Links beschreibt die
 link:INSTALLING_de.adoc#stm32f407[Anleitung für X9E und Pocket].
 
+Bei FlySky-Sendern mit AFHDS 2A steht *RX-Ausgang* im HF-Menü des Modells
+(bei der originalen FS-i6 im Hauptmenü). Die Wahl zwischen i-BUS und S.BUS
+wird pro Modell gespeichert und ist auch im simulierten Sendermenü verfügbar.
+Vor dem Umschalten HF ausschalten. i-BUS ist voreingestellt; S.BUS setzt
+einen kompatiblen Empfänger voraus.
+
 [[telemetry]]
 == Telemetrie-Seite
 
@@ -167,7 +173,7 @@ EEPROM-Dateien erhalten die Texte; JSON-Templates nicht.
 Auf i6X und i6S ist dieselbe Seite mit `CORETX_I6_SWITCH_LABELS=ON` verfügbar.
 Am Sender lässt sie sich pro Modell ein- und ausschalten; freie Texte werden
 im Web-Simulator bearbeitet. Beim Modelltransfer erkennt der Simulator das
-Format des Senders. Bei Format 18 wird die Schalterbelegung nur nach Rückfrage
+Format des Senders. Bei Formaten ohne Beschriftung wird die Schalterbelegung nur nach Rückfrage
 aus der Senderkopie entfernt; die Texte im Simulator bleiben erhalten.
 Die originale FS-i6 unterstützt die Seite nicht.
 

@@ -30,6 +30,7 @@ using Record = std::array<std::uint8_t, record_size>;
 using Name = std::array<char, 12>;
 inline constexpr std::uint32_t review_required = unchecked_hardware_revision;
 static_assert(crsf_baudrates.size() <= 8);
+static_assert(max_input_lines < 128);
 
 struct EmptyModel {};
 inline constexpr EmptyModel empty_model{};
@@ -86,6 +87,8 @@ constexpr bool valid_data(const Data& data, const afhds2a::TxId transmitter) noe
     if (!coretx::validate(data.model) || (data.radio.transmitter != transmitter) ||
         !afhds2a::valid_id(transmitter.value) || (data.radio.output > RadioOutput::external) ||
         (data.radio.channel_mode > afhds2a::ChannelMode::extended16) ||
+        (data.radio.receiver_output > (receiver_output_layout ? afhds2a::ReceiverOutput::sbus
+                                                             : afhds2a::ReceiverOutput::ibus)) ||
         (data.baud_index >= crsf_baudrates.size()) || (data.hardware_revision > review_required) ||
         (features::crsf_cells &&
          !valid_rx_voltage(data.model.rx_voltage_source, data.model.rx_voltage_instance)) ||
@@ -140,14 +143,21 @@ constexpr bool transfer_curves(Archive& archive, Snapshot& model, const bool ena
     return archive.good;
 }
 
-template <bool Previous = false, bool WithoutSwitchLabels = false>
+template <bool Previous = false, bool WithoutSwitchLabels = false,
+          std::uint8_t Version = Previous ? previous_format_version
+              : WithoutSwitchLabels ? receiver_output_format : format_version>
 constexpr bool encode_native(const Data& data, const std::size_t index, const bool present,
                              const std::uint32_t generation, Record& record) noexcept {
     static_assert(!WithoutSwitchLabels || (features::i6_switch_labels && !Previous));
-    constexpr auto version = Previous ? previous_format_version
-                             : WithoutSwitchLabels ? pre_switch_labels_format : format_version;
+    constexpr auto version = Version;
     constexpr bool telemetry_layout = !Previous && native_telemetry_layout;
+    constexpr bool store_receiver_output = receiver_output_layout &&
+        (Previous ? version == original_i6_receiver_output_format : version >= receiver_output_format);
+    bool sbus = data.radio.receiver_output == afhds2a::ReceiverOutput::sbus;
     if ((index >= count) || !valid_data(data, data.radio.transmitter)) {
+        return false;
+    }
+    if (!store_receiver_output && sbus) {
         return false;
     }
     if constexpr (Previous) {
@@ -177,7 +187,8 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
         out.field(static_cast<std::uint8_t>(ch));
     }
     out.field(data.model.rx_voltage_instance);
-    if (!coretx::storage::detail::transfer_model_counts(out, data.model) ||
+    // The receiver output uses the high bit of the bounded input count in native FlySky records.
+    if (!coretx::storage::detail::transfer_model_counts(out, data.model, store_receiver_output ? &sbus : nullptr) ||
         !coretx::storage::detail::transfer_model_lines<true>(out, data.model, true, true,
                                                              version, telemetry_layout) ||
         !coretx::storage::detail::transfer_model_extension<true>(
@@ -221,7 +232,7 @@ constexpr bool encode(const Data& data, const std::size_t index, const bool pres
 }
 
 // 0: erased, 1: valid, 2: damaged, 3: incompatible version, 4: unavailable module.
-template <bool Historical = false, bool LegacyT12 = false>
+template <bool Historical = false, bool LegacyT12 = false, bool OriginalI6 = false>
 constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t, legacy_record_size>,
                                                Record>& record,
                      const std::size_t index, const afhds2a::TxId transmitter,
@@ -248,7 +259,11 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     if (identifier != magic) {
         return 2;
     }
-    if constexpr (LegacyT12) {
+    if constexpr (OriginalI6) {
+        if (version != original_i6_legacy_format && version != original_i6_receiver_output_format) {
+            return 3;
+        }
+    } else if constexpr (LegacyT12) {
         static_assert(features::t12 || !LegacyT12);
         if (version != 15) {
             return 3;
@@ -260,7 +275,8 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     } else if (version != format_version) {
         return 3;
     }
-    const auto source_format = Historical || LegacyT12 ? version : format_version;
+    const auto source_format = OriginalI6 ? original_i6_legacy_format
+        : Historical || LegacyT12 ? version : format_version;
     if (slot != index) {
         return 2;
     }
@@ -320,7 +336,10 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     const bool telemetry_layout = native_telemetry_layout && source_format >= telemetry_format_version;
     const bool packed_controls = telemetry_layout &&
                                  (features::x9e || source_format >= pre_switch_labels_format);
-    if (!coretx::storage::detail::transfer_model_counts(in, data.model)) {
+    bool sbus{};
+    const bool has_receiver_output = receiver_output_layout &&
+        (OriginalI6 ? version == original_i6_receiver_output_format : source_format >= receiver_output_format);
+    if (!coretx::storage::detail::transfer_model_counts(in, data.model, has_receiver_output ? &sbus : nullptr)) {
         return 2;
     }
     if constexpr (LegacyT12) {
@@ -374,9 +393,11 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
             }
         }
     }
+    data.radio.receiver_output = sbus ? afhds2a::ReceiverOutput::sbus : afhds2a::ReceiverOutput::ibus;
+    const auto label_format = switch_labels_format(source_format);
     if (!coretx::storage::detail::transfer_switch_labels(
-            in, data.model, source_format > pre_switch_labels_format,
-            source_format > pre_switch_labels_format + 1)) return 2;
+            in, data.model, label_format > pre_switch_labels_format,
+            label_format > pre_switch_labels_format + 1)) return 2;
     if (!std::all_of(record.begin() + static_cast<std::ptrdiff_t>(in.position),
                      record.end() - 4, [](auto b) { return b == 0xFF; })) {
         return 2;

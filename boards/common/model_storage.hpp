@@ -722,6 +722,7 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
             radio.output = RadioOutput::off;
             next.baud_index = baud;
         }
+        radio.receiver_output = next.radio.receiver_output;
         next.radio = radio;
         next.hardware_revision = revision;
         return true;

@@ -322,7 +322,8 @@ template <typename Store>
         }
     } else if (screen_ == MenuScreen::rf) {
         const auto index = selected_;
-        if (index == 2 || (index != 0 && features::secure_ui && output != RadioOutput::off)) {
+        if ((index == 2 && menu_detail::bind_available(store.data().radio.output)) ||
+            (output != RadioOutput::off && index != 0 && (features::secure_ui || index >= 2))) {
             return {};
         }
         field.kind = ui::InputKind::choice;
@@ -336,10 +337,14 @@ template <typename Store>
             if (features::crsf && diagnostics.input_setup().external_module) {
                 field.options.push_back({2, "CRSF"});
             }
-        } else {
+        } else if (index == 1) {
             field.label = tr::menu_format;
             choices(std::array<std::string_view, 2>{"14 RC", "16 RC"});
             field.value = static_cast<int>(store.data().radio.channel_mode);
+        } else {
+            field.label = tr::menu_receiver_output;
+            choices(std::array<std::string_view, 2>{"i-BUS", "S.BUS"});
+            field.value = static_cast<int>(store.data().radio.receiver_output);
         }
     } else {
         return {};

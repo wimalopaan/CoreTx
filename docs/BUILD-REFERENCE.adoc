@@ -161,9 +161,9 @@ requires `CORETX_STM32F072=ON`, a special cable and `CORETX_USB=OFF`.
  (still eight EEPROM model slots). The Web simulator detects the transmitter's
  model format during transfer and supports both variants.
  Set the option explicitly to `ON` if reusing a Web build directory that cached `OFF`.
- Before installing, back up the EEPROM and convert from format 18 to 20
+ Before installing, back up the EEPROM and convert to format 22
  with the converter from the same sender build. Firmware without the
- option does not read format 20.
+ option uses format 21 instead.
 |`CORETX_CRSF` |`ON`
 |External UART CRSF support.
 |`CORETX_CRSF_FULL_SENSOR_CATALOG` |`ON` with CRSF, except on FS-i6S with USB and on KL16

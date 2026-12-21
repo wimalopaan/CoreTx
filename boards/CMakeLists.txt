@@ -16,6 +16,11 @@ foreach(language IN ITEMS en de)
     if(CORETX_BOARD STREQUAL "I6X")
         target_compile_definitions(${firmware} PRIVATE
             CORETX_ADC_COHERENT_SNAPSHOTS=$<BOOL:${CORETX_ADC_COHERENT_SNAPSHOTS}>)
+        if(CORETX_A7105 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            # These passes expand the combined AFHDS 2A and CRSF sender past 128 KiB.
+            target_compile_options(${firmware} PRIVATE
+                $<$<COMPILE_LANGUAGE:CXX>:-fno-tree-dominator-opts;-fno-tree-forwprop;-fno-bit-tests>)
+        endif()
     endif()
     if(language STREQUAL "de")
         target_compile_definitions(${firmware} PRIVATE CORETX_LANGUAGE_DE)
