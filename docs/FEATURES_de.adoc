@@ -204,6 +204,31 @@ Beim frühen Start sowie im ROM-DFU- und Konverterbetrieb gilt weiterhin die fes
 Board-Vorgabe. Eine abweichende Beschaltung kann das Modul dabei einschalten;
 die Menüeinstellung ersetzt keine sichere Hardware-Abschaltung.
 
+=== ELRS-Modul mit 3,3 V
+
+image::../images/elrs-power-switch-3v3.svg["P-Kanal-High-Side-Schalter für 3,3 V: Gate an PC13 oder PF6 und über 47 kOhm an Source"]
+
+Die 3,3-V-Schiene muss mit der GPIO-Versorgung gemeinsam ein- und ausschalten.
+`NEG` wählen: LOW schaltet das Modul ein. R1 hält das Gate bei hochohmigem GPIO
+auf Source-Pegel. Das entspricht der Startvorgabe der *FS-i6X*.
+
+=== ELRS-Modul mit 5 V
+
+image::../images/elrs-power-switch-5v.svg[5-V-High-Side-Schalter mit P-Kanal-MOSFET und N-Kanal-Treiber; R1 am P-Gate und R2 am Steuerpin]
+
+`POS` wählen: HIGH schaltet Q2 ein; Q2 zieht das Gate von Q1 nach GND. R1
+zieht das Gate von Q1 sonst auf 5 V, R2 hält Q2 bei hochohmigem GPIO aus.
+Nur das Gate von Q2 liegt am STM32-Pin. Das entspricht der Startvorgabe der *FS-i6S*.
+
+Bei beiden Varianten *Source und Drain wie gezeichnet anschließen* und Sender,
+Versorgung und Modul auf gemeinsame Masse legen. Versorgung und Q1 für den
+Spitzenstrom des Moduls dimensionieren; für Q1 zählt der spezifizierte
+Einschaltwiderstand bei `V_GS` von etwa -3,3 V bzw. -5 V, nicht nur die
+Schwellspannung. Q2 muss mit 3,3 V sicher schalten. PC13/PF6 treiben nur das
+Gate, nicht die Modullast. Die 5-V-Versorgung ist kein 5-V-UART-Pegel:
+CRSF-Pegel prüfen und sicherstellen, dass die UART das ausgeschaltete Modul
+nicht rückspeist, etwa durch einen Puffer mit Abschaltisolation.
+
 == LCD-Beleuchtung
 
 Unter *Radio-Setup → Licht aus nach* stehen `10 s`, `30 s` (Standard), `60 s`,

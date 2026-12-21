@@ -183,6 +183,30 @@ Early startup, ROM DFU and converter firmware still use the fixed board default.
 An inverted hardware circuit can therefore power the module during those stages;
 this menu setting is not a substitute for safe hardware power isolation.
 
+=== 3.3 V ELRS module
+
+image::../images/elrs-power-switch-3v3.svg[3.3 V P-channel high-side switch: gate to PC13 or PF6 and through 47 kOhm to source]
+
+The 3.3 V rail must turn on and off with the GPIO supply. Select `NEG`: LOW
+enables the module. R1 pulls the gate to source when the GPIO is high impedance.
+This matches the *FS-i6X* startup default.
+
+=== 5 V ELRS module
+
+image::../images/elrs-power-switch-5v.svg[5 V high-side switch with P-channel MOSFET and N-channel driver; R1 on the P-channel gate and R2 on the control pin]
+
+Select `POS`: HIGH turns Q2 on, pulling Q1's gate to ground. Otherwise R1 pulls
+Q1's gate to 5 V, and R2 keeps Q2 off when the GPIO is high impedance. Only
+Q2's gate connects to the STM32 pin. This matches the *FS-i6S* startup default.
+
+For both circuits, *connect source and drain as shown* and share ground between
+the transmitter, supply and module. Size the supply and Q1 for peak module
+current; check Q1's specified on-resistance at a `V_GS` of about -3.3 V or -5 V,
+respectively, rather than relying on threshold voltage alone. Q2 must switch
+reliably at 3.3 V. PC13/PF6 only drive the gate, not the module load. A 5 V supply
+does not imply 5 V UART logic: check CRSF levels and prevent the UART from
+backfeeding the unpowered module, for example with a buffer rated for power-off isolation.
+
 == LCD backlight
 
 Under *Radio setup → Backlight*, choose `10 s`, `30 s` (default), `60 s`, `120 s`,
