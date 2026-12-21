@@ -837,11 +837,26 @@ supported. Do not connect a second module to the other wiring location.
 Feed the module from a supply rated for its voltage and peak current.
 Share ground with the transmitter; neither the mini-DIN nor any GPIO
 supplies module power. Fit the module's antenna before powering it.
-The internal `PTD2` pad is only an enable for an optional high-side load switch. Configure
-the matching polarity and fit the appropriate external pull resistor so the
-switch defaults to off before the firmware applies the saved settings.
-If the module is powered independently of the
-switch, disabling CRSF stops the UART but does not cut that supply.
+For an optional high-side power switch, use the internal
+{uart-pads-page}#module-power[`PTD2` pad] as the gate control shown below.
+With RF off, set *Module power* under *Transmitter settings* in the Web simulator
+and save the settings on the radio.
+
+* *3.3 V module:* select `NEG` (LOW enables). Use a 3.3 V rail that turns on and
+  off with the KL16 GPIO supply. R1 pulls the P-MOSFET gate up when `PTD2` is high impedance.
++
+image::../../images/elrs-power-switch-3v3.svg[3.3 V ELRS power switch with a P-channel MOSFET controlled by FS-i6 PTD2]
+
+* *5 V module:* select `POS` (HIGH enables). `PTD2` drives the N-MOSFET gate,
+  not the 5 V rail. R1 pulls the P-MOSFET gate up, and R2 pulls the N-MOSFET gate
+  down when `PTD2` is high impedance.
++
+image::../../images/elrs-power-switch-5v.svg[5 V ELRS power switch with an N-channel driver controlled by FS-i6 PTD2]
+
+Verify that the module stays off during reset and firmware updates. The 5 V
+module supply does not change the 3.3 V CRSF logic level; prevent the UART from
+backfeeding the module when it is off. If the module is powered independently
+of the switch, disabling CRSF stops the UART but does not cut that supply.
 
 After confirming the wiring and calibrating the sticks, check the active
 model and use *Everything checked?* in the minimal menu to record the review if

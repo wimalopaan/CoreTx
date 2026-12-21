@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="660" height="260" viewBox="0 0 660 260" role="img" aria-labelledby="title desc">
   <title id="title">3.3 V ELRS high-side power switch</title>
-  <desc id="desc">Q1 is a P-channel MOSFET. Source connects to the shared 3.3 V rail, drain to ELRS VCC, and gate to PC13 on the FS-i6X or PF6 on the FS-i6S. A 47 kilohm resistor connects gate to source. The transmitter and module share ground. LOW enables power.</desc>
+  <desc id="desc">Q1 is a P-channel MOSFET. Source connects to the shared 3.3 V rail, drain to ELRS VCC, and gate to PC13 on the FS-i6X, PF6 on the FS-i6S or PTD2 on the original FS-i6. A 47 kilohm resistor connects gate to source. The transmitter and module share ground. LOW enables power.</desc>
   <rect width="660" height="260" fill="#fff"/>
   <g fill="none" stroke="#0f172a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M28 70H276V86H290 M350 86H364V70H632 M290 86H304 M313 86H327 M336 86H350 M290 101H350 M320 101V153H28"/>
@@ -19,6 +19,7 @@
     <text x="632" y="55" text-anchor="end">ELRS VCC (3.3 V)</text>
     <text x="181" y="118">R1 47 k&#937;</text>
     <text x="28" y="178">FS-i6X: PC13 / FS-i6S: PF6</text>
+    <text x="28" y="201">FS-i6: PTD2</text>
     <text x="632" y="178" text-anchor="end">NEG: LOW = ON</text>
     <text x="28" y="245">TX GND</text>
     <text x="632" y="245" text-anchor="end">ELRS GND</text>

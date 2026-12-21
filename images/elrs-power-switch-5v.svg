@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="660" height="358" viewBox="0 0 660 358" role="img" aria-labelledby="title desc">
   <title id="title">5 V ELRS high-side power switch with 3.3 V control</title>
-  <desc id="desc">Q1 is a P-channel MOSFET with source at 5 V and drain at ELRS VCC. A 47 kilohm resistor pulls its gate to 5 V. Q2 is an N-channel MOSFET, with drain connected to Q1 gate and source to common ground. PC13 on the FS-i6X or PF6 on the FS-i6S drives Q2 gate, which has a 100 kilohm pull-down. HIGH enables power.</desc>
+  <desc id="desc">Q1 is a P-channel MOSFET with source at 5 V and drain at ELRS VCC. A 47 kilohm resistor pulls its gate to 5 V. Q2 is an N-channel MOSFET, with drain connected to Q1 gate and source to common ground. PC13 on the FS-i6X, PF6 on the FS-i6S or PTD2 on the original FS-i6 drives Q2 gate, which has a 100 kilohm pull-down. HIGH enables power.</desc>
   <rect width="660" height="358" fill="#fff"/>
   <g fill="none" stroke="#0f172a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M28 70H316V86H330 M390 86H404V70H632 M330 86H344 M353 86H367 M376 86H390 M330 101H390 M360 101V205H385V217"/>
@@ -24,6 +24,7 @@
     <text x="370" y="125">G</text>
     <text x="632" y="55" text-anchor="end">ELRS VCC (5 V)</text>
     <text x="233" y="118">R1 47 k&#937;</text>
+    <text x="28" y="208">FS-i6: PTD2</text>
     <text x="28" y="231">FS-i6X: PC13 / FS-i6S: PF6</text>
     <text x="170" y="287">R2 100 k&#937;</text>
     <text x="395" y="218">D</text>
