@@ -8,6 +8,7 @@ if(CORETX_A7105 OR CORETX_MULTISWITCH OR CORETX_BLUETOOTH
 endif()
 
 include(cmake/cmsis.cmake)
+include(cmake/edgetx_sd.cmake)
 
 set(target coretx-t12)
 set(rf_label "RF OFF")
@@ -56,6 +57,7 @@ foreach(target IN ITEMS coretx-t12 coretx-t12-converter)
             "--target=Jumper T12 / STM32F205xE / ${target} (${image_label}; bootloader reserved)"
         VERBATIM)
 endforeach()
+coretx_add_edgetx_sd_image(coretx-t12 t12)
 set(CORETX_T12_BATTERY_OFFSET_MV "0" CACHE STRING "T12 battery display correction in mV (-1000..1000)")
 if(NOT CORETX_T12_BATTERY_OFFSET_MV MATCHES "^(0|-?[1-9][0-9]*)$"
     OR CORETX_T12_BATTERY_OFFSET_MV LESS -1000 OR CORETX_T12_BATTERY_OFFSET_MV GREATER 1000)
@@ -79,8 +81,8 @@ if(BUILD_TESTING)
     add_test(NAME coretx_t12_application_image
         COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/t12_image_test.py"
             "${CMAKE_CXX_COMPILER}" "${PROJECT_BINARY_DIR}/coretx-t12.bin" "$<BOOL:${CORETX_CRSF}>"
-            "$<BOOL:${CORETX_USB}>" 1)
+            "$<BOOL:${CORETX_USB}>" 1 "${PROJECT_BINARY_DIR}/coretx-t12-edgetx-sd.bin")
     add_test(NAME coretx_t12_converter_image
         COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/t12_image_test.py"
-            "${CMAKE_CXX_COMPILER}" "${PROJECT_BINARY_DIR}/coretx-t12-converter.bin" 0 0 0)
+            "${CMAKE_CXX_COMPILER}" "${PROJECT_BINARY_DIR}/coretx-t12-converter.bin" 0 0 0 "")
 endif()

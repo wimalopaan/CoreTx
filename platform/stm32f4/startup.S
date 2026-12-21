@@ -53,9 +53,11 @@ vector_table:
     .word Default_Handler
     .endr
 
-#if defined(CORETX_X9E_EDGETX_SD)
+#ifdef CORETX_EDGETX_MODEL
 .section .edgetx_compat, "a", %progbits
-    .asciz "edgetx-x9e-CoreTX"
+    .ascii "edgetx-"
+    .ascii CORETX_EDGETX_MODEL
+    .asciz "-CoreTX"
 #endif
 
 .section .text.Reset_Handler, "ax", %progbits

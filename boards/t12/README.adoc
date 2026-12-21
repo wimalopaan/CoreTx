@@ -72,10 +72,10 @@ ctest --test-dir build-t12 --output-on-failure
 `build-t12/coretx-t12.{elf,bin,hex}` is the application with external CRSF,
 with a map and resource report alongside it. The image starts at *`0x08008000`*
 and reserves the first 32 KiB for the existing bootloader and 8 KiB SRAM for the stack.
-The BIN is *application-only*, not an EdgeTX full-flash/update file.
-Do not flash it at `0x08000000`, prepend a dummy bootloader, mass-erase the MCU,
-or use an i6X/i6S flashing procedure. Loading through the EdgeTX SD-card/USB
-updater has not been validated; no compatible updater package is provided.
+The raw BIN is *application-only*. Do not flash it at `0x08000000`,
+mass-erase the MCU, or use an i6X/i6S flashing procedure. For *Write Firmware*
+in the existing EdgeTX bootloader, use `coretx-t12-edgetx-sd.bin` instead.
+This SD update image is not for SWD or USB DFU.
 
 Before flashing, back up the complete original flash and all
 model/settings storage, identify the MCU and PCB, remove external RF modules,

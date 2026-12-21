@@ -255,11 +255,13 @@ only an external CRSF module. To exclude CRSF entirely, configure with
 run `cmake --build --preset t12`.
 
 The application starts at *`0x08008000`*, not `0x08000000`; the first 32 KiB
-remain reserved for the existing bootloader. The BIN is not an EdgeTX full-flash
-or updater image. Back up original flash and model storage, remove RF modules
-and prepare SWD recovery before flashing. Program only the application
-region using an address-aware SWD tool; do not mass-erase or use the i6X/i6S
-flashing instructions.
+remain reserved for the existing bootloader. Back up original flash and model
+storage, remove RF modules and prepare SWD recovery before flashing.
+For the installed EdgeTX bootloader, copy `coretx-t12-edgetx-sd.bin` to
+`/FIRMWARE` and choose *Write Firmware*, not *Flash bootloader*. The
+confirmation screen identifies it as `CoreTX`. For SWD, use the `.elf` or write
+the raw `coretx-t12.bin` at `0x08008000`; do not mass-erase or use the
+i6X/i6S flashing instructions.
 See link:../boards/t12/README.adoc[T12 documentation] for the pinned EdgeTX pin sources,
 operation and limitations.
 
@@ -305,7 +307,7 @@ created automatically in `build-x9e/` or `build-pocket/`.
 
 The prefix is not bootloader code. Never use the SD update file with an SWD
 programmer or flash the unmodified CoreTX `.bin` through the EdgeTX bootloader.
-The X9E update includes a model tag for bootloaders that check it; the
+The X9E and Pocket updates include model tags for bootloaders that check them; the
 confirmation screen identifies the firmware as `CoreTX`.
 If the installed bootloader rejects the file, use SWD instead; the bootloader's
 checks are not a substitute for selecting the correct board image.

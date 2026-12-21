@@ -12,6 +12,7 @@ IMAGE = Path(sys.argv.pop(1))
 EXPECT_CRSF = sys.argv.pop(1) == "1"
 EXPECT_USB = sys.argv.pop(1) == "1"
 EXPECT_BUZZER = sys.argv.pop(1) == "1"
+SD_IMAGE = sys.argv.pop(1)
 LINKER = Path(__file__).resolve().parents[1] / "platform/stm32f2/flash.ld"
 
 
@@ -50,6 +51,15 @@ class T12ImageTest(unittest.TestCase):
     def test_small_application_fits(self):
         result = self.link('extern "C" { unsigned char t12_extra[16]; }')
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_edgetx_sd_image(self):
+        image = IMAGE.read_bytes()
+        tag = b"edgetx-t12-CoreTX\0"
+        if not SD_IMAGE:
+            self.assertNotIn(tag, image[:1024])
+        else:
+            self.assertEqual(Path(SD_IMAGE).read_bytes(), bytes(0x8000) + image)
+            self.assertGreaterEqual(image[:1024].find(tag), 388)
 
     def test_usart2_and_dma_irqs_only_enabled_for_crsf(self):
         image = IMAGE.read_bytes()

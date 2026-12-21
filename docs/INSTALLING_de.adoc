@@ -261,11 +261,13 @@ unterstützt nur ein externes CRSF-Modul. Für einen Build ganz ohne CRSF
 dem Konfigurieren mit `cmake --build --preset t12` bauen.
 
 Die Anwendung beginnt bei *`0x08008000`*, nicht bei `0x08000000`; die ersten
-32 KiB bleiben für den vorhandenen Bootloader reserviert. Die BIN ist kein
-EdgeTX-Komplett-/Updaterabbild. Vor dem Flashen Originalflash und
+32 KiB bleiben für den vorhandenen Bootloader reserviert. Vor dem Flashen Originalflash und
 Modellspeicher sichern, HF-Module entfernen und SWD-Wiederherstellung vorbereiten.
-Nur den Anwendungsbereich per adressbewusstem SWD-Werkzeug programmieren;
-kein Mass-Erase und keine i6X/i6S-Flashanleitung verwenden.
+Für den vorhandenen EdgeTX-Bootloader `coretx-t12-edgetx-sd.bin` nach
+`/FIRMWARE` kopieren und *Write Firmware* wählen, nicht *Flash bootloader*.
+Auf der Bestätigungsseite erscheint `CoreTX`. Per SWD die `.elf` verwenden
+oder die unveränderte `coretx-t12.bin` an `0x08008000` schreiben.
+Kein Mass-Erase und keine i6X/i6S-Flashanleitung verwenden.
 Pinbelegung mit festgehaltener EdgeTX-Quelle, Bedienung und Einschränkungen:
 link:../boards/t12/README.adoc[T12-Dokumentation].
 
@@ -312,7 +314,7 @@ oder die beim Build automatisch erzeugte Datei in `build-x9e/` bzw.
 
 Der Vorspann ist kein Bootloader-Code. Die SD-Updatedatei nie per SWD schreiben
 und die unveränderte CoreTX-`.bin` nicht im EdgeTX-Bootloader verwenden.
-Das X9E-Abbild enthält eine Modellkennung für Bootloader, die sie prüfen.
+Die X9E- und Pocket-Abbilder enthalten Modellkennungen für Bootloader, die sie prüfen.
 Auf der Bestätigungsseite erscheint die Firmware als `CoreTX`.
 Wenn der vorhandene Bootloader die Datei ablehnt, stattdessen per SWD
 flashen. Die Prüfung des Bootloaders ersetzt nicht die Wahl des richtigen

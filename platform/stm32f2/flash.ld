@@ -14,6 +14,7 @@ __stack_limit = __stack_top - __stack_size;
 SECTIONS
 {
     .isr_vector : { KEEP(*(.isr_vector)) } > FLASH
+    .edgetx_compat : { KEEP(*(.edgetx_compat)) } > FLASH
     .text :
     {
         *(.text .text.*)
@@ -49,5 +50,8 @@ SECTIONS
 }
 ASSERT(ADDR(.isr_vector) == 0x08008000, "T12 application must preserve the bootloader")
 ASSERT(SIZEOF(.isr_vector) == 388, "T12 requires 97 vector entries")
+ASSERT(SIZEOF(.edgetx_compat) == 0 ||
+       ADDR(.edgetx_compat) + SIZEOF(.edgetx_compat) <= ORIGIN(FLASH) + 1024,
+       "EdgeTX searches for the model tag in the first KiB of the application")
 ASSERT(SIZEOF(.init_array) == 0, "Use constexpr/constinit globals")
 ASSERT(__bss_end <= __stack_limit, "T12 static RAM overlaps the reserved 8 KiB stack")
