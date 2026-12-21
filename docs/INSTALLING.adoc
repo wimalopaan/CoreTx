@@ -344,11 +344,12 @@ with OpenOCD).
   select *Flash firmware*. The published CoreTX release uses the raw
   `coretx-x9e.bin` and its catalog checksum. For a local file, also use
   `coretx-x9e.bin`, not `coretx-x9e-edgetx-sd.bin`.
-. Select the DFU device. The simulator requires the 512 KiB flash layout and
-  readable flash. *Back up X9E bootloader* reads the first 32 KiB, checks the
+. Select the DFU device. The simulator requires a supported STM32 sector
+  layout (512 KiB or 1 MiB) and readable flash. *Back up X9E bootloader* reads the first 32 KiB, checks the
   plausibility of its vectors and offers a backup download with a displayed
   SHA-256 checksum. Save the file before selecting *Write firmware*.
-. Only the touched application sectors at or above `0x08008000` are erased.
+. Only the touched application sectors from `0x08008000` through `0x0807FFFF`
+  are erased; any flash beyond that range is left untouched.
   The simulator reads back the application and bootloader after writing.
   Restart normally only after successful verification.
 

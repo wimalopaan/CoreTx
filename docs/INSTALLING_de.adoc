@@ -353,11 +353,12 @@ Verbindungsproblemen unter Reset verbinden (`--connect-under-reset` bei
   CoreTX-Release lädt die rohe `coretx-x9e.bin` und prüft ihre Prüfsumme.
   Als lokale Datei ebenfalls `coretx-x9e.bin` verwenden, nicht
   `coretx-x9e-edgetx-sd.bin`.
-. Das DFU-Gerät auswählen. Der Simulator verlangt das 512-KiB-Flashlayout und
-  lesbaren Flash. *X9E-Bootloader sichern* liest die ersten 32 KiB, prüft die
+. Das DFU-Gerät auswählen. Der Simulator verlangt ein unterstütztes STM32-Sektorlayout
+  (512 KiB oder 1 MiB) und lesbaren Flash. *X9E-Bootloader sichern* liest die ersten 32 KiB, prüft die
   Startvektoren auf Plausibilität und bietet eine Sicherungsdatei mit angezeigter
   SHA-256-Prüfsumme an. Erst nach dem Speichern *Firmware schreiben* wählen.
-. Gelöscht werden nur die betroffenen Anwendungssektoren ab `0x08008000`.
+. Gelöscht werden nur die betroffenen Anwendungssektoren von `0x08008000` bis
+  `0x0807FFFF`; darüberliegender Flash bleibt unangetastet.
   Nach dem Schreiben prüft der Simulator Anwendung und Bootloader durch
   Rücklesen. Erst nach erfolgreicher Prüfung normal neu starten.
 

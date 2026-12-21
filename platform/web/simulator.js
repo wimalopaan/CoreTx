@@ -342,6 +342,7 @@ const FLASH_START = 0x08000000;
 const FLASH_SIZE = 128 * 1024;
 const X9E_FLASH_SIZE = 512 * 1024;
 const X9E_APP_START = FLASH_START + 32 * 1024;
+const X9E_LAST_SECTOR_SIZE = 128 * 1024;
 const MIN_FIRMWARE_SIZE = 1024;
 const DFU_FILTER = { vendorId: 0x0483, productId: 0xdf11 };
 const DFU = { download: 1, upload: 2, status: 3, clear: 4, abort: 6 };
@@ -393,29 +394,33 @@ async function readFirmwareFile(file, x9e = false) {
 }
 
 export function dfuFlashPages(name, x9e = false) {
-  const match = /^@Internal Flash\s*\/0x08000000\/(.+)$/.exec(name);
-  const flashSize = x9e ? X9E_FLASH_SIZE : FLASH_SIZE;
-  const invalid = () => new Error(t(x9e ? "DFU meldet nicht das erwartete X9E-Flash-Layout (512 KiB)."
-    : "DFU meldet keinen kompatiblen internen 128-KiB-Flash"));
+  const match = /^@Internal Flash\s*\/0x08000000\/(.+)$/.exec(name.trim());
+  const maxSize = x9e ? 2 * X9E_FLASH_SIZE : FLASH_SIZE;
+  const invalid = () => new Error(x9e
+    ? t`Nicht unterstuetztes X9E-DFU-Flashlayout (erwartet: 512 KiB oder 1 MiB). Gemeldet: ${name.slice(0, 160)}`
+    : t("DFU meldet keinen kompatiblen internen 128-KiB-Flash"));
   if (!match) throw invalid();
   let offset = 0;
   const pages = [];
   for (const region of match[1].split(",")) {
-    const geometry = /^(\d+)\*(\d+)([ BK])g$/.exec(region.trimEnd());
+    const geometry = /^(\d+)\*(\d+)([ BK])g$/.exec(region.trim());
     if (!geometry) throw invalid();
     const size = Number(geometry[2]) * (geometry[3] === "K" ? 1024 : 1);
     const count = Number(geometry[1]);
-    if (!size || !count || size * count + offset > flashSize) throw invalid();
+    if (!size || !count || size * count + offset > maxSize) throw invalid();
     for (let i = 0; i < count; ++i) {
       pages.push(FLASH_START + offset);
       offset += size;
     }
   }
-  if (offset !== flashSize) throw invalid();
   if (x9e) {
     const sectors = [0, 16, 32, 48, 64, 128, 256, 384];
+    if (offset === maxSize) sectors.push(512, 640, 768, 896);
+    else if (offset !== X9E_FLASH_SIZE) throw invalid();
     if (pages.length !== sectors.length || pages.some((page, i) => page !== FLASH_START + sectors[i] * 1024))
       throw invalid();
+  } else if (offset !== FLASH_SIZE) {
+    throw invalid();
   }
   return pages;
 }
@@ -443,7 +448,10 @@ export class Stm32Dfu {
 
   get preservesBootloader() { return this.#x9e; }
   get bootloaderBackedUp() { return this.#bootloader !== null; }
-  get flashSize() { return this.#x9e ? X9E_FLASH_SIZE : FLASH_SIZE; }
+  get flashSize() {
+    if (!this.#x9e) return FLASH_SIZE;
+    return this.pages ? this.pages.at(-1) + X9E_LAST_SECTOR_SIZE - FLASH_START : X9E_FLASH_SIZE;
+  }
 
   async stringDescriptor(index, language) {
     const setup = { requestType: "standard", recipient: "device", request: 6,
@@ -461,6 +469,8 @@ export class Stm32Dfu {
   async open(device) {
     this.device = device;
     this.rdpLevel = undefined;
+    this.pages = undefined;
+    this.blockSize = undefined;
     this.#bootloader = null;
     if (device.vendorId !== DFU_FILTER.vendorId || device.productId !== DFU_FILTER.productId)
       throw new Error(t("Kein STM32-ROM-DFU-Geraet"));
@@ -638,7 +648,8 @@ export class Stm32Dfu {
 
   async address(command, address, options) {
     if (this.#x9e && command === 0x41 &&
-        (address < X9E_APP_START || !this.pages.includes(address)))
+        (address < X9E_APP_START || address >= FLASH_START + X9E_FLASH_SIZE ||
+         !this.pages.includes(address)))
       throw new Error(t("Loeschadresse liegt ausserhalb der X9E-Anwendungssektoren."));
     const bytes = new Uint8Array(5);
     bytes[0] = command;
@@ -682,7 +693,9 @@ export class Stm32Dfu {
     const vectors = new DataView(bytes.buffer);
     const stack = vectors.getUint32(0, true);
     const reset = vectors.getUint32(4, true);
-    if (stack <= 0x20000000 || stack > 0x20020000 || stack % 8 ||
+    const stackInRam = (stack > 0x20000000 && stack <= 0x20020000) ||
+      (stack > 0x10000000 && stack <= 0x10010000);
+    if (!stackInRam || stack % 8 ||
         !(reset & 1) || reset < FLASH_START + 8 || reset >= X9E_APP_START ||
         vectors.getUint16(reset - FLASH_START - 1, true) === 0xffff) {
       throw new Error(t("Kein plausibler X9E-Bootloader im reservierten Bereich. Schreiben gesperrt."));
@@ -737,14 +750,20 @@ export class Stm32Dfu {
 
   async verifyFirmware(bytes, progress) {
     if (this.#x9e) validateFirmwareImage(bytes, true);
+    const start = this.#x9e ? X9E_APP_START : FLASH_START;
     const blocks = Math.ceil(bytes.length / this.blockSize);
     await this.readFlash(bytes.length, (offset, actual) => {
       for (let byte = 0; byte < actual.length; ++byte) {
-        if (actual[byte] !== bytes[offset + byte])
-          throw new Error(t`Firmware-Lesepruefung fehlgeschlagen bei Offset ${offset + byte}`);
+        const index = offset + byte;
+        if (actual[byte] !== bytes[index]) {
+          const address = `0x${(start + index).toString(16).padStart(8, "0")}`;
+          const expected = `0x${bytes[index].toString(16).padStart(2, "0")}`;
+          const found = `0x${actual[byte].toString(16).padStart(2, "0")}`;
+          throw new Error(t`Firmware-Lesepruefung fehlgeschlagen bei Offset ${index} (Adresse ${address}, erwartet ${expected}, gelesen ${found})`);
+        }
       }
       progress(offset / this.blockSize + 1, blocks);
-    }, { timeout: DFU_VERIFY_ADDRESS_TIMEOUT_MS }, this.#x9e ? X9E_APP_START : FLASH_START);
+    }, { timeout: DFU_VERIFY_ADDRESS_TIMEOUT_MS }, start);
   }
 
   async close() {
@@ -1248,7 +1267,7 @@ const ENGLISH = {
   "Firmware-Datei zu klein (mindestens 1 KiB). EEPROM-Backups nicht als Firmware flashen.": "Firmware file too small (minimum 1 KiB). Do not flash EEPROM backups as firmware.",
   "Keine gueltige STM32F072-Firmware-BIN": "Not a valid STM32F072 firmware BIN",
   "DFU meldet keinen kompatiblen internen 128-KiB-Flash": "DFU does not report compatible 128 KiB internal flash",
-  "DFU meldet nicht das erwartete X9E-Flash-Layout (512 KiB).": "DFU does not report the expected X9E flash layout (512 KiB).",
+  "Nicht unterstuetztes X9E-DFU-Flashlayout (erwartet: 512 KiB oder 1 MiB). Gemeldet: {0}": "Unsupported X9E DFU flash layout (expected: 512 KiB or 1 MiB). Reported: {0}",
   "Keine gueltige X9E-Anwendungs-BIN fuer 0x08008000.": "Invalid X9E application BIN for 0x08008000.",
   "Fuer X9E nur die rohe coretx-x9e.bin verwenden, keine SD-Updatedatei.": "For X9E, use the raw coretx-x9e.bin, not the SD update image.",
   "Ungueltiger DFU-Lesebereich.": "Invalid DFU read range.",
@@ -1260,7 +1279,7 @@ const ENGLISH = {
   "Vor dem Schreiben den X9E-Bootloader sichern.": "Back up the X9E bootloader before writing.",
   "Leseschutz aktiv. Schreiben und Entsperren sind fuer X9E gesperrt.": "Readout protection is active. Writing and unprotecting are disabled for X9E.",
   "X9E (experimentell): ROM-DFU manuell starten. Vor dem Schreiben den Bootloader sichern.": "X9E (experimental): enter ROM DFU manually. Back up the bootloader before writing.",
-  "SHA-256 des internen Flashs (512 KiB): {0}": "SHA-256 of internal flash (512 KiB): {0}",
+  "SHA-256 des internen Flashs ({0} KiB): {1}": "SHA-256 of internal flash ({0} KiB): {1}",
   "X9E-Bootloader ausgelesen; Sicherungsdatei speichern. SHA-256: {0}": "X9E bootloader read; save the backup file. SHA-256: {0}",
   "Nur fortfahren, wenn die X9E-Bootloader-Sicherung gespeichert ist. Die Anwendung wird ab 0x08008000 geschrieben.": "Continue only if the X9E bootloader backup was saved. The application is written from 0x08008000.",
   "X9E-Anwendung verifiziert; der Bootloader ist unveraendert. Sender normal neu starten.": "X9E application verified; the bootloader is unchanged. Restart the transmitter normally.",
@@ -1297,8 +1316,7 @@ const ENGLISH = {
   "Loeschvorgaenge: {0}/{1}": "Erase operations: {0}/{1}",
   "Flashen wirklich abbrechen? Der laufende Loeschbefehl kann weiterlaufen. Die Firmware kann unvollstaendig sein; den Sender nicht normal starten.": "Stop flashing? The current erase may continue. The firmware may be incomplete; do not start the transmitter normally.",
   "Flashen abgebrochen. Die Firmware kann unvollstaendig sein; den Sender nicht normal starten.": "Flashing stopped. The firmware may be incomplete; do not start the transmitter normally.",
-  "SHA-256 des internen Flashs (128 KiB): {0}": "SHA-256 of internal flash (128 KiB): {0}",
-  "Firmware-Lesepruefung fehlgeschlagen bei Offset {0}": "Firmware read-back verification failed at offset {0}",
+  "Firmware-Lesepruefung fehlgeschlagen bei Offset {0} (Adresse {1}, erwartet {2}, gelesen {3})": "Firmware read-back verification failed at offset {0} (address {1}, expected {2}, found {3})",
   "Ungueltiger Firmware-Katalog": "Invalid firmware catalog",
   "Firmware-Download fehlgeschlagen: HTTP {0}": "Firmware download failed: HTTP {0}",
   "Firmware-Pruefsumme oder Groesse stimmt nicht": "Firmware checksum or size mismatch",
@@ -4819,9 +4837,7 @@ function startBrowser() {
         flashUI.progress.value = (offset + block.length) / bytes.length;
         flashUI.counter.textContent = t`Bloecke: ${offset / session.blockSize + 1}/${blocks}`;
       });
-      flashUI.status.textContent = session.preservesBootloader
-        ? t`SHA-256 des internen Flashs (512 KiB): ${await sha256(bytes)}`
-        : t`SHA-256 des internen Flashs (128 KiB): ${await sha256(bytes)}`;
+      flashUI.status.textContent = t`SHA-256 des internen Flashs (${bytes.length / 1024} KiB): ${await sha256(bytes)}`;
     } finally {
       dfu = null;
       await session.close();

@@ -491,24 +491,32 @@ test("STM32 DFU erases only touched pages and writes and verifies a partial fina
     state = 2;
     writeDelay = 1;
     erased.length = 0;
-    flash = new Uint8Array(512 * 1024).fill(255);
-    alternate.interfaceName = "@Internal Flash  /0x08000000/256*0002Kg";
-    await assert.rejects(x9e.open(device), /X9E-Flash-Layout/);
-    await x9e.close();
+    flash = new Uint8Array(1024 * 1024).fill(255);
+    for (const layout of ["256*0002Kg", "04*016Kg,01*064Kg,06*128Kg,02*064Kg"]) {
+      alternate.interfaceName = `@Internal Flash  /0x08000000/${layout}`;
+      await assert.rejects(x9e.open(device), error =>
+        error.message.includes("X9E-DFU-Flashlayout") && error.message.includes(layout));
+      await x9e.close();
+    }
     alternate.interfaceName = "@Internal Flash  /0x08000000/04*016Kg,01*064Kg,03*128Kg";
     rdp = true;
     await x9e.open(device);
+    assert.equal(x9e.flashSize, 512 * 1024);
     await assert.rejects(x9e.backupBootloader(() => assert.fail("Read protection must block backup")), /Leseschutz/);
     await assert.rejects(x9e.unprotect(), /nicht verfuegbar/);
     assert.equal(unprotectCommands, 0, "X9E must not issue an unprotect command");
     await x9e.close();
     state = 2;
     rdp = false;
+    alternate.interfaceName = "@Internal Flash  /0x08000000/04*016Kg, 01*064Kg,07*128Kg";
     await x9e.open(device);
+    assert.equal(x9e.flashSize, flash.length);
+    flash[0x80000] = 42;
+    await x9e.readFlash(1, (_offset, data) => assert.deepEqual([...data], [42]), undefined, 0x08080000);
     await assert.rejects(x9e.backupBootloader(() => assert.fail("An empty bootloader cannot be backed up")), /plausibler/);
     assert.equal(x9e.bootloaderBackedUp, false);
     const boot = new DataView(flash.buffer);
-    boot.setUint32(0, 0x20020000, true);
+    boot.setUint32(0, 0x10010000, true);
     boot.setUint32(4, 0x08000101, true);
     boot.setUint16(0x100, 0xb500, true);
     const firmware = new Uint8Array(0x8001).fill(0x5a);
@@ -518,6 +526,7 @@ test("STM32 DFU erases only touched pages and writes and verifies a partial fina
     await assert.rejects(x9e.flash(image, () => {}), /X9E-Anwendungs-BIN/);
     await assert.rejects(x9e.flash(firmware, () => {}), /Bootloader sichern/);
     await assert.rejects(x9e.address(0x41, 0x08004000), /Loeschadresse/);
+    await assert.rejects(x9e.address(0x41, 0x08080000), /Loeschadresse/);
     assert.deepEqual(erased, []);
     let backup;
     await x9e.backupBootloader((bytes, hash) => {
@@ -534,9 +543,14 @@ test("STM32 DFU erases only touched pages and writes and verifies a partial fina
     assert.deepEqual(erased, [0x08008000, 0x0800c000, 0x08010000]);
     assert.deepEqual(flash.slice(0, 32768), backup);
     assert.deepEqual(flash.slice(32768, 32768 + firmware.length), firmware);
+    assert.equal(flash[0x80000], 42);
     await assert.rejects(x9e.flash(firmware, (value, stage) => {
       if (stage === "verify" && value === 1) flash[0x100] ^= 1;
     }), /stimmt nicht mehr mit der Sicherung/);
+    const otherFirmware = firmware.slice();
+    otherFirmware[4] ^= 2;
+    await assert.rejects(x9e.verifyFirmware(otherFirmware, () => {}),
+      /Offset 4 \(Adresse 0x08008004, erwartet 0x03, gelesen 0x01\)/);
     await x9e.close();
   });
 });
