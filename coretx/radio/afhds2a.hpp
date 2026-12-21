@@ -277,10 +277,14 @@ struct ReceiverTelemetry {
 };
 class Session {
   public:
-    [[nodiscard]] constexpr bool initialize(const TxId tx, const RxId rx) noexcept {
+    [[nodiscard]] constexpr bool initialize(const TxId tx, const RxId rx,
+                                            const ChannelMode mode = ChannelMode::standard14,
+                                            const ReceiverOutput output = ReceiverOutput::ibus) noexcept {
         *this = {};
         tx_ = tx;
         receiver_ = rx;
+        channel_mode_ = mode;
+        receiver_output_ = output;
         if (bound()) {
             next_ = PacketKind::startup;
         }

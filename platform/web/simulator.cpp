@@ -285,8 +285,9 @@ struct Radio {
 };
 class Internal {
   public:
-    void initialize(coretx::afhds2a::TxId tx, coretx::afhds2a::RxId rx, TimestampUs) {
-        (void)session_.initialize(tx, rx);
+    void initialize(coretx::afhds2a::TxId tx, coretx::afhds2a::RxId rx, TimestampUs,
+                    coretx::afhds2a::ChannelMode mode, coretx::afhds2a::ReceiverOutput output) {
+        (void)session_.initialize(tx, rx, mode, output);
     }
     void activate() { active_ = true; }
     void deactivate() {

@@ -764,8 +764,9 @@ static_assert(packets_and_binding());
 static_assert(standard_channel_packets());
 static_assert([] {
     protocol::Session session{};
-    if (!session.initialize({0x12345678}, {0xCAFEBABE})) return false;
-    session.set_receiver_output(protocol::ReceiverOutput::sbus);
+    if (!session.initialize({0x12345678}, {0xCAFEBABE}, protocol::ChannelMode::standard14,
+                            protocol::ReceiverOutput::sbus))
+        return false;
     if (session.prepare({}).packet[0] != 0x58 || session.prepare({}).packet[21] != 0xDD)
         return false;
     session.set_receiver_output(protocol::ReceiverOutput::ibus);

@@ -118,12 +118,14 @@ template <typename Bus, typename Timer, typename Guard = InterruptGuard> class T
     };
 
     void initialize(const afhds2a::TxId tx, const afhds2a::RxId rx,
-                    const TimestampUs now) noexcept {
+                    const TimestampUs now,
+                    const afhds2a::ChannelMode mode = afhds2a::ChannelMode::standard14,
+                    const afhds2a::ReceiverOutput output = afhds2a::ReceiverOutput::ibus) noexcept {
         const Guard guard{};
         Timer::stop();
         valid_ = false;
         sampled_at_ = now;
-        core_.initialize(tx, rx, now);
+        core_.initialize(tx, rx, now, mode, output);
         Timer::start(interrupt, this);
     }
     void activate() noexcept {

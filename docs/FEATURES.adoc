@@ -37,9 +37,10 @@ and module configuration. The FlySky senders use either internal AFHDS 2A or
 external CRSF. See the link:INSTALLING.adoc#stm32f407[X9E and Pocket guide] for
 radios with multiple CRSF links.
 
-On FlySky senders with AFHDS 2A, select *RX output* in the model RF menu
-(in the main menu on the original FS-i6). The choice between i-BUS and S.BUS
-is saved per model and can also be set in the simulated transmitter menu.
+On the FS-i6X and FS-i6S with AFHDS 2A, select *RX output* in the model RF menu
+on the radio or in the simulator. On the original FS-i6, change the receiver
+output only in the Web simulator (simulated main menu or UART live model editor).
+The choice between i-BUS and S.BUS is saved per model.
 Switch RF off first. i-BUS is the default; S.BUS requires a compatible receiver.
 
 [[telemetry]]

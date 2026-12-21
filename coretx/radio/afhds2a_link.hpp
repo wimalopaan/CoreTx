@@ -173,9 +173,11 @@ template <typename Bus> class Afhds2a {
 
   public:
     constexpr void initialize(const afhds2a::TxId tx, const afhds2a::RxId rx,
-                              const TimestampUs now) noexcept {
+                              const TimestampUs now,
+                              const afhds2a::ChannelMode mode = afhds2a::ChannelMode::standard14,
+                              const afhds2a::ReceiverOutput output = afhds2a::ReceiverOutput::ibus) noexcept {
         *this = {};
-        if (!session_.initialize(tx, rx)) {
+        if (!session_.initialize(tx, rx, mode, output)) {
             fail(Afhds2aError::identity);
             return;
         }

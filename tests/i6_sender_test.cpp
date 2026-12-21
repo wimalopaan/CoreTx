@@ -842,23 +842,21 @@ void minimal_menu_uses_uart_for_configuration_and_offers_recovery() {
                                   fw::RadioOutput::off}) {
             const bool bind = fw::features::a7105 && output == fw::RadioOutput::internal;
             const bool crsf = fw::features::crsf && output == fw::RadioOutput::external;
-            const auto receiver = fw::features::a7105
-                ? (output == fw::RadioOutput::off ? MenuCommand::receiver_output : MenuCommand::none)
-                : (crsf ? MenuCommand::crsf_config : MenuCommand::output);
+            const auto last = bind ? MenuCommand::bind
+                            : crsf ? MenuCommand::crsf_config : MenuCommand::output;
             store.model.radio.output = output;
             menu.offer_input_recovery(false);
             menu.open();
             check_label(2, output == fw::RadioOutput::off ? tr::uart_rf_on : tr::uart_rf_off,
                         output);
-            check_label(3, bind ? tr::menu_bind : crsf ? tr::menu_crsf_config
-                                 : fw::features::a7105 ? "RX: i-BUS" : "", output);
+            check_label(3, bind ? tr::menu_bind : crsf ? tr::menu_crsf_config : "", output);
             press(Key::down);
             press(Key::down);
             CHECK(press(Key::ok, output) == MenuCommand::output);
             press(Key::down);
-            CHECK(press(Key::ok, output) == (bind ? MenuCommand::bind : crsf ? MenuCommand::crsf_config : receiver));
+            CHECK(press(Key::ok, output) == last);
             press(Key::down);
-            CHECK(press(Key::ok, output) == receiver);
+            CHECK(press(Key::ok, output) == last);
         }
     }
     menu.offer_input_recovery(true);
@@ -1038,11 +1036,14 @@ struct BindingSender : KeyedSender {
     struct InternalRFModule : DashboardSender::InternalRFModule {
         inline static constexpr coretx::afhds2a::RxId receiver{0x10203040};
         inline static bool active{}, complete{};
+        inline static coretx::afhds2a::ReceiverOutput initialized_output{};
         coretx::afhds2a::Session link{};
         bool changed{};
 
-        void initialize(coretx::afhds2a::TxId tx, coretx::afhds2a::RxId rx, coretx::TimestampUs) {
-            CHECK(link.initialize(tx, rx));
+        void initialize(coretx::afhds2a::TxId tx, coretx::afhds2a::RxId rx, coretx::TimestampUs,
+                        coretx::afhds2a::ChannelMode mode, coretx::afhds2a::ReceiverOutput output) {
+            initialized_output = output;
+            CHECK(link.initialize(tx, rx, mode, output));
         }
         void activate() { active = true; }
         void deactivate() { active = false; }
@@ -1067,6 +1068,7 @@ void successful_bind_keeps_rf_on_and_saves_receiver() {
     fw::models::Data model{};
     model.radio.transmitter = BindingSender::transmitter_id();
     model.radio.output = fw::RadioOutput::internal;
+    model.radio.receiver_output = coretx::afhds2a::ReceiverOutput::sbus;
     seed_sender(model);
 
     fw::Application<BindingSender> sender{};
@@ -1076,6 +1078,7 @@ void successful_bind_keeps_rf_on_and_saves_receiver() {
         tick();
     }
     CHECK(!sender.model_review_required());
+    CHECK(BindingSender::InternalRFModule::initialized_output == model.radio.receiver_output);
     const auto press = [&](const Key key) {
         BindingSender::Keys::next = key;
         tick();

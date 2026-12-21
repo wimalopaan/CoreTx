@@ -62,7 +62,7 @@ foreach(language IN ITEMS en de converter)
             -fstack-usage -dumpdir "${i6_stack_dir}/")
         if(CORETX_A7105 AND CORETX_CRSF)
             # Measured with GCC: these passes increase the dual-RF image size.
-            set(i6_size_options -fno-inline-small-functions -fno-tree-dominator-opts
+            set(i6_size_options -fno-tree-dominator-opts
                 -fno-tree-forwprop -fno-bit-tests)
             target_compile_options(${i6_target} PRIVATE
                 "$<$<COMPILE_LANGUAGE:CXX>:${i6_size_options}>")

@@ -2261,7 +2261,7 @@ class MinimalMenu {
                     notice_ = tr::menu_rf_off;
                 } else if (store.busy()) {
                     notice_ = store.message();
-                } else if (serial_afhds && !listing && selected_ == rows.receiver_output) {
+                } else if (receiver_output_editor && !listing && selected_ == rows.receiver_output) {
                     if (store.editable()) return MenuCommand::receiver_output;
                     notice_ = store.message();
                 } else if (listing) {
@@ -2322,7 +2322,7 @@ class MinimalMenu {
             if (rows.show_crsf) {
                 row(display, rows.crsf, selected, first, tr::menu_crsf_config);
             }
-            if constexpr (serial_afhds) {
+            if constexpr (receiver_output_editor) {
                 row(display, rows.receiver_output, selected, first,
                     store.data().radio.receiver_output == afhds2a::ReceiverOutput::sbus
                         ? "RX: S.BUS" : "RX: i-BUS");
@@ -2340,6 +2340,7 @@ class MinimalMenu {
 
   private:
     static constexpr bool serial_afhds = features::i6_uart_transfer && features::a7105;
+    static constexpr bool receiver_output_editor = serial_afhds && features::web_input_help;
     static constexpr bool serial_rf = features::i6_uart_transfer && (features::crsf || serial_afhds);
     static constexpr bool serial_crsf = features::i6_uart_transfer && features::crsf;
     static constexpr std::size_t review_row = 2;
@@ -2350,7 +2351,8 @@ class MinimalMenu {
               show_crsf{serial_crsf && model.radio.output == RadioOutput::external},
               rf{(features::i6_uart_transfer ? 2U : 1U) + show_review},
               bind{rf + serial_rf}, crsf{bind + show_bind},
-              receiver_output{crsf + show_crsf}, input_recovery{receiver_output + serial_afhds} {}
+              receiver_output{crsf + show_crsf},
+              input_recovery{receiver_output + receiver_output_editor} {}
 
         bool show_review, show_bind, show_crsf;
         std::size_t rf, bind, crsf, receiver_output, input_recovery;

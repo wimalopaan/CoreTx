@@ -83,6 +83,21 @@ for (const directory of process.argv.slice(2)) {
     module._sim_key(5, 1);
     step();
     assert.notDeepEqual(lcd(), overview, "Holding OK opens the native compact LCD menu");
+    module._sim_key(5, 0);
+    step();
+    const press = key => {
+      module._sim_key(key, 1);
+      module._sim_step(60);
+      module._sim_key(key, 0);
+      module._sim_step(60);
+    };
+    for (let i = 0; i < 6; ++i) press(2);
+    press(5);
+    press(6);
+    step();
+    assert.equal(module._sim_model_export(), 0);
+    assert.ok(module.HEAPU8[record + 34] & 0x80, "The compact Web menu stores S.BUS");
+    assert.equal(module._sim_model_convert_i6(1, 16), -4, "Older FS-i6 firmware cannot store S.BUS");
     console.log("i6: compact LCD, optional SWD switches and native model format 17 passed");
     continue;
   }

@@ -193,8 +193,9 @@ template <typename Test> struct Platform {
     class Internal {
       public:
         constexpr void initialize(coretx::afhds2a::TxId tx, coretx::afhds2a::RxId rx,
-                                  coretx::TimestampUs now) {
-            if (!session_.initialize(tx, rx)) {
+                                  coretx::TimestampUs now, coretx::afhds2a::ChannelMode mode,
+                                  coretx::afhds2a::ReceiverOutput output) {
+            if (!session_.initialize(tx, rx, mode, output)) {
                 std::abort();
             }
             Radio::initialize(now);

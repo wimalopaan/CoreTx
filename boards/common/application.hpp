@@ -657,9 +657,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             settings_ = {Board::transmitter_id()};
             settings_applied_ = true;
             if constexpr (has_internal_rf) {
-                internal_.initialize(settings_.transmitter, settings_.receiver, now);
-                internal_.set_channel_mode(settings_.channel_mode);
-                internal_.set_receiver_output(settings_.receiver_output);
+                initialize_internal_rf(now);
             }
             select_output(RadioOutput::off, now);
         }
@@ -710,9 +708,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             settings_ = storage_.models.data().radio;
             if constexpr (has_internal_rf) {
                 internal_.deactivate();
-                internal_.initialize(settings_.transmitter, settings_.receiver, Board::now_us());
-                internal_.set_channel_mode(settings_.channel_mode);
-                internal_.set_receiver_output(settings_.receiver_output);
+                initialize_internal_rf(Board::now_us());
             }
             const auto selected_output =
                 minimal_ui || features::t12 || model_applied_ || shutting_down() ||
@@ -1431,9 +1427,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if constexpr (has_internal_rf) {
             if (output == RadioOutput::internal) {
                 if (internal_.error() != Afhds2aError::none) {
-                    internal_.initialize(settings_.transmitter, settings_.receiver, now);
-                    internal_.set_channel_mode(settings_.channel_mode);
-                    internal_.set_receiver_output(settings_.receiver_output);
+                    initialize_internal_rf(now);
                 }
                 internal_.activate();
             }
@@ -1736,11 +1730,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     }
                     return;
                 }
-                if (command == MenuCommand::receiver_output) {
-                    set_receiver_output(settings_.receiver_output == afhds2a::ReceiverOutput::ibus
-                                            ? afhds2a::ReceiverOutput::sbus
-                                            : afhds2a::ReceiverOutput::ibus);
-                    return;
+                if constexpr (features::web_input_help) {
+                    if (command == MenuCommand::receiver_output) {
+                        set_receiver_output(settings_.receiver_output == afhds2a::ReceiverOutput::ibus
+                                                ? afhds2a::ReceiverOutput::sbus
+                                                : afhds2a::ReceiverOutput::ibus);
+                        return;
+                    }
                 }
             }
             if (command == MenuCommand::serial_model_transfer) {
@@ -1756,6 +1752,14 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         } else if constexpr (!minimal_ui) {
             handle_full_menu(command, now);
         }
+    }
+
+#if defined(CORETX_KL16_FLASH_OPTIMIZATIONS) && CORETX_KL16_FLASH_OPTIMIZATIONS
+    [[gnu::noinline]]
+#endif
+    constexpr void initialize_internal_rf(const TimestampUs now) noexcept {
+        internal_.initialize(settings_.transmitter, settings_.receiver, now,
+                             settings_.channel_mode, settings_.receiver_output);
     }
 
     constexpr void set_receiver_output(const afhds2a::ReceiverOutput output) noexcept {
