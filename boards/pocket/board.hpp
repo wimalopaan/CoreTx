@@ -52,7 +52,7 @@ template <typename Io> struct Board : stm32f4::Board<Io, Hardware> {
     };
     using InternalCrsfModule = stm32f4::CrsfFullDuplex<Io, Hardware, stm32f4::CrsfDiscovery,
                                                       firmware::CrsfClient, InternalPort,
-                                                      stm32f4::ccm_discovery<1>()>;
+                                                      stm32f4::discovery_client<1>()>;
     inline static constexpr char internal_crsf_label[] = "ELRS";
     using CrsfModules = std::tuple<
         firmware::CrsfModule<ExternalRFModule, &InputSetup::external_module, &InputSetup::crsf_baud>,

@@ -41,7 +41,7 @@ def main():
             if name.startswith("coretx::stm32f4::detail::discovery")
         ]
         assert len(discoveries) == int(discovery_count)
-        assert all(ccm_start <= address < ccm_end for address in discoveries)
+        assert all(0x20000000 <= address < symbols["__stack_limit"] for address in discoveries)
     else:
         assert ccm_start == ccm_end
     vectors = struct.unpack_from("<98I", image)

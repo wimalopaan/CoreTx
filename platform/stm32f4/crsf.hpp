@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/common/crsf_client.hpp"
 #include "platform/stm32f4/gpio.hpp"
 #include "platform/stm32f4/clock.hpp"
 #include "platform/stm32/crsf_half_duplex.hpp"
@@ -33,21 +34,19 @@ template <typename Io, typename Pins> struct CrsfBay {
     }
 };
 
-using CrsfDiscovery = crsf::config::BasicClient<crsf::config::Limits{
-    2, 256, firmware::tuning::crsf_remote_timeout_ms, firmware::tuning::crsf_remote_retries, 1}>;
+using CrsfDiscovery = firmware::CrsfDiscoveryClient;
 
 namespace detail {
 #if defined(CORETX_STM32F407) && CORETX_STM32F407 && CORETX_CRSF && CORETX_MULTI_CRSF
-static_assert(firmware::tuning::crsf_cache_bytes + 3 * sizeof(CrsfDiscovery) <= 64 * 1024,
-              "CCM must hold the parameter pool and all three discovery clients");
-inline constinit CrsfDiscovery discovery1 [[gnu::section(".ccm_bss.crsf_discovery1")]] {};
-inline constinit CrsfDiscovery discovery2 [[gnu::section(".ccm_bss.crsf_discovery2")]] {};
-inline constinit CrsfDiscovery discovery3 [[gnu::section(".ccm_bss.crsf_discovery3")]] {};
+// Keep the larger device lists in SRAM so they do not reduce the CCM parameter pool.
+inline constinit CrsfDiscovery discovery1{};
+inline constinit CrsfDiscovery discovery2{};
+inline constinit CrsfDiscovery discovery3{};
 #endif
 }
 
 template <std::size_t Link>
-constexpr CrsfDiscovery* ccm_discovery() noexcept {
+constexpr CrsfDiscovery* discovery_client() noexcept {
     static_assert(Link < 3);
 #if defined(CORETX_STM32F407) && CORETX_STM32F407 && CORETX_CRSF && CORETX_MULTI_CRSF
     return std::array{&detail::discovery1, &detail::discovery2, &detail::discovery3}[Link];
@@ -58,6 +57,6 @@ constexpr CrsfDiscovery* ccm_discovery() noexcept {
 
 template <typename Io, typename Pins, typename Client, bool Multi = false>
 using Crsf = stm32::CrsfHalfDuplex<Io, CrsfBay<Io, Pins>, Client, CrsfDiscovery, Multi,
-                                Multi ? ccm_discovery<0>() : nullptr>;
+                                Multi ? discovery_client<0>() : nullptr>;
 
 } // namespace coretx::stm32f4

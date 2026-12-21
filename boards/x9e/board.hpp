@@ -34,11 +34,11 @@ template <typename Io> struct Board : stm32f4::Board<Io, Hardware> {
     using SecondDiscoveryClient = stm32f4::CrsfDiscovery;
     using SecondExternalRFModule =
         stm32f4::CrsfFullDuplex<Io, Hardware, SecondDiscoveryClient, firmware::CrsfClient,
-                                stm32f4::CrsfUsart6, stm32f4::ccm_discovery<1>()>;
+                                stm32f4::CrsfUsart6, stm32f4::discovery_client<1>()>;
     using ThirdDiscoveryClient = SecondDiscoveryClient;
     using ThirdExternalRFModule =
         stm32f4::CrsfFullDuplex<Io, Hardware, ThirdDiscoveryClient, firmware::CrsfClient,
-                                stm32f4::CrsfUsart3, stm32f4::ccm_discovery<2>()>;
+                                stm32f4::CrsfUsart3, stm32f4::discovery_client<2>()>;
     inline static constexpr char second_crsf_label[] = "BT";
     inline static constexpr char third_crsf_label[] = "P12";
     using CrsfModules = std::tuple<

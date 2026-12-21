@@ -54,6 +54,11 @@ inline void draw_spinner(coretx::ui::Framebuffer& display, const TimestampUs now
     display.text(right - display.character_width(), header_y,
                  frames.substr((now.count() / 200'000U) % frames.size(), 1), ink);
 }
+inline void draw_discovery_full(coretx::ui::Framebuffer& display, const bool ink) noexcept {
+    constexpr std::string_view notice{tr::crsf_discovery_full};
+    display.small_text(coretx::ui::Framebuffer::width - static_cast<int>(notice.size()) * 4,
+                       header_y + 1, notice, ink);
+}
 [[nodiscard]] inline std::string_view option(const std::string_view options,
                                              const std::int64_t value) noexcept {
     std::size_t start{};
@@ -319,6 +324,9 @@ class CrsfMenu {
                      !active_header);
         if (loading) {
             md::draw_spinner(display, now, right, !active_header);
+        }
+        if (devices && client.discovery_full()) {
+            md::draw_discovery_full(display, !active_header);
         }
         const auto count = devices ? client.device_count() : client.count();
         if (count == 0) {

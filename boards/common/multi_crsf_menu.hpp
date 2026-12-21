@@ -9,14 +9,6 @@
 
 namespace coretx::firmware {
 
-// Discovery never selects parameters; non-legacy clients need only one cache slot.
-using CrsfDiscoveryClient = crsf::config::BasicClient<crsf::config::Limits{
-    2, 256, tuning::crsf_remote_timeout_ms, tuning::crsf_remote_retries
-#ifndef CORETX_LEGACY_RADIO
-    , 1
-#endif
-    }>;
-
 // The caller routes the shared parameter client exclusively over selected_link().
 template <std::size_t N> class MultiCrsfMenu {
   public:
@@ -402,6 +394,11 @@ template <std::size_t N> class MultiCrsfMenu {
         }
         if (count_ == 0) {
             display.small_text(0, md::list_y, md::tr::crsf_search);
+        }
+        if (std::ranges::any_of(clients, [](const auto* client) {
+                return client && client->discovery_full();
+            })) {
+            md::draw_discovery_full(display, !active_header);
         }
         for (std::size_t row{first_}; row < count_ && row < first_ + md::cfg::visible_rows; ++row) {
             const auto identity = devices_[row];

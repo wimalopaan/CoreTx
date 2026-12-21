@@ -119,7 +119,6 @@ coretx_check_range(CORETX_CRSF_REMOTE_TIMEOUT_MS 100 10000)
 coretx_check_range(CORETX_CRSF_REMOTE_RETRIES 0 50)
 coretx_check_range(CORETX_CRSF_PARAMETER_IDS 32 256)
 if((CORETX_STM32F407 OR CORETX_WEB) AND CORETX_BOARD STREQUAL "X9E")
-    # 64 KiB CCM minus three 1080-byte discovery clients.
     coretx_check_range(CORETX_CRSF_CACHE_BYTES 512 62296)
 else()
     coretx_check_range(CORETX_CRSF_CACHE_BYTES 512 4096)

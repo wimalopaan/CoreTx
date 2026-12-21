@@ -96,6 +96,7 @@ inline constexpr auto menu_multiswitch_beep = text<18>("MultiSwitch-Piep");
 inline constexpr auto menu_radio_config = text<18>("Funk-Setup");
 inline constexpr auto menu_crsf_config = text<21>("CRSF-Konfiguration");
 inline constexpr auto crsf_devices = text<21>("CRSF-Geraete");
+inline constexpr auto crsf_discovery_full = text<21>("Liste voll");
 inline constexpr auto crsf_select_external = text<32>("Erst externes CRSF waehlen");
 inline constexpr auto crsf_search = text<32>("Suche Geraete");
 inline constexpr auto crsf_loading = text<13>("Laden...");

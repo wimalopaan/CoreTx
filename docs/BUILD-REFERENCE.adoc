@@ -216,9 +216,10 @@ requires `CORETX_STM32F072=ON`, a special cable and `CORETX_USB=OFF`.
  devices with higher IDs report _CRSF memory limit_. 256 covers every device.
 |`CORETX_CRSF_CACHE_BYTES` |`1280`
 |RAM cache for loaded CRSF parameter entries, 512..4096 bytes (up to 62296 on X9E).
- The `x9e` preset uses 32768 bytes. The X9E limit reserves room in CPU-only CCM RAM
- for all three discovery clients. On Pocket and X9E the parameter pool and discovery
- clients use CCM; UART DMA buffers stay in regular SRAM.
+ The `x9e` preset uses 32768 bytes. On Pocket and X9E the parameter pool uses CPU-only
+ CCM RAM; discovery clients and UART DMA buffers use regular SRAM. The device list
+ is independent of the parameter cache: Pocket, X9E and T12 can discover up to
+ 64 devices per CRSF link, shared by the configuration menu and dashboard.
 |`CORETX_I6S_TOUCH_THRESHOLD` |`22`
 |i6S FT6236 touch threshold (register 0x80), 10..60; lower is more sensitive.
  See _Touch sensitivity_ in PERIPHERALS.adoc.

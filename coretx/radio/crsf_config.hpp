@@ -237,12 +237,16 @@ struct Limits {
     std::size_t cache_slots{16};
     std::size_t cache_devices{1};
 #endif
+    std::size_t discovered_devices{4};
 };
 
 template <Limits L, std::array<std::uint8_t, L.cache_bytes>* ExternalPool = nullptr>
 class BasicClient {
+    inline static constexpr bool expanded_discovery =
+        L.discovered_devices > Limits{}.discovered_devices;
+
   public:
-    inline static constexpr std::size_t maximum_devices = 4;
+    inline static constexpr std::size_t maximum_devices = L.discovered_devices;
 #ifdef CORETX_LEGACY_RADIO
     inline static constexpr std::size_t cache_slots = 16;
     inline static constexpr bool routed_cache = false;
@@ -255,6 +259,7 @@ class BasicClient {
     inline static constexpr std::size_t maximum_parameter_bytes = 256;
     inline static constexpr std::size_t maximum_chunks_bytes = 512;
     static_assert((parameter_ids > 0) && (parameter_ids <= 256), "CRSF IDs are one byte");
+    static_assert(maximum_devices > 0 && maximum_devices < 255, "CRSF addresses are one byte");
     static_assert(cache_bytes >= maximum_parameter_bytes, "the cache must hold one parameter");
 #ifndef CORETX_LEGACY_RADIO
     static_assert(cache_bytes <= 65'536, "cache offsets are two bytes");
@@ -267,6 +272,9 @@ class BasicClient {
         mode_ = Mode::devices;
         set_error(Error::none);
         device_count_ = 0;
+        if constexpr (expanded_discovery) {
+            discovery_full_ = false;
+        }
         ping_at_ = now;
         ping_sent_ = false;
     }
@@ -369,6 +377,9 @@ class BasicClient {
     [[nodiscard]] Command command() const noexcept { return command_; }
     [[nodiscard]] bool pending_write() const noexcept { return writing_ || write_pending_; }
     [[nodiscard]] std::size_t device_count() const noexcept { return device_count_; }
+    [[nodiscard]] bool discovery_full() const noexcept {
+        return expanded_discovery && discovery_full_;
+    }
     [[nodiscard]] const Device& device(const std::size_t index) const noexcept {
         return devices_[index];
     }
@@ -760,6 +771,11 @@ class BasicClient {
                     devices_[i] = devices_[--device_count_];
                 } else {
                     ++i;
+                }
+            }
+            if constexpr (expanded_discovery) {
+                if (device_count_ < maximum_devices) {
+                    discovery_full_ = false;
                 }
             }
         }
@@ -1828,7 +1844,11 @@ class BasicClient {
 #endif
         if (slot == device_count_) {
             if (device_count_ == devices_.size()) {
-                set_error(Error::capacity);
+                if constexpr (expanded_discovery) {
+                    discovery_full_ = true;
+                } else {
+                    set_error(Error::capacity);
+                }
                 return;
             }
             ++device_count_;
@@ -1904,7 +1924,8 @@ class BasicClient {
         }
     }
 #ifndef CORETX_LEGACY_RADIO
-    std::array<SavedTree, direct_cache ? maximum_devices : 0> saved_trees_{};
+    // Saved parameter trees have their own RAM budget, independent of discovery.
+    std::array<SavedTree, direct_cache ? 4 : 0> saved_trees_{};
     std::array<RoutedTree, routed_cache ? L.cache_devices : 0> routed_trees_{};
     std::array<std::uint32_t, routed_cache ? cache_slots : 0> slot_use_{};
     // One-based packed slot indices for the active owner; compaction only moves payloads.
@@ -1938,6 +1959,7 @@ class BasicClient {
     std::uint8_t window_first_{};
     std::uint8_t destination_{};
     std::uint8_t device_count_{};
+    bool discovery_full_{};
     std::uint8_t focus_{};
     std::uint8_t total_{};
     std::uint8_t loading_{};

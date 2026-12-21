@@ -724,6 +724,76 @@ bool check_four_rf_application() {
            DualRfShared::client.error() == crsf::config::Error::link;
 }
 
+bool check_large_crsf_device_lists() {
+    namespace c = coretx::crsf;
+    constexpr coretx::TimestampUs now{10'000};
+    const auto report = [&](auto& client, const std::uint8_t address) {
+        std::array<std::uint8_t, 27> frame{
+            c::CRSF_ADDRESS_BROADCAST, 25, c::CRSF_FRAMETYPE_DEVICE_INFO,
+            c::CRSF_ADDRESS_RADIO_TRANSMITTER, address, 'D', 'e', 'v', 'i', 'c', 'e', 0};
+        frame[frame.size() - 3] = 1;
+        client.on_frame(frame, now);
+    };
+    const auto fill = [&](auto& client) {
+        for (std::uint8_t address = 1; address <= 64; ++address) report(client, address);
+        report(client, 64);
+        return client.device_count() == 64 && !client.discovery_full();
+    };
+    const auto warning_visible = [](const coretx::ui::Framebuffer& display) {
+        namespace md = fw::crsf_menu_detail;
+        constexpr std::string_view notice{coretx::ui::tr::crsf_discovery_full};
+        constexpr auto width = coretx::ui::Framebuffer::width;
+        constexpr int left = width - static_cast<int>(notice.size()) * 4;
+        coretx::ui::Framebuffer expected{};
+        expected.small_text(left, md::header_y + 1, notice);
+        for (int y = md::header_y; y < md::header_y + md::row_height; ++y) {
+            for (int x = left; x < width; ++x) {
+                if (display.pixel_at(x, y) != expected.pixel_at(x, y)) return false;
+            }
+        }
+        return true;
+    };
+
+    fw::CrsfClient shared{};
+    fw::CrsfMenu single{};
+    single.open(shared, now);
+    if (!fill(shared)) return false;
+    report(shared, 65);
+    coretx::ui::Framebuffer display{};
+    single.render(shared, display, now);
+    if (shared.device_count() != 64 || !warning_visible(display)) return false;
+    for (std::size_t i = 1; i < 64; ++i) single.handle(fw::Key::down, shared, now);
+    single.handle(fw::Key::ok, shared, now);
+    if (!shared.selected_device() || shared.selected_device()->address != 64) return false;
+
+    fw::MultiCrsfMenu<3> multi{};
+    std::array<fw::CrsfDiscoveryClient, 3> discovery{};
+    decltype(multi)::Discoveries links{&discovery[0], &discovery[1], &discovery[2]};
+    multi.open(shared, links, now);
+    for (auto& client : discovery) {
+        if (!fill(client)) return false;
+        report(client, 65);
+        if (client.device_count() != 64) return false;
+    }
+    multi.handle(fw::Key::none, shared, links, now);
+    multi.render(shared, links, display, now);
+    if (multi.device_count() != 192 || !warning_visible(display)) return false;
+    for (std::size_t link = 0; link < links.size(); ++link) {
+        const auto last = (link + 1) * 64 - 1;
+        const auto start = link == 0 ? 0 : link * 64 - 1;
+        for (auto row = start; row < last; ++row) {
+            multi.handle(fw::Key::down, shared, links, now);
+        }
+        multi.handle(fw::Key::ok, shared, links, now);
+        if (multi.selected_link() != link) return false;
+        report(shared, 64);
+        multi.handle(fw::Key::none, shared, links, now);
+        if (!shared.selected_device() || shared.selected_device()->address != 64) return false;
+        multi.handle(fw::Key::cancel, shared, links, now);
+    }
+    return true;
+}
+
 bool check_dual_rf_application(const bool first_enabled) {
     using namespace coretx;
     using First = FakeDualRf<0>;
@@ -1848,6 +1918,10 @@ int main(int argc, char** argv) {
     }
 #endif
 #if CORETX_CRSF && CORETX_MULTI_CRSF
+    if (!check_large_crsf_device_lists()) {
+        std::fputs("X9E 64-device CRSF lists failed\n", stderr);
+        return 1;
+    }
     if (!check_four_rf_application()) {
         std::fputs("X9E four CRSF application routing failed\n", stderr);
         return 1;
