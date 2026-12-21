@@ -150,8 +150,15 @@ the web editor then saves it directly when no model draft is open. Older
 per-switch labels are used as
 a fallback. On the radio, press OK to move the cursor and hold OK to save.
 For very full models, remove custom labels if the model no longer fits in its
-slot. Use native model files or EEPROM backups to retain labels; T12 JSON templates
-do not carry them. FS-i6, i6X and i6S do not have this page.
+slot. Use native model files or EEPROM backups to retain labels; JSON templates
+do not carry them.
+
+On i6X and i6S the same page is available with `CORETX_I6_SWITCH_LABELS=ON`.
+Enable or disable it per model on the radio and edit custom text in the Web
+simulator. During model transfer, the simulator detects the transmitter's
+format. For format 18 it asks before omitting switch labels from the sender
+copy; the labels in the simulator are kept. The original FS-i6 does not
+support this page.
 
 == FS-i6S calibration
 

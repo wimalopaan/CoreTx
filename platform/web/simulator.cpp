@@ -1173,8 +1173,31 @@ int sim_model_slot() { return io.started ? static_cast<int>(app.models().active(
 int sim_model_export() {
     return io.started && app.export_active_model(app.models().active(), io.model_transfer) ? 0 : -1;
 }
+EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6_standard(const int allow_label_loss) {
+    return [&]<bool Enabled = fw::features::i6_switch_labels> {
+        if constexpr (Enabled) {
+            namespace models = fw::models;
+            auto& record = io.model_transfer;
+            const auto slot = record[5];
+            if (slot >= models::count) return -1;
+            coretx::storage::detail::Reader header{record, 12};
+            coretx::afhds2a::TxId transmitter{};
+            header.word(transmitter.value);
+            models::Data data{models::empty_model};
+            models::Info info{};
+            if (models::decode(record, slot, transmitter, data, info) != 1 || !info.present) {
+                return -1;
+            }
+            if (!allow_label_loss && data.model.has_switch_label_settings()) return -2;
+            return fw::models::encode_native<false, Enabled>(
+                data, slot, true, info.generation, record) ? 0 : -1;
+        } else {
+            return -1;
+        }
+    }();
+}
 int sim_model_import() {
-    if constexpr (fw::features::x9e || fw::features::t12) {
+    if constexpr (fw::features::x9e || fw::features::t12 || fw::features::i6_switch_labels) {
         namespace models = fw::models;
         auto& record = io.model_transfer;
         if (record[4] >= (fw::features::x9e ? models::channel_blocks_format_version
@@ -1218,6 +1241,9 @@ EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6(const int to_sender) {
         if (to_sender) {
             if (data.model.telemetry_dashboard != coretx::telemetry::DashboardSettings{}) {
                 return -2;
+            }
+            if (data.model.has_switch_label_settings()) {
+                return -3;
             }
             return fw::models::encode_native<true>(data, slot, true, info.generation, record)
                        ? 0 : -1;

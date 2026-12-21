@@ -162,8 +162,14 @@ aktiver HF direkt gespeichert, sofern kein Modellentwurf offen ist. Ältere
 Schaltertexte dienen als Rückfall. Am Sender bewegt OK den Cursor; langes OK
 speichert. Bei sehr vollen Modellen gegebenenfalls freie
 Texte löschen, damit das Modell in seinen Speicherplatz passt. Modell- und
-EEPROM-Dateien erhalten die Texte; T12-JSON-Templates nicht. FS-i6, i6X und i6S
-haben diese Seite nicht.
+EEPROM-Dateien erhalten die Texte; JSON-Templates nicht.
+
+Auf i6X und i6S ist dieselbe Seite mit `CORETX_I6_SWITCH_LABELS=ON` verfügbar.
+Am Sender lässt sie sich pro Modell ein- und ausschalten; freie Texte werden
+im Web-Simulator bearbeitet. Beim Modelltransfer erkennt der Simulator das
+Format des Senders. Bei Format 18 wird die Schalterbelegung nur nach Rückfrage
+aus der Senderkopie entfernt; die Texte im Simulator bleiben erhalten.
+Die originale FS-i6 unterstützt die Seite nicht.
 
 == Sticks und Trimmungen
 

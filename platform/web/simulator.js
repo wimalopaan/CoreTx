@@ -732,6 +732,32 @@ export async function receiveUSBModel(link, slot, size = MODEL_RECORD_SIZE) {
   return bytes;
 }
 
+export async function prepareI6ModelUpload(link, slot, source, module, confirmLabelLoss) {
+  const target = await receiveUSBModel(link, slot);
+  const view = new DataView(target.buffer, target.byteOffset, target.byteLength);
+  if (view.getUint32(0, true) !== 0x314c444d ||
+      view.getUint32(target.length - 4, true) !== modelCRC32(target.subarray(0, -4)) ||
+      ![18, 20].includes(target[4]))
+    throw new Error(t("Sender-Modellformat konnte nicht erkannt werden."));
+  if (target[4] === source[4]) return source;
+  if (target[4] !== 18 || source[4] !== 20)
+    throw new Error(t("Sender-Modellformat passt nicht zum Web-Simulator."));
+
+  const address = module._sim_model_buffer();
+  try {
+    module.HEAPU8.set(source, address);
+    let result = module._sim_model_convert_i6_standard(0);
+    if (result === -2) {
+      if (!confirmLabelLoss()) return null;
+      result = module._sim_model_convert_i6_standard(1);
+    }
+    if (result !== 0) throw new Error(t("Modell konnte nicht in Format 18 konvertiert werden."));
+    return module.HEAPU8.slice(address, address + source.length);
+  } finally {
+    module.HEAPU8.set(source, address);
+  }
+}
+
 export function validateX9eModelRecord(bytes) {
   if (bytes.length !== X9E_MODEL_RECORD_SIZE)
     throw new Error(t("Ungueltige Modellgroesse"));
@@ -1594,6 +1620,12 @@ const ENGLISH = {
   "Modelle ohne Aenderung der Geberzuordnung aktualisiert.": "Models upgraded without changing their control assignments.",
   "X9E-EEPROM konnte nicht konvertiert werden. Die Originaldaten bleiben erhalten.": "Could not convert the X9E EEPROM. Original data remains unchanged.",
   "Die FS-i6 unterstuetzt keine Telemetrie-Seite oder Sensorfavoriten.": "The FS-i6 does not support the telemetry page or sensor favorites.",
+  "Die originale FS-i6 unterstuetzt keine Schalterbeschriftungen.": "The original FS-i6 does not support switch labels.",
+  "Sender-Modellformat konnte nicht erkannt werden.": "Could not detect the transmitter model format.",
+  "Sender-Modellformat passt nicht zum Web-Simulator.": "The transmitter model format does not match the Web simulator.",
+  "Modell konnte nicht in Format 18 konvertiert werden.": "Could not convert the model to format 18.",
+  "Ohne Schalterbelegung an den Sender uebertragen? Die Schalterbelegung im Simulator bleibt erhalten.": "Send the model without switch labels? Switch labels in the simulator will be kept.",
+  "Modelltransfer abgebrochen.": "Model transfer canceled.",
   "FS-i6-Modellformat konnte nicht konvertiert werden.": "Unable to convert the FS-i6 model format.",
   "Sender → Simulator": "Transmitter → Simulator",
   "Simulator → Sender": "Simulator → Transmitter",
@@ -4845,6 +4877,8 @@ function startBrowser() {
     const result = module._sim_model_convert_i6(toSender ? 1 : 0);
     if (result === -2)
       throw new Error(t("Die FS-i6 unterstuetzt keine Telemetrie-Seite oder Sensorfavoriten."));
+    if (result === -3)
+      throw new Error(t("Die originale FS-i6 unterstuetzt keine Schalterbeschriftungen."));
     if (result !== 0)
       throw new Error(t("FS-i6-Modellformat konnte nicht konvertiert werden."));
   }
@@ -4912,10 +4946,18 @@ function startBrowser() {
       link = new ModelSerial(port);
       if (x9eFileMode) await readTransmitterInfo(link, { x9eTransfer: true });
       if (toSender) {
-        await sendUSBModel(link, senderSlot, upload, () => {
-          elements["usb-model-status"].textContent = t("Am Sender das Ersetzen des Modells bestaetigen.");
-        });
-        elements["usb-model-status"].textContent = t("Modell auf dem Sender gespeichert; HF bleibt aus.");
+        if (!i6Uart && !fileMode && (profile === "i6x" || profile === "i6s")) {
+          upload = await prepareI6ModelUpload(link, senderSlot, source, activeModule,
+            () => window.confirm(t("Ohne Schalterbelegung an den Sender uebertragen? Die Schalterbelegung im Simulator bleibt erhalten.")));
+        }
+        if (upload) {
+          await sendUSBModel(link, senderSlot, upload, () => {
+            elements["usb-model-status"].textContent = t("Am Sender das Ersetzen des Modells bestaetigen.");
+          });
+          elements["usb-model-status"].textContent = t("Modell auf dem Sender gespeichert; HF bleibt aus.");
+        } else {
+          elements["usb-model-status"].textContent = t("Modelltransfer abgebrochen.");
+        }
       } else if (fileMode) {
         const received = await receiveUSBModel(link, senderSlot, recordSize);
         if (x9eFileMode) validateX9eModelRecord(received);

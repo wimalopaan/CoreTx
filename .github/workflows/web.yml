@@ -27,11 +27,14 @@ jobs:
       - name: Build all virtual transmitters
         run: |
           for profile in i6 i6x i6s t12 x9e; do
+            labels=OFF
+            if [[ "$profile" = i6x || "$profile" = i6s ]]; then labels=ON; fi
             for language in DE EN; do
               directory="build-web-$profile"
               if [ "$language" = EN ]; then directory="$directory-en"; fi
               emcmake cmake -S . -B "$directory" -G Ninja \
                 -DCORETX_WEB=ON -DCORETX_BOARD="${profile^^}" \
+                -DCORETX_I6_SWITCH_LABELS="$labels" \
                 -DTRANSLATION="$language" -DCMAKE_BUILD_TYPE=Release
               cmake --build "$directory" --parallel 2
             done

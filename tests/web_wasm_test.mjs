@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const templateSource = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
-const { encodeModelTemplate, decodeModelTemplate, modelCRC32, parseModelTemplate } =
+const { encodeModelTemplate, decodeModelTemplate, modelCRC32, parseModelTemplate, prepareI6ModelUpload } =
   await import(`data:text/javascript;base64,${Buffer.from(templateSource).toString("base64")}`);
 const basicTemplate = parseModelTemplate(await readFile(new URL("../templates/grundmodell.coretx.json", import.meta.url), "utf8"));
 const jetTemplate = parseModelTemplate(await readFile(new URL("../templates/drei-jet-boot.coretx.json", import.meta.url), "utf8"));
@@ -16,6 +16,7 @@ for (const directory of process.argv.slice(2)) {
     : directory.includes("i6s") ? "i6s" : directory.includes("i6x") ? "i6x" : "i6";
   const cache = await readFile(resolve(directory, "CMakeCache.txt"), "utf8");
   const converterEnabled = /^CORETX_STORAGE_CONVERTER:BOOL=ON$/m.test(cache);
+  const i6SwitchLabels = /^CORETX_I6_SWITCH_LABELS:BOOL=ON$/m.test(cache);
   const tankmixEnabled = /^CORETX_MODUL_TANKMIX:BOOL=ON$/m.test(cache);
   const english = /^TRANSLATION:STRING=EN$/m.test(cache);
   const { default: create } = await import(pathToFileURL(resolve(directory, `coretx-${profile}${english ? "-en" : ""}.js`)));
@@ -420,6 +421,73 @@ for (const directory of process.argv.slice(2)) {
     return module._sim_text_submit(token, bytes.length);
   };
   const readText = () => module.UTF8ToString(module._sim_text_value());
+  if (i6SwitchLabels) {
+    const json = pointer => JSON.parse(module.UTF8ToString(pointer));
+    const editorSnapshot = () => json(module._sim_editor_snapshot());
+    const editorState = () => json(module._sim_editor_state());
+    assert.equal(module._sim_model_export(), 0);
+    assert.equal(module._sim_model_convert_i6_standard(0), 0, "Unlabeled models can be sent without confirmation");
+    assert.equal(module.HEAPU8[transfer + 4], 18);
+    const standard = module.HEAPU8.slice(transfer, transfer + recordSize);
+    assert.equal(module._sim_model_import(), 0, "The Web editor accepts an existing format-18 model");
+    step(50);
+    assert.equal(module._sim_editor_begin(), 0);
+    assert.deepEqual(editorSnapshot().switchLabels.inputs, []);
+    const mixers = editorSnapshot().sections[1].rows;
+    const [up] = mixers.at(-1).fields[7].options.find(([, name]) => name === "SA^");
+    const [down] = editorSnapshot().multiswitchConditions.find(([, name]) => name === "SAv");
+    assert.equal(module._sim_editor_set(editorState().token, 1, mixers.length - 1, 7, up), 0);
+    assert.equal(module._sim_editor_multiswitch_target(editorState().token, 0, -1, 0, 0, 0), 0);
+    assert.equal(module._sim_editor_multiswitch_detail(editorState().token, 0, 0, down, -1), 0);
+    const positions = editorSnapshot().switchLabels.inputs;
+    assert.deepEqual(positions.map(({ name, locked }) => [name, locked]), [["SA^", 0], ["SAv", 1]]);
+    const setLabel = (index, label) => {
+      const { token, stamp } = editorState();
+      const bytes = new TextEncoder().encode(label);
+      module.HEAPU8.set(bytes, module._sim_text_buffer());
+      return module._sim_editor_switch_label(token, stamp, index, bytes.length);
+    };
+    assert.equal(setLabel(positions[1].index, "Locked"), -1);
+    assert.equal(setLabel(positions[0].index, "Lights"), 0);
+    assert.equal(setLabel(-1, "1"), 0);
+    assert.equal(module._sim_editor_apply(editorState().token), 0);
+    step(50);
+    assert.equal(module._sim_model_export(), 0);
+    assert.equal(module.HEAPU8[transfer + 4], 20);
+    assert.equal(module._sim_model_convert_i6(1), -3, "Cannot silently drop the labels");
+    const labeled = module.HEAPU8.slice(transfer, transfer + recordSize);
+    const linkFor = record => {
+      const header = new DataView(new ArrayBuffer(6));
+      header.setUint16(0, record.length, true);
+      header.setUint32(2, modelCRC32(record), true);
+      let offset = 0;
+      return {
+        async write(command) { assert.ok(command === 1 || command === 2, "Preflight never writes the model"); },
+        async expect(reply) { return reply === 0x81 ? new Uint8Array(header.buffer) : new Uint8Array(); },
+        async frame() {
+          if (offset === record.length) return { type: 0x83, payload: new Uint8Array() };
+          const payload = Uint8Array.of(offset & 255, offset >> 8, ...record.subarray(offset, offset + 32));
+          offset += 32;
+          return { type: 0x82, payload };
+        },
+      };
+    };
+    assert.equal(await prepareI6ModelUpload(linkFor(standard), 0, labeled, module, () => false), null);
+    const downgraded = await prepareI6ModelUpload(linkFor(standard), 0, labeled, module, () => true);
+    assert.equal(downgraded[4], 18);
+    assert.equal(await prepareI6ModelUpload(linkFor(labeled), 0, labeled, module,
+      () => assert.fail("Format 20 needs no confirmation")), labeled);
+    assert.equal(module._sim_model_export(), 0);
+    assert.deepEqual(module.HEAPU8.slice(transfer, transfer + recordSize), labeled,
+      "Downgrade leaves the simulator model unchanged");
+    module._sim_init();
+    step(50);
+    assert.equal(editorSnapshot().switchLabels.enabled, 1);
+    assert.equal(editorSnapshot().switchLabels.inputs[0].text, "Lights");
+    module.HEAPU8.set(snapshot, address);
+    module._sim_init();
+    step(50);
+  }
   assert.equal(module._sim_text_token(), 0, "Dashboard has no text input");
   press(5, true);
   press(5); // Models.
@@ -1043,7 +1111,8 @@ for (const directory of process.argv.slice(2)) {
   step(200);
   assert.equal(module._sim_status() & 7, 7,
     `Old EEPROM converts in the simulator: ${module.UTF8ToString(module._sim_error())}`);
-  assert.equal(module.HEAPU8[record + recordSize + 4], 18, "Converted model is format 18");
+  assert.equal(module.HEAPU8[record + recordSize + 4], i6SwitchLabels ? 20 : 18,
+    "Converted model uses the current native format");
   assert.equal(module._sim_model_review(), 1, "Converted models require explicit review");
   console.log(`${profile}: WASM application, controls, LCD and native EEPROM passed`);
 }

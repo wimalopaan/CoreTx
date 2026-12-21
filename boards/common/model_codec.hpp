@@ -140,10 +140,12 @@ constexpr bool transfer_curves(Archive& archive, Snapshot& model, const bool ena
     return archive.good;
 }
 
-template <bool Previous = false>
+template <bool Previous = false, bool WithoutSwitchLabels = false>
 constexpr bool encode_native(const Data& data, const std::size_t index, const bool present,
                              const std::uint32_t generation, Record& record) noexcept {
-    constexpr auto version = Previous ? previous_format_version : format_version;
+    static_assert(!WithoutSwitchLabels || (features::i6_switch_labels && !Previous));
+    constexpr auto version = Previous ? previous_format_version
+                             : WithoutSwitchLabels ? pre_switch_labels_format : format_version;
     constexpr bool telemetry_layout = !Previous && native_telemetry_layout;
     if ((index >= count) || !valid_data(data, data.radio.transmitter)) {
         return false;
@@ -204,7 +206,9 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
                 return false;
             }
         }
-        if (!coretx::storage::detail::transfer_switch_labels(out, data.model, !Previous, !Previous)) return false;
+        if constexpr (!WithoutSwitchLabels) {
+            if (!coretx::storage::detail::transfer_switch_labels(out, data.model, !Previous, !Previous)) return false;
+        }
     }
     coretx::storage::detail::Writer crc{std::span{record}.last(4)};
     crc.word(coretx::storage::crc32(std::span{record}.first(record_size - 4)));

@@ -155,6 +155,15 @@ requires `CORETX_STM32F072=ON`, a special cable and `CORETX_USB=OFF`.
  Does not enable this mode on i6S firmware.
 |`CORETX_A7105` |`ON`
 |Internal A7105/AFHDS 2A support.
+|`CORETX_I6_SWITCH_LABELS` |Sender: `OFF`; i6X/i6S Web simulator: `ON`
+|Show switch labels on FS-i6X/FS-i6S; edit text in the Web simulator only.
+ Sender builds require `-DCORETX_A7105=OFF` and use the low-RAM model mode
+ (still eight EEPROM model slots). The Web simulator detects the transmitter's
+ model format during transfer and supports both variants.
+ Set the option explicitly to `ON` if reusing a Web build directory that cached `OFF`.
+ Before installing, back up the EEPROM and convert from format 18 to 20
+ with the converter from the same sender build. Firmware without the
+ option does not read format 20.
 |`CORETX_CRSF` |`ON`
 |External UART CRSF support.
 |`CORETX_CRSF_FULL_SENSOR_CATALOG` |`ON` with CRSF, except on FS-i6S with USB and on KL16

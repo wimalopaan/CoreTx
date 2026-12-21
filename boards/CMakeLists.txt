@@ -57,6 +57,10 @@ if(CORETX_BOARD STREQUAL "I6S")
 endif()
 
 foreach(firmware IN LISTS firmware_targets)
+    if(CORETX_I6_SWITCH_LABELS)
+        target_compile_definitions(${firmware} PRIVATE
+            CORETX_I6_SWITCH_LABELS=1 CORETX_SINGLE_MODEL_STORAGE=1)
+    endif()
     set(stack_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${firmware}.dir")
     set(report_options)
     if(CORETX_LTO)

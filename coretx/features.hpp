@@ -60,7 +60,12 @@ inline constexpr bool minimal_sender_ui = true;
 #else
 inline constexpr bool minimal_sender_ui = false;
 #endif
-inline constexpr bool switch_labels = x9e || t12 || pocket;
+#if defined(CORETX_I6_SWITCH_LABELS) && CORETX_I6_SWITCH_LABELS
+inline constexpr bool i6_switch_labels = true;
+#else
+inline constexpr bool i6_switch_labels = false;
+#endif
+inline constexpr bool switch_labels = x9e || t12 || pocket || i6_switch_labels;
 inline constexpr bool switch_label_text_editor = x9e || pocket;
 inline constexpr bool crsf_cells = crsf && !minimal_sender_ui;
 inline constexpr bool telemetry_dashboard = !minimal_sender_ui && (a7105 || crsf);

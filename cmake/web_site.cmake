@@ -10,6 +10,10 @@ endforeach()
 
 foreach(board I6 I6X I6S T12 X9E)
     string(TOLOWER "${board}" profile)
+    set(switch_labels OFF)
+    if(CORETX_I6_SWITCH_LABELS AND board MATCHES "^I6[XS]$")
+        set(switch_labels ON)
+    endif()
     foreach(language DE EN)
         set(variant "${profile}")
         if(language STREQUAL "EN")
@@ -19,6 +23,7 @@ foreach(board I6 I6X I6S T12 X9E)
         list(APPEND build_commands
             COMMAND "${EMCMAKE}" "${CMAKE_COMMAND}" -S "${PROJECT_SOURCE_DIR}" -B "${directory}"
                 -G Ninja -DCORETX_WEB=ON "-DCORETX_BOARD=${board}"
+                "-DCORETX_I6_SWITCH_LABELS=${switch_labels}"
                 "-DTRANSLATION=${language}" -DCMAKE_BUILD_TYPE=Release
             COMMAND "${CMAKE_COMMAND}" --build "${directory}" --parallel 2)
         foreach(extension js wasm json)

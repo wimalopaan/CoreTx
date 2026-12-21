@@ -1511,6 +1511,9 @@ try {
       mock.input.enqueue(bytes.subarray(0, 3));
       mock.input.enqueue(bytes.subarray(3));
     };
+    mock.model[4] = 18; // Standard i6X; the simulator's unlabeled payload is the same.
+    const crc = crc32(mock.model.slice(0, -4));
+    for (let i = 0; i < 4; ++i) mock.model[mock.model.length - 4 + i] = (crc >>> (8 * i)) & 255;
     const calibration = () => respond(0x88, [(mock.calWritable ? 5 : 1) | mock.swdSwitchFlags,
       mock.calPhase, mock.calError, 0,
       0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 255, 0, 1, 0]);
@@ -1549,9 +1552,16 @@ try {
               respond(0x83);
             } else if (command === 4) {
               if (mock.preview) mock.preview.push(...bytes.slice(8, -4));
+              if (mock.upload) mock.upload.push(...bytes.slice(8, -4));
               respond(0x80);
-            } else if (command === 3 || command === 6 || command === 14) respond(0x80);
-            else if (command === 5) { respond(0x84); respond(0x85); }
+            } else if (command === 3) { mock.upload = []; respond(0x80); }
+            else if (command === 6 || command === 14) respond(0x80);
+            else if (command === 5) {
+              mock.model = mock.upload;
+              mock.upload = null;
+              respond(0x84);
+              respond(0x85);
+            }
             else if (command === 7) {
               if (mock.legacyInfo) respond(0xff, [10]);
               else respond(0x86, [3, 1, 42, 0, 0]);
@@ -1603,6 +1613,7 @@ try {
   assert.equal(await usbPage.evaluate(() => usbMock.closes), 2);
   assert.equal(await usbPage.evaluate(() => usbMock.signals.every(signal => signal.dataTerminalReady)), true);
   assert.equal(await usbPage.evaluate(() => usbMock.commands.filter(command => command === 4).length), 24);
+  assert.equal(await usbPage.evaluate(() => usbMock.model[4]), 18);
   await usbPage.locator("#usb-transport").selectOption("raw");
   await usbPage.locator("#usb-read-model").click();
   await usbPage.waitForFunction(() => document.querySelector("#usb-model-status").textContent.includes("im Simulator gespeichert"));
@@ -1612,8 +1623,16 @@ try {
   await usbPage.evaluate(async () => {
     const { default: create } = await import("./coretx-i6x.js");
     const module = await create();
+    const eeprom = module._sim_eeprom();
+    const { eepromSize } = JSON.parse(module.UTF8ToString(module._sim_profile()));
+    module.HEAPU8.fill(255, eeprom, eeprom + eepromSize);
+    module._sim_init();
+    for (let i = 0; i < 50; ++i) module._sim_step(100);
     const start = module._sim_model_buffer();
     module.HEAPU8.set(usbMock.model, start);
+    if (module._sim_model_import() !== 0) throw new Error("Unable to import standard i6X model");
+    for (let i = 0; i < 50; ++i) module._sim_step(100);
+    if (module._sim_model_export() !== 0) throw new Error("Unable to export simulator model");
     if (module._sim_model_convert_i6(1) !== 0) throw new Error("Unable to prepare FS-i6 UART model");
     usbMock.model = Array.from(module.HEAPU8.subarray(start, start + 768));
     if (usbMock.model[4] !== 16) throw new Error("Expected FS-i6 format 16");
