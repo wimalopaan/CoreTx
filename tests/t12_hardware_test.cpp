@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/t12/board.hpp"
+#include "boards/common/output_dashboard.hpp"
 #include "boards/t12/driver.hpp"
 #include "boards/t12/model_conversion.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -388,8 +390,31 @@ void legacy_t12_banks_convert_without_changing_sender_settings() {
                                                                current.size())));
     CHECK(target[settings] == format16[settings] &&
           target[models::directory_base] == format16[models::directory_base]);
+    auto format21 = target;
+    CHECK((models::encode_native<false, false, 21>(data, slot, true, info.generation, previous)));
+    std::ranges::copy(previous, format21.begin() + models::bank_address(slot, 1));
+    CHECK(model_conversion::convert(format21, target, transmitter) == nullptr);
+    CHECK(std::ranges::equal(current, std::span{target}.subspan(models::bank_address(slot, 1),
+                                                               current.size())));
     legacy[100] ^= 1;
     CHECK(model_conversion::convert(source, target, transmitter) != nullptr);
+}
+
+void compact_signal_path_can_be_scrolled() {
+    using namespace coretx;
+    namespace dashboard = firmware::output_dashboard_detail;
+    Model model{};
+    CHECK(model.inputs.try_push_back({.source = {SourceKind::analog, 0, true},
+                                      .condition = {true, 1, SwitchPosition::down, true}}));
+    CHECK(model.mixes.try_push_back({.condition = {true, 0, SwitchPosition::up}}));
+    const auto first = dashboard::paths(model, 0, 0, all_analogs, 3);
+    CHECK(first.text.view().ends_with(">"));
+    CHECK(first.next_column > 0);
+    const auto last = dashboard::paths(model, 0, 0, all_analogs, 3, first.next_column);
+    CHECK(last.text.view().starts_with("<"));
+    CHECK((std::string{first.text.view().substr(0, first.text.size - 1)} +
+           std::string{last.text.view().substr(1)}).ends_with("I1>M1"));
+    CHECK(last.next_column == 0 && last.remaining == 0);
 }
 
 void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
@@ -508,6 +533,7 @@ void crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry() {
 int main() {
     expanded_model_round_trips_and_evaluates_l64();
     legacy_t12_banks_convert_without_changing_sender_settings();
+    compact_signal_path_can_be_scrolled();
     battery_scaling_uses_the_stock_divider_and_calibration();
     buzzer_plays_click_and_stops_at_midscale();
     safety_preloads_power_and_rf_before_output_mode();

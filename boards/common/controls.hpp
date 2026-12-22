@@ -344,6 +344,12 @@ class Diagnostics {
     [[nodiscard]] constexpr bool on_system_page() const noexcept {
         return page_ == system_page + telemetry_page_enabled();
     }
+    [[nodiscard]] constexpr bool on_outputs_page() const noexcept {
+        return outputs_page_enabled() && page_ == page_count + telemetry_page_enabled();
+    }
+    [[nodiscard]] constexpr bool outputs_page_enabled() const noexcept {
+        return features::output_names && model_->output_dashboard_enabled;
+    }
     [[nodiscard]] constexpr std::size_t base_dashboard_pages() const noexcept {
         if constexpr (features::switch_labels) {
             if (model_->switch_labels_enabled()) {
@@ -354,7 +360,7 @@ class Diagnostics {
         return switch_label_start();
     }
     [[nodiscard]] constexpr std::size_t switch_label_start() const noexcept {
-        return page_count + telemetry_page_enabled();
+        return page_count + telemetry_page_enabled() + outputs_page_enabled();
     }
     [[nodiscard]] constexpr std::size_t dashboard_pages() const noexcept {
         std::size_t count = base_dashboard_pages();

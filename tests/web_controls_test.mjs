@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 const source = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
 const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs, inputRawValue,
   modelCRC32, encodeUSBFrame, ModelSerial, receiveUSBModel, sendUSBModel,
-  readTransmitterInfo, validateX9eModelRecord, upgradeSwitchLabelsSdFile, Stm32Dfu, releaseFirmwareEntry,
+  readTransmitterInfo, validateX9eModelRecord, upgradeSdModelFile, Stm32Dfu, releaseFirmwareEntry,
   gamepadAnalog, defaultGamepadSettings, validateGamepadSettings, GamepadInput,
   parseModelTemplate, encodeModelTemplate, decodeModelTemplate, stringifyModelTemplate, validateTemplateCatalog, translate } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
@@ -35,8 +35,8 @@ test("SD label migration updates both wide and narrow banks without changing oth
     seal();
     place(source);
     const original = source.slice();
-    const converted = upgradeSwitchLabelsSdFile(source);
-    record[4] = version + 2;
+    const converted = upgradeSdModelFile(source);
+    record[4] = version + 3;
     seal();
     const expected = original.slice();
     place(expected);
@@ -45,9 +45,13 @@ test("SD label migration updates both wide and narrow banks without changing oth
     record[4] = version + 1;
     seal();
     place(source);
-    assert.deepEqual(upgradeSwitchLabelsSdFile(source), expected);
+    assert.deepEqual(upgradeSdModelFile(source), expected);
+    record[4] = version + 2;
+    seal();
+    place(source);
+    assert.deepEqual(upgradeSdModelFile(source), expected);
     source[firstSector + 8] ^= 1;
-    assert.throws(() => upgradeSwitchLabelsSdFile(source), /Modellspeicher/);
+    assert.throws(() => upgradeSdModelFile(source), /Modellspeicher/);
   }
 });
 

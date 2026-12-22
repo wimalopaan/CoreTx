@@ -697,7 +697,8 @@ bool check_four_rf_application() {
         return false;
     }
 
-    for (unsigned i = 0; i < 10 && app.diagnostics().page() != fw::Diagnostics::page_count + 1; ++i)
+    for (unsigned i = 0; i < 10 &&
+         app.diagnostics().page() != app.diagnostics().base_dashboard_pages() + 1; ++i)
         step(fw::Key::page);
     for (unsigned i = 0; i < 3; ++i) step();
     if (First::discovery().device_count() != 1 || Second::discovery().device_count() != 1 ||
@@ -858,7 +859,8 @@ bool check_dual_rf_application(const bool first_enabled) {
         (first_enabled && (!first || !first->valid || first->value != 97)) ||
         (!first_enabled && first && first->valid)) return false;
 
-    for (unsigned i = 0; i < 10 && app.diagnostics().page() != fw::Diagnostics::page_count; ++i)
+    for (unsigned i = 0; i < 10 &&
+         app.diagnostics().page() != app.diagnostics().base_dashboard_pages(); ++i)
         step(fw::Key::page);
     for (unsigned i = 0; i < 3; ++i) step();
     if (Second::discovery().device_count() != 1 ||
@@ -1014,7 +1016,8 @@ bool check_triple_rf_application(const bool third_only) {
         step(fw::Key::cancel_long);
     }
 
-    for (unsigned i = 0; i < 10 && app.diagnostics().page() != fw::Diagnostics::page_count; ++i)
+    for (unsigned i = 0; i < 10 &&
+         app.diagnostics().page() != app.diagnostics().base_dashboard_pages(); ++i)
         step(fw::Key::page);
     for (unsigned i = 0; i < 3; ++i) step();
     if (Third::discovery().device_count() != 1) return false;
@@ -1188,6 +1191,23 @@ bool check_rf_off_dashboard() {
     if (app.menu().visible()) {
         return false;
     }
+    for (const auto key : {fw::Key::menu, fw::Key::down, fw::Key::ok, fw::Key::down,
+                           fw::Key::down, fw::Key::ok, fw::Key::ok_long}) {
+        step(key);
+    }
+    if (app.menu().screen() != fw::MenuScreen::rename_output) return false;
+    step(fw::Key::up);
+    step(fw::Key::ok_long);
+    for (unsigned i = 0; i < 100 && app.storage_pending(); ++i) step();
+    if (app.storage_pending() || app.menu().screen() != fw::MenuScreen::editor ||
+        coretx::output_name_text(app.models().data().model.output_names.front()) != "A") return false;
+    step(fw::Key::cancel);
+    for (unsigned i = 0; i < 24; ++i) step(fw::Key::down);
+    step(fw::Key::ok);
+    for (unsigned i = 0; i < 100 && app.storage_pending(); ++i) step();
+    if (app.storage_pending() || !app.models().data().model.output_dashboard_enabled)
+        return false;
+    step(fw::Key::cancel_long);
     step(fw::Key::page);
     if (diagnostics.page() != fw::Diagnostics::system_page) {
         return false;
@@ -1197,7 +1217,12 @@ bool check_rf_off_dashboard() {
         return false;
     }
     step(fw::Key::page);
-    if (diagnostics.page() != fw::Diagnostics::page_count) {
+    if (!diagnostics.on_outputs_page()) {
+        return false;
+    }
+    step(fw::Key::down);
+    step(fw::Key::page);
+    if (diagnostics.page() != diagnostics.base_dashboard_pages()) {
         return false;
     }
     step(fw::Key::ok);
@@ -1397,6 +1422,47 @@ bool check_switch_labels() {
            storage::encode(data.model, setup, 1, portable) && storage::decode(portable, restored) &&
            restored.model.switch_labels_enabled() && restored.model.switch_label_settings().text == labels.text &&
            restored.model.switch_label_settings().position_text == labels.position_text;
+}
+
+bool check_output_names_and_paths() {
+    using namespace coretx;
+    namespace models = fw::models;
+    namespace dashboard = fw::output_dashboard_detail;
+    constexpr auto transmitter = afhds2a::TxId{0x12345678};
+    models::Data data{models::empty_model};
+    data.radio.transmitter = transmitter;
+    data.model.set_rx_voltage(0, {RxVoltageSource::battery, 255});
+    auto& model = data.model;
+    if (!model.inputs.try_push_back({.destination = 2, .source = {SourceKind::analog, 2}}) ||
+        !model.mixes.try_push_back({.destination = 31, .source = {SourceKind::input, 2}}) ||
+        !model.mixes.try_push_back({.destination = 31, .source = {SourceKind::maximum},
+                                  .condition = {true, 0, SwitchPosition::up}})) return false;
+    if (dashboard::paths(model, 31, 0, all_analogs, 1).text.view() != "LV>I3>M1;[SA^]MAX>M2" ||
+        !dashboard::paths(model, 0, 0, all_analogs, 1).text.view().empty()) return false;
+    for (int i = 0; i < 4; ++i) {
+        if (!model.mixes.try_push_back({.destination = 31, .source = {SourceKind::maximum}}))
+            return false;
+    }
+    const auto first = dashboard::paths(model, 31, 0, all_analogs, 1);
+    const auto last = dashboard::paths(model, 31, 5, all_analogs, 1);
+    if (!first.remaining || !first.text.view().contains(";+") ||
+        last.remaining || last.text.view() != "<MAX>M6") return false;
+
+    models::Record old{}, current{};
+    if (!models::encode_native<false, false, 25>(data, 0, true, 1, old)) return false;
+    model.output_names.fill({'M', 'o', 't', 'o', 'r', '1'});
+    model.output_names.back() = {'W', 'i', 'n', 'c', 'h'};
+    model.output_dashboard_enabled = true;
+    models::Data decoded{models::empty_model};
+    models::Info info{};
+    if (!models::encode(data, 0, true, 2, current) ||
+        models::decode(current, 0, transmitter, decoded, info) != 1 ||
+        decoded.model.output_names != model.output_names ||
+        !decoded.model.output_dashboard_enabled ||
+        decoded.model.rx_voltage(0) != RxVoltageSelection{RxVoltageSource::battery, 255} ||
+        models::decode(old, 0, transmitter, decoded, info) != 3) return false;
+    return models::decode<true>(old, 0, transmitter, decoded, info) == 1 &&
+           !has_output_names(decoded.model) && !decoded.model.output_dashboard_enabled;
 }
 
 bool check_legacy_conversion(const std::uint8_t version) {
@@ -1955,6 +2021,10 @@ int main(int argc, char** argv) {
     }
     if (!check_full_model() || !check_switch_labels()) {
         std::fputs("X9E expanded model round trip failed\n", stderr);
+        return 1;
+    }
+    if (!check_output_names_and_paths()) {
+        std::fputs("X9E output names or signal paths failed\n", stderr);
         return 1;
     }
     for (const auto version : {std::uint8_t{17}, std::uint8_t{18}, std::uint8_t{19},

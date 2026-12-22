@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/input_storage.hpp"
+#include "boards/common/model_codec.hpp"
 #include "boards/pocket/board.hpp"
 #include "platform/stm32f4/crsf_irq.hpp"
 
@@ -198,10 +199,32 @@ void startup_eeprom_probe_is_address_only() {
     CHECK(Board::initialize() == BoardInitResult::ok);
     CHECK(Probe::state() == StorageProbeState::failed && Probe::error() == I2cError::timeout);
 }
+void output_names_round_trip() {
+    namespace models = firmware::models;
+    constexpr auto transmitter = afhds2a::TxId{0x12345678};
+    models::Data data{models::empty_model};
+    data.radio.transmitter = transmitter;
+    models::four_channel_model(data.model);
+    models::Record before{}, after{};
+    CHECK((models::encode_native<false, false, 20>(data, 0, true, 1, before)));
+    data.model.output_names.fill({'S', 'e', 'r', 'v', 'o'});
+    data.model.output_dashboard_enabled = true;
+    CHECK(models::encode(data, 0, true, 2, after));
+    CHECK(after[4] == 21);
+    models::Data read{models::empty_model};
+    models::Info info{};
+    CHECK(models::decode(after, 0, transmitter, read, info) == 1);
+    CHECK(read.model.output_names == data.model.output_names);
+    CHECK(read.model.output_dashboard_enabled);
+    CHECK(models::decode(before, 0, transmitter, read, info) == 3);
+    CHECK(models::decode<true>(before, 0, transmitter, read, info) == 1);
+    CHECK(!has_output_names(read.model) && !read.model.output_dashboard_enabled);
+}
 } // namespace
 
 int main() {
     independent_links();
     internal_setting_round_trips();
     startup_eeprom_probe_is_address_only();
+    output_names_round_trip();
 }

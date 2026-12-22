@@ -164,10 +164,11 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
             return false;
         }
         if constexpr (features::switch_labels) {
-            if (data_.model.has_switch_label_settings()) {
+            if (data_.model.has_switch_label_settings() || has_output_names(data_.model)) {
                 models::Record check;
                 if (!models::encode(data_, active_, true, 0, check)) {
-                    message_ = coretx::ui::tr::switch_labels_no_space;
+                    message_ = features::output_names ? coretx::ui::tr::model_names_no_space
+                                                      : coretx::ui::tr::switch_labels_no_space;
                     return false;
                 }
             }

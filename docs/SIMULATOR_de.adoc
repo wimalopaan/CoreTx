@@ -333,7 +333,7 @@ auf Hardware uebertragen.
 Das Profil *Jumper T12* bildet den Originalsender mit physischen Navigationstasten
 und Trimmungen ab. Pro Modell stehen je 64 Inputzeilen, Mischerzeilen und
 logische Schalter bereit. Im Expertenmodus laesst sich das aktive T12-Modell
-als 1792-Byte-Datei (Format 21) laden und speichern oder bei HF AUS direkt mit
+als 1792-Byte-Datei (Format 22) laden und speichern oder bei HF AUS direkt mit
 passender T12-USB-CDC-Firmware austauschen. T12-JSON-Templates verwenden Version 2
 und sind nicht mit i6-Templates austauschbar. Die T12 laesst sich nicht im Browser
 flashen. Alte T12-Speicher mit dem separaten Konverter aus der
@@ -347,9 +347,20 @@ ausgewähltes Modul. Das Eingangssetup entspricht dem Sender; der Simulator zeig
 nur aktive Geber. Ältere X9E-EEPROM-Modelle werden beim Laden konvertiert.
 Die Senderübersicht zeigt Empfängerspannung und `LQ/RSSI` nur für freigegebene
 CRSF-Module und behält deren Modulnummern bei.
-Modelldateien in den Formaten 22 bis 25 können lokal importiert werden; der Expertenmodus
-exportiert native Dateien im Format 25 statt JSON-Templates. Beim USB-Transfer
+Modelldateien in den Formaten 22 bis 26 können lokal importiert werden; der Expertenmodus
+exportiert native Dateien im Format 26 statt JSON-Templates. Beim USB-Transfer
 muss die Datei zum Format der angeschlossenen Firmware passen.
+
+Auf X9E, T12 und Pocket lassen sich optionale Namen mit bis zu sechs Zeichen
+pro Kanal vergeben. Am Sender dazu im Menü Outputs auf dem Kanal ENTER halten.
+Die *Ausgangsseite* wird je Modell im Modell-Setup aktiviert; sie ist standardmäßig aus.
+Bei der X9E wechselt PAGE die Dashboard-Seite; bei T12 und Pocket wechselt
+Hoch/Runter die Seite und OK startet die Kanalwahl. Jede Zeile zeigt Kanal, Name, Livewert
+und konfigurierte Signalpfade, etwa `LV>I3>M5;[SA^]MAX>M6`. Der Drehgeber
+wählt den Kanal; bei `+n` blättern ENTER/EXIT durch dessen weitere Pfade.
+Namen und Schalter finden sich auch im Reiter Outputs der Web-Profile X9E und T12.
+Kanal- und Schalternamen teilen sich den freien Platz im Modelldatensatz. Für
+Pocket gibt es kein eigenes Simulatorprofil.
 
 == Bauen und starten
 

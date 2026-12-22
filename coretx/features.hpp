@@ -46,6 +46,7 @@ inline constexpr bool pocket = true;
 #else
 inline constexpr bool pocket = false;
 #endif
+inline constexpr bool output_names = x9e || t12 || pocket;
 #if defined(CORETX_SD_STORAGE) && CORETX_SD_STORAGE
 inline constexpr bool sd_storage = true;
 #else

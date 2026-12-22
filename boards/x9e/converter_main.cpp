@@ -22,7 +22,7 @@ void render(const char* message, const Stage stage) noexcept {
     auto& screen = Board::Display::framebuffer();
     screen.clear();
     screen.compact();
-    screen.text(0, 0, "X9E EEPROM: 17-23 -> 24");
+    screen.text(0, 0, "X9E EEPROM: 17-25 -> 26");
     screen.text(0, 17, message);
     if (stage == Stage::confirm) {
         screen.text(0, 33, "EEPROM vorher sichern");

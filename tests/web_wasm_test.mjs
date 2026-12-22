@@ -30,6 +30,34 @@ for (const directory of process.argv.slice(2)) {
   for (let i = 0; i < 50; i++) module._sim_step(100);
   assert.equal(module._sim_status() & 7, 7, module.UTF8ToString(module._sim_error()));
   assert.equal(module._sim_busy(), 0);
+  if (profile === "t12" || profile === "x9e") {
+    const snapshot = () => JSON.parse(module.UTF8ToString(module._sim_editor_snapshot()));
+    const last = metadata.id === "x9e" ? 31 : 15;
+    assert.equal(snapshot().outputDashboard, false);
+    assert.equal(module._sim_editor_begin(), 0);
+    assert.equal(module._sim_editor_output_dashboard(snapshot().token, 1), 0);
+    module.HEAPU8.set(new TextEncoder().encode("Motor"), module._sim_text_buffer());
+    assert.equal(module._sim_editor_output_name(snapshot().token, last, 5), 0);
+    assert.equal(module._sim_editor_apply(snapshot().token), 0, module.UTF8ToString(module._sim_editor_error()));
+    for (let i = 0; i < 30; i++) module._sim_step(100);
+    assert.equal(snapshot().sections[2].rows[last].name, "Motor");
+    assert.equal(snapshot().outputDashboard, true);
+    assert.equal(module._sim_model_export(), 0);
+    assert.equal(module.HEAPU8[module._sim_model_buffer() + 4], profile === "x9e" ? 26 : 22);
+    if (profile === "t12") {
+      const size = module._sim_template_export();
+      assert.ok(size > 0);
+      const words = new Int32Array(module.HEAPU8.buffer, module._sim_template_buffer(), size).slice();
+      const document = decodeModelTemplate(words, profile);
+      assert.equal(document.outputs[last].name, "Motor");
+      assert.equal(document.dashboard.outputs, true);
+      assert.deepEqual(encodeModelTemplate(document, profile), words);
+    }
+    // Keep the remaining profile tests on their default model.
+    module.HEAPU8.fill(255, address, address + metadata.eepromSize);
+    module._sim_init();
+    for (let i = 0; i < 50; i++) module._sim_step(100);
+  }
   if (profile === "i6") {
     const json = pointer => JSON.parse(module.UTF8ToString(pointer));
     const step = () => { for (let i = 0; i < 30; i++) module._sim_step(100); };
@@ -150,7 +178,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_model_export(), 0);
     const base = module._sim_model_buffer();
     const record = module.HEAPU8.slice(base, base + metadata.recordSize);
-    assert.equal(record[4], 25);
+    assert.equal(record[4], 26);
     assert.equal(record.findLast((value, index) => index < record.length - 4 && value !== 255), 2,
       "Only M2 uses the upper channel block");
     module.HEAPU8.set(record, base);
@@ -349,7 +377,7 @@ for (const directory of process.argv.slice(2)) {
     module.HEAPU8.set(record, base);
     module.HEAPU8[base + metadata.recordSize - 1] ^= 1;
     assert.equal(module._sim_model_import(), -1, "Corrupt native model rejected");
-    assert.equal(record[4], 21);
+    assert.equal(record[4], 22);
     record[4] = 19; // Without labels the previous native payload is identical.
     new DataView(record.buffer).setUint32(record.length - 4, modelCRC32(record.subarray(0, -4)), true);
     module.HEAPU8.set(record, base);

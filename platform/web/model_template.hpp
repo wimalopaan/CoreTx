@@ -161,6 +161,21 @@ template <bool Reading> bool transfer(Archive<Reading>& archive, Model& model, T
     archive.flag(tank.third_motor);
     archive.field(tank.third_channel, 0, 15);
     archive.field(tank.third_curve, 0, 4);
+    if constexpr (firmware::features::t12) {
+        const bool extension = Reading ? archive.position < archive.values.size()
+            : model.output_dashboard_enabled || has_output_names(model);
+        if (extension) {
+            bool enabled = model.output_dashboard_enabled;
+            archive.flag(enabled);
+            model.output_dashboard_enabled = enabled;
+            for (auto& name : model.output_names) {
+                for (auto& ch : name) {
+                    archive.field(ch, 0, 126);
+                    if (ch != '\0' && !output_name_characters.contains(ch)) return false;
+                }
+            }
+        }
+    }
     return archive.good;
 }
 

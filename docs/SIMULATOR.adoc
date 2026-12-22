@@ -301,7 +301,7 @@ reuse virtual calibration values on a physical transmitter without verification.
 
 The original *Jumper T12* profile has physical navigation keys, trims, and
 64 input lines, 64 mixer lines and 64 logical switches per model. The expert
-panel imports and exports the active T12 model as a 1792-byte format-21 file,
+panel imports and exports the active T12 model as a 1792-byte format-22 file,
 or transfers it directly to/from compatible T12 USB CDC firmware with RF off.
 T12 JSON templates use version 2 and are not interchangeable with i6 templates.
 Browser flashing is not available for T12. Convert old T12 storage separately
@@ -314,10 +314,20 @@ model setup assigns their channel blocks. The Web Serial bridge connects to one
 selected module at a time. The simulator mirrors input setup and shows enabled
 controls. The radio overview shows receiver voltage and `LQ/RSSI` only for the
 enabled CRSF modules, using their original module numbers. It upgrades older X9E
-EEPROM models on load and accepts model files in formats 22 through 25 for local
-import. In expert mode, exports use native format 25 rather than
+EEPROM models on load and accepts model files in formats 22 through 26 for local
+import. In expert mode, exports use native format 26 rather than
 JSON templates. USB transfers require the file format expected by the connected
 firmware. Browser flashing is not available for X9E.
+
+On X9E, T12 and Pocket, channels can have optional names of up to six characters.
+On the radio, hold ENTER on a channel in the Outputs menu to edit its name.
+Enable *Outputs dashboard* in Model setup for each model. It is off by default.
+The X9E cycles dashboards with PAGE; T12 and Pocket use Up/Down and OK to enter
+channel selection. Each row shows the channel, name, live value
+and configured signal paths, for example `LV>I3>M5;[SA^]MAX>M6`. The encoder
+selects a channel; ENTER/EXIT browse its paths when `+n` indicates more.
+The X9E and T12 Web editor's Outputs tab offers the same names and switch.
+Output and switch names share space in the model record; Pocket has no simulator profile.
 
 == Building and running
 

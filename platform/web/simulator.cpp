@@ -815,6 +815,17 @@ int sim_editor_set(const std::uint32_t token, const int section, const int row, 
                    const double value) {
     return model_editor.set(app, token, section, row, field, value);
 }
+#if defined(CORETX_X9E) || defined(CORETX_T12)
+EMSCRIPTEN_KEEPALIVE int sim_editor_output_name(const std::uint32_t token, const int row,
+                                               const int length) {
+    const auto size = length < 0 ? text.buffer.size()
+                                 : std::min(static_cast<std::size_t>(length), text.buffer.size());
+    return model_editor.set_output_name(app, token, row, {text.buffer.data(), size});
+}
+EMSCRIPTEN_KEEPALIVE int sim_editor_output_dashboard(const std::uint32_t token, const int enabled) {
+    return model_editor.set_output_dashboard(app, token, enabled != 0);
+}
+#endif
 EMSCRIPTEN_KEEPALIVE int sim_editor_switch_label(const std::uint32_t token,
                                                 const std::uint32_t stamp, const int index,
                                                 const int length) {

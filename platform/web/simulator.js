@@ -857,8 +857,8 @@ export function validateX9eModelRecord(bytes) {
   if (bytes.length !== X9E_MODEL_RECORD_SIZE)
     throw new Error(t("Ungueltige Modellgroesse"));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== 0x314c444d || ![22, 23, 24, 25].includes(bytes[4]))
-    throw new Error(t("Keine gueltige X9E-Modelldatei (Format 22 bis 25)."));
+  if (view.getUint32(0, true) !== 0x314c444d || ![22, 23, 24, 25, 26].includes(bytes[4]))
+    throw new Error(t("Keine gueltige X9E-Modelldatei (Format 22 bis 26)."));
   if (modelCRC32(bytes.subarray(0, -4)) !== view.getUint32(bytes.length - 4, true))
     throw new Error(t("Transfermodell unvollstaendig oder CRC falsch"));
 }
@@ -871,7 +871,7 @@ function labelModelBanks(wide) {
     offsets: Array.from({ length: 16 }, (_, bank) => base + bank * size + (bank >= 7 ? gap : 0)) };
 }
 
-function upgradeLabelModelBanks(image, previous, wide) {
+function upgradeOutputModelBanks(image, previous, wide) {
   const { size, marker, offsets } = labelModelBanks(wide);
   if (!image.subarray(marker, marker + 64).every(byte => byte === 255))
     throw new Error(t("Eine alte Modellkonvertierung ist noch offen."));
@@ -883,12 +883,12 @@ function upgradeLabelModelBanks(image, previous, wide) {
         record.subarray(1, 4).every(byte => byte === 255)))) continue;
     const view = new DataView(record.buffer, record.byteOffset, size);
     if (view.getUint32(0, true) !== 0x314c444d || record[5] !== Math.floor(bank / 2) ||
-      ![previous, previous + 1, previous + 2].includes(record[4]) ||
+      record[4] < previous || record[4] > previous + 3 ||
       view.getUint32(size - 4, true) !== modelCRC32(record.subarray(0, -4)))
       throw new Error(t`Ungueltiger oder nicht unterstuetzter Modellspeicher ${Math.floor(bank / 2) + 1}.`);
-    if (record[4] < previous + 2) {
-      // Both format changes only append optional fields; keep existing switch labels.
-      record[4] = previous + 2;
+    if (record[4] < previous + 3) {
+      // Unset extension flags leave the old payload unchanged.
+      record[4] = previous + 3;
       view.setUint32(size - 4, modelCRC32(record.subarray(0, -4)), true);
       ++updated;
     }
@@ -896,7 +896,7 @@ function upgradeLabelModelBanks(image, previous, wide) {
   return updated;
 }
 
-export function upgradeSwitchLabelsSdFile(source) {
+export function upgradeSdModelFile(source) {
   const profile = String.fromCharCode(...source.subarray(0, 6));
   const wide = profile === "CTXX9E" || profile === "CTXT12";
   const previous = profile === "CTXX9E" ? 23 : profile === "CTXT12" ? 19 : 18;
@@ -909,7 +909,7 @@ export function upgradeSwitchLabelsSdFile(source) {
     const position = (1 + offset / 64) * 512;
     image.set(source.subarray(position, position + 64), offset);
   }
-  if (!upgradeLabelModelBanks(image, previous, wide))
+  if (!upgradeOutputModelBanks(image, previous, wide))
     throw new Error(t("Keine aelteren Modelle gefunden."));
   const result = source.slice();
   for (let offset = 0; offset < size; offset += 64)
@@ -1147,7 +1147,11 @@ function templateCodec(native, document, profile) {
   }
   list(document, "outputs", 16).forEach((line, index) => {
     if (!reading) templateObject(line, ["minimum_percent", "maximum_percent", "subtrim_percent", "reversed"],
-      ["minimum_permille", "maximum_permille", "subtrim_permille"], `outputs[${index + 1}]`);
+      ["minimum_permille", "maximum_permille", "subtrim_permille", ...(t12 ? ["name"] : [])],
+      `outputs[${index + 1}]`);
+    if (!reading && Object.hasOwn(line, "name") &&
+      (typeof line.name !== "string" || !/^[A-Za-z0-9 _-]{0,6}$/.test(line.name)))
+      throw new Error(t("Ausgangsname: bis zu 6 Buchstaben, Ziffern, Leerzeichen, - oder _."));
     percent(line, "minimum_percent", "minimum_permille", 10, 150);
     percent(line, "maximum_percent", "maximum_permille", 10, 150);
     percent(line, "subtrim_percent", "subtrim_permille", 10, 100);
@@ -1182,7 +1186,7 @@ function templateCodec(native, document, profile) {
       for (let i = 0; i < count; ++i) values[i] = word(values[i], -maximum, maximum, `curves[${index + 1}].${key}[${i}]`);
     }
   });
-  const dashboard = object(document, "dashboard", ["channels", "crsf"]);
+  const dashboard = object(document, "dashboard", ["channels", "crsf"], t12 ? ["outputs"] : []);
   const channels = list(dashboard, "channels", 8);
   const channelNames = ["none", ...templateNames("CH", 16)];
   for (let i = 0; i < 8; ++i) field(channels, i, 0, 16, enumeration(channelNames), `dashboard.channels[${i}]`);
@@ -1224,6 +1228,18 @@ function templateCodec(native, document, profile) {
   flag(tank, "third_motor");
   choice(tank, "third_channel", templateNames("CH", 16));
   choice(tank, "third_curve", ["none", ...templateNames("C", 4)]);
+  if (t12 && (reading ? position < native.length :
+    Object.hasOwn(dashboard, "outputs") || document.outputs.some(line => line.name))) {
+    const enabled = word(reading ? 0 : boolean.encode(dashboard.outputs ?? false, "dashboard.outputs"),
+      0, 1, "dashboard.outputs");
+    if (reading && enabled) dashboard.outputs = true;
+    document.outputs.forEach(line => {
+      let name = "";
+      for (let i = 0; i < 6; ++i)
+        name += String.fromCharCode(word(line.name?.charCodeAt(i) || 0, 0, 126, "outputs.name"));
+      if (reading && name.replace(/\0+$/, "")) line.name = name.replace(/\0+$/, "");
+    });
+  }
   if (reading && position !== native.length) throw new Error(t("Unerwartete native Template-Felder."));
   return reading ? document : Int32Array.from(result);
 }
@@ -1723,7 +1739,10 @@ const ENGLISH = {
   "Datei → X9E": "File → X9E",
   "X9E-Modell herunterladen": "Download X9E model",
   "X9E-Modell heruntergeladen.": "X9E model downloaded.",
-  "Keine gueltige X9E-Modelldatei (Format 22 bis 25).": "Not a valid X9E model file (format 22 to 25).",
+  "Ausgangsseite": "Outputs dashboard",
+  "Ausgangsname": "Output name",
+  "Ausgangsname: bis zu 6 Buchstaben, Ziffern, Leerzeichen, - oder _.": "Output name: up to 6 letters, digits, spaces, - or _.",
+  "Keine gueltige X9E-Modelldatei (Format 22 bis 26).": "Not a valid X9E model file (format 22 to 26).",
   "Eine alte Modellkonvertierung ist noch offen.": "A previous model conversion is still pending.",
   "Ungueltiger oder nicht unterstuetzter Modellspeicher {0}.": "Invalid or unsupported model slot {0}.",
   "Keine gueltige CoreTX-SD-Datei.": "Not a valid CoreTX SD file.",
@@ -2532,11 +2551,11 @@ function startBrowser() {
     let migration = profile === "x9e" ? module._sim_x9e_upgrade_eeprom()
       : profile === "i6" ? module._sim_i6_upgrade_eeprom() : 0;
     if (profile === "t12" && labelModelBanks(true).offsets.some(offset =>
-      bytes[offset] === 77 && [19, 20].includes(bytes[offset + 4]))) {
+      bytes[offset] === 77 && [19, 20, 21].includes(bytes[offset + 4]))) {
       const converted = bytes.slice();
       const wasProtected = protectedStorage;
       protectedStorage = true;
-      migration = upgradeLabelModelBanks(converted, 19, true);
+      migration = upgradeOutputModelBanks(converted, 19, true);
       protectedStorage = wasProtected;
       module.HEAPU8.set(converted, module._sim_eeprom());
     }
@@ -2638,6 +2657,8 @@ function startBrowser() {
           metadata.recordSize !== modelRecordSize(nextProfile) || metadata.inputLines !== (wide ? 64 : 16) ||
           metadata.mixLines !== (wide ? 64 : 24) || metadata.logicalSwitches !== (wide ? 64 : 8) ||
           (wide && typeof nextModule._sim_editor_switch_label !== "function") ||
+          (wide && (typeof nextModule._sim_editor_output_name !== "function" ||
+            typeof nextModule._sim_editor_output_dashboard !== "function")) ||
           (x9e && (typeof nextModule._sim_crsf_select !== "function" ||
             typeof nextModule._sim_x9e_upgrade_eeprom !== "function"))) {
         throw new Error(t("WASM passt nicht zum Senderprofil."));
@@ -3938,13 +3959,27 @@ function startBrowser() {
         toolbar.append(count, add);
         panel.append(toolbar);
       }
+      if (sectionIndex === 2 && snapshot.outputDashboard !== undefined) {
+        const label = document.createElement("label");
+        const control = document.createElement("input");
+        control.type = "checkbox";
+        control.id = "model-outputs-dashboard";
+        control.checked = snapshot.outputDashboard;
+        control.addEventListener("change", () => nativeCall(() => {
+          editorResult(module._sim_editor_output_dashboard(snapshot.token, Number(control.checked)));
+        }));
+        label.append(control, ` ${t("Ausgangsseite")}`);
+        panel.append(label);
+      }
       const scroll = document.createElement("div");
       scroll.className = "model-table-scroll";
       const table = document.createElement("table");
       table.className = "model-table";
       table.setAttribute("aria-label", t(description.name));
       const head = table.createTHead().insertRow();
-      for (const label of [t("Zeile"), t("Live"), ...description.columns.map(([, label]) => label),
+      const namedOutputs = sectionIndex === 2 && section.rows.some(row => row.name !== undefined);
+      for (const label of [t("Zeile"), t("Live"), ...(namedOutputs ? [t("Ausgangsname")] : []),
+        ...description.columns.map(([, label]) => label),
         ...(sectionIndex < 2 ? [t("Aktionen")] : [])]) {
         const cell = document.createElement("th");
         cell.scope = "col";
@@ -3973,6 +4008,24 @@ function startBrowser() {
         live.className = "model-live";
         live.dataset.liveSection = sectionIndex;
         live.dataset.liveRow = rowIndex;
+        if (namedOutputs) {
+          const name = document.createElement("input");
+          name.type = "text";
+          name.maxLength = 6;
+          name.size = 6;
+          name.value = row.name;
+          name.id = `model-field-2-${rowIndex}-name`;
+          name.setAttribute("aria-label", `${rowLabel} ${t("Ausgangsname")}`);
+          name.addEventListener("change", () => nativeCall(() => {
+            const bytes = new TextEncoder().encode(name.value);
+            if (bytes.length <= 6) module.HEAPU8.set(bytes, module._sim_text_buffer());
+            const result = module._sim_editor_output_name(
+              snapshot.token, rowIndex, bytes.length <= 6 ? bytes.length : -1);
+            name.setAttribute("aria-invalid", String(result !== 0));
+            editorResult(result, `${rowLabel}: `);
+          }));
+          line.insertCell().append(name);
+        }
         line.addEventListener("click", () => {
           if (sectionIndex < 2) editorSelections[sectionIndex] = rowIndex;
         });
@@ -5489,7 +5542,7 @@ function startBrowser() {
     if (!file) return;
     input.value = "";
     try {
-      const converted = upgradeSwitchLabelsSdFile(new Uint8Array(await file.arrayBuffer()));
+      const converted = upgradeSdModelFile(new Uint8Array(await file.arrayBuffer()));
       downloadModel(converted, "CORETX.DAT");
       notice(t("Konvertierte SD-Datei heruntergeladen. Original sichern."));
     } catch (error) {

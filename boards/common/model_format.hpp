@@ -24,8 +24,9 @@ inline constexpr std::uint8_t original_i6_legacy_format = 16;
 inline constexpr std::uint8_t original_i6_receiver_output_format = 17;
 inline constexpr std::uint8_t receiver_output_format =
     features::minimal_sender_ui ? original_i6_receiver_output_format : 21;
+inline constexpr std::uint8_t output_names_format = legacy_format_version + features::output_names;
 inline constexpr std::uint8_t format_version = receiver_output_layout
-    ? receiver_output_format + features::i6_switch_labels : legacy_format_version;
+    ? receiver_output_format + features::i6_switch_labels : output_names_format;
 
 [[nodiscard]] constexpr auto switch_labels_format(std::uint8_t version) noexcept {
     if constexpr (receiver_output_layout) {

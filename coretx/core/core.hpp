@@ -2,6 +2,8 @@
 // RC arithmetic derived from EdgeTX, radio/src/mixer.cpp and edgetx_helpers.h.
 #pragma once
 
+#include <string_view>
+
 #include "coretx/radio/telemetry.hpp"
 
 #include "coretx/core/mix_value.hpp"
@@ -306,6 +308,24 @@ struct Output {
     bool reversed{};
 };
 
+inline constexpr std::size_t output_name_length = 6;
+using OutputName = std::array<char, output_name_length>;
+inline constexpr std::string_view output_name_characters =
+    " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+[[nodiscard]] constexpr std::string_view output_name_text(const OutputName& name) noexcept {
+    auto size = name.size();
+    while (size && (name[size - 1] == '\0' || name[size - 1] == ' ')) --size;
+    return {name.data(), size};
+}
+
+[[nodiscard]] constexpr bool has_output_names(const auto& model) noexcept {
+    for (const auto& name : model.output_names) {
+        if (!output_name_text(name).empty()) return true;
+    }
+    return false;
+}
+
 inline constexpr std::size_t multiswitch_function_count = 8;
 inline constexpr std::size_t multiswitch_label_length = 6;
 using MultiSwitchLabel = std::array<char, multiswitch_label_length>;
@@ -483,6 +503,8 @@ struct Model {
     std::array<Output, channel_count> outputs{
         Output{}, Output{}, Output{}, Output{}, Output{}, Output{}, Output{}, Output{},
         Output{}, Output{}, Output{}, Output{}, Output{}, Output{}, Output{}, Output{}};
+    [[no_unique_address]] std::array<OutputName, firmware::features::output_names ? channel_count : 0>
+        output_names{};
     std::array<LogicalSwitch, logical_switch_count> logical_switches{};
     // Explicit elements avoid partial runtime aggregate initialization with GCC 16.
     std::array<Curve, curve_count> curves{Curve{}, Curve{}, Curve{}, Curve{}};
@@ -496,6 +518,7 @@ struct Model {
     }();
     std::array<MultiSwitchPage, multiswitch_page_count> multiswitch{};
     bool crsf_dashboard : 1 {};
+    bool output_dashboard_enabled : 1 {};
     telemetry::DashboardSettings telemetry_dashboard{};
     [[no_unique_address]] std::conditional_t<firmware::features::switch_labels, SwitchLabels,
                                              firmware::DisabledFeature> switch_labels{};

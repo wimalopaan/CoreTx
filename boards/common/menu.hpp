@@ -60,7 +60,8 @@ enum class MenuScreen : std::uint8_t {
     model_review,
     rx_voltage,
     crsf_channel_blocks,
-    switch_labels
+    switch_labels,
+    rename_output
 };
 
 namespace menu_detail {
@@ -108,8 +109,7 @@ inline constexpr std::size_t review_row = tank_row + (features::tankmix ? 1U : 0
 inline constexpr std::size_t rx_voltage_row = review_row + 1;
 inline constexpr std::size_t telemetry_row = rx_voltage_row;
 namespace tr = coretx::ui::tr;
-inline constexpr std::string_view name_characters =
-    " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+inline constexpr auto name_characters = output_name_characters;
 inline constexpr std::string_view label_characters =
     " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.";
 constexpr void change_label_character(char& character, const bool increase) noexcept {
@@ -233,6 +233,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
     static constexpr auto channel_block_row =
         menu_detail::telemetry_row + rx_voltage_menu + features::telemetry_dashboard;
     static constexpr auto switch_labels_row = channel_block_row + channel_block_menu;
+    static constexpr auto output_dashboard_row = switch_labels_row + features::switch_labels;
 
   public:
     static constexpr std::size_t bluetooth_row =
@@ -421,7 +422,9 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             return {};
         }
         if (key == Key::cancel) {
-            if (screen_ == MenuScreen::editor) {
+            if (screen_ == MenuScreen::rename_output) {
+                screen_ = MenuScreen::editor;
+            } else if (screen_ == MenuScreen::editor) {
                 if (editor_.editing() || (editor_.dialog() != coretx::ui::Dialog::none)) {
                     editor_.handle(coretx::ui::Key::back, model);
                     diagnostics.refresh_model();
@@ -827,6 +830,14 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     : (key == Key::ok_long) && !editor_.editing() ? coretx::ui::Key::right
                                                                   : coretx::ui::Key::none,
                     model);
+            } else if (features::output_names && key == Key::ok_long && !details_ &&
+                       editor_.page() == coretx::ui::Page::outputs) {
+                name_.fill(' ');
+                name_.back() = '\0';
+                const auto name = output_name_text(model.output_names[editor_.selected_row(model)]);
+                std::ranges::copy(name, name_.begin());
+                selected_ = 0;
+                screen_ = MenuScreen::rename_output;
             } else if ((key == Key::ok_long) && !details_) {
                 editor_.handle(coretx::ui::Key::menu, model);
             } else if (editor_.dialog() != coretx::ui::Dialog::none) {
@@ -861,10 +872,12 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             }
             return {};
         }
-        if (screen_ == MenuScreen::rename) {
+        if (screen_ == MenuScreen::rename || screen_ == MenuScreen::rename_output) {
             constexpr auto alphabet = menu_detail::name_characters;
+            const bool output_name = screen_ == MenuScreen::rename_output;
+            const auto length = output_name ? output_name_length : name_.size() - 1;
             if (key == Key::ok) {
-                selected_ = (selected_ + 1) % (name_.size() - 1);
+                selected_ = (selected_ + 1) % length;
             } else if ((key == Key::up) || (key == Key::down)) {
                 const auto found = alphabet.find(name_[selected_]);
                 const auto index = ((found == std::string_view::npos ? 0 : found) +
@@ -872,6 +885,20 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                                    alphabet.size();
                 name_[selected_] = alphabet[index];
             } else if (key == Key::ok_long) {
+                if (output_name) {
+                    auto& name = model.output_names[editor_.selected_row(model)];
+                    const auto previous = name;
+                    std::ranges::copy_n(name_.begin(), output_name_length, name.begin());
+                    std::ranges::fill(std::span{name}.subspan(output_name_text(name).size()), '\0');
+                    if (name == previous || store.save()) {
+                        screen_ = MenuScreen::editor;
+                        notice_ = nullptr;
+                    } else {
+                        name = previous;
+                        notice_ = store.message();
+                    }
+                    return {};
+                }
                 for (auto i{name_.size() - 1}; i > 0; --i) {
                     if ((name_[i - 1] != ' ') && (name_[i - 1] != 0)) {
                         break;
@@ -990,7 +1017,15 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 selected_ = 0;
                 break;
             case MenuScreen::setup:
-                if (features::switch_labels && selected_ == switch_labels_row) {
+                if (features::output_names && selected_ == output_dashboard_row) {
+                    const bool old = model.output_dashboard_enabled;
+                    model.output_dashboard_enabled = !old;
+                    if (!store.save()) {
+                        model.output_dashboard_enabled = old;
+                        notice_ = store.message() ? store.message() : coretx::ui::tr::bad_request;
+                    }
+                    diagnostics.constrain_page();
+                } else if (features::switch_labels && selected_ == switch_labels_row) {
                     screen_ = MenuScreen::switch_labels;
                     selected_ = 0;
                     editing_ = false;
@@ -1410,8 +1445,11 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 }
             }
             menu_detail::model_rows(store, display, selected_, first);
-        } else if (screen_ == MenuScreen::rename) {
-            display.text(0, 17, name_.data());
+        } else if (screen_ == MenuScreen::rename || screen_ == MenuScreen::rename_output) {
+            const auto name = screen_ == MenuScreen::rename_output
+                ? std::string_view{name_.data(), output_name_length}
+                : std::string_view{name_.data()};
+            display.text(0, 17, name);
             display.rectangle(static_cast<int>(selected_) * 6, 27, 5, 1);
         } else {
             const bool show_rf_bind = menu_detail::bind_available(store.data().radio.output);
@@ -1425,7 +1463,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     label = labels[i];
                 } else if (screen_ == MenuScreen::setup) {
                     constexpr std::array labels{tr::menu_inputs, tr::menu_mixers, tr::menu_outputs};
-                    label = features::switch_labels && i == switch_labels_row ? tr::menu_switch_labels
+                    label = features::output_names && i == output_dashboard_row ? tr::menu_outputs_dashboard
+                            : features::switch_labels && i == switch_labels_row ? tr::menu_switch_labels
                             : channel_block_menu && i == channel_block_row ? tr::menu_crsf_channel_blocks
                             : rx_voltage_menu && i == menu_detail::rx_voltage_row ? tr::menu_rx_voltage
                             : features::telemetry_dashboard &&
@@ -1575,6 +1614,13 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     display.text(ui::Framebuffer::width - 1 - static_cast<int>(value.size()) * 6,
                                  y, value, ink);
                 }
+                if (screen_ == MenuScreen::setup && features::output_names &&
+                    i == output_dashboard_row) {
+                    const std::string_view value =
+                        store.data().model.output_dashboard_enabled ? tr::menu_yes : tr::menu_no;
+                    display.text(ui::Framebuffer::width - 1 - static_cast<int>(value.size()) * 6,
+                                 y, value, ink);
+                }
                 if ((screen_ == MenuScreen::setup) && (i == menu_detail::review_row)) {
                     const std::string_view status =
                         store.data().hardware_revision ==
@@ -1641,13 +1687,16 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 : features::tankmix && (screen_ == MenuScreen::editor) &&
                         (editor_.page() == coretx::ui::Page::tank)
                     ? tr::tank_disable_help
-                : screen_ == MenuScreen::rename ? tr::menu_name_help
+                : screen_ == MenuScreen::rename || screen_ == MenuScreen::rename_output
+                    ? tr::menu_name_help
                 : editing_ && ((screen_ == MenuScreen::multiswitch_button && selected_ == 0) ||
                                (features::switch_label_text_editor && screen_ == MenuScreen::switch_labels))
                     ? tr::menu_name_help
                 : screen_ == MenuScreen::logical_editor ? tr::menu_logical_help
                 : (screen_ == MenuScreen::editor) && (editor_.page() == coretx::ui::Page::curves)
                     ? tr::menu_curve_help
+                : features::output_names && screen_ == MenuScreen::editor && !details_ &&
+                        editor_.page() == coretx::ui::Page::outputs ? tr::output_name_help
                 : (screen_ == MenuScreen::editor) && !details_ ? tr::menu_hold_help
                                                                : tr::menu_help);
         }
@@ -1928,7 +1977,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                    ? backlight_row + 1
                : screen_ == MenuScreen::models ? models::count
                : screen_ == MenuScreen::setup
-                   ? switch_labels_row + features::switch_labels
+                   ? output_dashboard_row + features::output_names
                : channel_block_menu && screen_ == MenuScreen::crsf_channel_blocks ? channel_block_links
                : screen_ == MenuScreen::rx_voltage ? voltage_links * 2
                : screen_ == MenuScreen::curves ? curve_count
@@ -1965,6 +2014,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             return tr::menu_radio_config;
         case MenuScreen::model_actions:
             return tr::menu_models;
+        case MenuScreen::rename_output:
+            return tr::output_name;
         case MenuScreen::rename:
             return tr::menu_rename;
         case MenuScreen::delete_model:
@@ -2153,9 +2204,19 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 if (page == coretx::ui::Page::outputs) {
                     coretx::ui::detail::indexed_label(display, 0, y, "CH", i, ink);
                     const auto& out = model.outputs[i];
-                    menu_detail::percent(display, 72, y, out.minimum_permille.value(), ink);
+                    const auto name = features::output_names ? output_name_text(model.output_names[i])
+                                                              : std::string_view{};
+                    if (!name.empty() && !features::x9e) {
+                        display.small_text(26, y + 2, name, ink);
+                        menu_detail::percent(display, 84, y, out.minimum_permille.value(), ink);
+                    } else {
+                        menu_detail::percent(display, 72, y, out.minimum_permille.value(), ink);
+                    }
                     menu_detail::percent(display, 114, y, out.maximum_permille.value(), ink);
                     display.text(116, y, out.reversed ? "<-" : "->", ink);
+                    if constexpr (features::x9e) {
+                        display.text(140, y, name, ink);
+                    }
                 } else {
                     const bool active = page == coretx::ui::Page::inputs
                                             ? frame.active_input_lines[i]

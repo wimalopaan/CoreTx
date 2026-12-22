@@ -1009,15 +1009,28 @@ template <typename Archive, typename Snapshot>
 constexpr bool transfer_dashboard_options(Archive& archive, Snapshot& model,
                                           const bool sound_options = true,
                                           const bool rx_voltage = false,
-                                          const bool telemetry_page = false) noexcept {
+                                          const bool telemetry_page = false,
+                                          bool* const has_output_names = nullptr) noexcept {
     // Format 6 has no mute bit, so its feedback remains enabled.
     const auto source = rx_voltage ? static_cast<unsigned>(model.rx_voltage_source) : 0U;
     auto flags = static_cast<std::uint8_t>((model.crsf_dashboard ? 1U : 0U) |
                                           (model.multiswitch_beep ? 0U : 2U) | (source << 2) |
                                           (telemetry_page && model.telemetry_dashboard.enabled
                                                ? 16U : 0U));
+    // Unnamed models retain the old payload byte for byte.
+    if constexpr (std::is_const_v<Snapshot>) {
+        if (has_output_names) {
+            if (*has_output_names) flags |= 0x80U;
+            if (model.output_dashboard_enabled) flags |= 0x40U;
+        }
+    }
     archive.field(flags);
     if constexpr (!std::is_const_v<Snapshot>) {
+        model.output_dashboard_enabled = has_output_names && (flags & 0x40U) != 0;
+        if (has_output_names) {
+            *has_output_names = (flags & 0x80U) != 0;
+            flags &= 0x3FU;
+        }
         if (flags > (telemetry_page ? 31U : rx_voltage ? 15U : sound_options ? 3U : 1U)) {
             archive.reject(archive.position - 1);
         }

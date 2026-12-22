@@ -1081,7 +1081,7 @@ try {
   assert.equal(t12EEPROM.length, 32768);
   const t12Model = await getDownload("#t12-model-export");
   assert.equal(t12Model.length, 1792);
-  assert.equal(t12Model[4], 21);
+  assert.equal(t12Model[4], 22);
   const importFile = (selector, buffer) => t12.locator(selector).setInputFiles({
     name: "model.bin", mimeType: "application/octet-stream", buffer,
   });
@@ -1169,7 +1169,7 @@ try {
   ]);
   const x9eModel = await readFile(await x9eDownload.path());
   assert.equal(x9eModel.length, 1792);
-  assert.equal(x9eModel[4], 25);
+  assert.equal(x9eModel[4], 26);
   await x9e.locator("#t12-model-input").setInputFiles({
     name: "x9e.bin", mimeType: "application/octet-stream", buffer: x9eModel,
   });
@@ -1191,6 +1191,10 @@ try {
   const rows = x9e.locator("#model-switch-label-fields tr");
   assert.equal(await rows.count(), 0, "Unused switches do not appear in switch labels");
   await x9e.locator("#model-edit").click();
+  await x9e.locator("#model-tab-2").click();
+  await x9e.locator("#model-outputs-dashboard").check();
+  await x9e.locator("#model-field-2-31-name").fill("Motor");
+  await x9e.locator("#model-field-2-31-name").press("Tab");
   await x9e.locator("#model-tab-0").click();
   await x9e.locator("#model-field-0-2-8").selectOption({ label: "SRv" });
   await x9e.locator("#model-tab-1").click();
@@ -1211,6 +1215,10 @@ try {
   await x9e.waitForFunction(() => document.querySelector("#storage-status").textContent === "Browser data saved");
   assert.equal(await label.inputValue(), "Lights");
   assert.equal(await x9e.locator("#model-switch-label-page").isChecked(), true);
+  await x9e.locator("#model-tab-2").click();
+  assert.equal(await x9e.locator("#model-field-2-31-name").inputValue(), "Motor");
+  assert.ok(await x9e.locator("#model-outputs-dashboard").isChecked());
+  await x9e.getByRole("tab", { name: "Switch labels" }).click();
   const pressX9e = async (...keys) => {
     await x9e.locator("#lcd").focus();
     for (const key of keys) {

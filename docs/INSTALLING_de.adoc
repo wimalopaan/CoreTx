@@ -470,13 +470,13 @@ Für den USB-Modelltransfer optional mit
 `cmake --preset x9e -B build-x9e-usb -DCORETX_USB=ON` konfigurieren und mit
 `cmake --build build-x9e-usb` bauen. Im Expertenmodus des Web-Simulators
 *FrSky X9E USB (Modelldatei)* wählen. Bei ausgeschalteter HF und geschlossenen
-Menüs lässt sich das aktive Modell als native Datei (1792 Byte, Format 25)
+Menüs lässt sich das aktive Modell als native Datei (1792 Byte, Format 26)
 sichern oder ersetzen. Das Ersetzen am Sender bestätigen. Der Transfer benötigt
 Web Serial; die Funktion ist vom virtuellen X9E-Profil getrennt. Browser-Flashen
 ist für die X9E nicht verfügbar.
 
 Die acht Modellspeicher behalten ihre A/B-Journale. Vor einem Update von
-X9E-Modellformat 17 bis 23 das gesamte EEPROM sichern, dann
+X9E-Modellformat 17 bis 25 das gesamte EEPROM sichern, dann
 `build-x9e/coretx-x9e-converter.bin` flashen und am Sender ENTER halten.
 Format 19 übernimmt die bisher gemeinsame RX-Auswahl für jede Strecke.
 Nach erfolgreicher Konvertierung die Hauptfirmware flashen. Bei einer

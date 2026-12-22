@@ -446,6 +446,10 @@ class ModelEditor {
         data.model = draft_;
         firmware::models::Record record{};
         if (!firmware::models::encode(data, app.models().active(), true, 0, record)) {
+            if (firmware::features::output_names &&
+                (has_output_names(data.model) || data.model.has_switch_label_settings())) {
+                return fail(ui::tr::model_names_no_space);
+            }
             if (data.model.has_switch_label_settings()) {
                 return fail(ui::tr::switch_labels_no_space);
             }
@@ -656,6 +660,10 @@ class ModelEditor {
     template <typename App> const char* snapshot(const App& app) {
         common(app);
         const auto& model = active_ ? draft_ : app.models().data().model;
+        if constexpr (firmware::features::output_names) {
+            json_ += model.output_dashboard_enabled
+                ? ",\"outputDashboard\":true" : ",\"outputDashboard\":false";
+        }
         if constexpr (firmware::features::switch_labels) {
             if (!live_source_ && app.models().loaded()) {
                 const auto& labels = model.switch_label_settings();
@@ -732,8 +740,14 @@ class ModelEditor {
                         json_ += ',';
                     }
                     json_ += "{\"managed\":" +
-                             std::to_string(managed(model, section, static_cast<int>(row))) +
-                             ",\"fields\":[";
+                             std::to_string(managed(model, section, static_cast<int>(row)));
+                    if constexpr (firmware::features::output_names) {
+                        if (section == 2) {
+                            json_ += ",\"name\":";
+                            editor_detail::quote(json_, output_name_text(model.output_names[row]));
+                        }
+                    }
+                    json_ += ",\"fields\":[";
                     const int columns = section == 0 ? 10 : section == 1 ? 9 : section == 2 ? 4 : 5;
                     for (int column{0}; column < columns; ++column) {
                         if (column) {
@@ -753,6 +767,42 @@ class ModelEditor {
         }
         json_ += "}";
         return json_.c_str();
+    }
+
+    template <typename App>
+    int set_output_name(const App& app, const std::uint32_t token, const int row,
+                        const std::string_view value) {
+        error_.clear();
+        if (!editable(app, token)) return -1;
+        if (!firmware::features::output_names || row < 0 ||
+            static_cast<std::size_t>(row) >= draft_.output_names.size() ||
+            value.size() > output_name_length ||
+            !std::ranges::all_of(value, [](char ch) { return output_name_characters.contains(ch); })) {
+            return fail(translate("Ausgangsname: bis zu 6 Buchstaben, Ziffern, Leerzeichen, - oder _.",
+                                  "Output name: up to 6 letters, digits, spaces, - or _."));
+        }
+        OutputName name{};
+        std::ranges::copy(value, name.begin());
+        std::ranges::fill(std::span{name}.subspan(output_name_text(name).size()), '\0');
+        auto& current = draft_.output_names[static_cast<std::size_t>(row)];
+        if (current != name) {
+            current = name;
+            changed();
+            service(app);
+        }
+        return 0;
+    }
+
+    template <typename App>
+    int set_output_dashboard(const App& app, const std::uint32_t token, const bool enabled) {
+        error_.clear();
+        if (!editable(app, token)) return -1;
+        if (draft_.output_dashboard_enabled != enabled) {
+            draft_.output_dashboard_enabled = enabled;
+            changed();
+            service(app);
+        }
+        return 0;
     }
 
     [[nodiscard]] const char* error() const { return error_.c_str(); }

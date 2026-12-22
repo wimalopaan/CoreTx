@@ -11,6 +11,7 @@
 #include "boards/common/menu.hpp"
 #include "boards/common/model_transfer.hpp"
 #include "boards/common/multi_crsf_menu.hpp"
+#include "boards/common/output_dashboard.hpp"
 #include "boards/common/radio_errors.hpp"
 #include "boards/common/physical_input.hpp"
 #include "boards/common/storage_set.hpp"
@@ -1453,6 +1454,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         if constexpr (features::x9e) {
             if (key == Key::page) {
+                output_dashboard_.reset_paths();
                 if (diagnostics_.phase() == CalibrationPhase::idle && !input_menu_.visible() &&
                     !menu_.visible() && (!crsf_menu_visible() || crsf_dashboard_page())) {
                     if constexpr (has_crsf_ui) {
@@ -1565,6 +1567,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if (menu_.visible()) {
             handle_menu(key, now);
             return;
+        }
+        if constexpr (features::output_names) {
+            if (diagnostics_.phase() == CalibrationPhase::idle && diagnostics_.on_outputs_page() &&
+                output_dashboard_.handle(key, diagnostics_)) {
+                request_redraw(now);
+                return;
+            }
         }
         if constexpr (features::x9e) {
             if (diagnostics_.phase() == CalibrationPhase::idle &&
@@ -2437,7 +2446,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         present_display();
     }
     constexpr void render_dashboard_page(const ModelView& model) noexcept {
-        render_dashboard(
+        const bool outputs = features::output_names && diagnostics_.phase() == CalibrationPhase::idle &&
+            diagnostics_.on_outputs_page() && !input_.message() &&
+            !error_message(Adc::error()) && !model.error;
+        if constexpr (features::output_names) {
+            if (outputs) output_dashboard_.render(diagnostics_, framebuffer_);
+        }
+        if (!outputs) render_dashboard(
             diagnostics_, error_message(Adc::error()), framebuffer_,
             {DashboardProbe::state(), DashboardProbe::error(), DashboardProbe::acknowledged(),
              model.saving ? coretx::ui::tr::saving
@@ -2479,6 +2494,8 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
 
     inline static constexpr auto redraw_interval = 20'000_us;
     DashboardDrawProgress dashboard_draw_{};
+    [[no_unique_address]] std::conditional_t<features::output_names, OutputDashboard,
+                                             DisabledOutputDashboard> output_dashboard_{};
     [[no_unique_address]] Input input_{};
     [[no_unique_address]] std::conditional_t<Input::touch, DisabledFeature, TrimKeys> trim_keys_{};
     StorageSet<Memory, Probe> storage_{[] {

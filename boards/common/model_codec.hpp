@@ -143,6 +143,39 @@ constexpr bool transfer_curves(Archive& archive, Snapshot& model, const bool ena
     return archive.good;
 }
 
+// A sparse list shares the existing journal's variable space with switch labels.
+template <typename Archive, typename ModelType>
+constexpr bool transfer_output_names(Archive& archive, ModelType& model) noexcept {
+    if constexpr (std::is_const_v<ModelType>) {
+        for (std::size_t i{}; i < model.output_names.size(); ++i) {
+            const auto text = output_name_text(model.output_names[i]);
+            if (text.empty()) continue;
+            archive.field(static_cast<std::uint8_t>(i | (text.size() << 5)));
+            for (const auto ch : text) {
+                if (!output_name_characters.contains(ch)) return false;
+                archive.field(static_cast<std::uint8_t>(ch));
+            }
+        }
+        archive.field(std::uint8_t{0});
+    } else {
+        std::size_t minimum{};
+        for (auto header = archive.byte(); archive.good && header; header = archive.byte()) {
+            const auto index = static_cast<std::size_t>(header & 31U);
+            const auto length = static_cast<std::size_t>(header >> 5);
+            if (index < minimum || index >= model.output_names.size() ||
+                length == 0 || length > output_name_length) return false;
+            auto& name = model.output_names[index];
+            for (auto& ch : std::span{name}.first(length)) {
+                ch = static_cast<char>(archive.byte());
+                if (!output_name_characters.contains(ch)) return false;
+            }
+            if (output_name_text(name).size() != length) return false;
+            minimum = index + 1;
+        }
+    }
+    return archive.good;
+}
+
 template <bool Previous = false, bool WithoutSwitchLabels = false,
           std::uint8_t Version = Previous ? previous_format_version
               : WithoutSwitchLabels ? receiver_output_format : format_version>
@@ -186,6 +219,9 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
     for (const auto ch : std::span{data.name}.first<Name{}.size() - 1>()) {
         out.field(static_cast<std::uint8_t>(ch));
     }
+    bool has_output_names = coretx::has_output_names(data.model);
+    if (features::output_names && (has_output_names || data.model.output_dashboard_enabled) &&
+        version < output_names_format) return false;
     out.field(data.model.rx_voltage_instance);
     // The receiver output uses the high bit of the bounded input count in native FlySky records.
     if (!coretx::storage::detail::transfer_model_counts(out, data.model, store_receiver_output ? &sbus : nullptr) ||
@@ -195,7 +231,8 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
             out, data.model, version, telemetry_layout) ||
         !coretx::storage::detail::transfer_multiswitch(out, data.model, true, true) ||
         !coretx::storage::detail::transfer_dashboard_options(
-            out, data.model, true, true, telemetry_layout) ||
+            out, data.model, true, true, telemetry_layout,
+            features::output_names && version >= output_names_format ? &has_output_names : nullptr) ||
         !(telemetry_layout
               ? coretx::storage::detail::transfer_native_multiswitch_controls(out, data.model)
               : coretx::storage::detail::transfer_multiswitch_controls(out, data.model)) ||
@@ -217,6 +254,7 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
                 return false;
             }
         }
+        if (has_output_names && !transfer_output_names(out, data.model)) return false;
         if constexpr (!WithoutSwitchLabels) {
             if (!coretx::storage::detail::transfer_switch_labels(out, data.model, !Previous, !Previous)) return false;
         }
@@ -332,7 +370,9 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
         return 2;
     }
     data.name.back() = 0;
+    bool has_output_names{};
     data.model.rx_voltage_instance = rx_voltage ? name_end : 0;
+    if constexpr (features::output_names) data.model.output_names = {};
     const bool telemetry_layout = native_telemetry_layout && source_format >= telemetry_format_version;
     const bool packed_controls = telemetry_layout &&
                                  (features::x9e || source_format >= pre_switch_labels_format);
@@ -355,7 +395,9 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
         !coretx::storage::detail::transfer_multiswitch(in, data.model, source_format >= 8,
                                                        source_format >= 12) ||
         !coretx::storage::detail::transfer_dashboard_options(in, data.model, source_format >= 7,
-                                                           rx_voltage, telemetry_layout) ||
+            rx_voltage, telemetry_layout,
+            features::output_names && source_format >= output_names_format
+                ? &has_output_names : nullptr) ||
         !(packed_controls
               ? coretx::storage::detail::transfer_native_multiswitch_controls(in, data.model, source_format)
               : coretx::storage::detail::transfer_multiswitch_controls(in, data.model, source_format)) ||
@@ -394,6 +436,7 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
         }
     }
     data.radio.receiver_output = sbus ? afhds2a::ReceiverOutput::sbus : afhds2a::ReceiverOutput::ibus;
+    if (has_output_names && !transfer_output_names(in, data.model)) return 2;
     const auto label_format = switch_labels_format(source_format);
     if (!coretx::storage::detail::transfer_switch_labels(
             in, data.model, label_format > pre_switch_labels_format,
