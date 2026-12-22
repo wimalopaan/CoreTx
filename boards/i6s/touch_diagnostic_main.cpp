@@ -42,6 +42,11 @@ constexpr const char* key_name(const fw::Key key) noexcept {
     case fw::Key::page:
     case fw::Key::menu:
         return "PAGE";
+    case fw::Key::radio_setup:
+    case fw::Key::model_setup:
+    case fw::Key::telemetry:
+    case fw::Key::page_back:
+        return "?";
     }
     return "?";
 }

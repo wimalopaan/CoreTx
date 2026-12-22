@@ -10,11 +10,12 @@ namespace coretx::firmware {
 
 using coretx::literals::operator""_us;
 
-enum class ButtonOrder { cancel_first, down_first, cancel_first_page };
+enum class ButtonOrder { cancel_first, down_first, cancel_first_page, pocket };
 
 namespace button_detail {
 inline constexpr auto debounce = 20'000_us;
 inline constexpr std::uint8_t menu_mask = 64;
+inline constexpr unsigned pocket_shortcut_shift = 4;
 
 // Scanners still own debouncing and ambiguity handling. This consumes a stable single key.
 template <ButtonOrder Order> class Press {
@@ -39,6 +40,14 @@ template <ButtonOrder Order> class Press {
                 }
                 if (key == menu_mask) {
                     return Key::menu;
+                }
+            }
+            if constexpr (Order == ButtonOrder::pocket) {
+                switch (key) {
+                case 1U << pocket_shortcut_shift: return Key::radio_setup;
+                case 2U << pocket_shortcut_shift: return Key::model_setup;
+                case 4U << pocket_shortcut_shift: return Key::telemetry;
+                default: break;
                 }
             }
             return direction();
@@ -71,12 +80,14 @@ template <ButtonOrder Order> class Press {
         } else {
             switch (held_) {
             case 4:
-            case 16:
-                return Key::up;
+                return Order == ButtonOrder::pocket ? Key::page_back : Key::up;
             case 8:
-                return Order == ButtonOrder::cancel_first_page ? Key::none : Key::down;
+                return Order == ButtonOrder::pocket ? Key::page
+                       : Order == ButtonOrder::cancel_first_page ? Key::none : Key::down;
+            case 16:
+                return Order == ButtonOrder::pocket ? Key::none : Key::up;
             case 32:
-                return Key::down;
+                return Order == ButtonOrder::pocket ? Key::none : Key::down;
             default:
                 return Key::none;
             }

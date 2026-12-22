@@ -28,9 +28,15 @@ template <std::size_t Links> struct MultiSwitchState {
         }
     }
 
-    // Key selection of a tile without touch: ok enters selection, up/down move, ok toggles.
+    // With dedicated page keys, the dial selects a tile immediately.
     constexpr bool handle(const Key key, const bool operable, const char*& message,
                           const std::size_t count = coretx::multiswitch::switch_count) noexcept {
+        if constexpr (features::x9e || features::pocket) {
+            if (!select && operable) {
+                select = true;
+                selected = 0;
+            }
+        }
         if (select) {
             if ((key == Key::cancel) || (key == Key::cancel_long)) {
                 select = false;

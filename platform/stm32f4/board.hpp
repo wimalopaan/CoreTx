@@ -189,6 +189,11 @@ template <typename Io, typename Pins> struct Board {
             for (const auto pin : Pins::keys) {
                 stm32f4::configure<Io>(pin, 0, 1);
             }
+            if constexpr (requires { Pins::shortcut_keys; }) {
+                for (const auto pin : Pins::shortcut_keys) {
+                    stm32f4::configure<Io>(pin, 0, 1);
+                }
+            }
             if constexpr (requires { Pins::page_key; }) {
                 stm32f4::configure<Io>(Pins::page_key, 0, 1);
             }
@@ -231,6 +236,10 @@ template <typename Io, typename Pins> struct Board {
       private:
         static std::uint8_t button_mask() noexcept {
             auto buttons = mask(Pins::keys);
+            if constexpr (requires { Pins::shortcut_keys; }) {
+                buttons |= static_cast<std::uint8_t>(
+                    mask(Pins::shortcut_keys) << firmware::button_detail::pocket_shortcut_shift);
+            }
             if constexpr (requires { Pins::page_key; }) {
                 if (pressed(Pins::page_key)) {
                     buttons |= 8U;
@@ -243,8 +252,10 @@ template <typename Io, typename Pins> struct Board {
             }
             return buttons;
         }
-        inline static BasicButtonNavigation<requires { Pins::page_key; }
-            ? ButtonOrder::cancel_first_page : ButtonOrder::cancel_first> navigation_{};
+        inline static BasicButtonNavigation<
+            requires { Pins::shortcut_keys; } ? ButtonOrder::pocket
+            : requires { Pins::page_key; } ? ButtonOrder::cancel_first_page
+                                           : ButtonOrder::cancel_first> navigation_{};
         inline static unsigned previous_{};
         inline static int steps_{};
         static unsigned encoder_state() noexcept {

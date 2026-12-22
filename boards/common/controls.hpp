@@ -78,6 +78,7 @@ class Diagnostics {
   public:
     inline static constexpr std::uint16_t minimum_half_span = 128;
     inline static constexpr std::size_t overview_page = 0;
+    inline static constexpr std::size_t telemetry_page = 1;
     inline static constexpr std::size_t system_page = 1;
     inline static constexpr std::size_t page_count = features::minimal_sender_ui ? 1 : 2;
     inline static constexpr std::size_t calibration_rows = features::x9e ? 10 : 6;
@@ -339,7 +340,20 @@ class Diagnostics {
         return features::telemetry_dashboard && model_->telemetry_dashboard.enabled;
     }
     [[nodiscard]] constexpr bool on_telemetry_page() const noexcept {
-        return telemetry_page_enabled() && page_ == 1;
+        return telemetry_page_enabled() && page_ == telemetry_page;
+    }
+    constexpr bool toggle_telemetry_page(std::size_t& return_page) noexcept {
+        if (!telemetry_page_enabled()) {
+            return false;
+        }
+        if (on_telemetry_page()) {
+            page_ = return_page == telemetry_page ? overview_page : return_page;
+            constrain_page();
+        } else {
+            return_page = page_;
+            page_ = telemetry_page;
+        }
+        return true;
     }
     [[nodiscard]] constexpr bool on_system_page() const noexcept {
         return page_ == system_page + telemetry_page_enabled();

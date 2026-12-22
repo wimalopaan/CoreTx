@@ -25,6 +25,7 @@ struct Hardware {
     inline static constexpr std::uint8_t eeprom_address = 0x51;
     inline static constexpr std::size_t eeprom_capacity = 32 * 1024;
     inline static constexpr std::array keys{Pin{c, 5}, Pin{a, 13}, Pin{d, 3}, Pin{d, 7}};
+    inline static constexpr std::array shortcut_keys{Pin{b, 4}, Pin{e, 11}, Pin{d, 2}};
     inline static constexpr std::array trims{Pin{e, 4}, Pin{e, 3}, Pin{c, 2}, Pin{c, 3},
                                              Pin{e, 5}, Pin{e, 6}, Pin{c, 1}, Pin{d, 15}};
     inline static constexpr std::array encoder{Pin{e, 9}, Pin{e, 10}};

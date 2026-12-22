@@ -24,6 +24,10 @@ namespace coretx::firmware::i6s {
     case Key::cancel_long:
     case Key::page:
     case Key::menu:
+    case Key::radio_setup:
+    case Key::model_setup:
+    case Key::telemetry:
+    case Key::page_back:
         return tr::unknown;
     }
     return tr::unknown;

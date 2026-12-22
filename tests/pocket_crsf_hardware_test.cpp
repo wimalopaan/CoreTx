@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "boards/common/controls.hpp"
+#include "boards/common/crsf_ui.hpp"
 #include "boards/common/input_storage.hpp"
 #include "boards/common/model_codec.hpp"
 #include "boards/pocket/board.hpp"
@@ -186,6 +188,65 @@ void internal_setting_round_trips() {
     CHECK(record.valid() && record.setup == setup);
 }
 
+void dedicated_keys_report_page_and_shortcut_events() {
+    using Keys = Board::Keys;
+    using firmware::Key;
+    Io::regs.clear();
+    const auto input_reg = [](const Pin pin) {
+        return gpio(pin) + (pin.port == Port::b ? offsetof(GPIO_TypeDef, ODR)
+                                               : offsetof(GPIO_TypeDef, IDR));
+    };
+    Keys::initialize();
+    for (const auto port : {Port::a, Port::b, Port::c, Port::d, Port::e}) {
+        Io::regs[input_reg({port, 0})] = 0xffff;
+    }
+    constexpr std::array pins{Pin{Port::d, 3}, Pin{Port::d, 7}, Pin{Port::b, 4},
+                              Pin{Port::e, 11}, Pin{Port::d, 2}};
+    constexpr std::array expected{Key::page_back, Key::page, Key::radio_setup,
+                                  Key::model_setup, Key::telemetry};
+    std::uint32_t time = 0;
+    for (std::size_t i = 0; i < pins.size(); ++i, time += 1'200'000) {
+        const auto pin = pins[i];
+        auto& input = Io::regs[input_reg(pin)];
+        const auto bit = std::uintptr_t{1} << pin.number;
+        input &= ~bit;
+        CHECK(Keys::service(TimestampUs{time}) == Key::none);
+        CHECK(Keys::service(TimestampUs{time + 19'999}) == Key::none);
+        CHECK(Keys::service(TimestampUs{time + 20'000}) == expected[i]);
+        CHECK(Keys::service(TimestampUs{time + 1'000'000}) ==
+              (i < 2 ? expected[i] : Key::none));
+        input |= bit;
+        CHECK(Keys::service(TimestampUs{time + 1'100'000}) == Key::none);
+        CHECK(Keys::service(TimestampUs{time + 1'120'000}) == Key::none);
+    }
+}
+
+void multiswitch_is_active_without_an_initial_press() {
+    using firmware::Key;
+    firmware::crsf_ui_detail::MultiSwitchState<2> state{};
+    const char* message{};
+    CHECK(!state.handle(Key::none, false, message) && !state.selection());
+    CHECK(state.handle(Key::none, true, message) && state.selection() == 0 && !state.tapped);
+    CHECK(state.handle(Key::down, true, message) && state.selection() == 1 && !state.tapped);
+    CHECK(state.handle(Key::ok, true, message) && state.tapped == 1);
+}
+
+void telemetry_shortcut_restores_dashboard_page() {
+    auto model = firmware::diagnostic_model;
+    model.telemetry_dashboard.enabled = false;
+    firmware::Diagnostics diagnostics{false, model};
+    std::size_t return_page{};
+    diagnostics.handle(firmware::Key::down);
+    CHECK(diagnostics.on_system_page());
+    CHECK(!diagnostics.toggle_telemetry_page(return_page) && diagnostics.on_system_page());
+    model.telemetry_dashboard.enabled = true;
+    diagnostics.handle(firmware::Key::down);
+    CHECK(diagnostics.on_system_page());
+    CHECK(diagnostics.toggle_telemetry_page(return_page) && diagnostics.on_telemetry_page());
+    CHECK(diagnostics.toggle_telemetry_page(return_page) && diagnostics.on_system_page());
+    CHECK(model.telemetry_dashboard.enabled);
+}
+
 void startup_eeprom_probe_is_address_only() {
     using firmware::I2cError;
     using firmware::StorageProbeState;
@@ -210,6 +271,7 @@ void startup_eeprom_probe_is_address_only() {
     Probe::initialize();
     Probe::service(TimestampUs{});
     CHECK(Probe::state() == StorageProbeState::failed && Probe::error() == I2cError::timeout);
+    Io::clock_held = false;
 }
 void output_names_round_trip() {
     namespace models = firmware::models;
@@ -238,7 +300,9 @@ int main() {
     lcd_enables_pocket_backlight_at_startup();
     independent_links();
     internal_setting_round_trips();
+    dedicated_keys_report_page_and_shortcut_events();
+    multiswitch_is_active_without_an_initial_press();
+    telemetry_shortcut_restores_dashboard_page();
     startup_eeprom_probe_is_address_only();
     output_names_round_trip();
 }
-    Io::clock_held = false;

@@ -18,6 +18,7 @@
 #include "boards/common/telemetry_adapters.hpp"
 #include "boards/common/telemetry_dashboard.hpp"
 
+#include <optional>
 #include <type_traits>
 
 namespace coretx::firmware {
@@ -773,8 +774,17 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             diagnostics_.constrain_page();
             sync_crsf_dashboard(now);
         }
-        const auto key =
+        auto key =
             input_.service(now, !Input::needs_display || display_ready_, input_context());
+        if constexpr (features::pocket) {
+            if (recovery_ != Recovery::none || !dashboard_touch()) {
+                if (key == Key::page) {
+                    key = Key::down;
+                } else if (key == Key::page_back) {
+                    key = Key::up;
+                }
+            }
+        }
         service_backlight(now, key);
         if constexpr (Input::touch) {
             // Audible confirmation that a touch stroke was recognized.
@@ -1205,6 +1215,22 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         return false;
     }
+    [[nodiscard]] constexpr bool crsf_dashboard_busy() const noexcept {
+        if constexpr (has_crsf_ui) {
+            if (crsf_dashboard_page()) {
+                const auto& config = ExternalRFModule::config();
+                const bool editing = [&] {
+                    if constexpr (has_second_external_rf) {
+                        return multi_crsf_menu_.editing();
+                    }
+                    return crsf_.menu.editing();
+                }();
+                return editing || config.pending_write() ||
+                       config.command() != crsf::config::Command::idle;
+            }
+        }
+        return false;
+    }
     [[nodiscard]] constexpr bool telemetry_dashboard_page() const noexcept {
         if constexpr (has_telemetry_dashboard) {
             return diagnostics_.on_telemetry_page() && !menu_.visible() && !input_menu_.visible() &&
@@ -1444,38 +1470,62 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if (key != Key::none) {
             dashboard_draw_.reset();
         }
-        if constexpr (has_telemetry_dashboard) {
-            if (!telemetry_dashboard_page() || key == Key::page) {
-                telemetry_dashboard_.reset();
-            } else if (telemetry_dashboard_.handle(key, telemetry_.entries(), storage_.models,
-                                                   sensor_catalog())) {
-                return;
+        if constexpr (features::pocket) {
+            if (key != Key::none) {
+                pocket_shortcuts_.notice_at.reset();
             }
-        }
-        if constexpr (features::x9e) {
-            if (key == Key::page) {
-                output_dashboard_.reset_paths();
-                if (diagnostics_.phase() == CalibrationPhase::idle && !input_menu_.visible() &&
-                    !menu_.visible() && (!crsf_menu_visible() || crsf_dashboard_page())) {
-                    if constexpr (has_crsf_ui) {
-                        const auto& config = ExternalRFModule::config();
-                        const bool editing = [&] {
-                            if constexpr (has_second_external_rf) {
-                                return multi_crsf_menu_.editing();
+            if (key == Key::radio_setup || key == Key::model_setup || key == Key::telemetry) {
+                if (dashboard_touch() && !crsf_dashboard_busy()) {
+                    if (key == Key::telemetry) {
+                        if (!diagnostics_.toggle_telemetry_page(pocket_shortcuts_.return_page)) {
+                            pocket_shortcuts_.notice_at = now;
+                        } else {
+                            if constexpr (has_telemetry_dashboard) {
+                                telemetry_dashboard_.reset();
                             }
-                            return crsf_.menu.editing();
-                        }();
-                        if (crsf_dashboard_page() && (editing ||
-                            config.pending_write() || config.command() != crsf::config::Command::idle)) {
-                            return;
+                            if constexpr (features::output_names) {
+                                output_dashboard_.reset_paths();
+                            }
                         }
+                    } else {
+                        menu_.open(key == Key::radio_setup ? MenuScreen::radio : MenuScreen::setup);
+                        radio_message_ = nullptr;
                     }
                     if constexpr (has_multiswitch) {
                         crsf_.multiswitch.select = false;
                     }
-                    diagnostics_.handle(Key::down);
                     request_redraw(now);
                 }
+                return;
+            }
+        }
+        if constexpr (features::x9e || features::pocket) {
+            if (key == Key::page || (features::pocket && key == Key::page_back)) {
+                if (dashboard_touch() && !crsf_dashboard_busy()) {
+                    output_dashboard_.reset_paths();
+                    if constexpr (has_telemetry_dashboard) {
+                        telemetry_dashboard_.reset();
+                    }
+                    if constexpr (has_multiswitch) {
+                        crsf_.multiswitch.select = false;
+                    }
+                    const auto previous_page = diagnostics_.page();
+                    diagnostics_.handle(key == Key::page_back ? Key::up : Key::down);
+                    if constexpr (features::pocket) {
+                        if (diagnostics_.on_telemetry_page() && previous_page != diagnostics_.page()) {
+                            pocket_shortcuts_.return_page = previous_page;
+                        }
+                    }
+                    request_redraw(now);
+                }
+                return;
+            }
+        }
+        if constexpr (has_telemetry_dashboard) {
+            if (!telemetry_dashboard_page()) {
+                telemetry_dashboard_.reset();
+            } else if (telemetry_dashboard_.handle(key, telemetry_.entries(), storage_.models,
+                                                   sensor_catalog())) {
                 return;
             }
         }
@@ -1531,12 +1581,6 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         if constexpr (has_multiswitch) {
             if (const auto slot = multiswitch_slot(); slot && !Input::touch) {
-                if constexpr (features::x9e) {
-                    if (!crsf_.multiswitch.select && multiswitch_operable()) {
-                        crsf_.multiswitch.select = true;
-                        crsf_.multiswitch.selected = 0;
-                    }
-                }
                 if constexpr (!has_external_rf) {
                     if ((key == Key::ok) && !crsf_.multiswitch.select && !multiswitch_operable()) {
                         radio_message_ = coretx::ui::tr::control_error;
@@ -1998,10 +2042,16 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             return;
         }
         const auto phase = diagnostics_.phase();
+        const auto previous_page = diagnostics_.page();
         if ((phase == CalibrationPhase::range) && (key == Key::ok)) {
             Watchdog::mark(1);
         }
         storage_.calibration.handle(key, diagnostics_);
+        if constexpr (features::pocket) {
+            if (diagnostics_.on_telemetry_page() && previous_page != diagnostics_.page()) {
+                pocket_shortcuts_.return_page = previous_page;
+            }
+        }
         if ((phase == CalibrationPhase::range) && (key == Key::ok)) {
             Watchdog::mark(2);
             if ((diagnostics_.phase() == CalibrationPhase::idle) && diagnostics_.calibrated() &&
@@ -2014,6 +2064,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     constexpr void present_display() noexcept {
         if constexpr (!paged_lcd) {
+            if constexpr (features::pocket) {
+                if (const auto started = pocket_shortcuts_.notice_at;
+                    started && (Board::now_us() - *started) < 2'000'000_us &&
+                    !shutting_down() && recovery_ == Recovery::none && !model_transfer_active()) {
+                    draw_notice(coretx::ui::tr::telemetry_page_disabled);
+                }
+            }
             Display::begin_frame();
         }
     }
@@ -2392,15 +2449,20 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         framebuffer_.small_text(0, 52, model.name);
         const auto input_error = input_notice();
         const auto message = radio_notice();
+        constexpr bool direct = features::x9e || features::pocket;
+        const auto key_help =
+            !state.select ? coretx::ui::tr::multiswitch_help
+            : page.controls[state.selected].condition().enabled()
+                ? (direct ? coretx::ui::tr::multiswitch_direct_bound_help
+                          : coretx::ui::tr::multiswitch_bound_help)
+                : (direct ? coretx::ui::tr::multiswitch_direct_help
+                          : coretx::ui::tr::multiswitch_select_help);
         if constexpr (minimal_ui || !has_external_rf) {
             const auto notice = input_error ? input_error : model.error ? model.error
                                 : message ? message
                                 : !diagnostics_.calibrated() ? coretx::ui::tr::need_cal
                                 : !operable ? coretx::ui::tr::control_error
-                                : state.select && page.controls[state.selected].condition().enabled()
-                                    ? coretx::ui::tr::multiswitch_bound_help
-                                : state.select ? coretx::ui::tr::multiswitch_select_help
-                                               : coretx::ui::tr::multiswitch_help;
+                                : key_help;
             framebuffer_.small_text(0, 58, notice);
         } else {
             const auto notice =
@@ -2417,10 +2479,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 : !diagnostics_.output_valid() ? coretx::ui::tr::control_error
                 : !operable                    ? coretx::ui::tr::crsf_select_external
                 : Input::touch                 ? coretx::ui::tr::multiswitch_touch_help
-                : state.select && page.controls[state.selected].condition().enabled()
-                    ? coretx::ui::tr::multiswitch_bound_help
-                : state.select ? coretx::ui::tr::multiswitch_select_help
-                               : coretx::ui::tr::multiswitch_help;
+                                               : key_help;
             framebuffer_.small_text(0, 58, notice);
         }
     }
@@ -2493,6 +2552,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
 
     inline static constexpr auto redraw_interval = 20'000_us;
+    struct PocketShortcuts {
+        std::size_t return_page{};
+        std::optional<TimestampUs> notice_at{};
+    };
+    [[no_unique_address]] std::conditional_t<features::pocket, PocketShortcuts, DisabledFeature>
+        pocket_shortcuts_{};
     DashboardDrawProgress dashboard_draw_{};
     [[no_unique_address]] std::conditional_t<features::output_names, OutputDashboard,
                                              DisabledOutputDashboard> output_dashboard_{};
