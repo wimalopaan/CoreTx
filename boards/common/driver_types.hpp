@@ -10,7 +10,7 @@ using literals::operator""_ms;
 
 enum class ClickTone : std::uint8_t { control, multiswitch };
 enum class BoardInitResult : std::uint8_t { ok, failed };
-enum class LcdError : std::uint8_t { none, not_initialized, frame_busy };
+enum class LcdError : std::uint8_t { none, not_initialized, frame_busy, timeout, dma };
 enum class AdcError : std::uint8_t {
     none,
     not_initialized,

@@ -6,7 +6,8 @@
 #include "boards/common/power_button.hpp"
 #include "platform/stm32f4/adc.hpp"
 #include "platform/stm32f4/adc_dma.hpp"
-#include "platform/stm32f4/lcd.hpp"
+#include "platform/stm32f4/gpio.hpp"
+#include "platform/stm32/lcd.hpp"
 #include "platform/stm32f4/watchdog.hpp"
 
 extern "C" std::uint32_t __stack_limit;
@@ -79,7 +80,7 @@ template <typename Io, typename Pins> struct Board {
     using Hardware = Pins;
     using Memory = VolatileMemory;
     using Probe = VolatileMemory;
-    using Display = stm32f4::Lcd<Io, Pins>;
+    using Display = stm32::SpiLcd<Io, Pins>;
     using Power = PowerButton;
     using Radio = void;
     using InternalRFModule = void;

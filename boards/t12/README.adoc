@@ -18,7 +18,8 @@ Pin facts and LCD configuration were checked against EdgeTX revision
 * https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/targets/common/arm/stm32/stm32_switch_driver.cpp[Switch contact polarity]
 * https://github.com/EdgeTX/edgetx/blob/bba5f762bf05b948d2f44b110eba100763b19b59/radio/src/boards/generic_stm32/linker/stm32f20x/layout.ld[512 KiB flash, 128 KiB SRAM, 32 KiB bootloader reservation]
 
-CoreTX uses its own startup, register-level drivers and polled LCD transport;
+CoreTX uses its own startup and register-level drivers. The LCD uses SPI3 TX DMA
+on DMA1 Stream 7 and refreshes only changed pages after the first frame;
 no EdgeTX HAL or runtime is linked.
 
 As with the i6X, the board directory owns pin assignments, input mapping and

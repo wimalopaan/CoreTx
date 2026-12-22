@@ -124,28 +124,7 @@ template <typename Io> struct Board {
         }
         static void stop() noexcept { Buzzer::stop(); }
     };
-    struct Display {
-        static fw::LcdError initialize() noexcept {
-            Hardware::lcd_initialize();
-            return fw::LcdError::none;
-        }
-        [[nodiscard]] static constexpr ui::Framebuffer& framebuffer() noexcept { return frame_; }
-        static void set_backlight(const bool enabled) noexcept {
-            stm32f2::drive<Io>(backlight, enabled);
-        }
-        static void begin_frame() noexcept { page_ = 0; }
-        [[nodiscard]] static bool busy() noexcept { return page_ < 8; }
-        static fw::LcdError service() noexcept {
-            if (busy()) {
-                Hardware::lcd_page(frame_, page_++);
-            }
-            return fw::LcdError::none;
-        }
-
-      private:
-        inline static constinit ui::Framebuffer frame_{};
-        inline static std::size_t page_{8};
-    };
+    using Display = Hardware::Lcd;
     struct Watchdog {
         static void mark(unsigned) noexcept {}
         static constexpr std::uint32_t resets() noexcept { return 0; }

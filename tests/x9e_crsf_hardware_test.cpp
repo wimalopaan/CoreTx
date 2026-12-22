@@ -2,6 +2,8 @@
 #include "platform/stm32f4/crsf.hpp"
 #include "platform/stm32f4/crsf_full_duplex.hpp"
 #include "platform/stm32f4/crsf_irq.hpp"
+#include "boards/x9e/hardware.hpp"
+#include "platform/stm32/lcd.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -23,6 +25,7 @@ void check(bool value, const char* text, int line) {
 struct Io {
     inline static std::map<std::uintptr_t, std::uintptr_t> regs{};
     inline static std::vector<std::pair<std::uintptr_t, std::uintptr_t>> writes{};
+    inline static std::vector<std::uint8_t> lcd_commands{};
     inline static std::uint32_t time{};
     static std::uint32_t read32(std::uintptr_t address) {
         return static_cast<std::uint32_t>(regs[address]);
@@ -36,7 +39,53 @@ struct Io {
     static void clear_pending_irq(IRQn_Type) {}
     static void dma_barrier() {}
     static std::uint32_t now_us() { return time; }
+    static void delay_us(std::uint32_t us) { time += us; }
+    static void write8(std::uintptr_t address, std::uint8_t value) {
+        CHECK(address == SPI3_BASE + offsetof(SPI_TypeDef, DR));
+        lcd_commands.push_back(value);
+    }
 };
+
+void lcd_refreshes_only_changed_pixel_pairs() {
+    using Display = stm32::SpiLcd<Io, x9e::Hardware>;
+    using Error = firmware::LcdError;
+    constexpr auto stream = DMA1_Stream7_BASE;
+    constexpr auto status = DMA1_BASE + offsetof(DMA_TypeDef, HISR);
+    constexpr auto count = stream + offsetof(DMA_Stream_TypeDef, NDTR);
+    constexpr auto source = stream + offsetof(DMA_Stream_TypeDef, M0AR);
+    const auto complete = [&] {
+        CHECK(Io::regs[count] == 212);
+        Io::regs[stream + offsetof(DMA_Stream_TypeDef, CR)] = 0;
+        Io::regs[status] = DMA_HISR_TCIF7;
+        CHECK(Display::service() == Error::none);
+        Io::regs[status] = 0;
+    };
+    Io::regs.clear();
+    Io::writes.clear();
+    Io::regs[SPI3_BASE + offsetof(SPI_TypeDef, SR)] = SPI_SR_TXE;
+    CHECK(Display::initialize() == Error::none);
+    auto& frame = Display::framebuffer();
+    frame.clear();
+    Display::begin_frame();
+    for (unsigned row = 0; row < 32; ++row) {
+        CHECK(Display::busy() && Display::service() == Error::none);
+        complete();
+    }
+    Io::time += 20'000;
+    CHECK(Display::service() == Error::none && !Display::busy());
+    Io::lcd_commands.clear();
+    frame.pixel(3, 34);
+    frame.pixel(4, 35);
+    Display::begin_frame();
+    CHECK(Display::service() == Error::none);
+    CHECK((Io::lcd_commands == std::vector<std::uint8_t>{0, 0x10, 0x61, 0x71}));
+    const auto* data = reinterpret_cast<const std::uint8_t*>(Io::regs[source]);
+    CHECK(data[2] == 0 && data[3] == 0x0F && data[4] == 0xF0);
+    complete();
+    CHECK(!Display::busy());
+    Display::begin_frame();
+    CHECK(!Display::busy());
+}
 
 struct Pins {
     inline static constexpr Pin second_module_tx{Port::g, 14}, second_module_rx{Port::g, 9};
@@ -433,6 +482,7 @@ void receive_overflow_stops_transmission() {
 } // namespace
 
 int main() {
+    lcd_refreshes_only_changed_pixel_pairs();
     full_duplex_and_independence();
     full_duplex_config_uses_gap_unavailable_to_multiswitch();
     shared_client_exclusive_on_usart2();

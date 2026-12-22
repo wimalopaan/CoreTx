@@ -9,7 +9,6 @@ namespace coretx::stm32f2 {
 
 template <typename Io, typename Pins> struct CrsfBay {
     static constexpr auto uart_clock_hz = stm32::apb1_clock_hz;
-    // The bit-banged LCD can occupy the main loop for several milliseconds.
     static constexpr std::uint32_t ring_size = 2'048;
     static constexpr bool fail_on_invalid_baud = true;
     static constexpr bool reserve_tx_wire_time = false;

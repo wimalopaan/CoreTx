@@ -36,6 +36,17 @@ template <typename Io> void input(const Pin pin) noexcept {
                GPIO_PUPDR_PUPD0_0 << (pin.number * 2U));
 }
 
+template <typename Io> void alternate(const Pin pin, const std::uint8_t function) noexcept {
+    const auto base = gpio(pin);
+    const auto shift = (pin.number % 8U) * 4U;
+    modify<Io>(base + offsetof(GPIO_TypeDef, AFR) + (pin.number / 8U) * 4U,
+               15U << shift, std::uint32_t{function} << shift);
+    modify<Io>(base + registers::gpio_otyper, 1U << pin.number, 0);
+    modify<Io>(base + registers::gpio_ospeedr, 3U << (pin.number * 2U), 2U << (pin.number * 2U));
+    modify<Io>(base + registers::gpio_pupdr, 3U << (pin.number * 2U), 0);
+    mode<Io>(pin, GPIO_MODER_MODER0_1);
+}
+
 template <typename Io> [[nodiscard]] bool level(const Pin pin) noexcept {
     return (Io::read32(gpio(pin) + offsetof(GPIO_TypeDef, IDR)) & (GPIO_IDR_ID0 << pin.number)) != 0;
 }

@@ -27,25 +27,24 @@ using namespace coretx::t12;
 struct FakeIo {
     inline static constexpr auto dma_status = DMA1_BASE + offsetof(DMA_TypeDef, HISR);
     inline static constexpr auto dma_clear = DMA1_BASE + offsetof(DMA_TypeDef, HIFCR);
+    inline static constexpr auto lcd_dma = DMA1_Stream7_BASE + offsetof(DMA_Stream_TypeDef, CR);
+    inline static constexpr auto spi_status = SPI3_BASE + offsetof(SPI_TypeDef, SR);
     inline static std::map<std::uintptr_t, std::uint32_t> values{};
     inline static std::vector<std::pair<std::uintptr_t, std::uint32_t>> writes{};
     inline static std::vector<std::pair<bool, std::uint8_t>> lcd_bytes{};
     inline static std::array<std::uint16_t, 19> channels{};
     inline static bool clock_stuck{}, crystal_stuck{}, switch_stuck{}, adc_stuck{};
-    inline static unsigned bits{};
-    inline static std::uint8_t byte{};
     inline static std::uint32_t time{};
-    inline static std::uintptr_t rx_memory{}, tx_memory{};
+    inline static std::uintptr_t rx_memory{}, tx_memory{}, lcd_memory{};
 
     static void reset() {
         values.clear();
         writes.clear();
         lcd_bytes.clear();
         clock_stuck = crystal_stuck = switch_stuck = adc_stuck = false;
-        bits = 0;
-        byte = 0;
         time = 0;
-        rx_memory = tx_memory = 0;
+        rx_memory = tx_memory = lcd_memory = 0;
+        values[spi_status] = SPI_SR_TXE;
         for (const auto port : {Port::a, Port::b, Port::c, Port::d, Port::e})
             values[gpio({port, 0}) + 0x10U] = 0xFFFF;
         for (std::size_t i = 0; i < channels.size(); ++i)
@@ -72,6 +71,8 @@ struct FakeIo {
             rx_memory = raw;
         if (address == DMA1_Stream6_BASE + offsetof(DMA_Stream_TypeDef, M0AR))
             tx_memory = raw;
+        if (address == DMA1_Stream7_BASE + offsetof(DMA_Stream_TypeDef, M0AR))
+            lcd_memory = raw;
         const auto value = static_cast<std::uint32_t>(raw);
         writes.emplace_back(address, value);
         values[address] = value;
@@ -80,25 +81,35 @@ struct FakeIo {
         for (const auto port : {Port::a, Port::b, Port::c, Port::d, Port::e}) {
             const auto base = gpio({port, 0});
             if (address == base + 0x18U) {
-                const auto old = values[base + 0x14U];
                 auto &out = values[base + 0x14U];
                 out = (out | (value & 0xFFFFU)) & ~(value >> 16);
-                if (port == lcd::clock.port && !(old & (1U << lcd::clock.number)) &&
-                    (out & (1U << lcd::clock.number)) &&
-                    !(values[gpio(lcd::select) + 0x14U] & (1U << lcd::select.number))) {
-                    byte =
-                        static_cast<std::uint8_t>((byte << 1) | ((out >> lcd::data.number) & 1U));
-                    if (++bits == 8) {
-                        lcd_bytes.emplace_back((out & (1U << lcd::data_command.number)) != 0, byte);
-                        bits = byte = 0;
-                    }
-                }
             }
         }
         if (address == adc1 + 8U && (value & (1U << 30)) && !adc_stuck) {
             values[adc1] = 2;
             values[adc1 + 0x4CU] = channels.at(values[adc1 + 0x34U]);
         }
+    }
+    static bool high(const Pin pin) {
+        return (values[gpio(pin) + offsetof(GPIO_TypeDef, ODR)] & (1U << pin.number)) != 0;
+    }
+    static void write8(const std::uintptr_t address, const std::uint8_t value) {
+        CHECK(address == SPI3_BASE + offsetof(SPI_TypeDef, DR));
+        CHECK(!high(lcd::select) && !high(lcd::data_command));
+        lcd_bytes.emplace_back(false, value);
+    }
+    static void complete_lcd_dma() {
+        CHECK(!high(lcd::select) && high(lcd::data_command));
+        CHECK((values[lcd_dma] & DMA_SxCR_EN) != 0);
+        CHECK(values[SPI3_BASE + offsetof(SPI_TypeDef, CR2)] == SPI_CR2_TXDMAEN);
+        const auto count = values[DMA1_Stream7_BASE + offsetof(DMA_Stream_TypeDef, NDTR)];
+        CHECK(count == 128);
+        const auto* data = reinterpret_cast<const std::uint8_t*>(lcd_memory);
+        for (std::size_t i = 0; i < count; ++i) {
+            lcd_bytes.emplace_back(true, data[i]);
+        }
+        values[lcd_dma] = 0;
+        values[dma_status] |= DMA_HISR_TCIF7;
     }
     static void delay_us(const std::uint32_t delay) { time += delay; }
     static std::uint32_t now_us() { return time; }
@@ -180,37 +191,91 @@ void inputs_and_lcd_do_not_enable_rf_or_access_storage() {
     CHECK(snapshot.switch_contacts[0] == 1);
     CHECK(snapshot.binary_switches == 1);
     CHECK(!snapshot.power_pressed);
-    Board::lcd_initialize();
+    using Display = Board::Lcd;
+    using Error = coretx::firmware::LcdError;
+    CHECK(Display::initialize() == Error::none);
     CHECK(backlight_on());
-    CHECK(FakeIo::lcd_bytes.front() == std::pair(false, std::uint8_t{0xE2}));
-    CHECK(FakeIo::lcd_bytes[1] == std::pair(false, std::uint8_t{0xA0}));
-    CHECK(FakeIo::lcd_bytes[2] == std::pair(false, std::uint8_t{0xC8}));
-    CHECK(FakeIo::lcd_bytes.back() == std::pair(false, std::uint8_t{0xAF}));
+    CHECK(FakeIo::lcd_bytes.front() == std::pair(false, std::uint8_t{0xAE}));
+    CHECK(FakeIo::lcd_bytes[1] == std::pair(false, std::uint8_t{0xE2}));
+    CHECK(FakeIo::lcd_bytes.back() == std::pair(false, std::uint8_t{0x0F}));
+    CHECK(((FakeIo::values[gpio(lcd::clock) + gpio_afrh] >> 8) & 0xFU) == 6);
+    CHECK(((FakeIo::values[gpio(lcd::data) + gpio_afrh] >> 16) & 0xFU) == 6);
     FakeIo::lcd_bytes.clear();
-    coretx::ui::Framebuffer display{};
+    auto& display = Display::framebuffer();
+    display.clear();
     display.pixel(0, 0);
     display.pixel(127, 63);
+    Display::begin_frame();
     for (std::size_t page = 0; page < 8; ++page) {
-        Board::lcd_page(display, page);
+        CHECK(Display::busy() && Display::service() == Error::none);
+        FakeIo::complete_lcd_dma();
+        FakeIo::values[FakeIo::spi_status] |= SPI_SR_BSY;
+        CHECK(Display::service() == Error::none && !FakeIo::high(lcd::select));
+        FakeIo::values[FakeIo::spi_status] = SPI_SR_TXE;
+        CHECK(Display::service() == Error::none && FakeIo::high(lcd::select));
     }
-    CHECK(FakeIo::lcd_bytes.size() == 8 * 131);
+    CHECK(FakeIo::lcd_bytes.size() == 8 * 131 + 1);
     CHECK(FakeIo::lcd_bytes[0] == std::pair(false, std::uint8_t{0x10}));
     CHECK(FakeIo::lcd_bytes[1] == std::pair(false, std::uint8_t{0xB0}));
     CHECK(FakeIo::lcd_bytes[2] == std::pair(false, std::uint8_t{0}));
     CHECK(FakeIo::lcd_bytes[3] == std::pair(true, std::uint8_t{1}));
-    CHECK(FakeIo::lcd_bytes.back() == std::pair(true, std::uint8_t{128}));
+    CHECK(FakeIo::lcd_bytes[8 * 131 - 1] == std::pair(true, std::uint8_t{128}));
+    CHECK(FakeIo::lcd_bytes.back() == std::pair(false, std::uint8_t{0xAF}));
+    CHECK(Display::busy());
+    FakeIo::time += 20'000;
+    CHECK(Display::service() == Error::none && !Display::busy());
+    FakeIo::lcd_bytes.clear();
+    Display::begin_frame();
+    CHECK(!Display::busy() && FakeIo::lcd_bytes.empty());
+    display.pixel(5, 23);
+    Display::begin_frame();
+    CHECK(Display::service() == Error::none);
+    FakeIo::complete_lcd_dma();
+    CHECK(Display::service() == Error::none && !Display::busy());
+    CHECK(FakeIo::lcd_bytes.size() == 131);
+    CHECK(FakeIo::lcd_bytes[1] == std::pair(false, std::uint8_t{0xB2}));
+    CHECK(FakeIo::lcd_bytes[8] == std::pair(true, std::uint8_t{128}));
+    Display::begin_frame();
+    CHECK(!Display::busy());
+    display.pixel(10, 0);
+    Display::begin_frame();
+    CHECK(Display::service() == Error::none);
     Board::power_off();
     CHECK(!backlight_on());
+    CHECK(FakeIo::values[FakeIo::lcd_dma] == 0 && !Display::busy());
     CHECK(FakeIo::lcd_bytes.back() == std::pair(false, std::uint8_t{0xAE}));
     CHECK((FakeIo::values[gpio(power_hold) + 0x14U] & 1U) == 0);
     for (const auto &[address, value] : FakeIo::writes) {
         CHECK(address == rcc || (address >= rcc + 0x10U && address <= rcc + 0x44U) ||
               (address >= 0x40020000 && address < 0x40021400) ||
-              (address >= adc1 && address <= adc_common + 4U));
+              (address >= adc1 && address <= adc_common + 4U) ||
+              address == FakeIo::dma_clear ||
+              (address >= DMA1_Stream7_BASE &&
+               address < DMA1_Stream7_BASE + sizeof(DMA_Stream_TypeDef)) ||
+              (address >= SPI3_BASE && address <= SPI3_BASE + offsetof(SPI_TypeDef, DR)));
         if (address == gpio(internal_power) + 0x18U)
             CHECK((value & (1U << internal_power.number)) == 0);
         if (address == gpio(external_power) + 0x18U)
             CHECK((value & (1U << external_power.number)) == 0);
+    }
+}
+
+void lcd_dma_reports_failure_and_timeout() {
+    using Display = Board::Lcd;
+    using Error = coretx::firmware::LcdError;
+    for (const auto error : {Error::dma, Error::timeout}) {
+        FakeIo::reset();
+        CHECK(Display::initialize() == Error::none);
+        Display::begin_frame();
+        CHECK(Display::service() == Error::none);
+        if (error == Error::dma) {
+            FakeIo::values[FakeIo::dma_status] = DMA_HISR_TEIF7;
+        } else {
+            FakeIo::time += 10'000;
+        }
+        CHECK(Display::service() == error && !Display::busy());
+        CHECK(FakeIo::high(lcd::select) && FakeIo::values[FakeIo::lcd_dma] == 0);
+        CHECK(FakeIo::values[SPI3_BASE + offsetof(SPI_TypeDef, CR2)] == 0);
     }
 }
 
@@ -539,6 +604,7 @@ int main() {
     safety_preloads_power_and_rf_before_output_mode();
     clock_and_adc_failures_are_reported();
     inputs_and_lcd_do_not_enable_rf_or_access_storage();
+    lcd_dma_reports_failure_and_timeout();
     application_controls();
     crsf_bay_sends_fresh_channels_and_turns_around_for_telemetry();
 }

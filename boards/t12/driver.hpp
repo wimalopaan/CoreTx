@@ -3,12 +3,12 @@
 
 #include "boards/t12/hardware.hpp"
 #include "platform/stm32f2/adc.hpp"
-#include "platform/stm32f2/lcd.hpp"
+#include "platform/stm32/lcd.hpp"
 
 namespace coretx::t12 {
 
 template <typename Io> struct Driver {
-    using Lcd = stm32f2::Lcd<Io, LcdPins>;
+    using Lcd = stm32::SpiLcd<Io, LcdPins>;
     using Adc = stm32f2::Adc<Io>;
     static void safe_pins() noexcept {
         using namespace stm32f2;
@@ -71,22 +71,12 @@ template <typename Io> struct Driver {
         return true;
     }
 
-    static void lcd_initialize() noexcept {
-        Lcd::initialize();
-        stm32f2::drive<Io>(backlight, true);
-    }
-
-    static void lcd_page(const ui::Framebuffer& display, const std::size_t page) noexcept {
-        Lcd::page(display, page);
-    }
-
     static void power_off() noexcept {
         using namespace stm32f2;
         drive<Io>(audio_mute, true);
         drive<Io>(internal_power, false);
         drive<Io>(external_power, false);
         Lcd::power_off();
-        drive<Io>(backlight, false);
         drive<Io>(power_hold, false);
     }
 

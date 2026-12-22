@@ -43,7 +43,7 @@ struct Io {
             address == DMA2_BASE + offsetof(DMA_TypeDef, LIFCR)) {
             regs[address - 8] &= ~value;
         }
-        for (const auto port : {Port::b, Port::c, Port::d}) {
+        for (const auto port : {Port::a, Port::b, Port::c, Port::d}) {
             const auto base = gpio({port, 0});
             if (address == base + offsetof(GPIO_TypeDef, BSRR)) {
                 auto& odr = regs[base + offsetof(GPIO_TypeDef, ODR)];
@@ -68,6 +68,7 @@ struct Io {
     static void dma_barrier() {}
     static std::uint32_t now_us() { return clock_held ? time++ : time; }
     static void delay_us(std::uint32_t us) { time += us; }
+    static void write8(std::uintptr_t address, std::uint8_t value) { write32(address, value); }
 };
 
 using Board = pocket::Board<Io>;
@@ -91,6 +92,15 @@ constexpr auto dma2_rx_status = DMA2_BASE + offsetof(DMA_TypeDef, LISR);
 
 bool high(const Pin pin) {
     return (Io::read32(gpio(pin) + offsetof(GPIO_TypeDef, ODR)) & (1U << pin.number)) != 0;
+}
+
+void lcd_enables_pocket_backlight_at_startup() {
+    Io::regs.clear();
+    Io::regs[SPI3_BASE + offsetof(SPI_TypeDef, SR)] = SPI_SR_TXE;
+    CHECK(Board::Display::initialize() == firmware::LcdError::none);
+    CHECK(high(Pins::backlights.front()));
+    Board::Display::power_off();
+    CHECK(!high(Pins::backlights.front()));
 }
 
 void inject_link_stats(const std::uintptr_t stream, const std::uint8_t quality) {
@@ -223,6 +233,7 @@ void output_names_round_trip() {
 } // namespace
 
 int main() {
+    lcd_enables_pocket_backlight_at_startup();
     independent_links();
     internal_setting_round_trips();
     startup_eeprom_probe_is_address_only();

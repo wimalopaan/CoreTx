@@ -51,12 +51,15 @@ inline constexpr Pin clock{c, 10};
 inline constexpr Pin data{c, 12};
 } // namespace lcd
 struct LcdPins {
-    inline static constexpr auto select = lcd::select, reset = lcd::reset;
-    inline static constexpr auto data_command = lcd::data_command, clock = lcd::clock;
-    inline static constexpr auto data = lcd::data;
+    inline static constexpr auto lcd_cs = lcd::select, lcd_reset = lcd::reset;
+    inline static constexpr auto lcd_a0 = lcd::data_command, lcd_clock = lcd::clock;
+    inline static constexpr auto lcd_data = lcd::data;
+    inline static constexpr std::array backlights{backlight};
+    inline static constexpr int lcd_width = 128;
+    inline static constexpr unsigned lcd_reset_us = 150'000, lcd_start_us = 300'000;
     // Vertically inverted ST7565-compatible panel, contrast 25 - 10.
-    inline static constexpr std::array<std::uint8_t, 15> commands{
-        0xE2, 0xA0, 0xC8, 0xF8, 0x00, 0xA3, 0x22, 0x2F, 0x24, 0x81, 0x0A, 0xA6, 0x81, 0x0F, 0xAF};
+    inline static constexpr std::array<std::uint8_t, 14> lcd_commands{
+        0xE2, 0xA0, 0xC8, 0xF8, 0x00, 0xA3, 0x22, 0x2F, 0x24, 0x81, 0x0A, 0xA6, 0x81, 0x0F};
 };
 
 struct Analog {
