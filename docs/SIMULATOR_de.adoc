@@ -341,8 +341,8 @@ link:../boards/t12/README.adoc[T12-Anleitung] umwandeln.
 
 Das Profil *FrSky X9E* nutzt das native 212×64-Hauptdisplay, MENU/PAGE und 32
 interne Kanäle. Hoch/Runter bedient den Drehgeber, `M` steht für MENU,
-Bild ab für PAGE. Im Sender-Setup werden die drei CRSF-Module freigegeben, im
-Modell-Setup ihre Kanalblöcke zugeordnet. Web Serial verbindet jeweils ein
+Bild ab für PAGE. Unter *Sender-Einst.* werden die drei CRSF-Module freigegeben,
+unter *Modell-Einst.* ihre Kanalblöcke zugeordnet. Web Serial verbindet jeweils ein
 ausgewähltes Modul. Das Eingangssetup entspricht dem Sender; der Simulator zeigt
 nur aktive Geber. Ältere X9E-EEPROM-Modelle werden beim Laden konvertiert.
 Die Senderübersicht zeigt Empfängerspannung und `LQ/RSSI` nur für freigegebene
@@ -353,7 +353,7 @@ muss die Datei zum Format der angeschlossenen Firmware passen.
 
 Auf X9E, T12 und Pocket lassen sich optionale Namen mit bis zu sechs Zeichen
 pro Kanal vergeben. Am Sender dazu im Menü Outputs auf dem Kanal ENTER halten.
-Die *Ausgangsseite* wird je Modell im Modell-Setup aktiviert; sie ist standardmäßig aus.
+Die *Ausgangsseite* wird je Modell unter *Modell-Einst.* aktiviert; sie ist standardmäßig aus.
 Bei der X9E wechselt PAGE die Dashboard-Seite; bei T12 und Pocket wechselt
 Hoch/Runter die Seite und OK startet die Kanalwahl. Jede Zeile zeigt Kanal, Name, Livewert
 und konfigurierte Signalpfade, etwa `LV>I3>M5;[SA^]MAX>M6`. Der Drehgeber

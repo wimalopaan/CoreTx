@@ -365,17 +365,24 @@ T12 are not enabled in the Web flasher.
 === Board setup
 
 The `pocket` preset supports two independently enabled CRSF links.
-In radio setup, enable M1 for the external module bay or M2 (ELRS)
-for the built-in ELRS module, then select external RF in RF setup. Both links
+In radio setup, enable *M1: Module bay* or *M2: Internal ELRS* as needed,
+then select *CRSF* in RF setup to activate the enabled links. Both links
 start disabled. Do not enable M2 on a Pocket with a built-in CC2500 module.
 M1 uses S.Port on USART2 (half duplex with RX and TX DMA); M2 uses USART1
 (full duplex with RX and TX DMA). Both offer the same baud rates as the X9E,
 up to 3.75 Mbaud. Match each rate to the connected module.
 
-Pocket keeps calibration, settings and models in RAM. Its System dashboard shows whether
-the possible EEPROM at I²C address `0x51` acknowledged at startup; the probe sends no
-data and does not use that EEPROM for storage. X9E stores its data in its 32 KiB EEPROM
-using CoreTX's journaled format. Back up the entire EEPROM separately before the
+On the Pocket dashboard, *SYS* opens Radio Setup and *MDL* opens Model Setup.
+*TELE* opens the telemetry page; press it again to return to the previous
+dashboard page. If telemetry is disabled for the active model, *TELE* shows
+a notice without changing the model.
+*PAGE<* and *PAGE>* move between dashboard pages. On a MultiSwitch page the
+dial selects a tile immediately and *OK* operates it.
+
+Pocket and X9E store calibration, settings and models in the built-in I²C
+EEPROM by default, using CoreTX's journaled format. Pocket expects its EEPROM
+at address `0x51`. If it does not respond, CoreTX reports a storage error and
+does not fall back to RAM. Back up the entire EEPROM separately before the
 first start: CoreTX does not import OpenTX/EdgeTX data and may overwrite it.
 To use the SD card instead, configure the `pocket` or `x9e` preset with
 `-DCORETX_SD_STORAGE=ON` before building. Use a FAT16/FAT32-formatted SDHC/SDXC

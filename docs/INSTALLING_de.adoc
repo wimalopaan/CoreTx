@@ -374,18 +374,26 @@ bleibt Schreiben gesperrt. Pocket und T12 sind im Web-Flasher nicht freigegeben.
 === Sender einrichten
 
 Das Preset `pocket` unterstützt zwei
-getrennt aktivierbare CRSF-Links. Im Radio-Setup M1 für den externen Modulschacht
-oder M2 (ELRS) für das eingebaute ELRS-Modul freigeben, dann im HF-Setup externe HF
-auswählen. Beide Links sind anfangs aus. Auf einer Pocket mit eingebautem CC2500
+getrennt aktivierbare CRSF-Links. Unter *Sender-Einst.* *M1: Modulschacht* oder
+*M2: ELRS intern* nach Bedarf freigeben, dann im HF-Setup *CRSF* auswählen,
+um die freigegebenen Links einzuschalten. Beide Links sind anfangs aus.
+Auf einer Pocket mit eingebautem CC2500
 M2 nicht aktivieren. M1 nutzt S.Port an USART2 (Halbduplex mit RX- und TX-DMA);
 M2 nutzt USART1 (Vollduplex mit RX- und TX-DMA). Beide bieten dieselben
 Baudraten wie die X9E bis 3,75 MBaud. Die Rate muss zum jeweiligen Modul passen.
 
-Bei der Pocket liegen Kalibrierung, Einstellungen und Modelle nur im RAM.
-Die Systemseite zeigt, ob beim Start ein Baustein auf der möglichen EEPROM-Adresse
-`0x51` antwortet. Der Test sendet keine Daten und nutzt das EEPROM nicht als Speicher.
-Die X9E speichert sie im 32-KiB-EEPROM
-im CoreTX-Journalformat. Vor dem ersten Start das gesamte EEPROM separat sichern:
+Auf dem Pocket-Dashboard führt *SYS* zu *Sender-Einst.*, *MDL* zu *Modell-Einst.*
+*TELE* öffnet die Telemetrie-Seite; ein weiterer Druck führt zurück zur vorherigen
+Dashboard-Seite. Ist die Telemetrie-Seite im aktiven Modell deaktiviert, zeigt
+*TELE* einen Hinweis, ohne die Modelleinstellung zu ändern.
+*PAGE<* und *PAGE>* blättern zwischen den Dashboard-Seiten. Auf einer
+MultiSwitch-Seite wählt der Drehgeber sofort eine Kachel aus; *OK* betätigt sie.
+
+Pocket und X9E speichern Kalibrierung, Einstellungen und Modelle standardmäßig
+im eingebauten I²C-EEPROM im CoreTX-Journalformat. Bei der Pocket erwartet CoreTX
+den Baustein an Adresse `0x51`. Antwortet er nicht, meldet CoreTX einen
+Speicherfehler und weicht nicht auf RAM aus. Vor dem ersten Start das gesamte
+EEPROM separat sichern:
 CoreTX importiert keine OpenTX-/EdgeTX-Daten und kann sie überschreiben.
 Für SD-Speicherung das Preset `pocket` oder `x9e` vor dem Build mit
 `-DCORETX_SD_STORAGE=ON` konfigurieren. Eine FAT16/FAT32-formatierte SDHC/SDXC-Karte
@@ -400,7 +408,7 @@ SD-Betrieb und HF-Taktung müssen noch am Sender geprüft werden.
 Auf der X9E nutzt die Oberfläche das gesamte 212×64-Hauptdisplay.
 SA–SH sind ab Werk aktiv; SF ist ein Zweistufenschalter und SH ein Taster.
 Die analogen Geber heißen F1/F2, S1/S2 und LS/RS (seitliche Schieber).
-SI–SR und F3/F4 sind standardmäßig aus. Unter *Sender-Setup → Eingangssetup*
+SI–SR und F3/F4 sind standardmäßig aus. Unter *Sender-Einst. → Eingangssetup*
 lassen sie sich bei ausgeschalteter HF einzeln aktivieren und konfigurieren.
 Die Schaltertypen richten sich nach den verfügbaren Kontakten. F3/F4 können
 Potis mit oder ohne Mittelrastung sein. Analoge Geber im Sendermenü kalibrieren.
@@ -411,7 +419,7 @@ Hauptmenü, in der Modellliste die Aktionen zum markierten Modell und in der
 Telemetrieliste die Sensordetails. MultiSwitch arbeitet auch als lokale Mischerquelle.
 Pro Modell stehen 64 virtuelle Eingänge mit 64 Input-Zeilen, 64 Mischerzeilen,
 64 logische Schalter und 32 interne Ausgänge bereit. Im Modellmenü lassen sich
-die 16 Dashboard-Balken frei belegen. Unter *Modell-Setup → CRSF-Kanalblöcke*
+die 16 Dashboard-Balken frei belegen. Unter *Modell-Einst. → CRSF-Kanalblöcke*
 lässt sich je Modul `CH 1–16` oder `CH 17–32` wählen. Ändern ist nur bei HF AUS
 möglich. Standard ist `CH 1–16` auf allen Modulen. Bei `CH 17–32` entspricht
 Kanal 1 am Empfänger dem internen Kanal 17.
@@ -424,7 +432,7 @@ Standardmäßig ist nur M1 verfügbar. Für M2 und M3 die Firmware mit
 `cmake --preset x9e -DCORETX_MULTI_CRSF=ON` konfigurieren und mit
 `cmake --build --preset x9e` bauen. Bei ausgeschalteter Option bleiben gespeicherte
 Einstellungen für M2 und M3 erhalten, werden aber nicht angewendet.
-In `build-x9e/coretx-x9e.bin` für M1 im Radio-Setup das externe Modul freigeben;
+In `build-x9e/coretx-x9e.bin` für M1 unter *Sender-Einst.* das externe Modul freigeben;
 bei aktivierter Option lassen sich M2 und M3 dort unabhängig davon aktivieren.
 Danach im Funk-Setup den HF-Ausgang auf extern stellen. Der interne XJT bleibt
 aus. M1 nutzt USART2 über S.Port, Halbduplex mit DMA in beiden Richtungen
@@ -437,7 +445,7 @@ Vor dem Anschluss von M2 oder M3 Pegel und
 Signalrichtung prüfen, geeignete separate Modulversorgung, gemeinsame Masse
 und kompatible 3,3-V-Logik sicherstellen sowie Rückspeisung verhindern. Die
 Firmware steuert die Versorgung von M2 und M3 nicht. `CRSF 2 BT`/`CRSF 3 P12` aktivieren und
-die Baudraten im Radio-Setup unabhängig wählen; beide sind
+die Baudraten unter *Sender-Einst.* unabhängig wählen; beide sind
 standardmäßig ausgeschaltet und auf 400 kBaud eingestellt. Alle drei Anschlüsse
 bieten auch 921,6 kBaud, 1,87 MBaud und 3,75 MBaud; nur vom Modul und der
 Verkabelung unterstützte Raten wählen. Zum Bearbeiten oder
@@ -445,7 +453,7 @@ Speichern dieser Einstellungen muss HF ausgeschaltet sein, auch wenn die
 Bearbeitung bereits bei HF AUS begann.
 Bei aktivierter Mehrmodul-Option senden die aktiven Module Kanal 1–16. Die
 gemeinsame CRSF-Geräteliste kennzeichnet sie mit M1/M2/M3. Das Dashboard zeigt
-`RX@1` bis `RX@3` und Linkqualität/RSSI je Strecke. Unter *Modell-Setup → RX-Spannung*
+`RX@1` bis `RX@3` und Linkqualität/RSSI je Strecke. Unter *Modell-Einst. → RX-Spannung*
 lassen sich pro eingebauter CRSF-Strecke Auto, BATT, Zellensumme oder die niedrigste
 Zellspannung und bei fester Quelle die Sensor- bzw. Zellgruppen-ID einstellen.
 Die niedrigste Zellspannung erscheint als `MIN@1` usw. Die Auswahl wird auch

@@ -50,7 +50,7 @@ einen kompatiblen Empfänger voraus.
 [[telemetry]]
 == Telemetrie-Seite
 
-Die Telemetrie-Seite lässt sich im Modell-Setup einschalten und ist
+Die Telemetrie-Seite lässt sich unter *Modell-Einst.* einschalten und ist
 standardmäßig aus. Sie liegt zwischen Übersicht und System; auf der X9E
 ist sie zweispaltig. Erkannte Sensoren
 erscheinen in Erkennungsreihenfolge. Bis zu sechs Favoriten auf einspaltigen
@@ -142,7 +142,7 @@ MultiSwitch-SET4-Broadcasts gehen über alle aktiven Links. Gleiche
 MultiSwitch-Adressen auf mehreren Links reagieren gemeinsam.
 
 Standardmäßig ist nur M1 verfügbar. Für M2 und M3 die Firmware mit
-`CORETX_MULTI_CRSF=ON` bauen und die Module anschließend im Radio-Setup
+`CORETX_MULTI_CRSF=ON` bauen und die Module anschließend unter *Sender-Einst.*
 aktivieren. M1 ist halbduplex, M2 und M3 sind vollduplex; alle verwenden DMA.
 M2 benötigt den Bluetooth-Anschluss, das vorhandene Bluetooth-Modul muss
 elektrisch getrennt werden. M2 und M3 benötigen separate Versorgung.
@@ -152,7 +152,7 @@ die link:INSTALLING_de.adoc#x9e-crsf[Build- und Anschlusshinweise] beachten.
 
 == Schalterbelegung
 
-Auf X9E, Pocket und T12 lässt sich bei HF AUS unter *Modell-Setup → Schalterbelegung*
+Auf X9E, Pocket und T12 lässt sich bei HF AUS unter *Modell-Einst. → Schalterbelegung*
 eine Dashboardseite pro Modell aktivieren. Sie zeigt nur verwendete Positionen
 wie `SC^` oder `SD-`. Ein Schalter als direkte Quelle zählt mit allen verfügbaren
 Stellungen; bei einer negierten Bedingung zählen die Stellungen, in denen sie
@@ -197,7 +197,7 @@ Kalibrierung bleibt der normale Start unverändert.
 
 == Versorgung externer HF-Module auf FS-i6X und FS-i6S
 
-Unter *Radio-Setup -> Modul-Power* wählt `POS` HIGH zum Einschalten des externen
+Unter *Sender-Einst. → Modul-Power* wählt `POS` HIGH zum Einschalten des externen
 Moduls, `NEG` LOW. Änderungen sind nur bei HF AUS möglich. Die bisherigen
 Vorgaben bleiben erhalten: i6X PC13 = NEG, i6S PF6 = POS.
 Die Einstellung wird senderweit im Eingangs-Journal gespeichert (Format 6);
@@ -238,7 +238,7 @@ nicht rückspeist, etwa durch einen Puffer mit Abschaltisolation.
 
 == LCD-Beleuchtung
 
-Unter *Radio-Setup → Licht aus nach* stehen `10 s`, `30 s` (Standard), `60 s`,
+Unter *Sender-Einst. → Licht aus nach* stehen `10 s`, `30 s` (Standard), `60 s`,
 `120 s` und `Immer` zur Wahl. Tasten, Trimmungen und Touch schalten die
 Beleuchtung wieder ein und starten den Timer neu; Knüppel, Drehregler und
 Schalter nicht. Die Einstellung gilt für alle Modelle eines Senders.
