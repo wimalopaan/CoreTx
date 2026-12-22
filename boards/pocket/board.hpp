@@ -2,6 +2,7 @@
 #pragma once
 
 #include "boards/common/eeprom24xx.hpp"
+#include "boards/common/model_format.hpp"
 #include "boards/common/sd_storage.hpp"
 #include "boards/pocket/hardware.hpp"
 #include "platform/stm32f4/i2c.hpp"
@@ -14,28 +15,15 @@
 namespace coretx::pocket {
 template <typename Io> struct Board : stm32f4::Board<Io, Hardware> {
     using Base = stm32f4::Board<Io, Hardware>;
+    using EepromBus = stm32f4::GpioI2c<Io, Hardware::eeprom_scl, Hardware::eeprom_sda,
+                                      Hardware::eeprom_wp, true>;
+    using EepromMemory = firmware::Eeprom24xx<EepromBus, Hardware::eeprom_address,
+                                              Hardware::eeprom_capacity>;
+    static_assert(firmware::models::memory_size <= EepromMemory::capacity);
     using Memory = std::conditional_t<firmware::features::sd_storage, firmware::SdStorage,
-                                      typename Base::Memory>;
+                                      EepromMemory>;
     using Probe = std::conditional_t<firmware::features::sd_storage, firmware::SdProbe,
-                                     typename Base::Probe>;
-
-    [[nodiscard]] static firmware::BoardInitResult initialize() noexcept {
-        const auto result = Base::initialize();
-        if constexpr (!firmware::features::sd_storage) {
-            if (result == firmware::BoardInitResult::ok) {
-                Eeprom::initialize();
-                Eeprom::probe();
-            }
-        }
-        return result;
-    }
-    struct EepromDashboardProbe {
-        static auto state() noexcept { return Eeprom::state(); }
-        static auto error() noexcept { return Eeprom::error(); }
-        static auto acknowledged() noexcept { return Eeprom::acknowledged(); }
-    };
-    using DashboardProbe = std::conditional_t<firmware::features::sd_storage, Probe,
-                                              EepromDashboardProbe>;
+                                     firmware::FixedEepromProbe<EepromMemory>>;
 
 #if CORETX_CRSF
     using ExternalRFModule = stm32f4::Crsf<Io, Hardware, firmware::CrsfClient,
@@ -68,10 +56,5 @@ template <typename Io> struct Board : stm32f4::Board<Io, Hardware> {
         Base::release_power();
     }
 #endif
-
-  private:
-    using EepromBus = stm32f4::GpioI2c<Io, Hardware::eeprom_scl, Hardware::eeprom_sda,
-                                      Hardware::eeprom_wp, true>;
-    using Eeprom = firmware::Eeprom24xx<EepromBus, Hardware::eeprom_address, 32 * 1024>;
 };
 } // namespace coretx::pocket

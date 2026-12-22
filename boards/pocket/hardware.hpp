@@ -10,7 +10,7 @@ using stm32f4::Pin;
 using enum stm32f4::Port;
 
 struct Hardware {
-    inline static constexpr auto name = firmware::features::sd_storage ? "Pocket" : "Pocket (RAM)";
+    inline static constexpr auto name = "Pocket";
     inline static constexpr std::uint32_t hse_mhz = 12;
     inline static constexpr Pin power_hold{d, 0}, power_button{d, 1};
     inline static constexpr Pin internal_module_power{c, 4}, internal_module_boot{b, 1};
@@ -23,6 +23,7 @@ struct Hardware {
                                                       Pin{c, 6}, Pin{c, 7}};
     inline static constexpr Pin eeprom_scl{b, 8}, eeprom_sda{b, 9}, eeprom_wp{d, 10};
     inline static constexpr std::uint8_t eeprom_address = 0x51;
+    inline static constexpr std::size_t eeprom_capacity = 32 * 1024;
     inline static constexpr std::array keys{Pin{c, 5}, Pin{a, 13}, Pin{d, 3}, Pin{d, 7}};
     inline static constexpr std::array trims{Pin{e, 4}, Pin{e, 3}, Pin{c, 2}, Pin{c, 3},
                                              Pin{e, 5}, Pin{e, 6}, Pin{c, 1}, Pin{d, 15}};

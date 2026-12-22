@@ -189,15 +189,16 @@ void internal_setting_round_trips() {
 void startup_eeprom_probe_is_address_only() {
     using firmware::I2cError;
     using firmware::StorageProbeState;
-    using firmware::BoardInitResult;
-    using Probe = Board::DashboardProbe;
-    static_assert(std::same_as<Board::Probe, stm32f4::VolatileMemory>);
+    using Probe = Board::Probe;
+    static_assert(std::same_as<Board::Memory, Board::EepromMemory>);
+    static_assert(std::same_as<Probe, firmware::FixedEepromProbe<Board::Memory>>);
     for (const bool acknowledge : {true, false}) {
         Io::regs.clear();
         Io::eeprom_ack = acknowledge;
         Io::i2c_active = Io::i2c_stopped = false;
         Io::clocks = Io::address_byte = 0;
-        CHECK(Board::initialize() == BoardInitResult::ok);
+        Probe::initialize();
+        Probe::service(TimestampUs{});
         CHECK(Io::address_byte == 0xA2 && Io::clocks == 10 && Io::i2c_stopped);
         CHECK(high(Pins::eeprom_wp));
         CHECK(Probe::state() == (acknowledge ? StorageProbeState::found : StorageProbeState::not_found));
@@ -206,7 +207,8 @@ void startup_eeprom_probe_is_address_only() {
     }
     Io::regs.clear();
     Io::clock_held = true;
-    CHECK(Board::initialize() == BoardInitResult::ok);
+    Probe::initialize();
+    Probe::service(TimestampUs{});
     CHECK(Probe::state() == StorageProbeState::failed && Probe::error() == I2cError::timeout);
 }
 void output_names_round_trip() {
@@ -239,3 +241,4 @@ int main() {
     startup_eeprom_probe_is_address_only();
     output_names_round_trip();
 }
+    Io::clock_held = false;
