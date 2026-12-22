@@ -18,7 +18,10 @@ for (const directory of process.argv.slice(2)) {
   const converterEnabled = /^CORETX_STORAGE_CONVERTER:BOOL=ON$/m.test(cache);
   const i6SwitchLabels = /^CORETX_I6_SWITCH_LABELS:BOOL=ON$/m.test(cache);
   const tankmixEnabled = /^CORETX_MODUL_TANKMIX:BOOL=ON$/m.test(cache);
+  const bluetoothEnabled = /^CORETX_BLUETOOTH:BOOL=ON$/m.test(cache);
   const english = /^TRANSLATION:STRING=EN$/m.test(cache);
+  const outputsRow = 5 + Number(tankmixEnabled);
+  const rfRow = outputsRow + 1;
   const { default: create } = await import(pathToFileURL(resolve(directory, `coretx-${profile}${english ? "-en" : ""}.js`)));
   const module = await create();
   const address = module._sim_eeprom();
@@ -165,7 +168,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_model_export(), -1, "MENU opens native menu");
     press(2); // Model setup
     press(5);
-    press(2, 14); // CRSF channel blocks
+    press(2, rfRow + 1); // CRSF channel blocks
     press(5);
     press(2); // M2
     press(5);
@@ -238,7 +241,7 @@ for (const directory of process.argv.slice(2)) {
     press(4);
     press(2, 2);
     press(5);
-    press(2, 6);
+    press(2, 4); // M2 enable
     press(5);
     press(1);
     press(5);
@@ -253,7 +256,7 @@ for (const directory of process.argv.slice(2)) {
     press(4);
     press(2);
     press(5);
-    press(2, 3); // RF
+    press(2, rfRow); // RF
     press(5);
     press(5);
     press(1);
@@ -452,12 +455,13 @@ for (const directory of process.argv.slice(2)) {
       step(long ? 9 : 1);
       module._sim_key(key, 0);
       step();
-    } else if (key === 2) {
-      module._sim_touch(64, 20, 1);
+    } else if (key === 1 || key === 2) {
+      const [from, to] = key === 1 ? [40, 20] : [20, 40];
+      module._sim_touch(64, from, 1);
       step();
-      module._sim_touch(64, 40, 1);
+      module._sim_touch(64, to, 1);
       step();
-      module._sim_touch(64, 40, 0);
+      module._sim_touch(64, to, 0);
       step();
     } else {
       const [x, y] = key === 5 ? [32, 55] : key === 6 ? [96, 55] : [64, 3];
@@ -478,7 +482,7 @@ for (const directory of process.argv.slice(2)) {
     press(5, true);
     press(2);
     press(5);
-    for (let i = 0; i < 3; ++i) press(2);
+    for (let i = 0; i < rfRow; ++i) press(2);
     press(5);
     press(2);
     press(2);
@@ -608,7 +612,7 @@ for (const directory of process.argv.slice(2)) {
   press(5, true);
   press(2);
   press(5); // Model setup.
-  for (let i = 0; i < 6; i++) press(2);
+  for (let i = 0; i < rfRow + 1; i++) press(2);
   press(5); // Multiswitch pages.
   press(5); // Page 1.
   press(2);
@@ -995,7 +999,7 @@ for (const directory of process.argv.slice(2)) {
   press(5, true);
   press(2);
   press(5); // Model setup.
-  for (let i = 0; i < 3; ++i) press(2);
+  for (let i = 0; i < rfRow; ++i) press(2);
   press(5); // RF setup, output selected.
   assert.equal(submitValue(1), 0);
   step(50);
@@ -1013,7 +1017,8 @@ for (const directory of process.argv.slice(2)) {
   press(2);
   press(2);
   press(5); // Transmitter setup.
-  for (let i = 0; i < 3; ++i) press(2); // Trim beep.
+  const trimBeepRow = bluetoothEnabled ? 8 : 6;
+  for (let i = 0; i < trimBeepRow; ++i) press(2); // Trim beep.
   assert.equal(submitValue(1 - scalar()), 0);
   step(50);
   assert.equal(editorState().conflict, 1, "Global input-setup changes also invalidate a draft");
@@ -1052,8 +1057,7 @@ for (const directory of process.argv.slice(2)) {
   assert.equal(submitValue(999999), -1, "Unavailable conditions cannot be injected");
   press(6); // Input list.
   press(6); // Setup.
-  press(2);
-  press(2); // Outputs.
+  for (let i = 0; i < outputsRow; ++i) press(2); // Outputs.
   press(5);
   press(5);
   assert.equal(module._sim_input_kind(), 2);
@@ -1067,7 +1071,7 @@ for (const directory of process.argv.slice(2)) {
   press(5, true);
   press(2);
   press(5);
-  for (let i = 0; i < 5; ++i) press(2);
+  for (let i = 0; i < 3; ++i) press(2);
   press(5); // Logical switches.
   press(5); // Logical editor.
   assert.equal(module._sim_input_kind(), 3);
@@ -1101,7 +1105,7 @@ for (const directory of process.argv.slice(2)) {
   press(2);
   press(2);
   press(5); // Radio setup.
-  for (let i = 0; i < 3; ++i) press(2);
+  for (let i = 0; i < trimBeepRow; ++i) press(2);
   assert.equal(module._sim_input_kind(), 4, "Trim beep exposes a checkbox");
   const oldBeep = scalar();
   assert.equal(submitValue(1 - oldBeep), 0);
@@ -1110,8 +1114,8 @@ for (const directory of process.argv.slice(2)) {
   assert.equal(submitValue(1 - oldBeep), 0, "Reapplying a toggle does not toggle it back");
   step(50);
   assert.equal(scalar(), 1 - oldBeep);
-  press(1);
-  press(1); // Input setup.
+  for (let i = 0; i < trimBeepRow; ++i) press(1);
+  press(5); // Input setup.
   press(5);
   assert.equal(module._sim_input_kind(), 4);
   assert.equal(submitValue(1), 0);
