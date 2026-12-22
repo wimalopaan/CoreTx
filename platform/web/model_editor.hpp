@@ -661,7 +661,7 @@ class ModelEditor {
         common(app);
         const auto& model = active_ ? draft_ : app.models().data().model;
         if constexpr (firmware::features::output_names) {
-            json_ += model.output_dashboard_enabled
+            json_ += model.output_dashboard_enabled()
                 ? ",\"outputDashboard\":true" : ",\"outputDashboard\":false";
         }
         if constexpr (firmware::features::switch_labels) {
@@ -784,9 +784,9 @@ class ModelEditor {
         OutputName name{};
         std::ranges::copy(value, name.begin());
         std::ranges::fill(std::span{name}.subspan(output_name_text(name).size()), '\0');
-        auto& current = draft_.output_names[static_cast<std::size_t>(row)];
-        if (current != name) {
-            current = name;
+        const auto channel = static_cast<std::size_t>(row);
+        if (draft_.output_names[channel] != name) {
+            draft_.set_output_name(channel, name);
             changed();
             service(app);
         }
@@ -797,8 +797,8 @@ class ModelEditor {
     int set_output_dashboard(const App& app, const std::uint32_t token, const bool enabled) {
         error_.clear();
         if (!editable(app, token)) return -1;
-        if (draft_.output_dashboard_enabled != enabled) {
-            draft_.output_dashboard_enabled = enabled;
+        if (draft_.output_dashboard_enabled() != enabled) {
+            draft_.set_output_dashboard_enabled(enabled);
             changed();
             service(app);
         }

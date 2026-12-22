@@ -164,12 +164,13 @@ constexpr bool transfer_output_names(Archive& archive, ModelType& model) noexcep
             const auto length = static_cast<std::size_t>(header >> 5);
             if (index < minimum || index >= model.output_names.size() ||
                 length == 0 || length > output_name_length) return false;
-            auto& name = model.output_names[index];
+            OutputName name{};
             for (auto& ch : std::span{name}.first(length)) {
                 ch = static_cast<char>(archive.byte());
                 if (!output_name_characters.contains(ch)) return false;
             }
             if (output_name_text(name).size() != length) return false;
+            model.set_output_name(index, name);
             minimum = index + 1;
         }
     }
@@ -220,7 +221,7 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
         out.field(static_cast<std::uint8_t>(ch));
     }
     bool has_output_names = coretx::has_output_names(data.model);
-    if (features::output_names && (has_output_names || data.model.output_dashboard_enabled) &&
+    if (features::output_names && (has_output_names || data.model.output_dashboard_enabled()) &&
         version < output_names_format) return false;
     out.field(data.model.rx_voltage_instance);
     // The receiver output uses the high bit of the bounded input count in native FlySky records.
@@ -372,7 +373,7 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     data.name.back() = 0;
     bool has_output_names{};
     data.model.rx_voltage_instance = rx_voltage ? name_end : 0;
-    if constexpr (features::output_names) data.model.output_names = {};
+    if constexpr (features::output_names) data.model.clear_output_names();
     const bool telemetry_layout = native_telemetry_layout && source_format >= telemetry_format_version;
     const bool packed_controls = telemetry_layout &&
                                  (features::x9e || source_format >= pre_switch_labels_format);

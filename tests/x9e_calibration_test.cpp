@@ -1205,7 +1205,7 @@ bool check_rf_off_dashboard() {
     for (unsigned i = 0; i < 24; ++i) step(fw::Key::down);
     step(fw::Key::ok);
     for (unsigned i = 0; i < 100 && app.storage_pending(); ++i) step();
-    if (app.storage_pending() || !app.models().data().model.output_dashboard_enabled)
+    if (app.storage_pending() || !app.models().data().model.output_dashboard_enabled())
         return false;
     step(fw::Key::cancel_long);
     step(fw::Key::page);
@@ -1452,17 +1452,17 @@ bool check_output_names_and_paths() {
     if (!models::encode_native<false, false, 25>(data, 0, true, 1, old)) return false;
     model.output_names.fill({'M', 'o', 't', 'o', 'r', '1'});
     model.output_names.back() = {'W', 'i', 'n', 'c', 'h'};
-    model.output_dashboard_enabled = true;
+    model.set_output_dashboard_enabled(true);
     models::Data decoded{models::empty_model};
     models::Info info{};
     if (!models::encode(data, 0, true, 2, current) ||
         models::decode(current, 0, transmitter, decoded, info) != 1 ||
         decoded.model.output_names != model.output_names ||
-        !decoded.model.output_dashboard_enabled ||
+        !decoded.model.output_dashboard_enabled() ||
         decoded.model.rx_voltage(0) != RxVoltageSelection{RxVoltageSource::battery, 255} ||
         models::decode(old, 0, transmitter, decoded, info) != 3) return false;
     return models::decode<true>(old, 0, transmitter, decoded, info) == 1 &&
-           !has_output_names(decoded.model) && !decoded.model.output_dashboard_enabled;
+           !has_output_names(decoded.model) && !decoded.model.output_dashboard_enabled();
 }
 
 bool check_legacy_conversion(const std::uint8_t version) {

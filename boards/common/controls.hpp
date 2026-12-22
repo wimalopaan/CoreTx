@@ -348,7 +348,7 @@ class Diagnostics {
         return outputs_page_enabled() && page_ == page_count + telemetry_page_enabled();
     }
     [[nodiscard]] constexpr bool outputs_page_enabled() const noexcept {
-        return features::output_names && model_->output_dashboard_enabled;
+        return model_->output_dashboard_enabled();
     }
     [[nodiscard]] constexpr std::size_t base_dashboard_pages() const noexcept {
         if constexpr (features::switch_labels) {

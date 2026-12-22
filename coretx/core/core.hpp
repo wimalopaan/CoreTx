@@ -503,8 +503,11 @@ struct Model {
     std::array<Output, channel_count> outputs{
         Output{}, Output{}, Output{}, Output{}, Output{}, Output{}, Output{}, Output{},
         Output{}, Output{}, Output{}, Output{}, Output{}, Output{}, Output{}, Output{}};
-    [[no_unique_address]] std::array<OutputName, firmware::features::output_names ? channel_count : 0>
-        output_names{};
+#if CORETX_HAS_OUTPUT_NAMES
+    std::array<OutputName, channel_count> output_names{};
+#else
+    inline static constexpr std::array<OutputName, 0> output_names{};
+#endif
     std::array<LogicalSwitch, logical_switch_count> logical_switches{};
     // Explicit elements avoid partial runtime aggregate initialization with GCC 16.
     std::array<Curve, curve_count> curves{Curve{}, Curve{}, Curve{}, Curve{}};
@@ -518,7 +521,6 @@ struct Model {
     }();
     std::array<MultiSwitchPage, multiswitch_page_count> multiswitch{};
     bool crsf_dashboard : 1 {};
-    bool output_dashboard_enabled : 1 {};
     telemetry::DashboardSettings telemetry_dashboard{};
     [[no_unique_address]] std::conditional_t<firmware::features::switch_labels, SwitchLabels,
                                              firmware::DisabledFeature> switch_labels{};
@@ -539,6 +541,23 @@ struct Model {
     std::array<TrimSteps, trim_count> trims{};
     std::uint8_t trim_switches{};
     TankMixer tank{};
+#if CORETX_HAS_OUTPUT_NAMES
+    bool output_dashboard{};
+#endif
+    [[nodiscard]] constexpr bool output_dashboard_enabled(this const auto& self) noexcept {
+        if constexpr (firmware::features::output_names) return self.output_dashboard;
+        return false;
+    }
+    constexpr void set_output_dashboard_enabled(this auto& self, const bool enabled) noexcept {
+        if constexpr (firmware::features::output_names) self.output_dashboard = enabled;
+    }
+    constexpr void set_output_name(this auto& self, const std::size_t channel,
+                                   const OutputName& name) noexcept {
+        if constexpr (firmware::features::output_names) self.output_names[channel] = name;
+    }
+    constexpr void clear_output_names(this auto& self) noexcept {
+        if constexpr (firmware::features::output_names) self.output_names = {};
+    }
     [[no_unique_address]] std::conditional_t<firmware::features::x9e,
         std::array<RxVoltageSelection, auxiliary_rx_voltage_count>, firmware::DisabledFeature>
         auxiliary_rx_voltage_storage{};

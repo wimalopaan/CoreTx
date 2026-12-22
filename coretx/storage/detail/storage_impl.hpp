@@ -1021,12 +1021,14 @@ constexpr bool transfer_dashboard_options(Archive& archive, Snapshot& model,
     if constexpr (std::is_const_v<Snapshot>) {
         if (has_output_names) {
             if (*has_output_names) flags |= 0x80U;
-            if (model.output_dashboard_enabled) flags |= 0x40U;
+            if (model.output_dashboard_enabled()) flags |= 0x40U;
         }
     }
     archive.field(flags);
     if constexpr (!std::is_const_v<Snapshot>) {
-        model.output_dashboard_enabled = has_output_names && (flags & 0x40U) != 0;
+        if constexpr (firmware::features::output_names) {
+            model.set_output_dashboard_enabled(has_output_names && (flags & 0x40U) != 0);
+        }
         if (has_output_names) {
             *has_output_names = (flags & 0x80U) != 0;
             flags &= 0x3FU;

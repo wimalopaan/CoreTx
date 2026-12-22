@@ -886,15 +886,17 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 name_[selected_] = alphabet[index];
             } else if (key == Key::ok_long) {
                 if (output_name) {
-                    auto& name = model.output_names[editor_.selected_row(model)];
-                    const auto previous = name;
+                    const auto slot = editor_.selected_row(model);
+                    const auto previous = model.output_names[slot];
+                    OutputName name{};
                     std::ranges::copy_n(name_.begin(), output_name_length, name.begin());
                     std::ranges::fill(std::span{name}.subspan(output_name_text(name).size()), '\0');
+                    model.set_output_name(slot, name);
                     if (name == previous || store.save()) {
                         screen_ = MenuScreen::editor;
                         notice_ = nullptr;
                     } else {
-                        name = previous;
+                        model.set_output_name(slot, previous);
                         notice_ = store.message();
                     }
                     return {};
@@ -1018,10 +1020,10 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 break;
             case MenuScreen::setup:
                 if (features::output_names && selected_ == output_dashboard_row) {
-                    const bool old = model.output_dashboard_enabled;
-                    model.output_dashboard_enabled = !old;
+                    const bool old = model.output_dashboard_enabled();
+                    model.set_output_dashboard_enabled(!old);
                     if (!store.save()) {
-                        model.output_dashboard_enabled = old;
+                        model.set_output_dashboard_enabled(old);
                         notice_ = store.message() ? store.message() : coretx::ui::tr::bad_request;
                     }
                     diagnostics.constrain_page();
@@ -1617,7 +1619,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 if (screen_ == MenuScreen::setup && features::output_names &&
                     i == output_dashboard_row) {
                     const std::string_view value =
-                        store.data().model.output_dashboard_enabled ? tr::menu_yes : tr::menu_no;
+                        store.data().model.output_dashboard_enabled() ? tr::menu_yes : tr::menu_no;
                     display.text(ui::Framebuffer::width - 1 - static_cast<int>(value.size()) * 6,
                                  y, value, ink);
                 }

@@ -208,17 +208,17 @@ void output_names_round_trip() {
     models::Record before{}, after{};
     CHECK((models::encode_native<false, false, 20>(data, 0, true, 1, before)));
     data.model.output_names.fill({'S', 'e', 'r', 'v', 'o'});
-    data.model.output_dashboard_enabled = true;
+    data.model.set_output_dashboard_enabled(true);
     CHECK(models::encode(data, 0, true, 2, after));
     CHECK(after[4] == 21);
     models::Data read{models::empty_model};
     models::Info info{};
     CHECK(models::decode(after, 0, transmitter, read, info) == 1);
     CHECK(read.model.output_names == data.model.output_names);
-    CHECK(read.model.output_dashboard_enabled);
+    CHECK(read.model.output_dashboard_enabled());
     CHECK(models::decode(before, 0, transmitter, read, info) == 3);
     CHECK(models::decode<true>(before, 0, transmitter, read, info) == 1);
-    CHECK(!has_output_names(read.model) && !read.model.output_dashboard_enabled);
+    CHECK(!has_output_names(read.model) && !read.model.output_dashboard_enabled());
 }
 } // namespace
 
