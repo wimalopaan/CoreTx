@@ -4,5 +4,5 @@
 #include <cstdint>
 
 namespace coretx {
-inline constexpr std::uint16_t firmware_version = 48;
+inline constexpr std::uint16_t firmware_version = 49;
 } // namespace coretx
