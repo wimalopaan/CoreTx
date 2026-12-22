@@ -272,18 +272,18 @@ template <typename Store>
                                           switch_count + logical_switch_count, &switch_names);
         }
     } else if (screen_ == MenuScreen::setup && features::crsf &&
-               selected_ == menu_detail::crsf_dashboard_row) {
+               selected_ == crsf_dashboard_row) {
         toggle(tr::menu_crsf_dashboard, model.crsf_dashboard);
     } else if (screen_ == MenuScreen::setup && features::telemetry_dashboard &&
-               selected_ == menu_detail::telemetry_row + rx_voltage_menu) {
+               selected_ == telemetry_row) {
         toggle(tr::menu_telemetry_dashboard, model.telemetry_dashboard.enabled);
     } else if (screen_ == MenuScreen::radio) {
         if (features::secure_ui && output != RadioOutput::off) {
             return {};
         }
-        if (selected_ == menu_detail::trim_beep_row) {
+        if (selected_ == trim_beep_row) {
             toggle(tr::menu_trim_beep, diagnostics.input_setup().trim_beep);
-        } else if (selected_ == menu_detail::external_module_row) {
+        } else if (features::crsf && selected_ == menu_detail::external_module_row) {
             if (output == RadioOutput::external) {
                 return {};
             }

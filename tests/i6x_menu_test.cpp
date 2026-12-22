@@ -761,7 +761,7 @@ bool active_first_loading() {
         };
         (void)press(Key::down);
         (void)press(Key::ok);
-        for (unsigned i{0}; i < 3; ++i) {
+        for (std::size_t i{0}; i < fw::menu_detail::rf_row; ++i) {
             (void)press(Key::down);
         }
         (void)press(Key::ok);
@@ -855,7 +855,7 @@ bool multiswitch_menu_persistence() {
     };
     press(Key::down);
     press(Key::ok);
-    for (unsigned i{0}; i < 6; ++i) {
+    for (std::size_t i{0}; i < decltype(menu)::multiswitch_row; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -1074,7 +1074,7 @@ bool multiswitch_menu_persistence() {
     press(Key::cancel);
     press(Key::cancel);
     press(Key::cancel);
-    for (unsigned i{0}; i < 7; ++i) {
+    for (std::size_t i{0}; i < decltype(menu)::crsf_dashboard_row; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -1190,6 +1190,23 @@ bool dashboard_feature_gates() {
     };
     press(Key::down);
     press(Key::ok);
+    {
+        namespace tr = coretx::ui::tr;
+        constexpr std::array labels{tr::menu_inputs, tr::menu_trims, tr::menu_curves,
+                                    tr::menu_logical};
+        coretx::ui::Framebuffer display{}, expected{};
+        menu.render(store, diagnostics, RadioOutput::off, display);
+        for (std::size_t row{0}; row < labels.size(); ++row) {
+            fw::menu_detail::row(expected, row, 0, 0, labels[row]);
+        }
+        constexpr int first_y = fw::menu_detail::list_y - 1;
+        constexpr int end_y = first_y + static_cast<int>(labels.size()) * fw::menu_detail::row_height;
+        for (int y = first_y; y < end_y; ++y) {
+            for (int x = 0; x < coretx::ui::Framebuffer::width; ++x) {
+                if (display.pixel_at(x, y) != expected.pixel_at(x, y)) return false;
+            }
+        }
+    }
     for (std::size_t i{0}; i < fw::menu_detail::trim_row; ++i) {
         press(Key::down);
     }
@@ -1199,7 +1216,8 @@ bool dashboard_feature_gates() {
     }
     press(Key::cancel);
     const auto destination =
-        coretx::firmware::features::crsf ? fw::menu_detail::crsf_dashboard_row : 5U;
+        coretx::firmware::features::crsf ? decltype(menu)::crsf_dashboard_row
+                                        : fw::menu_detail::logical_row;
     for (std::size_t i{0}; i < destination; ++i) {
         press(Key::down);
     }
@@ -1231,7 +1249,7 @@ bool dashboard_and_logical_menu_persistence() {
     };
     press(Key::down); // Model setup.
     press(Key::ok);
-    for (int i{0}; i < 4; ++i) {
+    for (std::size_t i{0}; i < decltype(menu)::dashboard_row; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -1263,7 +1281,7 @@ bool dashboard_and_logical_menu_persistence() {
         return false;
     }
     press(Key::cancel);
-    for (int i{0}; i < 5; ++i) {
+    for (std::size_t i{0}; i < fw::menu_detail::logical_row; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -1363,7 +1381,7 @@ bool logical_threshold_percentages() {
         };
         press(Key::down);
         press(Key::ok);
-        for (int i{0}; i < 5; ++i) {
+        for (std::size_t i{0}; i < fw::menu_detail::logical_row; ++i) {
             press(Key::down);
         }
         press(Key::ok);
@@ -1703,8 +1721,9 @@ bool rf_ui_interlocks() {
     diagnostics.use_model(store.data().model);
     for (const auto output : {RadioOutput::off, RadioOutput::internal, RadioOutput::external}) {
         const bool allowed = !coretx::firmware::features::secure_ui || (output == RadioOutput::off);
-        for (const auto& [row, command] : {std::pair{0U, fw::MenuCommand::calibrate},
-                                           std::pair{1U, fw::MenuCommand::input_setup}}) {
+        for (const auto& [row, command] :
+             {std::pair{0U, fw::MenuCommand::input_setup},
+              std::pair{1U, fw::MenuCommand::calibrate}}) {
             fw::Menu menu{};
             menu.open();
             const auto press = [&](const Key key) {
@@ -1766,7 +1785,7 @@ bool rf_ui_interlocks() {
             };
             (void)press(Key::down);
             (void)press(Key::ok);
-            for (unsigned i{0}; i < 3; ++i) {
+            for (std::size_t i{0}; i < fw::menu_detail::rf_row; ++i) {
                 (void)press(Key::down);
             }
             (void)press(Key::ok);
@@ -1783,8 +1802,13 @@ bool rf_ui_interlocks() {
             store.data().radio.output = configured;
             fw::Menu menu{};
             menu.open();
-            for (const auto key : {Key::down, Key::ok, Key::down, Key::down, Key::down,
-                                   Key::ok, Key::down, Key::down}) {
+            for (const auto key : {Key::down, Key::ok}) {
+                (void)menu.handle(key, store, diagnostics, RadioOutput::off);
+            }
+            for (std::size_t i{0}; i < fw::menu_detail::rf_row; ++i) {
+                (void)menu.handle(Key::down, store, diagnostics, RadioOutput::off);
+            }
+            for (const auto key : {Key::ok, Key::down, Key::down}) {
                 (void)menu.handle(key, store, diagnostics, RadioOutput::off);
             }
             const auto command = menu.handle(Key::ok, store, diagnostics, RadioOutput::off);
@@ -2021,7 +2045,7 @@ bool editor_activity_markers() {
         };
         press(Key::down);
         press(Key::ok);
-        if (!input) {
+        for (std::size_t i{0}; !input && i < fw::menu_detail::mixes_row; ++i) {
             press(Key::down);
         }
         press(Key::ok);
@@ -2376,7 +2400,9 @@ bool tank_menu_persistence() {
     };
     next(Key::down);
     next(Key::ok);
-    next(Key::down);
+    for (std::size_t i{0}; i < fw::menu_detail::mixes_row; ++i) {
+        next(Key::down);
+    }
     next(Key::ok);
     std::size_t managed{};
     while ((managed < reboot.data().model.mixes.size()) &&
@@ -2403,7 +2429,7 @@ bool tank_menu_persistence() {
     menu.render(reboot, diagnostics, RadioOutput::off, display);
     next(Key::cancel);
     next(Key::cancel);
-    for (std::size_t i{1}; i < fw::menu_detail::tank_row; ++i) {
+    for (std::size_t i{fw::menu_detail::mixes_row}; i < fw::menu_detail::tank_row; ++i) {
         next(Key::down);
     }
     next(Key::ok);
@@ -2445,13 +2471,9 @@ bool tank_module_disabled() {
     };
     press(Key::down);
     press(Key::ok);
-    for (unsigned i{0}; i < 30; ++i) {
+    for (std::size_t i{0}; i < fw::menu_detail::curves_row; ++i) {
         press(Key::down);
     }
-    if constexpr (fw::features::telemetry_dashboard) {
-        press(Key::up);
-    }
-    press(Key::up);
     press(Key::ok);
     if (menu.screen() != fw::MenuScreen::curves) {
         return false;

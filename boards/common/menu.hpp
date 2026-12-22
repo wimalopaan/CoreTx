@@ -65,8 +65,9 @@ enum class MenuScreen : std::uint8_t {
 };
 
 namespace menu_detail {
-inline constexpr std::size_t trim_beep_row = features::crsf ? 3U : 2U;
-inline constexpr std::size_t external_module_row = trim_beep_row + 1;
+inline constexpr std::size_t input_setup_row = 0;
+inline constexpr std::size_t calibration_row = 1;
+inline constexpr std::size_t external_module_row = 2;
 inline constexpr std::size_t external_module_polarity_row =
     external_module_row + (features::crsf ? 1U : 0U);
 inline constexpr bool adjustable_module_polarity =
@@ -96,18 +97,15 @@ inline constexpr bool rf_settings = features::a7105 || features::crsf;
 [[nodiscard]] constexpr bool bind_available(const RadioOutput configured_output) noexcept {
     return features::a7105 && configured_output == RadioOutput::internal;
 }
-inline constexpr std::size_t rf_row = 3;
-inline constexpr std::size_t dashboard_row = rf_row + (rf_settings ? 1U : 0U);
-inline constexpr std::size_t logical_row = dashboard_row + 1;
-inline constexpr std::size_t multiswitch_row = logical_row + 1;
-inline constexpr std::size_t crsf_dashboard_row =
-    multiswitch_row + (features::multiswitch ? 1U : 0U);
-inline constexpr std::size_t trim_row = crsf_dashboard_row + (features::crsf ? 1U : 0U);
+inline constexpr std::size_t inputs_row = 0;
+inline constexpr std::size_t trim_row = inputs_row + 1;
 inline constexpr std::size_t curves_row = trim_row + 1;
-inline constexpr std::size_t tank_row = curves_row + 1;
-inline constexpr std::size_t review_row = tank_row + (features::tankmix ? 1U : 0U);
-inline constexpr std::size_t rx_voltage_row = review_row + 1;
-inline constexpr std::size_t telemetry_row = rx_voltage_row;
+inline constexpr std::size_t logical_row = curves_row + 1;
+inline constexpr std::size_t mixes_row = logical_row + 1;
+inline constexpr std::size_t tank_row = mixes_row + 1;
+inline constexpr std::size_t outputs_row = tank_row + features::tankmix;
+inline constexpr std::size_t rf_row = outputs_row + 1;
+inline constexpr std::size_t channel_block_row = rf_row + rf_settings;
 namespace tr = coretx::ui::tr;
 inline constexpr auto name_characters = output_name_characters;
 inline constexpr std::string_view label_characters =
@@ -230,20 +228,25 @@ template <typename CrsfModules = std::tuple<>> class Menu {
     static constexpr bool rx_voltage_menu = features::x9e && features::crsf && voltage_links > 0;
     static constexpr auto channel_block_links = std::min(voltage_links, crsf_channel_block_link_count);
     static constexpr bool channel_block_menu = features::crsf && channel_block_links != 0;
-    static constexpr auto channel_block_row =
-        menu_detail::telemetry_row + rx_voltage_menu + features::telemetry_dashboard;
-    static constexpr auto switch_labels_row = channel_block_row + channel_block_menu;
-    static constexpr auto output_dashboard_row = switch_labels_row + features::switch_labels;
-
   public:
-    static constexpr std::size_t bluetooth_row =
+    static constexpr auto rx_voltage_row = menu_detail::channel_block_row + channel_block_menu;
+    static constexpr auto multiswitch_row = rx_voltage_row + rx_voltage_menu;
+    static constexpr auto dashboard_row = multiswitch_row + features::multiswitch;
+    static constexpr auto output_dashboard_row = dashboard_row + 1;
+    static constexpr auto telemetry_row = output_dashboard_row + features::output_names;
+    static constexpr auto crsf_dashboard_row = telemetry_row + features::telemetry_dashboard;
+    static constexpr auto switch_labels_row = crsf_dashboard_row + features::crsf;
+    static constexpr auto review_row = switch_labels_row + features::switch_labels;
+    static constexpr std::size_t crsf_config_row =
         menu_detail::first_auxiliary_crsf_row + 2 * auxiliary_crsf.size();
+    static constexpr std::size_t bluetooth_row = crsf_config_row + features::crsf;
     static constexpr std::size_t bluetooth_baud_row = bluetooth_row + 1;
-    static constexpr std::size_t backlight_row = bluetooth_row + (features::bluetooth ? 2U : 0U);
+    static constexpr std::size_t trim_beep_row = bluetooth_row + (features::bluetooth ? 2U : 0U);
+    static constexpr std::size_t backlight_row = trim_beep_row + 1;
 
   private:
     [[nodiscard]] static constexpr bool auxiliary_crsf_row(const std::size_t row) noexcept {
-        return row >= menu_detail::first_auxiliary_crsf_row && row < bluetooth_row;
+        return row >= menu_detail::first_auxiliary_crsf_row && row < crsf_config_row;
     }
     [[nodiscard]] static constexpr std::size_t auxiliary_crsf_index(const std::size_t row) noexcept {
         return (row - menu_detail::first_auxiliary_crsf_row) / 2;
@@ -295,8 +298,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
     [[nodiscard]] constexpr bool requested_module_positive() const noexcept {
         return draft_value_ != 0;
     }
-    constexpr void open() noexcept {
-        screen_ = MenuScreen::root;
+    constexpr void open(const MenuScreen screen = MenuScreen::root) noexcept {
+        screen_ = screen;
         selected_ = 0;
         notice_ = nullptr;
     }
@@ -438,7 +441,9 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     selected_ = menu_detail::tank_row;
                 } else {
                     screen_ = MenuScreen::setup;
-                    selected_ = static_cast<std::size_t>(editor_.page()) - 1;
+                    selected_ = editor_.page() == coretx::ui::Page::inputs ? menu_detail::inputs_row
+                                : editor_.page() == coretx::ui::Page::mixes ? menu_detail::mixes_row
+                                                                         : menu_detail::outputs_row;
                 }
             } else if (editing_) {
                 if (screen_ == MenuScreen::logical_editor) {
@@ -1031,16 +1036,15 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     screen_ = MenuScreen::switch_labels;
                     selected_ = 0;
                     editing_ = false;
-                } else if (channel_block_menu && selected_ == channel_block_row) {
+                } else if (channel_block_menu && selected_ == menu_detail::channel_block_row) {
                     screen_ = MenuScreen::crsf_channel_blocks;
                     selected_ = 0;
                     editing_ = false;
-                } else if (rx_voltage_menu && selected_ == menu_detail::rx_voltage_row) {
+                } else if (rx_voltage_menu && selected_ == rx_voltage_row) {
                     screen_ = MenuScreen::rx_voltage;
                     selected_ = 0;
                     editing_ = false;
-                } else if (features::telemetry_dashboard &&
-                           selected_ == menu_detail::telemetry_row + rx_voltage_menu) {
+                } else if (features::telemetry_dashboard && selected_ == telemetry_row) {
                     auto& enabled = model.telemetry_dashboard.enabled;
                     enabled = !enabled;
                     if (!store.save()) {
@@ -1049,7 +1053,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                         notice_ = message ? message : coretx::ui::tr::bad_request;
                     }
                     diagnostics.constrain_page();
-                } else if (selected_ == menu_detail::review_row) {
+                } else if (selected_ == review_row) {
                     if (store.data().hardware_revision ==
                         diagnostics.input_setup().hardware_revision) {
                         notice_ = coretx::ui::tr::model_review_done;
@@ -1068,7 +1072,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     screen_ = MenuScreen::trims;
                     selected_ = 0;
                     editing_ = false;
-                } else if (features::crsf && (selected_ == menu_detail::crsf_dashboard_row)) {
+                } else if (features::crsf && selected_ == crsf_dashboard_row) {
                     const bool old = model.crsf_dashboard;
                     model.crsf_dashboard = !old;
                     if (!store.save()) {
@@ -1076,14 +1080,18 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                         notice_ = store.message();
                     }
                     diagnostics.constrain_page();
-                } else if (selected_ < 3) {
-                    editor_.open(static_cast<coretx::ui::Page>(selected_ + 1));
+                } else if (selected_ == menu_detail::inputs_row ||
+                           selected_ == menu_detail::mixes_row ||
+                           selected_ == menu_detail::outputs_row) {
+                    editor_.open(selected_ == menu_detail::inputs_row ? coretx::ui::Page::inputs
+                                 : selected_ == menu_detail::mixes_row ? coretx::ui::Page::mixes
+                                                                      : coretx::ui::Page::outputs);
                     screen_ = MenuScreen::editor;
                     details_ = false;
                 } else if (menu_detail::rf_settings && selected_ == menu_detail::rf_row) {
                     screen_ = MenuScreen::rf;
                     selected_ = 0;
-                } else if (selected_ == menu_detail::dashboard_row) {
+                } else if (selected_ == dashboard_row) {
                     screen_ = MenuScreen::dashboard_channels;
                     selected_ = 0;
                     editing_ = false;
@@ -1091,7 +1099,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     screen_ = MenuScreen::logical_switches;
                     selected_ = 0;
                     editing_ = false;
-                } else if (features::multiswitch && selected_ == menu_detail::multiswitch_row) {
+                } else if (features::multiswitch && selected_ == multiswitch_row) {
                     screen_ = MenuScreen::multiswitch;
                     selected_ = 0;
                     editing_ = false;
@@ -1103,7 +1111,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 details_ = false;
                 break;
             case MenuScreen::radio:
-                if (features::crsf && (selected_ == 2)) {
+                if (features::crsf && selected_ == crsf_config_row) {
                     return MenuCommand::crsf_config;
                 }
                 if (features::secure_ui && (output != RadioOutput::off)) {
@@ -1114,13 +1122,13 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     notice_ = store.message();
                     break;
                 }
-                if (selected_ == 0) {
+                if (selected_ == menu_detail::calibration_row) {
                     return MenuCommand::calibrate;
                 }
-                if (selected_ == 1) {
+                if (selected_ == menu_detail::input_setup_row) {
                     return MenuCommand::input_setup;
                 }
-                if (selected_ == menu_detail::trim_beep_row) {
+                if (selected_ == trim_beep_row) {
                     return MenuCommand::trim_beep;
                 }
                 if (selected_ == backlight_row) {
@@ -1259,7 +1267,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             case MenuScreen::model_review: {
                 const bool confirmed = selected_ == 1;
                 screen_ = MenuScreen::setup;
-                selected_ = menu_detail::review_row;
+                selected_ = review_row;
                 if (confirmed) {
                     return MenuCommand::model_review;
                 }
@@ -1464,33 +1472,34 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                                                 tr::menu_radio_setup};
                     label = labels[i];
                 } else if (screen_ == MenuScreen::setup) {
-                    constexpr std::array labels{tr::menu_inputs, tr::menu_mixers, tr::menu_outputs};
                     label = features::output_names && i == output_dashboard_row ? tr::menu_outputs_dashboard
                             : features::switch_labels && i == switch_labels_row ? tr::menu_switch_labels
-                            : channel_block_menu && i == channel_block_row ? tr::menu_crsf_channel_blocks
-                            : rx_voltage_menu && i == menu_detail::rx_voltage_row ? tr::menu_rx_voltage
-                            : features::telemetry_dashboard &&
-                                      i == menu_detail::telemetry_row + rx_voltage_menu
+                            : channel_block_menu && i == menu_detail::channel_block_row
+                                ? tr::menu_crsf_channel_blocks
+                            : rx_voltage_menu && i == rx_voltage_row ? tr::menu_rx_voltage
+                            : features::telemetry_dashboard && i == telemetry_row
                                 ? tr::menu_telemetry_dashboard
-                            : i == menu_detail::review_row                      ? tr::model_review
+                            : i == review_row                                  ? tr::model_review
                             : features::tankmix && (i == menu_detail::tank_row) ? tr::menu_tank
                             : i == menu_detail::curves_row                      ? tr::menu_curves
                             : i == menu_detail::trim_row                        ? tr::menu_trims
-                            : (i == menu_detail::crsf_dashboard_row) && features::crsf
+                            : i == crsf_dashboard_row && features::crsf
                                 ? tr::menu_crsf_dashboard
                             : menu_detail::rf_settings && i == menu_detail::rf_row
                                 ? tr::menu_radio_config
-                            : i == menu_detail::dashboard_row ? tr::menu_dashboard
+                            : i == dashboard_row ? tr::menu_dashboard
                             : i == menu_detail::logical_row   ? tr::menu_logical
-                            : features::multiswitch && i == menu_detail::multiswitch_row
+                            : features::multiswitch && i == multiswitch_row
                                 ? tr::menu_multiswitch
-                                : labels[i];
+                            : i == menu_detail::inputs_row ? tr::menu_inputs
+                            : i == menu_detail::mixes_row  ? tr::menu_mixers
+                                                          : tr::menu_outputs;
                 } else if (screen_ == MenuScreen::curves) {
                     label = tr::menu_curve;
                 } else if (screen_ == MenuScreen::radio) {
-                    label = i == 0                                  ? tr::menu_calibration
-                            : i == 1                                ? tr::menu_input_setup
-                            : i == menu_detail::trim_beep_row       ? tr::menu_trim_beep
+                    label = i == menu_detail::calibration_row ? tr::menu_calibration
+                            : i == menu_detail::input_setup_row ? tr::menu_input_setup
+                            : i == trim_beep_row                ? tr::menu_trim_beep
                             : features::crsf && i == menu_detail::external_module_row
                                 ? (features::pocket ? tr::menu_pocket_module_bay
                                                     : tr::menu_external_module)
@@ -1540,11 +1549,11 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     coretx::ui::detail::indexed_label(display, 110, y, "C", i, ink);
                 }
                 if ((screen_ == MenuScreen::radio) &&
-                    ((i == menu_detail::trim_beep_row) ||
+                    ((i == trim_beep_row) ||
                      (features::crsf && i == menu_detail::external_module_row) ||
                      (features::bluetooth && (i == bluetooth_row)))) {
                     const std::string_view value =
-                        (i == menu_detail::trim_beep_row ? diagnostics.input_setup().trim_beep
+                        (i == trim_beep_row ? diagnostics.input_setup().trim_beep
                          : i == bluetooth_row
                              ? diagnostics.input_setup().bluetooth
                              : diagnostics.input_setup().external_module)
@@ -1610,14 +1619,14 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     display.text(109, y, positive ? "POS" : "NEG", ink);
                 }
                 if ((screen_ == MenuScreen::setup) && features::crsf &&
-                    (i == menu_detail::crsf_dashboard_row)) {
+                    (i == crsf_dashboard_row)) {
                     const std::string_view value =
                         store.data().model.crsf_dashboard ? tr::menu_yes : tr::menu_no;
                     display.text(ui::Framebuffer::width - 1 - static_cast<int>(value.size()) * 6,
                                  y, value, ink);
                 }
                 if ((screen_ == MenuScreen::setup) && features::telemetry_dashboard &&
-                    i == menu_detail::telemetry_row + rx_voltage_menu) {
+                    i == telemetry_row) {
                     const std::string_view value =
                         store.data().model.telemetry_dashboard.enabled ? tr::menu_yes : tr::menu_no;
                     display.text(ui::Framebuffer::width - 1 - static_cast<int>(value.size()) * 6,
@@ -1630,7 +1639,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     display.text(ui::Framebuffer::width - 1 - static_cast<int>(value.size()) * 6,
                                  y, value, ink);
                 }
-                if ((screen_ == MenuScreen::setup) && (i == menu_detail::review_row)) {
+                if ((screen_ == MenuScreen::setup) && (i == review_row)) {
                     const std::string_view status =
                         store.data().hardware_revision ==
                                 diagnostics.input_setup().hardware_revision
@@ -1986,7 +1995,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                    ? backlight_row + 1
                : screen_ == MenuScreen::models ? models::count
                : screen_ == MenuScreen::setup
-                   ? output_dashboard_row + features::output_names
+                   ? review_row + 1
                : channel_block_menu && screen_ == MenuScreen::crsf_channel_blocks ? channel_block_links
                : screen_ == MenuScreen::rx_voltage ? voltage_links * 2
                : screen_ == MenuScreen::curves ? curve_count

@@ -598,7 +598,7 @@ template <typename App> void open_rf_setup(App& app, Context& c) {
     press_key(app, c, Key::ok_long);
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
-    for (unsigned i{0}; i < 3; ++i) {
+    for (std::size_t i{0}; i < fw::menu_detail::rf_row; ++i) {
         press_key(app, c, Key::down);
     }
     press_key(app, c, Key::ok);
@@ -698,7 +698,7 @@ template <template <typename> typename BoardPolicy> bool model_review_interlock(
     press_key(app, c, Key::ok_long);
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
-    for (std::size_t i{0}; i < fw::menu_detail::review_row; ++i) {
+    for (std::size_t i{0}; i < std::remove_cvref_t<decltype(app.menu())>::review_row; ++i) {
         press_key(app, c, Key::down);
     }
     press_key(app, c, Key::ok);
@@ -965,6 +965,7 @@ bool touch_lifecycle() {
         swipe(s::Gesture::down);
         swipe(s::Gesture::down);
         swipe(s::Gesture::right);
+        swipe(s::Gesture::down);
         swipe(s::Gesture::right);
         if ((app.diagnostics().phase() != fw::CalibrationPhase::center) || app.menu().visible()) {
             return false;
@@ -1029,6 +1030,7 @@ bool touch_lifecycle() {
         swipe(s::Gesture::down);
         swipe(s::Gesture::down);
         swipe(s::Gesture::right);
+        swipe(s::Gesture::down);
         swipe(s::Gesture::right);
         if (app.diagnostics().phase() != fw::CalibrationPhase::center) {
             return false;
@@ -1168,6 +1170,7 @@ bool sender_lifecycle() {
     }
     settle_menu(app, c);
     open_sender_setup(app, c);
+    press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
     c.key = Key::ok;
     (void)step(app, c, 10'000);
@@ -1557,7 +1560,6 @@ template <template <typename> typename BoardPolicy> bool input_setup_recovery() 
     press(Key::down);
     press(Key::down);
     press(Key::ok);
-    press(Key::down);
     press(Key::ok);
     press(Key::ok);
     press(Key::down);
@@ -1751,7 +1753,6 @@ bool overview_keeps_channels_live() {
     // The real input-setup menu uses the same eight-band path.
     set_output(app, c, coretx::firmware::RadioOutput::off);
     open_sender_setup(app, c);
-    press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
     c.key = Key::none;
     const auto input_draws = c.draws;
@@ -2145,14 +2146,7 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
         return false;
     }
     if constexpr (coretx::firmware::features::a7105 || coretx::firmware::features::crsf) {
-        press(Key::cancel_long);
-        press(Key::ok_long);
-        press(Key::down);
-        press(Key::ok);
-        press(Key::down);
-        press(Key::down);
-        press(Key::down);
-        press(Key::ok);
+        open_rf_setup(app, c);
         press(Key::ok);
         press(Key::ok);
         settle();
@@ -2331,6 +2325,7 @@ template <template <typename> typename BoardPolicy> bool calibration_reboot() {
     press_key(app, c, Key::down);
     press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
+    press_key(app, c, Key::down);
     press_key(app, c, Key::ok);
     if (app.diagnostics().phase() != fw::CalibrationPhase::center) {
         return false;
@@ -2443,7 +2438,6 @@ bool expanded_input_reboot() {
         press(Key::down);
         press(Key::down);
         press(Key::ok);
-        press(Key::down);
         press(Key::ok);
         press(Key::ok);
         press(Key::down);
@@ -2553,7 +2547,7 @@ template <template <typename> typename BoardPolicy> bool logical_model_lifecycle
     press(Key::ok_long);
     press(Key::down);
     press(Key::ok);
-    for (int i{0}; i < 4; ++i) {
+    for (std::size_t i{0}; i < std::remove_cvref_t<decltype(app.menu())>::dashboard_row; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -2657,7 +2651,7 @@ bool dashboard_touch_configuration() {
     press(Key::ok_long);
     press(Key::down);
     press(Key::ok);
-    for (int i{0}; i < 4; ++i) {
+    for (std::size_t i{0}; i < std::remove_cvref_t<decltype(app.menu())>::dashboard_row; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -2674,7 +2668,7 @@ bool dashboard_touch_configuration() {
         return false;
     }
     press(Key::cancel);
-    for (int i{0}; i < 5; ++i) {
+    for (std::size_t i{0}; i < fw::menu_detail::logical_row; ++i) {
         press(Key::down);
     }
     press(Key::ok);
@@ -2779,7 +2773,7 @@ bool crsf_configuration_menu(const bool dashboard = false) {
         press_key(app, c, Key::ok);
     } else {
         open_sender_setup(app, c);
-        for (unsigned i{0}; i < 2; ++i) {
+        for (std::size_t i{0}; i < std::remove_cvref_t<decltype(app.menu())>::crsf_config_row; ++i) {
             press_key(app, c, Key::down);
         }
         press_key(app, c, Key::ok);
@@ -2788,7 +2782,7 @@ bool crsf_configuration_menu(const bool dashboard = false) {
         }
         set_output(app, c, coretx::firmware::RadioOutput::external);
         open_sender_setup(app, c);
-        for (unsigned i{0}; i < 2; ++i) {
+        for (std::size_t i{0}; i < std::remove_cvref_t<decltype(app.menu())>::crsf_config_row; ++i) {
             press_key(app, c, Key::down);
         }
         press_key(app, c, Key::ok);
@@ -3163,7 +3157,7 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
         swipe(s::Gesture::down);
         swipe(s::Gesture::down);
         swipe(s::Gesture::right);
-        for (unsigned i{0}; i < 2; ++i) {
+        for (std::size_t i{0}; i < std::remove_cvref_t<decltype(app.menu())>::crsf_config_row; ++i) {
             swipe(s::Gesture::down);
         }
         swipe(s::Gesture::right);
@@ -3181,7 +3175,7 @@ template <template <typename> typename BoardPolicy> bool multiswitch_dashboard()
     if constexpr (!Test::Board::Input::touch) {
         press_key(app, c, Key::down);
         press_key(app, c, Key::ok);
-        for (unsigned i{0}; i < 6; ++i) {
+        for (std::size_t i{0}; i < std::remove_cvref_t<decltype(app.menu())>::multiswitch_row; ++i) {
             press_key(app, c, Key::down);
         }
         press_key(app, c, Key::ok);
@@ -3829,7 +3823,7 @@ bool trim_application() {
             press(Key::down);
             press(Key::down);
             press(Key::ok);
-            for (unsigned i{0}; i < fw::menu_detail::trim_beep_row; ++i) {
+            for (unsigned i{0}; i < std::remove_cvref_t<decltype(app.menu())>::trim_beep_row; ++i) {
                 press(Key::down);
             }
             press(Key::ok);
@@ -3869,6 +3863,7 @@ bool trim_application() {
             press(Key::down);
             press(Key::down);
             press(Key::ok);
+            press(Key::down);
             press(Key::ok);
             if (app.diagnostics().phase() == fw::CalibrationPhase::idle) {
                 return false;

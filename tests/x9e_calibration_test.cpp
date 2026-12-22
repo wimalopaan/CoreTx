@@ -710,7 +710,7 @@ bool check_four_rf_application() {
                          Third::discovery().device_count(), Fourth::discovery().device_count());
             return false;
         }
-    for (unsigned i = 0; i < 3; ++i) step(fw::Key::down);
+    for (std::size_t i = 0; i < fw::menu_detail::rf_row; ++i) step(fw::Key::down);
     step(fw::Key::ok);
     step();
     if (First::bound || Second::bound || Third::bound ||
@@ -840,7 +840,7 @@ bool check_dual_rf_application(const bool first_enabled) {
         step(fw::Key::ok_long);
         step(fw::Key::down);
         step(fw::Key::ok);
-        for (unsigned i = 0; i < 3; ++i) step(fw::Key::down);
+        for (std::size_t i = 0; i < fw::menu_detail::rf_row; ++i) step(fw::Key::down);
         step(fw::Key::ok);
         step(fw::Key::ok);
         step(fw::Key::down);
@@ -979,7 +979,7 @@ bool check_triple_rf_application(const bool third_only) {
         step(fw::Key::ok_long);
         step(fw::Key::down);
         step(fw::Key::ok);
-        for (std::size_t row = 0; row < fw::menu_detail::rx_voltage_row; ++row) {
+        for (std::size_t row = 0; row < std::remove_cvref_t<decltype(app.menu())>::rx_voltage_row; ++row) {
             step(fw::Key::down);
         }
         step(fw::Key::ok);
@@ -1191,10 +1191,12 @@ bool check_rf_off_dashboard() {
     if (app.menu().visible()) {
         return false;
     }
-    for (const auto key : {fw::Key::menu, fw::Key::down, fw::Key::ok, fw::Key::down,
-                           fw::Key::down, fw::Key::ok, fw::Key::ok_long}) {
+    for (const auto key : {fw::Key::menu, fw::Key::down, fw::Key::ok}) {
         step(key);
     }
+    for (std::size_t i = 0; i < fw::menu_detail::outputs_row; ++i) step(fw::Key::down);
+    step(fw::Key::ok);
+    step(fw::Key::ok_long);
     if (app.menu().screen() != fw::MenuScreen::rename_output) return false;
     step(fw::Key::up);
     step(fw::Key::ok_long);
@@ -1202,7 +1204,10 @@ bool check_rf_off_dashboard() {
     if (app.storage_pending() || app.menu().screen() != fw::MenuScreen::editor ||
         coretx::output_name_text(app.models().data().model.output_names.front()) != "A") return false;
     step(fw::Key::cancel);
-    for (unsigned i = 0; i < 24; ++i) step(fw::Key::down);
+    for (std::size_t i = fw::menu_detail::outputs_row;
+         i < std::remove_cvref_t<decltype(app.menu())>::output_dashboard_row; ++i) {
+        step(fw::Key::down);
+    }
     step(fw::Key::ok);
     for (unsigned i = 0; i < 100 && app.storage_pending(); ++i) step();
     if (app.storage_pending() || !app.models().data().model.output_dashboard_enabled())
@@ -1771,7 +1776,7 @@ bool check_second_crsf_settings() {
     };
     rx_key(fw::Key::down);
     rx_key(fw::Key::ok);
-    for (std::size_t i = 0; i < fw::menu_detail::rx_voltage_row; ++i) {
+    for (std::size_t i = 0; i < decltype(menu)::rx_voltage_row; ++i) {
         rx_key(fw::Key::down);
     }
     rx_key(fw::Key::ok);
@@ -1789,7 +1794,7 @@ bool check_second_crsf_settings() {
     if (rx_key(fw::Key::ok) != fw::MenuCommand::rx_voltage_changed) return false;
     if (menu.editing() || !run_until_ready(station, diagnostics)) return false;
     (void)rx_key(fw::Key::cancel);
-    for (std::size_t i = 0; i < fw::menu_detail::telemetry_row + 1 + fw::features::telemetry_dashboard; ++i) {
+    for (std::size_t i = 0; i < fw::menu_detail::channel_block_row; ++i) {
         (void)rx_key(fw::Key::down);
     }
     (void)rx_key(fw::Key::ok);
@@ -1867,9 +1872,13 @@ bool check_second_crsf_settings() {
             if (actual.pixel_at(x, y + dy) != expected.pixel_at(x, y + dy)) return false;
         }
     }
+    if (dual_key(fw::Key::ok) != fw::MenuCommand::crsf_config) return false;
+    (void)dual_key(fw::Key::down);
     if constexpr (fw::features::bluetooth) {
         if (dual_key(fw::Key::ok) != fw::MenuCommand::bluetooth) return false;
     } else {
+        if (dual_key(fw::Key::ok) != fw::MenuCommand::trim_beep) return false;
+        (void)dual_key(fw::Key::down);
         if (dual_key(fw::Key::ok) != fw::MenuCommand::none ||
             dual_key(fw::Key::ok) != fw::MenuCommand::backlight_timeout) return false;
     }

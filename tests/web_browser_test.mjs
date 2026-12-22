@@ -656,6 +656,7 @@ try {
   await swipeDown();
   await swipeDown();
   await tapLCD("32,55");
+  await swipeDown(); // Calibration follows Input Setup.
   await tapLCD("32,55");
   await tapLCD("32,55"); // Center capture must open the range page.
   await tapLCD("96,55"); // The range page must also allow cancellation.
@@ -1226,7 +1227,7 @@ try {
       await x9e.waitForTimeout(70);
     }
   };
-  await pressX9e("m", "ArrowDown", "ArrowDown", "Enter", ...Array(6).fill("ArrowDown"),
+  await pressX9e("m", "ArrowDown", "ArrowDown", "Enter", ...Array(4).fill("ArrowDown"),
     "Enter", "ArrowUp", "Enter"); // Enable M2 in Radio setup before activating external RF.
   await x9e.waitForFunction(() => document.querySelector("#storage-status").textContent === "Browser data saved");
   await pressX9e("Escape", "Escape");
@@ -1235,7 +1236,7 @@ try {
     await x9e.locator("#model-review-confirm").click();
     await x9e.locator("#model-review-check").waitFor({ state: "hidden" });
   }
-  await pressX9e("m", "ArrowDown", "Enter", "ArrowDown", "ArrowDown", "ArrowDown",
+  await pressX9e("m", "ArrowDown", "Enter", ...Array(7).fill("ArrowDown"),
     "Enter", "Enter", "ArrowUp", "Enter");
   await x9e.locator("#model-switch-label-live-hint").waitFor();
   await x9e.locator("#model-view").selectOption("editor");
@@ -1368,7 +1369,8 @@ try {
   await serialPage.waitForTimeout(900);
   await serialPage.mouse.up();
   await serialPage.locator("#lcd").focus();
-  for (const key of ["ArrowDown", "ArrowDown", "Enter", "ArrowDown", "ArrowDown", "Enter"]) {
+  for (const key of ["ArrowDown", "ArrowDown", "Enter",
+    ...Array(5).fill("ArrowDown"), "Enter"]) { // CRSF configuration follows the module's settings.
     await serialPage.keyboard.press(key);
     await serialPage.waitForTimeout(30);
   }
