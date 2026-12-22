@@ -42,7 +42,7 @@ template <typename Io, Pin Scl, Pin Sda> struct GpioI2c {
 
     static Error send(std::uint8_t byte) noexcept {
         bool high{};
-        for (unsigned i = 0; i < 8; ++i, byte <<= 1U)
+        for (unsigned i = 0; i < 8; ++i, byte = static_cast<std::uint8_t>(byte << 1U))
             if (!bit((byte & 0x80U) != 0, high))
                 return Error::timeout;
         if (!bit(true, high))

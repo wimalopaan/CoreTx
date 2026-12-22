@@ -1907,17 +1907,21 @@ class BasicClient {
     std::array<Slot, cache_slots> slots_{};
     // Evictable raw definitions; folder child lists live in the tree links instead.
     using Pool = std::array<std::uint8_t, cache_bytes>;
+    // Compare template arguments as types; GCC ASan can reject static address comparisons.
+    static constexpr bool local_pool =
+        std::is_same_v<std::integral_constant<Pool*, ExternalPool>,
+                       std::integral_constant<Pool*, nullptr>>;
     struct NoLocalPool {};
-    [[no_unique_address]] std::conditional_t<ExternalPool == nullptr, Pool, NoLocalPool> pool_{};
+    [[no_unique_address]] std::conditional_t<local_pool, Pool, NoLocalPool> pool_{};
     constexpr Pool& pool() noexcept {
-        if constexpr (ExternalPool == nullptr) {
+        if constexpr (local_pool) {
             return pool_;
         } else {
             return *ExternalPool;
         }
     }
     constexpr const Pool& pool() const noexcept {
-        if constexpr (ExternalPool == nullptr) {
+        if constexpr (local_pool) {
             return pool_;
         } else {
             return *ExternalPool;

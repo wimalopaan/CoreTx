@@ -10,9 +10,14 @@ using CrsfIrqHandler = void (*)() noexcept;
 
 namespace crsf_irq_detail {
 template <auto Irq, typename Module>
-consteval CrsfIrqHandler handler() noexcept {
+consteval bool claims_irq() noexcept {
     static_assert(Module::rx_irq != Module::tx_irq && Module::rx_irq != Module::usart_irq &&
                   Module::tx_irq != Module::usart_irq, "CRSF transport IRQs must be distinct");
+    return Irq == Module::rx_irq || Irq == Module::tx_irq || Irq == Module::usart_irq;
+}
+
+template <auto Irq, typename Module>
+consteval CrsfIrqHandler handler() noexcept {
     if constexpr (Irq == Module::rx_irq) {
         return &Module::rx_interrupt;
     } else if constexpr (Irq == Module::tx_irq) {
@@ -29,13 +34,12 @@ template <auto Irq, typename Modules>
 consteval CrsfIrqHandler crsf_irq_handler() noexcept {
     return []<typename... Entries>(std::type_identity<std::tuple<Entries...>>) {
         constexpr auto matches =
-            (0 + ... + (crsf_irq_detail::handler<Irq, typename Entries::Module>() != nullptr));
+            (0 + ... + crsf_irq_detail::claims_irq<Irq, typename Entries::Module>());
         static_assert(matches <= 1, "multiple CRSF transports claim the same IRQ");
         CrsfIrqHandler selected = nullptr;
         ([&] {
-            if constexpr (constexpr auto handler =
-                              crsf_irq_detail::handler<Irq, typename Entries::Module>(); handler) {
-                selected = handler;
+            if constexpr (crsf_irq_detail::claims_irq<Irq, typename Entries::Module>()) {
+                selected = crsf_irq_detail::handler<Irq, typename Entries::Module>();
             }
         }(), ...);
         return selected;

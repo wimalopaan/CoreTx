@@ -176,7 +176,7 @@ class Pages {
             }
             invalidated |= std::uint32_t{released} << (i * switch_count);
         }
-        refresh_groups();
+        refresh_groups(model);
         return invalidated;
     }
 
@@ -222,7 +222,7 @@ class Pages {
             changed = (states_[i] != value) || changed;
             states_[i] = value;
         }
-        refresh_groups();
+        refresh_groups(*model_);
         return changed;
     }
 
@@ -291,14 +291,11 @@ class Pages {
   private:
     enum class Priority : std::uint8_t { release, change, repeat };
 
-    constexpr void refresh_groups() noexcept {
-        if (!model_) {
-            return;
-        }
+    constexpr void refresh_groups(const Model& model) noexcept {
         std::array<std::uint8_t, maximum_addresses> desired{};
         present_ = 0;
-        for (std::size_t page_index{0}; page_index < model_->multiswitch.size(); ++page_index) {
-            const auto& page = model_->multiswitch[page_index];
+        for (std::size_t page_index{0}; page_index < model.multiswitch.size(); ++page_index) {
+            const auto& page = model.multiswitch[page_index];
             if (!enabled(page)) {
                 continue;
             }
