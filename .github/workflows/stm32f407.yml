@@ -40,4 +40,7 @@ jobs:
             build-${{ matrix.board }}/coretx-${{ matrix.board }}.hex
             build-${{ matrix.board }}/coretx-${{ matrix.board }}.elf
             build-${{ matrix.board }}/coretx-${{ matrix.board }}-edgetx-sd.bin
+            build-${{ matrix.board }}/coretx-${{ matrix.board }}-converter.bin
+            build-${{ matrix.board }}/coretx-${{ matrix.board }}-converter.hex
+            build-${{ matrix.board }}/coretx-${{ matrix.board }}-converter.elf
           if-no-files-found: error

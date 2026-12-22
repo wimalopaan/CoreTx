@@ -113,13 +113,14 @@ jobs:
           pattern: coretx-stm32f407-*
           path: firmware
           merge-multiple: true
-      - name: Attach SWD and EdgeTX SD images
+      - name: Attach SWD and EdgeTX SD images and X9E converter
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          images=(firmware/coretx-{x9e,pocket}{.bin,.hex,.elf,-edgetx-sd.bin})
+          images=(firmware/coretx-{x9e,pocket}{.bin,.hex,.elf,-edgetx-sd.bin}
+                  firmware/coretx-x9e-converter.{bin,hex,elf})
           for image in "${images[@]}"; do
             test -s "$image"
           done
