@@ -1492,13 +1492,18 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                             : i == 1                                ? tr::menu_input_setup
                             : i == menu_detail::trim_beep_row       ? tr::menu_trim_beep
                             : features::crsf && i == menu_detail::external_module_row
-                                ? tr::menu_external_module
+                                ? (features::pocket ? tr::menu_pocket_module_bay
+                                                    : tr::menu_external_module)
                             : menu_detail::adjustable_module_polarity &&
                                   i == menu_detail::external_module_polarity_row
                                 ? tr::menu_external_module_polarity
                             : features::crsf && i == menu_detail::crsf_baud_row
-                                ? tr::menu_baud
-                            : auxiliary_row           ? ""
+                                ? (features::pocket ? "M1: Baud" : tr::menu_baud)
+                            : auxiliary_row
+                                ? (features::pocket
+                                       ? (auxiliary_crsf_baud(i) ? "M2: Baud"
+                                                               : tr::menu_pocket_internal_elrs)
+                                       : "")
                             : i == backlight_row       ? tr::menu_backlight_timeout
                             : i == bluetooth_row       ? tr::menu_bluetooth
                             : i == bluetooth_baud_row  ? tr::menu_bluetooth_baud
@@ -1567,7 +1572,9 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     const auto index = auxiliary_crsf_index(i);
                     const auto& link = auxiliary_crsf[index];
                     const bool baud = auxiliary_crsf_baud(i);
-                    draw_auxiliary_crsf_label(display, y, index + 2, link.label, baud, ink);
+                    if constexpr (!features::pocket) {
+                        draw_auxiliary_crsf_label(display, y, index + 2, link.label, baud, ink);
+                    }
                     const auto value = editing_ && selected_ == i ? draft_value_
                                        : link.value(diagnostics.input_setup(), baud);
                     if (baud) {
