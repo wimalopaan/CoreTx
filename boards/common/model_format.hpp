@@ -32,7 +32,8 @@ inline constexpr std::uint8_t elrs_bind_format = receiver_output_layout
     ? flysky_elrs_bind_format : output_names_format + 1;
 inline constexpr std::uint8_t format_version =
     features::minimal_sender_ui ? pre_elrs_bind_format
-                                : elrs_bind_format + (receiver_output_layout && features::i6_switch_labels);
+                                : elrs_bind_format + (receiver_output_layout && features::i6_switch_labels)
+                                      + features::x9e;
 
 [[nodiscard]] constexpr auto switch_labels_format(std::uint8_t version) noexcept {
     if constexpr (receiver_output_layout) {

@@ -1942,6 +1942,16 @@ void native_elrs_bind_dashboard() {
         bool clear() { phrase.clear(); return true; }
     } history;
     fw::ElrsBindDashboard dashboard{};
+    coretx::ui::Framebuffer clean{}, previous{};
+    dashboard.render(clean, history, "BT");
+    previous.rectangle(0, 0, previous.width, previous.height);
+    for (std::uint8_t band = 0; band < previous.height / 8; ++band) {
+        previous.clip_page(band);
+        dashboard.render(previous, history, "BT");
+        previous.reset_clip();
+    }
+    require(std::ranges::equal(clean.bytes(), previous.bytes()),
+            "ELRS dashboard clears the previous CRSF page in a banded redraw");
     fw::CrsfLink<cfg::CompactClient> first{}, second{};
     const auto endpoint = [&](unsigned link, fw::ElrsBindTarget target) -> const void* {
         if (target != fw::ElrsBindTarget::tx) return nullptr;

@@ -433,7 +433,7 @@ Sender und Simulator verwenden standardmäßig diese X9E-Kurzbeschriftung:
 
 S1/S2, F3/F4, LS/RS, Knüppel und Trimmungen behalten ihre Namen.
 `-DCORETX_ALTERNATE_LABELS=OFF` schaltet auf die bisherigen X9E-Namen zurück.
-Die Zuordnung und das Speicherformat bestehender Modelle bleiben unverändert.
+Die Zuordnung bestehender Modelle bleibt unverändert.
 Virtuelle Schalter heißen in der Bedienoberfläche `V1` bis `V64` bzw.
 `V1` bis `V8`, je nach Sender. Bestehende JSON-Modellvorlagen behalten
 ihre bisherigen Kennungen, z. B. `L1` für den ersten virtuellen Schalter.
@@ -448,7 +448,17 @@ die 16 Dashboard-Balken frei belegen. Unter *Modell-Einst. → CRSF-Kanalblöcke
 lässt sich je Modul `CH 1–16` oder `CH 17–32` wählen. Ändern ist nur bei HF AUS
 möglich. Standard ist `CH 1–16` auf allen Modulen. Bei `CH 17–32` entspricht
 Kanal 1 am Empfänger dem internen Kanal 17.
-Das Zusatzdisplay wird nicht angesteuert.
+Das Zusatzdisplay zeigt die HF-Zeit des aktiven Modells (`MM:SS`), die
+Gesamtbetriebszeit des Senders (`HH:MM:SS`), Senderakkuspannung und Akkubalken
+sowie optional RSSI. Die HF-Zeit zählt nur beim Senden von Kanalpaketen und
+bleibt pro Modell bis zum Ausschalten im RAM. In *Modell-Einst.* lässt sie sich
+nullen und die RSSI-Quelle auswählen. Ist das Modul aus oder der Messwert
+veraltet, bleibt die Anzeige leer. Die Zahl zeigt den Betrag des dBm-Werts,
+nicht die Linkqualität in Prozent. In *Sender-Einst.* lassen sich Warnspannung
+und Vollspannung des Akkus einstellen. Die Warnung ist anfangs aus; unterhalb
+der eingestellten Warnspannung blinken die Akkubalken. Dort lässt sich auch die
+Betriebszeit nullen. Sie wird nur beim regulären Ausschalten gespeichert; beim
+Abziehen des Akkus gehen die laufende Sitzung und ein eventuelles Nullen verloren.
 
 [[x9e-crsf]]
 === CRSF-Module an der X9E
@@ -503,7 +513,7 @@ Für den USB-Modelltransfer optional mit
 `cmake --preset x9e -B build-x9e-usb -DCORETX_USB=ON` konfigurieren und mit
 `cmake --build build-x9e-usb` bauen. Im Expertenmodus des Web-Simulators
 *FrSky X9E USB (Modelldatei)* wählen. Bei ausgeschalteter HF und geschlossenen
-Menüs lässt sich das aktive Modell als native Datei (1792 Byte, Format 27)
+Menüs lässt sich das aktive Modell als native Datei (1792 Byte, Format 28)
 sichern oder ersetzen. Das Ersetzen am Sender bestätigen. Der Transfer benötigt
 Web Serial; die Funktion ist vom virtuellen X9E-Profil getrennt. Browser-Flashen
 ist für die X9E nicht verfügbar.

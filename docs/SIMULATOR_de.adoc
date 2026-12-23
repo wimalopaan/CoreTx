@@ -373,8 +373,8 @@ ausgewähltes Modul. Das Eingangssetup entspricht dem Sender; der Simulator zeig
 nur aktive Geber. Ältere X9E-EEPROM-Modelle werden beim Laden konvertiert.
 Die Senderübersicht zeigt Empfängerspannung und `LQ/RSSI` nur für freigegebene
 CRSF-Module und behält deren Modulnummern bei.
-Modelldateien in den Formaten 22 bis 27 können lokal importiert werden; der Expertenmodus
-exportiert native Dateien im Format 27 statt JSON-Templates. Beim USB-Transfer
+Modelldateien in den Formaten 22 bis 28 können lokal importiert werden; der Expertenmodus
+exportiert native Dateien im Format 28 statt JSON-Templates. Beim USB-Transfer
 muss die Datei zum Format der angeschlossenen Firmware passen.
 
 Auf X9E, T12 und Pocket lassen sich optionale Namen mit bis zu sechs Zeichen

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/application.hpp"
 #include "boards/common/button_navigation.hpp"
+#include "boards/common/power_button.hpp"
 #if CORETX_CRSF
 #include "boards/common/multi_crsf_menu.hpp"
 #endif
@@ -16,6 +17,8 @@ using coretx::InputMode;
 struct EepromImage {
     static constexpr std::size_t page_size = 64;
     inline static std::array<std::uint8_t, 32768> bytes{};
+    inline static unsigned operation_writes{};
+    inline static bool fail_operation_write{};
 
     static void initialize() noexcept {}
     static void select(std::uint8_t) noexcept {}
@@ -32,6 +35,11 @@ struct EepromImage {
         return true;
     }
     static bool write(std::uint16_t address, std::span<const std::uint8_t> data) noexcept {
+        if (address >= coretx::x9e::OperationCodec::base_address &&
+            address < coretx::x9e::BatteryCodec::base_address) {
+            ++operation_writes;
+            if (fail_operation_write) return false;
+        }
         std::copy(data.begin(), data.end(), bytes.begin() + address);
         return true;
     }
@@ -448,6 +456,168 @@ struct RfOffBoard {
     };
 };
 
+struct TopStatusBoard : RfOffBoard {
+    using Power = fw::PowerButton;
+    inline static bool pressed{}, released{};
+    static bool power_button_pressed() noexcept { return pressed; }
+    static void release_power() noexcept { released = true; }
+    struct Display : RfOffBoard::Display {
+        inline static unsigned frames{};
+        static void begin_frame() noexcept {
+            RfOffBoard::Display::begin_frame();
+            ++frames;
+        }
+    };
+    struct Inputs : RfOffBoard::Inputs {
+        static void play(coretx::TimestampUs, unsigned, coretx::DurationUs) noexcept {}
+    };
+};
+
+bool check_operation_time_shutdown(const bool fail, const bool reset = false) {
+    namespace x9e = coretx::x9e;
+    EepromImage::bytes.fill(0xFF);
+    EepromImage::operation_writes = 0;
+    EepromImage::fail_operation_write = fail;
+    const auto copy = [](const auto offset, const auto& record) {
+        std::ranges::copy(record, EepromImage::bytes.begin() + offset);
+    };
+    copy(x9e::OperationCodec::base_address, x9e::OperationCodec::encode(1000, 3));
+    auto model = fw::models::Data{};
+    model.radio.transmitter = transmitter;
+    fw::models::Record record{};
+    if (!fw::models::encode(model, 0, true, 0, record)) return false;
+    copy(fw::models::base, record);
+    coretx::ControlSetup setup{};
+    setup.calibration.fill({0, 2048, 4095});
+    setup.mapping[0].reversed = setup.mapping[1].reversed = true;
+    copy(fw::calibration_storage::base_address, fw::calibration_storage::encode(setup, 0));
+    TopStatusBoard::time = {};
+    TopStatusBoard::pressed = TopStatusBoard::released = false;
+    fw::Application<TopStatusBoard> app{};
+    if (app.initialize() != fw::ApplicationState::starting) return false;
+    const auto step = [&](const fw::Key key = fw::Key::none, const unsigned interval = 10'000) {
+        TopStatusBoard::Keys::key = key;
+        TopStatusBoard::time = TopStatusBoard::time + coretx::DurationUs{interval};
+        (void)app.service(TopStatusBoard::time);
+    };
+    for (unsigned i = 0; i < 700; ++i) step();
+    if (!app.models().editable() || EepromImage::operation_writes != 0) {
+        std::fprintf(stderr, "Before shutdown: model=%s writes=%u\n",
+                     app.models().message(), EepromImage::operation_writes);
+        return false;
+    }
+    if (reset) {
+        step(fw::Key::ok_long);
+        step(fw::Key::down);
+        step(fw::Key::down);
+        step(fw::Key::ok);
+        using Menu = std::remove_cvref_t<decltype(app.menu())>;
+        for (std::size_t row = 0; row < Menu::top_operation_reset_row; ++row) step(fw::Key::down);
+        step(fw::Key::ok);
+        step(fw::Key::down);
+        step(fw::Key::ok);
+        if (EepromImage::operation_writes != 0) return false;
+        step(fw::Key::down);
+        step(fw::Key::ok);
+        step(fw::Key::up);
+        step(fw::Key::ok);
+        for (unsigned i = 0; i < 30; ++i) step(fw::Key::none, 1'000);
+        x9e::BatteryCodec::Record battery{};
+        std::copy_n(EepromImage::bytes.begin() + x9e::BatteryCodec::base_address,
+                    battery.size(), battery.begin());
+        const auto decoded = x9e::BatteryCodec::decode(battery);
+        if (!decoded.valid() || decoded.setting.warning != 1) return false;
+    } else if (!fail) {
+        step(fw::Key::ok_long);
+        step(fw::Key::down);
+        step(fw::Key::ok);
+        const auto before = TopStatusBoard::Display::frames;
+        for (unsigned i = 0; i < 160; ++i) {
+            step(i % 40 < 20 ? fw::Key::down : fw::Key::up, 1'000);
+        }
+        if (app.menu().screen() != fw::MenuScreen::setup ||
+            TopStatusBoard::Display::frames <= before + 1) {
+            std::fputs("X9E model setup redraw starves during fast scrolling\n", stderr);
+            return false;
+        }
+    }
+    TopStatusBoard::pressed = true;
+    for (unsigned i = 0; i < 160; ++i) step();
+    TopStatusBoard::pressed = false;
+    for (unsigned i = 0; i < 350 && !TopStatusBoard::released; ++i) step();
+    EepromImage::fail_operation_write = false;
+    x9e::OperationCodec::Record bank{};
+    const auto offset = x9e::OperationCodec::base_address + bank.size();
+    std::copy_n(EepromImage::bytes.begin() + offset, bank.size(), bank.begin());
+    const auto end = x9e::OperationCodec::decode(bank);
+    std::copy_n(EepromImage::bytes.begin() + x9e::OperationCodec::base_address, bank.size(), bank.begin());
+    const auto old = x9e::OperationCodec::decode(bank);
+    if (TopStatusBoard::released && EepromImage::operation_writes != 0 &&
+        old.valid() && old.setting == 1000 &&
+        (fail ? end.status == fw::SettingsStatus::empty :
+                end.valid() && end.generation == 4 && end.setting == (reset ? 1U : 1008U))) return true;
+    std::fprintf(stderr, "Operation time: fail=%d release=%d writes=%u status=%d gen=%lu total=%lu\n",
+                 fail, TopStatusBoard::released, EepromImage::operation_writes,
+                 static_cast<int>(end.status), static_cast<unsigned long>(end.generation),
+                 static_cast<unsigned long>(end.setting));
+    return false;
+}
+
+constexpr bool check_top_status() {
+    using coretx::TimestampUs;
+    using coretx::DurationUs;
+    coretx::x9e::TopStatus status{};
+    auto now = TimestampUs{UINT32_MAX - 100};
+    status.start(now);
+    status.load_operation(25);
+    status.rf_slot(1);
+    now = now + DurationUs{1'250'000};
+    status.tick(now);
+    status.rf_slot(2);
+    now = now + DurationUs{2'500'000};
+    status.tick(now);
+    status.rf_slot(std::nullopt);
+    now = now + DurationUs{1'250'000};
+    status.tick(now);
+    if (status.hf_seconds(1) != 1 || status.hf_seconds(2) != 2 || status.operation_seconds() != 30) {
+        return false;
+    }
+    status.reset_hf(2);
+    status.reset_operation();
+    const coretx::x9e::BatterySetup battery{70, 84};
+    if (status.hf_seconds(1) != 1 || status.hf_seconds(2) || status.operation_seconds() ||
+        status.battery(6900, battery).bars != 1) return false;
+    status.tick(now + DurationUs{500'000});
+    return status.battery(7100, battery).bars == 0 &&
+           status.battery(8400, battery).bars == 5 && !status.battery(std::nullopt, battery).decivolts;
+}
+static_assert(check_top_status());
+
+bool check_top_rssi_model_format() {
+    namespace models = fw::models;
+    models::Data data{};
+    data.radio.transmitter = transmitter;
+    data.model.crsf_channel_blocks()[1] = true;
+    models::Record legacy{};
+    if (!models::encode_native<false, false, 27>(data, 0, true, 1, legacy)) return false;
+    std::array<std::uint8_t, models::memory_size> upgraded{}, original{};
+    original.fill(0xFF);
+    const auto address = models::bank_address(0, 0);
+    std::ranges::copy(legacy, original.begin() + address);
+    if (coretx::x9e::convert_models(original, upgraded, transmitter)) return false;
+    models::Record current{};
+    std::copy_n(upgraded.begin() + address, current.size(), current.begin());
+    models::Info info{};
+    data.model.set_top_rssi_source(1);
+    if (models::decode(current, 0, transmitter, data, info) != 1 ||
+        data.model.top_rssi_source() != 0 || !data.model.crsf_channel_blocks()[1]) return false;
+    data.model.set_top_rssi_source(3);
+    if (!models::encode(data, 0, true, 2, current)) return false;
+    data.model.set_top_rssi_source(0);
+    return models::decode(current, 0, transmitter, data, info) == 1 &&
+           data.model.top_rssi_source() == 3 && data.model.crsf_channel_blocks()[1];
+}
+
 #if CORETX_CRSF
 struct DualRfShared {
     inline static fw::CrsfClient client{};
@@ -480,7 +650,12 @@ template <unsigned Index> struct FakeDualRf {
         active = true;
         ++starts;
         telemetry_client = {};
-        std::array<std::uint8_t, 14> frame{0xEA, 12, 0x14, 0xB5, 0xAE,
+        publish_link(now);
+    }
+    static void publish_link(const coretx::TimestampUs now) noexcept {
+        std::array<std::uint8_t, 14> frame{0xEA, 12, 0x14,
+                                           Index == 1 ? std::uint8_t{0xA1} : std::uint8_t{0xB5},
+                                           Index == 1 ? std::uint8_t{0x9E} : std::uint8_t{0xAE},
                                            Index == 0 ? std::uint8_t{97}
                                            : Index == 1 ? std::uint8_t{51}
                                            : Index == 2 ? std::uint8_t{33} : std::uint8_t{22},
@@ -533,6 +708,14 @@ template <unsigned Index> struct FakeDualRf {
 struct DualRfBoard : RfOffBoard {
     using ExternalRFModule = FakeDualRf<0>;
     using SecondExternalRFModule = FakeDualRf<1>;
+    struct TopDisplay {
+        inline static std::optional<unsigned> rssi{};
+        static void initialize() noexcept { rssi.reset(); }
+        static void show(std::optional<unsigned>, unsigned, coretx::x9e::BatteryReading,
+                         const std::optional<unsigned> signal) noexcept {
+            rssi = signal;
+        }
+    };
     inline static constexpr char second_label[] = "AUX";
     using CrsfModules = std::tuple<
         fw::CrsfModule<ExternalRFModule, &coretx::InputSetup::external_module, &coretx::InputSetup::crsf_baud>,
@@ -859,6 +1042,28 @@ bool check_dual_rf_application(const bool first_enabled) {
         (first_enabled && (!first || !first->valid || first->value != 97)) ||
         (!first_enabled && first && first->valid)) return false;
 
+    if (first_enabled) {
+        step(fw::Key::ok_long);
+        step(fw::Key::down);
+        step(fw::Key::ok);
+        using Menu = std::remove_cvref_t<decltype(app.menu())>;
+        for (std::size_t row = 0; row < Menu::top_rssi_row; ++row) step(fw::Key::down);
+        step(fw::Key::ok);
+        step(fw::Key::up);
+        step(fw::Key::up);
+        step(fw::Key::ok);
+        for (unsigned i = 0; i < 100 && app.storage_pending(); ++i) step();
+        if (app.models().data().model.top_rssi_source() != 2 || app.storage_pending() ||
+            app.output() != fw::RadioOutput::external ||
+            !app.models().export_active(record)) return false;
+        fw::models::Info info{};
+        if (fw::models::decode(record, 0, transmitter, model, info) != 1 ||
+            model.model.top_rssi_source() != 2) return false;
+        step(fw::Key::cancel_long);
+        First::publish_link(DualRfBoard::time);
+        Second::publish_link(DualRfBoard::time);
+    }
+
     for (unsigned i = 0; i < 10 &&
          app.diagnostics().page() != app.diagnostics().base_dashboard_pages(); ++i)
         step(fw::Key::page);
@@ -900,6 +1105,15 @@ bool check_dual_rf_application(const bool first_enabled) {
         if (First::services <= first_calls || First::error() != fw::CrsfError::none ||
             DualRfShared::client.error() == crsf::config::Error::link ||
             !first || !first->valid || (second && second->valid)) return false;
+        Second::fault = false;
+        First::publish_link(DualRfBoard::time);
+        Second::publish_link(DualRfBoard::time);
+        for (unsigned i = 0; i < 50; ++i) step();
+        if (DualRfBoard::TopDisplay::rssi != 95) return false;
+        Second::fault = true;
+        First::publish_link(DualRfBoard::time);
+        for (unsigned i = 0; i < 50; ++i) step();
+        if (DualRfBoard::TopDisplay::rssi) return false;
     }
     return true;
 }
@@ -1967,9 +2181,48 @@ bool check_sliders() {
            axes[9].minimum == 560 && axes[9].maximum == 3500;
 }
 
+bool check_positional_switch_dashboard() {
+    if constexpr (!CORETX_ALTERNATE_LABELS) return true;
+    std::array<coretx::SwitchPosition, coretx::switch_count> positions{};
+    positions.fill(coretx::SwitchPosition::up);
+    positions[1] = coretx::SwitchPosition::middle;
+    positions[2] = coretx::SwitchPosition::down;
+    positions[5] = coretx::SwitchPosition::pos6;
+    coretx::ui::Framebuffer display{}, expected{};
+    display.compact();
+    expected.compact();
+    constexpr auto y = coretx::ui::Framebuffer::height - 18;
+    constexpr auto sparse = (1U << 0) | (1U << 1) | (1U << 2) | (1U << 5) |
+                            (1U << 14) | (1U << 16) | (1U << 20);
+    fw::render_physical_switches(display, positions, sparse, sparse);
+    expected.text(0, y + 6, "L1^L8^L9-L10^R16R7vR10^");
+    if (!std::ranges::equal(display.bytes(), expected.bytes())) return false;
+
+    display.clear();
+    expected.clear();
+    constexpr auto active = (1U << coretx::switch_count) - 1U;
+    fw::render_physical_switches(display, positions, active, active & ~(1U << 20));
+    expected.text(0, y, "L1^L2^L3^L4^L5^L6^L7^L8^L9-L10?R16R2^R3^R4^R5^R6^R7v");
+    expected.text(0, y + 6, "R8^R9^R10^S1^S2^LS^RS^F3^F4^TRH^TRV^TLV^TLH^");
+    return std::ranges::equal(display.bytes(), expected.bytes());
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+    if (!check_positional_switch_dashboard()) {
+        std::fputs("X9E positional switch dashboard rendering failed\n", stderr);
+        return 1;
+    }
+    if (!check_top_rssi_model_format()) {
+        std::fputs("X9E top LCD model format migration failed\n", stderr);
+        return 1;
+    }
+    if (!check_operation_time_shutdown(false) || !check_operation_time_shutdown(true) ||
+        !check_operation_time_shutdown(false, true)) {
+        std::fputs("X9E operation time shutdown persistence failed\n", stderr);
+        return 1;
+    }
 #if CORETX_CRSF && CORETX_MULTI_CRSF
     if (argc == 2 && std::string_view{argv[1]} == "--crsf-baud-settings") {
         if (check_radio_crsf_settings_application<DualRfBoard>(false) &&

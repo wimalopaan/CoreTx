@@ -30,6 +30,13 @@ enum class ApplicationState : std::uint8_t { starting, running, input_error, fat
 enum class ApplicationFailure : std::uint8_t { none, not_initialized, hardware, lcd, stack };
 
 namespace application_detail {
+struct X9eTopState {
+    x9e::TopStatus status{};
+    TimestampUs drawn{};
+    std::optional<TimestampUs> save_failed;
+    bool loaded{};
+    bool saving{};
+};
 // Keep the optional transfer type dependent so disabled branches need no transfer API.
 template <typename> inline constexpr bool model_transfer = features::model_transfer;
 
@@ -172,6 +179,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             trim_keys_.reset();
         }
         Inputs::initialize();
+        if constexpr (requires { typename Board::TopDisplay; }) Board::TopDisplay::initialize();
+        if constexpr (features::x9e) {
+            top_ = {};
+            top_.status.start(Board::now_us());
+            top_.drawn = Board::now_us();
+        }
         storage_.initialize(Board::transmitter_id());
         model_applied_ = false;
         startup_calibration_checked_ = false;
@@ -218,6 +231,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if (!Board::stack_intact()) {
             return fail(ApplicationFailure::stack);
         }
+        if constexpr (features::x9e) top_.status.tick(now);
         if constexpr (has_power) {
             service_power_button(now);
         }
@@ -279,6 +293,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         service_rf();
         telemetry_.service(Board::now_us());
+        if constexpr (features::x9e) service_top_display(Board::now_us());
         service_display(now);
         if ((recovery_ == Recovery::power_off) && recovery_drawn_ && !Display::busy()) {
             Inputs::stop();
@@ -690,6 +705,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
             storage_.service_models(now, storage_.models.data().model, settings_);
         }
+        if constexpr (features::x9e) {
+            if (!top_.loaded && storage_.top.operation.loaded()) {
+                top_.status.load_operation(storage_.top.operation.value());
+                top_.loaded = true;
+            }
+            menu_.set_top_battery(storage_.top.battery.value());
+        }
         diagnostics_.set_model_available(!storage_.models.replacing_model());
         if (storage_.models.take_changed()) {
 #if CORETX_ELRS_BIND_MANAGER
@@ -907,6 +929,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                                   (now - backlight_activity_) < DurationUs{seconds * 1'000'000U});
             if (enabled != backlight_on_) {
                 Display::set_backlight(enabled);
+                if constexpr (requires { typename Board::TopDisplay; }) {
+                    Board::TopDisplay::set_backlight(enabled);
+                }
                 backlight_on_ = enabled;
             }
         }
@@ -1145,9 +1170,89 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
     }
     // Releases the supply latch once the farewell has played and all records are saved.
+    constexpr void service_top_display(const TimestampUs now) noexcept requires(features::x9e) {
+        std::optional<std::uint8_t> rssi_link;
+        bool transmitting = false;
+        if constexpr (has_external_rf) {
+            if (output_ == RadioOutput::external && !shutting_down() &&
+                state_ == ApplicationState::running && diagnostics_.output_valid()) {
+                const auto selected = diagnostics_.model().top_rssi_source();
+                const auto observe = [&]<typename Module>(const std::size_t link) {
+                    if constexpr (requires { Module::channels_recent(now); }) {
+                        transmitting |= Module::error() == CrsfError::none && Module::channels_recent(now);
+                    }
+                    if (selected == link + 1 && Module::error() == CrsfError::none) {
+                        rssi_link = static_cast<std::uint8_t>(link);
+                    }
+                };
+                if (!has_second_external_rf || diagnostics_.input_setup().external_module) {
+                    observe.template operator()<ExternalRFModule>(0);
+                }
+                for_each_auxiliary_crsf(
+                    [&]<typename Module, std::size_t Index, telemetry::Source, auto Enabled, auto>() {
+                        if (diagnostics_.input_setup().*Enabled) observe.template operator()<Module>(Index);
+                    });
+            }
+        }
+        top_.status.tick(now);
+        const auto slot = storage_.models.active();
+        const bool present = model_applied_ && slot < models::count &&
+                             !storage_.models.replacing_model();
+        top_.status.rf_slot(present && transmitting ? std::optional{slot} : std::nullopt);
+        if constexpr (requires { typename Board::TopDisplay; }) {
+            if ((now - top_.drawn) < DurationUs{250'000} || shutting_down()) return;
+            top_.drawn = now;
+            const auto* entry = telemetry_.find(telemetry::transmitter_battery);
+            const auto voltage = entry && entry->fresh(now) ?
+                std::optional{entry->value} : std::nullopt;
+            std::optional<unsigned> rssi;
+            if (present && rssi_link) {
+                const auto source = telemetry::crsf_source(*rssi_link);
+                for (const auto antenna : {std::uint8_t{1}, std::uint8_t{2}}) {
+                    const auto* signal = telemetry_.find({source, telemetry::Quantity::rssi, antenna});
+                    if (signal && signal->fresh(now) && signal->value != 0 &&
+                        signal->value >= -127 && signal->value <= 127) {
+                        const auto magnitude = static_cast<unsigned>(
+                            signal->value < 0 ? -signal->value : signal->value);
+                        rssi = std::min(rssi.value_or(magnitude), magnitude);
+                    }
+                }
+            }
+            Board::TopDisplay::show(
+                present ? std::optional{top_.status.hf_seconds(slot)} : std::nullopt,
+                top_.status.operation_seconds(), top_.status.battery(voltage, storage_.top.battery.value()),
+                rssi);
+        }
+    }
+
     constexpr void finish_shutdown(const TimestampUs now) noexcept {
         if (const auto tone = power_.next_tone(now); tone.hz != 0) {
             Inputs::play(now, tone.hz, tone.duration);
+        }
+        if constexpr (features::x9e) {
+            if (shutting_down() && shutdown_ready() &&
+                (top_.saving || !shutdown_error() || can_shutdown_without_storage())) {
+                const auto& journal = storage_.top.operation;
+                if (!top_.saving && top_.status.operation_seconds() != journal.value() &&
+                    !can_shutdown_without_storage()) {
+                    top_.saving = true;
+                    if (storage_.top.operation.save(top_.status.operation_seconds())) return;
+                    top_.save_failed = now;
+                    request_redraw(now);
+                } else if (top_.saving && journal.status() != SettingsStatus::saved &&
+                           !top_.save_failed) {
+                    top_.save_failed = now;
+                    request_redraw(now);
+                }
+                if (top_.save_failed &&
+                    ((now - *top_.save_failed) < DurationUs{1'500'000} || Display::busy())) return;
+                if (top_.save_failed && power_.animation_done(now)) {
+                    state_ = ApplicationState::powered_off;
+                    Inputs::stop();
+                    Board::release_power();
+                    return;
+                }
+            }
         }
         if (shutting_down() && shutdown_ready() &&
             (!shutdown_error() || can_shutdown_without_storage()) &&
@@ -1167,6 +1272,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         return storage_.shutdown_ready();
     }
     [[nodiscard]] constexpr const char* shutdown_error() const noexcept {
+        if constexpr (features::x9e) {
+            if (top_.save_failed) return coretx::ui::tr::top_operation_save_error;
+        }
         return storage_.shutdown_error();
     }
     [[nodiscard]] static constexpr bool can_shutdown_without_storage() noexcept {
@@ -1824,6 +1932,26 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if (command != MenuCommand::none) {
             radio_message_ = nullptr;
         }
+        if constexpr (features::x9e) {
+            if (command == MenuCommand::reset_top_hf || command == MenuCommand::clear_top_hf_slot) {
+                const auto slot = command == MenuCommand::reset_top_hf ? storage_.models.active() :
+                                                                       menu_.top_deleted_slot();
+                if (slot < models::count) top_.status.reset_hf(slot);
+                return;
+            }
+            if (command == MenuCommand::reset_top_operation) {
+                if (top_.loaded) top_.status.reset_operation();
+                else radio_message_ = coretx::ui::tr::saving;
+                return;
+            }
+            if (command == MenuCommand::top_battery) {
+                const auto setup = menu_.requested_top_battery();
+                if (setup != storage_.top.battery.value() && !storage_.top.battery.save(setup)) {
+                    radio_message_ = coretx::ui::tr::bad_request;
+                }
+                return;
+            }
+        }
         if (!minimal_ui && command == MenuCommand::calibrate) {
             if (!storage_.calibration.busy() && !storage_.models.busy()) {
                 diagnostics_.begin_calibration();
@@ -1941,6 +2069,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
 
     constexpr void handle_full_menu(const MenuCommand command, const TimestampUs now) noexcept {
         switch (command) {
+        case MenuCommand::reset_top_hf:
+        case MenuCommand::reset_top_operation:
+        case MenuCommand::top_battery:
+        case MenuCommand::clear_top_hf_slot:
+            break;
         case MenuCommand::rx_voltage_changed:
             if constexpr (features::x9e && has_external_rf) {
                 if (output_ == RadioOutput::external) {
@@ -2366,7 +2499,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             return;
         }
         if (menu_.visible()) {
-            begin_menu_band();
+            // A new encoder detent can restart a banded redraw before any frame is shown.
+            const bool whole_setup = features::x9e && !paged_lcd && !minimal_ui &&
+                                     menu_.screen() == MenuScreen::setup;
+            if (!whole_setup) begin_menu_band();
             bool binding = false;
             if constexpr (has_internal_rf) {
                 binding = internal_.session().binding();
@@ -2382,7 +2518,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             if (const auto notice = input_error ? input_error : radio_notice()) {
                 draw_notice(notice);
             }
-            finish_menu_band();
+            if (whole_setup) {
+                dashboard_draw_.reset();
+                present_display();
+            } else {
+                finish_menu_band();
+            }
             return;
         }
         const auto model = model_view();
@@ -2671,6 +2812,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             return InputSetup{Board::sb_three_position};
         }
     }()};
+    [[no_unique_address]]
+    std::conditional_t<features::x9e && (sizeof(Board) > 0),
+                       application_detail::X9eTopState, DisabledFeature> top_{};
     InputMenu input_menu_{};
     // Declared after storage_ so that it can refer to the model storage's active model.
     Diagnostics diagnostics_{Board::sb_three_position, storage_.models.data().model};

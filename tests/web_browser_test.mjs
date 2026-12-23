@@ -1210,7 +1210,7 @@ try {
   ]);
   const x9eModel = await readFile(await x9eDownload.path());
   assert.equal(x9eModel.length, 1792);
-  assert.equal(x9eModel[4], 27);
+  assert.equal(x9eModel[4], 28);
   await x9e.locator("#t12-model-input").setInputFiles({
     name: "x9e.bin", mimeType: "application/octet-stream", buffer: x9eModel,
   });

@@ -93,7 +93,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(snapshot().sections[2].rows[last].name, "Motor");
     assert.equal(snapshot().outputDashboard, true);
     assert.equal(module._sim_model_export(), 0);
-    assert.equal(module.HEAPU8[module._sim_model_buffer() + 4], profile === "x9e" ? 27 : 23);
+    assert.equal(module.HEAPU8[module._sim_model_buffer() + 4], profile === "x9e" ? 28 : 23);
     if (profile === "t12") {
       const size = module._sim_template_export();
       assert.ok(size > 0);
@@ -232,7 +232,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_model_export(), 0);
     const base = module._sim_model_buffer();
     const record = module.HEAPU8.slice(base, base + metadata.recordSize);
-    assert.equal(record[4], 27);
+    assert.equal(record[4], 28);
     assert.equal(record.findLast((value, index) => index < record.length - 4 && value !== 255), 2,
       "Only M2 uses the upper channel block");
     module.HEAPU8.set(record, base);

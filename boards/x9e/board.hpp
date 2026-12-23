@@ -10,12 +10,14 @@
 #include "platform/stm32f4/crsf_full_duplex.hpp"
 #endif
 #include "boards/x9e/hardware.hpp"
+#include "boards/x9e/top_lcd.hpp"
 #include "platform/stm32f4/dac_tone.hpp"
 #include "platform/stm32f4/i2c.hpp"
 
 namespace coretx::x9e {
 template <typename Io> struct Board : stm32f4::Board<Io, Hardware> {
     using Base = stm32f4::Board<Io, Hardware>;
+    using TopDisplay = TopLcd<Io, Hardware>;
     using EepromBus = stm32f4::GpioI2c<Io, Hardware::eeprom_scl, Hardware::eeprom_sda,
                                       Hardware::eeprom_wp>;
     using EepromMemory = firmware::Eeprom24xx<EepromBus, Hardware::eeprom_address,
@@ -51,11 +53,14 @@ template <typename Io> struct Board : stm32f4::Board<Io, Hardware> {
         firmware::power_off_crsf_modules<firmware::ActiveCrsfModules<Board>>();
         Base::power_off();
     }
+#endif
     static void release_power() noexcept {
+#if CORETX_CRSF
         firmware::power_off_crsf_modules<firmware::ActiveCrsfModules<Board>>();
+#endif
+        TopDisplay::power_off();
         Base::release_power();
     }
-#endif
 
     struct Inputs : Base::Inputs {
         using Sound = stm32f4::DacTone<Io, Hardware::speaker>;

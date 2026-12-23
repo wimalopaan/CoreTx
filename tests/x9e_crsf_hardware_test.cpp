@@ -3,6 +3,7 @@
 #include "platform/stm32f4/crsf_full_duplex.hpp"
 #include "platform/stm32f4/crsf_irq.hpp"
 #include "boards/x9e/hardware.hpp"
+#include "boards/x9e/top_lcd.hpp"
 #include "platform/stm32/lcd.hpp"
 
 #include <cstdio>
@@ -85,6 +86,57 @@ void lcd_refreshes_only_changed_pixel_pairs() {
     CHECK(!Display::busy());
     Display::begin_frame();
     CHECK(!Display::busy());
+}
+
+void top_lcd_writes_addressed_segment_data() {
+    using Top = x9e::TopLcd<Io, x9e::Hardware>;
+    using Bits = std::vector<unsigned>;
+    const auto transactions = [] {
+        std::vector<std::pair<int, Bits>> captured;
+        bool active{}, data{};
+        for (const auto& [address, value] : Io::writes) {
+            if (address != GPIOG_BASE + offsetof(GPIO_TypeDef, BSRR)) continue;
+            if (value == (1U << 19) || value == (1U << 31)) {
+                CHECK(!active);
+                active = true;
+                captured.emplace_back(value == (1U << 19) ? 1 : 2, Bits{});
+            } else if (value == (1U << 3) || value == (1U << 15)) {
+                active = false;
+            } else if (value == (1U << 5) || value == (1U << 21)) {
+                data = value == (1U << 5);
+            } else if (active && value == (1U << 4)) {
+                captured.back().second.push_back(data);
+            }
+        }
+        CHECK(!active);
+        return captured;
+    };
+    const auto field = [](const Bits& bits, unsigned start, unsigned count) {
+        unsigned value{};
+        for (unsigned i = start; i < start + count; ++i) value = value * 2 + bits.at(i);
+        return value;
+    };
+    Io::writes.clear();
+    Top::initialize();
+    const auto init = transactions();
+    CHECK(init.size() == 8);
+    CHECK(init[0].first == 1 && init[3].first == 2 && init[0].second.size() == 12);
+    CHECK(field(init[0].second, 0, 3) == 4 && field(init[0].second, 3, 8) == 0x03 &&
+          field(init[2].second, 3, 8) == 0x29);
+    Io::writes.clear();
+    Top::show(754, 10, {84, 5}, std::nullopt);
+    const auto update = transactions();
+    CHECK(update.size() == 2 && update[0].first == 1 && update[1].first == 2);
+    CHECK(update[0].second.size() == 97 && update[1].second.size() == 65);
+    CHECK(field(update[0].second, 0, 9) == 0b101000000 &&
+          field(update[1].second, 0, 9) == 0b101000000);
+    CHECK(field(update[0].second, 9, 8) == 0x06 && field(update[0].second, 17, 8) == 0x6D);
+    CHECK(field(update[1].second, 49, 8) == 0xF7 && field(update[1].second, 57, 8) == 0x60);
+    Io::writes.clear();
+    Top::show(754, 10, {84, 5}, std::nullopt);
+    CHECK(Io::writes.empty());
+    Top::show(755, 10, {84, 5}, std::nullopt);
+    CHECK(transactions().size() == 1 && transactions()[0].first == 1);
 }
 
 struct Pins {
@@ -337,6 +389,37 @@ void buffered_parameter_reply_survives_service_gap() {
     Half::power_off();
 }
 
+void elrs_uid_reply_reaches_bind_manager() {
+    auto& bind = firmware::elrs_bind_transport;
+    const auto check_port = [&]<typename Module>(const std::uintptr_t stream) {
+        Io::regs.clear();
+        Io::time = 0;
+        Module::initialize(TimestampUs{0});
+        const auto endpoint = &Module::config();
+        CHECK(bind.read_uid(endpoint, firmware::ElrsBindTarget::tx));
+        bind.frame_sent(endpoint, TimestampUs{1'000});
+
+        // ExpressLRS MSPv1 reply: TX to handset, UID subcommand, six bytes, MSP XOR and CRSF CRC.
+        std::array<std::uint8_t, 17> reply{
+            0xC8, 15, 0x7B, 0xEA, 0xEE, 0x30, 7, 0x2D, 0, 1, 2, 3, 4, 5, 6, 0x2D, 0};
+        reply.back() = crsf::crc8(std::span{reply}.subspan(2, 14));
+        auto* ring = reinterpret_cast<volatile std::uint8_t*>(
+            Io::regs[stream + offsetof(DMA_Stream_TypeDef, M0AR)]);
+        for (std::size_t i{}; i < reply.size(); ++i) ring[i] = reply[i];
+        Io::regs[stream + offsetof(DMA_Stream_TypeDef, NDTR)] -= reply.size();
+        Io::time = 1'500;
+        CHECK(Module::service(TimestampUs{Io::time}, {}, false, TimestampUs{Io::time}, nullptr) ==
+              firmware::CrsfError::none);
+        CHECK(bind.status() == firmware::ElrsBindStatus::confirmed);
+        constexpr firmware::ElrsBindTransport::Uid expected{1, 2, 3, 4, 5, 6};
+        CHECK(bind.uid(firmware::ElrsBindTarget::tx) == expected);
+        Module::power_off();
+    };
+    check_port.operator()<Half>(DMA1_Stream5_BASE);
+    check_port.operator()<Full>(rx);
+    check_port.operator()<Aux>(aux_rx);
+}
+
 void parameter_read_uses_gap_unavailable_to_multiswitch() {
     constexpr auto bay_tx = DMA1_Stream6_BASE;
     constexpr auto bay_status = USART2_BASE + offsetof(USART_TypeDef, SR);
@@ -483,10 +566,12 @@ void receive_overflow_stops_transmission() {
 
 int main() {
     lcd_refreshes_only_changed_pixel_pairs();
+    top_lcd_writes_addressed_segment_data();
     full_duplex_and_independence();
     full_duplex_config_uses_gap_unavailable_to_multiswitch();
     shared_client_exclusive_on_usart2();
     buffered_parameter_reply_survives_service_gap();
+    elrs_uid_reply_reaches_bind_manager();
     parameter_read_uses_gap_unavailable_to_multiswitch();
     aux_usart3_full_duplex_dma();
     high_baudrates_on_all_x9e_ports();

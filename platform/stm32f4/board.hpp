@@ -322,6 +322,9 @@ template <typename Io, typename Pins> struct Board {
     static void release_power() noexcept {
         power_off();
         Display::power_off();
+        release_power_latch();
+    }
+    static void release_power_latch() noexcept {
         while (power_button_pressed()) {
             stm32f4::Watchdog<Io>::feed();
         }

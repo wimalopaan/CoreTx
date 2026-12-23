@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/x9e/top_status.hpp"
+
 #include "boards/common/crsf_modules.hpp"
 #include "boards/common/model_storage.hpp"
 #include "boards/common/multiswitch_ui.hpp"
@@ -35,7 +37,11 @@ enum class MenuCommand : std::uint8_t {
     initialize_models,
     model_review,
     serial_model_transfer,
-    rx_voltage_changed
+    rx_voltage_changed,
+    reset_top_hf,
+    reset_top_operation,
+    top_battery,
+    clear_top_hf_slot
 };
 enum class MenuScreen : std::uint8_t {
     dashboard,
@@ -61,7 +67,9 @@ enum class MenuScreen : std::uint8_t {
     rx_voltage,
     crsf_channel_blocks,
     switch_labels,
-    rename_output
+    rename_output,
+    reset_top_hf,
+    reset_top_operation
 };
 
 namespace menu_detail {
@@ -244,6 +252,11 @@ template <typename CrsfModules = std::tuple<>> class Menu {
     static constexpr std::size_t bluetooth_baud_row = bluetooth_row + 1;
     static constexpr std::size_t trim_beep_row = bluetooth_row + (features::bluetooth ? 2U : 0U);
     static constexpr std::size_t backlight_row = trim_beep_row + 1;
+    static constexpr auto top_hf_reset_row = review_row + 1;
+    static constexpr auto top_rssi_row = top_hf_reset_row + 1;
+    static constexpr auto top_operation_reset_row = backlight_row + 1;
+    static constexpr auto top_battery_warning_row = top_operation_reset_row + 1;
+    static constexpr auto top_battery_full_row = top_battery_warning_row + 1;
 
   private:
     [[nodiscard]] static constexpr bool auxiliary_crsf_row(const std::size_t row) noexcept {
@@ -272,6 +285,17 @@ template <typename CrsfModules = std::tuple<>> class Menu {
     [[nodiscard]] constexpr bool editing() const noexcept {
         return editing_ || pending_model_edit();
     }
+    constexpr void set_top_battery(const x9e::BatterySetup setup) noexcept requires(features::x9e) {
+        top_battery_ = setup;
+    }
+    [[nodiscard]] constexpr x9e::BatterySetup requested_top_battery() const noexcept
+        requires(features::x9e) {
+        auto setup = top_battery_;
+        (selected_ == top_battery_warning_row ? setup.warning : setup.full) =
+            static_cast<std::uint8_t>(draft_value_);
+        return setup;
+    }
+    [[nodiscard]] constexpr auto top_deleted_slot() const noexcept { return model_slot_; }
     [[nodiscard]] constexpr RadioOutput requested_output() const noexcept {
         return static_cast<RadioOutput>(draft_value_);
     }
@@ -465,6 +489,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 screen_ =
                     screen_ == MenuScreen::root            ? MenuScreen::dashboard
                     : screen_ == MenuScreen::model_actions ? MenuScreen::models
+                    : screen_ == MenuScreen::reset_top_operation ? MenuScreen::radio
                     : (screen_ == MenuScreen::rename) || (screen_ == MenuScreen::delete_model) ||
                             (screen_ == MenuScreen::initialize_models)
                         ? MenuScreen::model_actions
@@ -473,6 +498,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                             (screen_ == MenuScreen::multiswitch) ||
                             (screen_ == MenuScreen::trims) || (screen_ == MenuScreen::curves) ||
                             (screen_ == MenuScreen::model_review) || (screen_ == MenuScreen::rx_voltage) ||
+                            (screen_ == MenuScreen::reset_top_hf) ||
                             (features::switch_labels && screen_ == MenuScreen::switch_labels) ||
                             (channel_block_menu && screen_ == MenuScreen::crsf_channel_blocks)
                         ? MenuScreen::setup
@@ -929,6 +955,35 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             return {};
         }
         if (editing_) {
+            if constexpr (features::x9e) {
+                const bool rssi = rx_voltage_menu && screen_ == MenuScreen::setup &&
+                                  selected_ == top_rssi_row;
+                const bool battery = screen_ == MenuScreen::radio &&
+                    (selected_ == top_battery_warning_row || selected_ == top_battery_full_row);
+                if (rssi || battery) {
+                    if (key == Key::ok) {
+                        editing_ = false;
+                        if (battery) return MenuCommand::top_battery;
+                        const auto previous = model.top_rssi_source();
+                        const auto source = static_cast<std::uint8_t>(draft_value_);
+                        if (source != previous) {
+                            model.set_top_rssi_source(source);
+                            if (!store.save()) {
+                                model.set_top_rssi_source(previous);
+                                notice_ = store.message();
+                            }
+                        }
+                    } else if (key == Key::up || key == Key::down) {
+                        const bool full = battery && selected_ == top_battery_full_row;
+                        const int minimum = full ? std::max(20, top_battery_.warning + 1) : 0;
+                        const int maximum = rssi ? static_cast<int>(channel_block_links) :
+                                            full ? x9e::BatterySetup::limit : top_battery_.full - 1;
+                        draft_value_ = std::clamp(draft_value_ + (key == Key::up ? 1 : -1),
+                                                  minimum, maximum);
+                    }
+                    return {};
+                }
+            }
             if ((key == Key::up) || (key == Key::down)) {
                 const bool bluetooth_baud = features::bluetooth && (screen_ == MenuScreen::radio) &&
                                             (selected_ == bluetooth_baud_row);
@@ -1025,6 +1080,22 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 selected_ = 0;
                 break;
             case MenuScreen::setup:
+                if constexpr (features::x9e) {
+                    if (selected_ == top_hf_reset_row) {
+                        screen_ = MenuScreen::reset_top_hf;
+                        selected_ = 0;
+                        break;
+                    }
+                    if (rx_voltage_menu && selected_ == top_rssi_row) {
+                        if (store.editable() && !store.busy()) {
+                            draft_value_ = model.top_rssi_source();
+                            editing_ = true;
+                        } else {
+                            notice_ = store.message();
+                        }
+                        break;
+                    }
+                }
                 if (features::output_names && selected_ == output_dashboard_row) {
                     const bool old = model.output_dashboard_enabled();
                     model.set_output_dashboard_enabled(!old);
@@ -1145,6 +1216,19 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     editing_ = true;
                     break;
                 }
+                if constexpr (features::x9e) {
+                    if (selected_ == top_operation_reset_row) {
+                        screen_ = MenuScreen::reset_top_operation;
+                        selected_ = 0;
+                        break;
+                    }
+                    if (selected_ == top_battery_warning_row || selected_ == top_battery_full_row) {
+                        draft_value_ = selected_ == top_battery_warning_row ?
+                                           top_battery_.warning : top_battery_.full;
+                        editing_ = true;
+                        break;
+                    }
+                }
                 if (features::crsf && selected_ == menu_detail::external_module_row) {
                     if (output == RadioOutput::external) {
                         notice_ = coretx::ui::tr::menu_rf_off;
@@ -1256,6 +1340,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     if (store.erase(model_slot_)) {
                         screen_ = MenuScreen::models;
                         selected_ = model_slot_;
+                        if constexpr (features::x9e) return MenuCommand::clear_top_hf_slot;
                     } else {
                         notice_ = store.message();
                     }
@@ -1280,6 +1365,15 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 if (confirmed) {
                     return MenuCommand::model_review;
                 }
+                break;
+            }
+            case MenuScreen::reset_top_hf:
+            case MenuScreen::reset_top_operation: {
+                const bool confirmed = selected_ == 1;
+                const bool hf = screen_ == MenuScreen::reset_top_hf;
+                screen_ = hf ? MenuScreen::setup : MenuScreen::radio;
+                selected_ = hf ? top_hf_reset_row : top_operation_reset_row;
+                if (confirmed) return hf ? MenuCommand::reset_top_hf : MenuCommand::reset_top_operation;
                 break;
             }
             default:
@@ -1481,7 +1575,9 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                                                 tr::menu_radio_setup};
                     label = labels[i];
                 } else if (screen_ == MenuScreen::setup) {
-                    label = features::output_names && i == output_dashboard_row ? tr::menu_outputs_dashboard
+                    label = features::x9e && i == top_hf_reset_row ? tr::menu_top_hf_reset
+                            : rx_voltage_menu && i == top_rssi_row ? tr::menu_top_rssi
+                            : features::output_names && i == output_dashboard_row ? tr::menu_outputs_dashboard
                             : features::switch_labels && i == switch_labels_row ? tr::menu_switch_labels
                             : features::elrs_bind_manager && i == elrs_bind_dashboard_row
                                 ? tr::menu_elrs_bind_dashboard
@@ -1508,7 +1604,10 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 } else if (screen_ == MenuScreen::curves) {
                     label = tr::menu_curve;
                 } else if (screen_ == MenuScreen::radio) {
-                    label = i == menu_detail::calibration_row ? tr::menu_calibration
+                    label = features::x9e && i == top_operation_reset_row ? tr::menu_top_operation_reset
+                            : features::x9e && i == top_battery_warning_row ? tr::menu_top_battery_warning
+                            : features::x9e && i == top_battery_full_row ? tr::menu_top_battery_full
+                            : i == menu_detail::calibration_row ? tr::menu_calibration
                             : i == menu_detail::input_setup_row ? tr::menu_input_setup
                             : i == trim_beep_row                ? tr::menu_trim_beep
                             : features::crsf && i == menu_detail::external_module_row
@@ -1535,6 +1634,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     label = labels[i];
                 } else if ((screen_ == MenuScreen::delete_model) ||
                            (screen_ == MenuScreen::initialize_models) ||
+                           (screen_ == MenuScreen::reset_top_hf) ||
+                           (screen_ == MenuScreen::reset_top_operation) ||
                            (screen_ == MenuScreen::model_review)) {
                     label = i == 0 ? tr::menu_no : tr::menu_yes;
                 } else if (menu_detail::rf_settings && screen_ == MenuScreen::rf) {
@@ -1556,6 +1657,28 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 const int y =
                     menu_detail::list_y + static_cast<int>(i - first) * menu_detail::row_height;
                 const bool ink = i != selected_;
+                if constexpr (features::x9e) {
+                    if (rx_voltage_menu && screen_ == MenuScreen::setup && i == top_rssi_row) {
+                        const auto source = editing_ && !ink ? draft_value_ :
+                                            store.data().model.top_rssi_source();
+                        constexpr std::array names{tr::radio_off, "M1", "M2 (BT)", "M3 (P12)"};
+                        const auto index = static_cast<std::size_t>(source);
+                        display.text(145, y, names[index < names.size() ? index : 0], ink);
+                    }
+                    if (screen_ == MenuScreen::radio &&
+                        (i == top_battery_warning_row || i == top_battery_full_row)) {
+                        const auto value = editing_ && !ink ? draft_value_ :
+                            i == top_battery_warning_row ? top_battery_.warning : top_battery_.full;
+                        if (value) {
+                            display.unsigned_number(163, y, static_cast<unsigned>(value / 10), ink);
+                            display.text(165, y, ".", ink);
+                            display.unsigned_number(176, y, static_cast<unsigned>(value % 10), ink);
+                            display.text(179, y, " V", ink);
+                        } else {
+                            display.text(145, y, tr::radio_off, ink);
+                        }
+                    }
+                }
                 if (screen_ == MenuScreen::curves) {
                     coretx::ui::detail::indexed_label(display, 110, y, "C", i, ink);
                 }
@@ -2010,10 +2133,10 @@ template <typename CrsfModules = std::tuple<>> class Menu {
     [[nodiscard]] constexpr std::size_t row_count(const bool show_rf_bind = false) const noexcept {
         return screen_ == MenuScreen::root ? 3
                : screen_ == MenuScreen::radio
-                   ? backlight_row + 1
+                   ? backlight_row + 1 + 3 * features::x9e
                : screen_ == MenuScreen::models ? models::count
                : screen_ == MenuScreen::setup
-                   ? review_row + 1
+                   ? review_row + 1 + features::x9e + rx_voltage_menu
                : channel_block_menu && screen_ == MenuScreen::crsf_channel_blocks ? channel_block_links
                : screen_ == MenuScreen::rx_voltage ? voltage_links * 2
                : screen_ == MenuScreen::curves ? curve_count
@@ -2060,6 +2183,10 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             return tr::menu_initialize_title;
         case MenuScreen::model_review:
             return tr::model_review;
+        case MenuScreen::reset_top_hf:
+            return tr::menu_top_hf_reset;
+        case MenuScreen::reset_top_operation:
+            return tr::menu_top_operation_reset;
         case MenuScreen::rx_voltage:
             return tr::menu_rx_voltage;
         case MenuScreen::editor:
@@ -2302,6 +2429,9 @@ template <typename CrsfModules = std::tuple<>> class Menu {
     const char* notice_{};
     std::size_t selected_{}, model_slot_{}, logical_slot_{};
     int draft_value_{};
+    [[no_unique_address]]
+    std::conditional_t<features::x9e && (sizeof(CrsfModules) > 0),
+                       x9e::BatterySetup, DisabledFeature> top_battery_{};
     MenuScreen screen_{};
     bool details_{}, editing_{};
     bool can_initialize_{};

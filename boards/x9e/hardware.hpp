@@ -57,6 +57,8 @@ struct Hardware {
     inline static constexpr Pin lcd_clock{c, 10}, lcd_data{c, 12};
     inline static constexpr std::array backlights{Pin{e, 5}, Pin{e, 6}};
     inline static constexpr Pin primary_backlight{e, 5};
+    inline static constexpr std::array top_lcd_select{Pin{g, 3}, Pin{g, 15}};
+    inline static constexpr Pin top_lcd_data{g, 5}, top_lcd_write{g, 4}, top_lcd_light{g, 2};
     inline static constexpr Pin speaker{a, 4};
     inline static constexpr int lcd_width = 212;
     inline static constexpr unsigned lcd_reset_us = 1'000, lcd_start_us = 0;

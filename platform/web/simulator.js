@@ -857,8 +857,8 @@ export function validateX9eModelRecord(bytes) {
   if (bytes.length !== X9E_MODEL_RECORD_SIZE)
     throw new Error(t("Ungueltige Modellgroesse"));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== 0x314c444d || bytes[4] < 22 || bytes[4] > 27)
-    throw new Error(t("Keine gueltige X9E-Modelldatei (Format 22 bis 27)."));
+  if (view.getUint32(0, true) !== 0x314c444d || bytes[4] < 22 || bytes[4] > 28)
+    throw new Error(t("Keine gueltige X9E-Modelldatei (Format 22 bis 28)."));
   if (modelCRC32(bytes.subarray(0, -4)) !== view.getUint32(bytes.length - 4, true))
     throw new Error(t("Transfermodell unvollstaendig oder CRC falsch"));
 }
@@ -1760,7 +1760,7 @@ const ENGLISH = {
   "Ausgangsseite": "Outputs dashboard",
   "Ausgangsname": "Output name",
   "Ausgangsname: bis zu 6 Buchstaben, Ziffern, Leerzeichen, - oder _.": "Output name: up to 6 letters, digits, spaces, - or _.",
-  "Keine gueltige X9E-Modelldatei (Format 22 bis 27).": "Not a valid X9E model file (format 22 to 27).",
+  "Keine gueltige X9E-Modelldatei (Format 22 bis 28).": "Not a valid X9E model file (format 22 to 28).",
   "Eine alte Modellkonvertierung ist noch offen.": "A previous model conversion is still pending.",
   "Ungueltiger oder nicht unterstuetzter Modellspeicher {0}.": "Invalid or unsupported model slot {0}.",
   "Keine gueltige CoreTX-SD-Datei.": "Not a valid CoreTX SD file.",

@@ -195,6 +195,9 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
         return false;
     }
     if (version < elrs_bind_format && data.model.elrs_bind_dashboard) return false;
+    if constexpr (features::x9e && version <= elrs_bind_format) {
+        if (data.model.top_rssi_source() != 0) return false;
+    }
     if constexpr (Previous) {
         if (data.model.telemetry_dashboard != telemetry::DashboardSettings{} ||
             std::ranges::any_of(data.model.crsf_channel_blocks(), std::identity{})) {
@@ -253,7 +256,8 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
             return false;
         }
         if constexpr (features::x9e && !Previous) {
-            if (!coretx::storage::detail::transfer_crsf_channel_blocks(out, data.model, true)) {
+            if (!coretx::storage::detail::transfer_crsf_channel_blocks(
+                    out, data.model, true, version > elrs_bind_format)) {
                 return false;
             }
         }
@@ -434,7 +438,8 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
         }
         if constexpr (features::x9e) {
             if (!coretx::storage::detail::transfer_crsf_channel_blocks(
-                    in, data.model, source_format >= channel_blocks_format_version)) {
+                    in, data.model, source_format >= channel_blocks_format_version,
+                    source_format > elrs_bind_format)) {
                 return 2;
             }
         }

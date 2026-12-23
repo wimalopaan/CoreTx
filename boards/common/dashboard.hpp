@@ -20,6 +20,7 @@ namespace coretx::firmware {
 inline constexpr auto overview_channel_count = Model{}.dashboard_channels.size();
 
 struct OverviewLayout {
+    static constexpr bool positional_switches = features::x9e && CORETX_ALTERNATE_LABELS;
     static constexpr int left = 0;
     static constexpr int right = coretx::ui::Framebuffer::width - 1;
     static constexpr int character_width = 4;
@@ -47,7 +48,8 @@ struct OverviewLayout {
     static constexpr int bar_left = (channel_spacing - bar_width) / 2;
     static constexpr int bar_top = features::x9e ? model_overflow_y + character_height + 1
                                                 : channel_heading_y + character_height + 3;
-    static constexpr int bar_height = channel_heading_y + character_height + 3 + 28 - bar_top;
+    static constexpr int bar_height = channel_heading_y + character_height + 3 + 28 - bar_top -
+                                      (positional_switches ? character_height : 0);
     static constexpr int border_width = 1;
     static constexpr int bar_right = bar_left + bar_width - border_width;
     static constexpr int bar_bottom = bar_top + bar_height - border_width;
@@ -60,10 +62,11 @@ struct OverviewLayout {
     static constexpr int negative_fill_y = zero_y + border_width;
     static constexpr int maximum_fill_height = bar_bottom - negative_fill_y;
     static constexpr int channel_label_y = bar_bottom + 2;
-    static constexpr int switches_y = coretx::ui::Framebuffer::height - 2 * character_height;
+    static constexpr int logical_switches_y = coretx::ui::Framebuffer::height - character_height;
+    static constexpr int switches_y =
+        logical_switches_y - (positional_switches ? 2 : 1) * character_height;
     static constexpr int switch_spacing =
         coretx::ui::Framebuffer::width / static_cast<int>(physical_switch_count);
-    static constexpr int logical_switches_y = switches_y + character_height;
     static constexpr int logical_switch_spacing =
         coretx::ui::Framebuffer::width / static_cast<int>(legacy_logical_switch_count);
     static constexpr int message_y = 24;
@@ -256,46 +259,75 @@ constexpr void overview_voltage(const telemetry::FixedPool<Capacity>& pool, cons
                  {tail.data(), tail.size()});
 }
 
+inline constexpr auto overview_switch_order = [] {
+    std::array<std::size_t, switch_count> order{};
+    for (std::size_t i{}; i < order.size(); ++i) order[i] = i;
+    if constexpr (OverviewLayout::positional_switches) {
+        std::ranges::sort(order, {}, [](const std::size_t i) {
+            const auto name = switch_names[i];
+            if (name.size() >= 2 && (name[0] == 'L' || name[0] == 'R') &&
+                name[1] >= '0' && name[1] <= '9') {
+                const int number = name[1] - '0';
+                return (name[0] == 'L' ? 0 : 100) +
+                       (name.size() == 3 ? 10 * number + (name[2] - '0') : number);
+            }
+            return 200 + static_cast<int>(i);
+        });
+    }
+    return order;
+}();
+
 constexpr void render_physical_switches(coretx::ui::Framebuffer& display,
                                         const std::array<SwitchPosition, switch_count>& positions,
                                         const std::uint32_t active,
                                         const std::uint32_t available) noexcept {
     using Layout = OverviewLayout;
-    constexpr bool positional = features::x9e && CORETX_ALTERNATE_LABELS;
     const auto active_count = std::popcount(active);
-    const auto spacing = positional
-                             ? coretx::ui::Framebuffer::width /
-                                   std::max(active_count, static_cast<int>(overview_channel_count))
-                         : active_count > static_cast<int>(physical_switch_count)
+    const auto spacing = active_count > static_cast<int>(physical_switch_count)
                              ? coretx::ui::Framebuffer::width / active_count
                              : Layout::switch_spacing;
-    std::size_t cell{};
-    for (std::size_t i{0}; i < switch_count; ++i) {
+    int x{};
+    int y = Layout::switches_y;
+    if constexpr (Layout::positional_switches) {
+        int width{};
+        for (const auto i : overview_switch_order) {
+            if (active & (1U << i)) {
+                width += (static_cast<int>(switch_names[i].size()) + 1) * Layout::character_width;
+            }
+        }
+        if (width <= coretx::ui::Framebuffer::width) y += Layout::character_height;
+    }
+    for (const auto i : overview_switch_order) {
         if ((active & (1U << i)) == 0) {
             continue;
         }
         const auto position = positions[i];
+        const auto indicator = ((available & (1U << i)) == 0) ? '?'
+                               : position == SwitchPosition::up   ? '^'
+                               : position == SwitchPosition::down ? 'v'
+                               : position == SwitchPosition::middle
+                                   ? '-'
+                                   : static_cast<char>('1' + (static_cast<int>(position) - 2));
+        const auto full = switch_names[i];
+        if constexpr (Layout::positional_switches) {
+            const auto name_width = static_cast<int>(full.size()) * Layout::character_width;
+            const auto width = name_width + Layout::character_width;
+            if (x + width > coretx::ui::Framebuffer::width) {
+                x = 0;
+                y += Layout::character_height;
+            }
+            display.text(x, y, full);
+            display.text(x + name_width, y, {&indicator, 1});
+            x += width;
+            continue;
+        }
         // Use the mixer switch names, with lowercase letters for potentiometers (VRA -> a).
-        const auto full = positional ? x9e_original_switch_names[i] : switch_names[i];
         const auto name = i < 4                    ? static_cast<char>('A' + i)
                           : full.starts_with("VR") ? static_cast<char>(full.back() - 'A' + 'a')
                                                    : full.back();
-        const std::array<char, 2> label{
-            name, ((available & (1U << i)) == 0)     ? '?'
-                  : position == SwitchPosition::up   ? '^'
-                  : position == SwitchPosition::down ? 'v'
-                  : position == SwitchPosition::middle
-                      ? '-'
-                      : static_cast<char>('1' + (static_cast<int>(position) - 2))};
-        const int x = static_cast<int>(cell) * spacing;
-        if (positional || spacing < Layout::switch_spacing) {
-            const auto short_name = switch_names[i];
-            if (positional &&
-                static_cast<int>(short_name.size()) * Layout::character_width + 1 <= spacing) {
-                display.small_text(x, Layout::switches_y, short_name);
-            } else {
-                display.text(x, Layout::switches_y, {label.data(), 1});
-            }
+        const std::array<char, 2> label{name, indicator};
+        if (spacing < Layout::switch_spacing) {
+            display.text(x, y, {label.data(), 1});
             const int marker =
                 position == SwitchPosition::up       ? 0
                 : position == SwitchPosition::middle ? Layout::character_height / 2
@@ -305,15 +337,15 @@ constexpr void render_physical_switches(coretx::ui::Framebuffer& display,
                           (Layout::character_height - 1) /
                           (static_cast<int>(SwitchPosition::pos6) -
                            static_cast<int>(SwitchPosition::pos1));
-            if (label[1] == '?') {
-                display.rectangle(x + spacing - 1, Layout::switches_y, 1, Layout::character_height);
+            if (indicator == '?') {
+                display.rectangle(x + spacing - 1, y, 1, Layout::character_height);
             } else {
-                display.rectangle(x + spacing - 1, Layout::switches_y + marker, 1, 1);
+                display.rectangle(x + spacing - 1, y + marker, 1, 1);
             }
         } else {
-            display.text(x, Layout::switches_y, {label.data(), label.size()});
+            display.text(x, y, {label.data(), label.size()});
         }
-        ++cell;
+        x += spacing;
     }
 }
 

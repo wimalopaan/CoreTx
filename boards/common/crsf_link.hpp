@@ -92,6 +92,9 @@ template <typename Client, Client* ExternalClient = nullptr> struct CrsfLink {
     [[nodiscard]] constexpr DurationUs since_channels(TimestampUs now) const noexcept {
         return now - channels_started_;
     }
+    [[nodiscard]] constexpr bool channels_recent(const TimestampUs now) const noexcept {
+        return sent_ && since_channels(now) < DurationUs{35'000};
+    }
     constexpr void channels_sent(TimestampUs now) noexcept {
         channels_started_ = now;
         sent_ = true;

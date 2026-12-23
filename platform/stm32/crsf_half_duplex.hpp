@@ -176,6 +176,7 @@ class CrsfHalfDuplex {
     static Error error() noexcept { return error_; }
     static Client& config() noexcept { return link_.config; }
     static crsf::Telemetry& telemetry() noexcept { return link_.telemetry; }
+    static bool channels_recent(const TimestampUs now) noexcept { return link_.channels_recent(now); }
 
   private:
     static constexpr auto apb1 = RCC_BASE + offsetof(RCC_TypeDef, APB1ENR);
@@ -213,6 +214,9 @@ class CrsfHalfDuplex {
     inline static Error error_{Error::not_initialized};
 
     struct Receiver {
+#if CORETX_ELRS_BIND_MANAGER
+        using ReceiveMspResponses = void;
+#endif
         void on_frame(const std::span<const std::uint8_t> frame, const TimestampUs now) noexcept {
 #if CORETX_ELRS_BIND_MANAGER
             if (frame[2] == crsf::CRSF_FRAMETYPE_MSP_RESP) {

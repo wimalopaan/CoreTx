@@ -166,6 +166,7 @@ class ElrsBindDashboard {
 
     template <typename History>
     void render(ui::Framebuffer& display, const History& history, std::string_view link_label) const noexcept {
+        display.clear();
         display.small_text(0, 0, ui::tr::menu_elrs_bind_dashboard);
         if (mode_ == Mode::text) {
             const auto offset = cursor_ / 24U * 24U;

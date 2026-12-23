@@ -27,6 +27,7 @@ template <typename RadioBoard> struct Runtime {
             halt();
         }
         NativeIo::initialize_timebase();
+        timebase_ready_ = true;
         *static_cast<volatile std::uint32_t*>(&__stack_limit) = Board::stack_marker;
     }
     static Sender& application() noexcept { return sender_; }
@@ -51,8 +52,15 @@ template <typename RadioBoard> struct Runtime {
     static void after_service(Sender&) noexcept { Watchdog<NativeIo>::feed(); }
     [[noreturn]] static void halt(firmware::ApplicationFailure = {}) noexcept {
         Board::power_off();
+        configure<NativeIo>(Board::Hardware::power_button, 0, 1);
+        firmware::PowerButton power;
         for (;;) {
             Watchdog<NativeIo>::feed();
+            if (timebase_ready_ && power.update(Board::now_us(), Board::power_button_pressed())) {
+                // Do not touch the display or storage after a fatal fault.
+                Board::release_power_latch();
+                powered_off();
+            }
         }
     }
     [[noreturn]] static void powered_off() noexcept {
@@ -62,6 +70,7 @@ template <typename RadioBoard> struct Runtime {
     }
 
   private:
+    inline static bool timebase_ready_{};
     inline static constinit Sender sender_{};
 #if CORETX_USB
     struct UsbIdentity {

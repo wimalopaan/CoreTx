@@ -23,7 +23,7 @@ void render(const char* message, const Stage stage) noexcept {
     auto& screen = Board::Display::framebuffer();
     screen.clear();
     screen.compact();
-    screen.text(0, 0, fw::features::pocket ? "Pocket EEPROM: 21 -> 22" : "X9E EEPROM: 17-26 -> 27");
+    screen.text(0, 0, fw::features::pocket ? "Pocket EEPROM: 21 -> 22" : "X9E EEPROM: 17-27 -> 28");
     screen.text(0, 17, message);
     if (stage == Stage::confirm) {
         screen.text(0, 33, "EEPROM vorher sichern");

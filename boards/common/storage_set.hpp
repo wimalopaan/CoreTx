@@ -5,11 +5,26 @@
 #include "boards/common/input_storage.hpp"
 #include "boards/common/model_storage.hpp"
 #include "boards/common/radio_errors.hpp"
+#include "boards/x9e/top_status.hpp"
 #if CORETX_ELRS_BIND_MANAGER
 #include "boards/common/elrs_bind_history.hpp"
 #endif
 
 namespace coretx::firmware {
+
+template <typename Memory> struct X9eTopStorage {
+    SettingsStorage<Memory, x9e::OperationCodec> operation;
+    SettingsStorage<Memory, x9e::BatteryCodec> battery;
+
+    [[nodiscard]] constexpr bool owns_memory() const noexcept {
+        return operation.owns_memory() || battery.owns_memory();
+    }
+    [[nodiscard]] constexpr bool busy() const noexcept { return operation.busy() || battery.busy(); }
+    constexpr void service(const TimestampUs now, const StorageProbeResult probe) noexcept {
+        if (!battery.owns_memory()) operation.service(now, probe);
+        if (!operation.owns_memory()) battery.service(now, probe);
+    }
+};
 
 // All EEPROM-backed records share one I2C memory. StorageSet arbitrates which record may use
 // the bus and summarizes whether the radio can be switched off without losing data.
@@ -28,15 +43,24 @@ template <typename Memory, typename Probe> struct StorageSet {
         return calibration.busy() || input.owns_memory();
     }
     [[nodiscard]] constexpr bool memory_busy() const noexcept {
+        if constexpr (features::x9e) {
+            if (top.owns_memory()) return true;
+        }
 #if CORETX_ELRS_BIND_MANAGER
         if (bind_history.owns_memory()) return true;
 #endif
         return settings_busy() || models.owns_memory();
     }
 
-    // Probe the memory, then load calibration and input setup (in that priority).
+    // Probe the memory, then service calibration, input setup and optional sender records.
     constexpr void service_inputs(const TimestampUs now, Diagnostics& diagnostics) noexcept {
         Probe::service(now);
+        if constexpr (features::x9e) {
+            if (top.owns_memory()) {
+                top.service(now, Probe::result());
+                return;
+            }
+        }
 #if CORETX_ELRS_BIND_MANAGER
         if (bind_history.owns_memory()) return;
 #endif
@@ -47,9 +71,17 @@ template <typename Memory, typename Probe> struct StorageSet {
         if (!calibration.busy() && !model_memory) {
             input.service(now, Probe::result());
         }
+        if constexpr (features::x9e) {
+            if (!model_memory && !calibration.busy() && !input.busy() && !Memory::busy()) {
+                top.service(now, Probe::result());
+            }
+        }
     }
     constexpr void service_models(const TimestampUs now, const Model& active,
                                   const RadioSettings& settings) noexcept {
+        if constexpr (features::x9e) {
+            if (top.owns_memory()) return;
+        }
 #if CORETX_ELRS_BIND_MANAGER
         if (bind_history.owns_memory() ||
             (!calibration.busy() && !input.busy() && !models.busy() && !Memory::busy())) {
@@ -63,6 +95,9 @@ template <typename Memory, typename Probe> struct StorageSet {
     }
 
     [[nodiscard]] constexpr bool shutdown_ready() const noexcept {
+        if constexpr (features::x9e) {
+            if (top.busy()) return false;
+        }
 #if CORETX_ELRS_BIND_MANAGER
         if (bind_history.busy()) return false;
 #endif
@@ -101,6 +136,8 @@ template <typename Memory, typename Probe> struct StorageSet {
     CalibrationStorage<Memory> calibration{};
     InputStorage<Memory> input;
     ModelStorage<Memory> models{};
+    [[no_unique_address]] std::conditional_t<features::x9e, X9eTopStorage<Memory>, DisabledFeature>
+        top{};
 #if CORETX_ELRS_BIND_MANAGER
     ElrsBindHistory<Memory> bind_history{};
 #endif

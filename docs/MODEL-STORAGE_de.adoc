@@ -197,7 +197,7 @@ Kettenmischer der Hauptfirmware.
 
 == SD-Modellspeicher konvertieren
 
-Für ältere SD-Speicher (X9E 23–26 auf 27, T12 19–22 auf 23, Pocket 18–21 auf 22)
+Für ältere SD-Speicher (X9E 23–27 auf 28, T12 19–22 auf 23, Pocket 18–21 auf 22)
 zuerst `CORETX.DAT` sichern, dann im Web-Simulator unter *Modelle & EEPROM*
 *SD-Modellspeicher konvertieren* wählen. Die heruntergeladene `CORETX.DAT` erst
 nach dem Sichern des Originals auf die Karte kopieren.

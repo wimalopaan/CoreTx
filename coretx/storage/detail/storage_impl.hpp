@@ -1249,7 +1249,7 @@ constexpr bool transfer_telemetry_dashboard(Archive& archive, Snapshot& settings
 
 template <typename Archive, typename Snapshot>
 constexpr bool transfer_crsf_channel_blocks(Archive& archive, Snapshot& model,
-                                            const bool present) noexcept {
+                                            const bool present, const bool top_rssi = false) noexcept {
     if constexpr (firmware::features::x9e) {
         auto blocks = model.crsf_channel_blocks();
         std::uint8_t mask{};
@@ -1257,18 +1257,24 @@ constexpr bool transfer_crsf_channel_blocks(Archive& archive, Snapshot& model,
             for (std::size_t link = 0; link < blocks.size(); ++link) {
                 mask |= static_cast<std::uint8_t>(blocks[link] << link);
             }
+            if (top_rssi) {
+                if (model.top_rssi_source() > blocks.size()) return false;
+                mask |= static_cast<std::uint8_t>(model.top_rssi_source() << blocks.size());
+            }
         }
         if (present) {
             archive.field(mask);
         }
         if constexpr (!std::is_const_v<Snapshot>) {
-            if ((mask >> blocks.size()) != 0) {
+            const auto source = static_cast<std::uint8_t>(mask >> blocks.size());
+            if (source > (top_rssi ? blocks.size() : 0U)) {
                 archive.reject(archive.position - 1);
                 return false;
             }
             for (std::size_t link = 0; link < blocks.size(); ++link) {
                 blocks[link] = (mask & (1U << link)) != 0;
             }
+            model.set_top_rssi_source(source);
         }
     }
     return archive.good;

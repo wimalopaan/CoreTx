@@ -11,7 +11,7 @@ namespace coretx::x9e {
                                                 const afhds2a::TxId transmitter = {}) noexcept {
     namespace models = firmware::models;
     namespace migration = firmware::model_migration;
-    static_assert(models::format_version == 27);
+    static_assert(models::format_version == 28);
     if (source.size() != models::memory_size || target.size() != models::memory_size) {
         return "Invalid EEPROM size";
     }

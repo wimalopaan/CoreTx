@@ -406,7 +406,7 @@ by default; see the link:INSTALLING_de.adoc#x9e-positions[German X9E section] fo
 S1/S2, F3/F4, LS/RS, sticks and trims keep their names. Set
 `-DCORETX_ALTERNATE_LABELS=OFF` to restore the original X9E labels.
 Virtual switches appear as `V1`–`V64` or `V1`–`V8` depending on the board.
-Model storage and existing JSON template identifiers (such as `L1`) are unchanged.
+Existing JSON template identifiers (such as `L1`) are unchanged.
 
 The `x9e` preset builds in German. PAGE cycles the dashboard pages; the encoder
 selects items and ENTER confirms. MENU opens the main menu from Overview, actions
@@ -417,7 +417,16 @@ Each model supports 64 virtual inputs with 64 input lines, 64 mixer lines,
 in model setup. Under *Model setup → CRSF channel blocks*, choose channels 1–16
 or 17–32 for each module. Changes require RF off. The default is 1–16 on every
 module; with 17–32 selected, receiver channel 1 carries internal channel 17.
-The top LCD is not driven.
+The top LCD shows RF time for the active model (`MM:SS`), total transmitter
+operation time (`HH:MM:SS`), transmitter battery voltage and bars, and optional
+RSSI. RF time counts only while a module sends channel frames. It is tracked per
+model for the current session and can be reset in *Model setup*. Choose an RSSI
+source there too; a disabled module or stale reading leaves the field blank.
+The digits show the magnitude of the dBm reading, not link quality in percent.
+Set the battery warning and full voltage in *Radio setup*; the warning is off
+by default. The battery bars blink below the configured warning voltage.
+Reset operation time in *Radio setup*. Its new value is saved only during normal
+shutdown, so removing power discards both the current session and any reset.
 
 [[x9e-crsf]]
 === X9E CRSF modules
@@ -465,7 +474,7 @@ For USB model transfer, configure with
 `cmake --preset x9e -B build-x9e-usb -DCORETX_USB=ON` and build with
 `cmake --build build-x9e-usb`. In the web simulator's expert mode, select
 *FrSky X9E USB (model file)*. With RF off and menus closed, the active model can
-be saved or replaced as a native file (1792 bytes, format 27). Confirm replacement
+be saved or replaced as a native file (1792 bytes, format 28). Confirm replacement
 on the transmitter. This requires Web Serial and is separate from the virtual X9E
 profile. Browser flashing is not available for X9E.
 

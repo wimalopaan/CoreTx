@@ -564,7 +564,17 @@ struct Model {
         auxiliary_rx_voltage_storage{};
 #if defined(CORETX_X9E) && CORETX_X9E
     std::array<bool, crsf_channel_block_link_count> crsf_upper_blocks{};
+    std::uint8_t top_rssi_link{};
 #endif
+
+    [[nodiscard]] constexpr std::uint8_t top_rssi_source(this const auto& self) noexcept {
+        if constexpr (firmware::features::x9e) return self.top_rssi_link;
+        return 0;
+    }
+
+    constexpr void set_top_rssi_source(this auto& self, const std::uint8_t source) noexcept {
+        if constexpr (firmware::features::x9e) self.top_rssi_link = source;
+    }
 
     [[nodiscard]] constexpr auto crsf_channel_blocks(this auto& self) noexcept {
         using Element = std::conditional_t<std::is_const_v<std::remove_reference_t<decltype(self)>>,

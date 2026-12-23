@@ -94,6 +94,9 @@ class CrsfFullDuplex {
     using Port = Transport;
 
     struct Receiver {
+#if CORETX_ELRS_BIND_MANAGER
+        using ReceiveMspResponses = void;
+#endif
         void on_frame(const std::span<const std::uint8_t> frame, const TimestampUs now) noexcept {
 #if CORETX_ELRS_BIND_MANAGER
             if (frame[2] == crsf::CRSF_FRAMETYPE_MSP_RESP) {
@@ -160,6 +163,7 @@ class CrsfFullDuplex {
     static void bind_config(Parameters* const client) noexcept { parameters_ = client; }
     static Discovery& config() noexcept { return link_.configuration(); }
     static crsf::Telemetry& telemetry() noexcept { return link_.telemetry; }
+    static bool channels_recent(const TimestampUs now) noexcept { return link_.channels_recent(now); }
     static Error error() noexcept { return error_; }
 
     static bool set_baud(const std::size_t index, TimestampUs) noexcept {

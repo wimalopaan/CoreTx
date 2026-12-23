@@ -337,8 +337,8 @@ model setup assigns their channel blocks. The Web Serial bridge connects to one
 selected module at a time. The simulator mirrors input setup and shows enabled
 controls. The radio overview shows receiver voltage and `LQ/RSSI` only for the
 enabled CRSF modules, using their original module numbers. It upgrades older X9E
-EEPROM models on load and accepts model files in formats 22 through 27 for local
-import. In expert mode, exports use native format 27 rather than
+EEPROM models on load and accepts model files in formats 22 through 28 for local
+import. In expert mode, exports use native format 28 rather than
 JSON templates. USB transfers require the file format expected by the connected
 firmware. Browser flashing is not available for X9E.
 
