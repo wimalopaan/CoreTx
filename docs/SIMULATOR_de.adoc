@@ -84,7 +84,7 @@ Fuer Schaltbedingungen bieten Potis virtuelle Positionen: oben unter -33 %,
 Mitte zwischen -33 und +33 %, unten ueber +33 %. Eine Hysterese von
 5 Prozentpunkten fuehrt erst bei -28 bzw. +28 % zurueck zur Mitte.
 Sechsstufen-Bedingungen bleiben beim Poti inaktiv, auch negierte.
-Individuelle Schwellen lassen sich weiterhin mit logischen Schaltern bilden.
+Individuelle Schwellen lassen sich weiterhin mit virtuellen Schaltern bilden.
 
 [[input-assistance]]
 == Optionale Eingabehilfe
@@ -95,7 +95,7 @@ MultiSwitch-Beschriftungen und editierbaren CRSF-Textparametern erscheint ein
 Textfeld unter der Senderbedienung. Fuer Zahlen und Prozentwerte gibt es
 Zahlenfelder, fuer Quellen, Schalter und Funktionen Auswahllisten und fuer
 Ein/Aus-Werte Checkboxen. Unterstuetzt werden Input-/Mixer-/Output-Details,
-Kettenmischer, logische Schalter, Trimmungen, Dashboard-Kanaele,
+Kettenmischer, virtuelle Schalter, Trimmungen, Dashboard-Kanaele,
 MultiSwitch-Einstellungen, Sender-/Eingangssetup und CRSF-Zahlen-/Auswahlparameter;
 Kurvenpunkte bleiben bei der LCD-Bedienung. Das LCD selbst bleibt unveraendert.
 Zeichenvorrat, Laenge, Wertebereiche, Schrittweiten und verfuegbare Optionen
@@ -109,7 +109,7 @@ Beim Bedienen der HTML-Felder werden keine Sendertasten ausgeloest.
 Die Eingabehilfe ist ausschliesslich im Web-Simulator enthalten.
 
 Die Auswahl *Ansicht* bietet alternativ *Modell-Editor* oder *Beides*.
-Vier Tabellen bearbeiten Inputs, Mischer, Outputs und logische Schalter direkt,
+Vier Tabellen bearbeiten Inputs, Mischer, Outputs und virtuelle Schalter direkt,
 ohne LCD-Tastensequenzen. Knueppel und Schalter bleiben auch ohne LCD sichtbar.
 *Modell bearbeiten* oeffnet bei HF AUS einen getrennten Entwurf. Input- und
 Mischerzeilen lassen sich hinzufuegen, duplizieren, loeschen und innerhalb
@@ -160,7 +160,7 @@ link:../templates/README.adoc[Template-Format]; ein komplettes
 link:../templates/grundmodell.coretx.json[Vierkanal-Grundmodell] liegt bei.
 
 Prozentwerte werden am Sender und im Simulator ohne Nachkommastellen angezeigt
-und eingegeben. Vergleichsschwellen logischer Schalter verwenden -100 bis +100 %;
+und eingegeben. Vergleichsschwellen virtueller Schalter verwenden -100 bis +100 %;
 Ausgangswege und Subtrim werden ebenfalls in ganzen Prozentschritten eingestellt.
 Das gilt auch fuer numerische CRSF-Parameter mit der Einheit `%`; andere Einheiten
 behalten ihre Genauigkeit. Intern bleiben Signalaufloesung und Speicherformat
@@ -330,10 +330,36 @@ Desktop-Simulators. Ein EEPROM-Download ist *keine flashbare Firmware*. Physisch
 Sender immer separat kalibrieren; virtuelle Standardwerte nicht ungeprueft
 auf Hardware uebertragen.
 
+Im Expertenmodus unter *Modelle & EEPROM → ELRS-Bindeverlauf (EEPROM)*
+lassen sich Phrasen und UIDs im geladenen Abbild anzeigen, hinzufügen, ändern
+und löschen. Unterstützt werden FS-i6X und FS-i6S (drei Einträge) sowie T12
+und X9E (fünf Einträge). Werte bleiben verdeckt, bis sie ausdrücklich
+angezeigt werden. Änderungen gelangen über *EEPROM herunterladen* in die
+Datei, nicht direkt auf den Sender; `ELRSBIND.DAT` von SD-Karten wird hier
+nicht bearbeitet. EEPROM-Dateien und der lokale Browser-Stand enthalten
+die Werte im Klartext. Das Löschen eines Eintrags ist keine sichere Löschung
+seiner Rohdaten.
+
+Für echte ELRS-Hardware unter *Externe Geräte → CRSF / serielle Schnittstelle →
+ELRS-Bindemanager (live)* den bidirektionalen CRSF-Port des externen Moduls per
+Web Serial verbinden. Die UID lässt sich am Sendemodul, am Empfänger oder
+an beiden lesen. Phrasen und UIDs lassen sich an dieselben Ziele schreiben.
+Am Sendemodul lässt sich außerdem der Bindemodus starten. Beim Übernehmen eines
+Verlaufseintrags den Werttyp ausdrücklich wählen. Gesendet wird erst beim
+Start eines Vorgangs; Live-Schreibvorgänge ändern den EEPROM-Verlauf nicht.
+
+Phrasen und UIDs benötigen ELRS 4.1+. Der Empfänger ist nur bei aktiver
+Funkverbindung mit Telemetrie erreichbar. Eine Änderung nur am Empfänger kann
+die Verbindung sofort unterbrechen. Sind beide Ziele gewählt, wird zuerst der
+Empfänger geschrieben, danach das Sendemodul mit demselben Wert. Den Status
+beider Geräte prüfen: *Gesendet* ist keine Bestätigung, und ein Abbruch kann
+bereits gesendete Änderungen nicht rückgängig machen. Vor Änderungen Motoren
+und andere Aktoren abklemmen.
+
 Das Profil *Jumper T12* bildet den Originalsender mit physischen Navigationstasten
 und Trimmungen ab. Pro Modell stehen je 64 Inputzeilen, Mischerzeilen und
-logische Schalter bereit. Im Expertenmodus laesst sich das aktive T12-Modell
-als 1792-Byte-Datei (Format 22) laden und speichern oder bei HF AUS direkt mit
+virtuelle Schalter bereit. Im Expertenmodus laesst sich das aktive T12-Modell
+als 1792-Byte-Datei (Format 23) laden und speichern oder bei HF AUS direkt mit
 passender T12-USB-CDC-Firmware austauschen. T12-JSON-Templates verwenden Version 2
 und sind nicht mit i6-Templates austauschbar. Die T12 laesst sich nicht im Browser
 flashen. Alte T12-Speicher mit dem separaten Konverter aus der
@@ -347,8 +373,8 @@ ausgewähltes Modul. Das Eingangssetup entspricht dem Sender; der Simulator zeig
 nur aktive Geber. Ältere X9E-EEPROM-Modelle werden beim Laden konvertiert.
 Die Senderübersicht zeigt Empfängerspannung und `LQ/RSSI` nur für freigegebene
 CRSF-Module und behält deren Modulnummern bei.
-Modelldateien in den Formaten 22 bis 26 können lokal importiert werden; der Expertenmodus
-exportiert native Dateien im Format 26 statt JSON-Templates. Beim USB-Transfer
+Modelldateien in den Formaten 22 bis 27 können lokal importiert werden; der Expertenmodus
+exportiert native Dateien im Format 27 statt JSON-Templates. Beim USB-Transfer
 muss die Datei zum Format der angeschlossenen Firmware passen.
 
 Auf X9E, T12 und Pocket lassen sich optionale Namen mit bis zu sechs Zeichen

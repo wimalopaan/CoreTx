@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.30)
 option(CORETX_WEB_SITE "Assemble the browser simulator for all boards and languages" OFF)
+option(CORETX_ALTERNATE_LABELS "Use short positional labels for X9E controls" ON)
 option(CORETX_KL16 "Build the Kinetis KL16 bare-metal firmware targets" OFF)
 option(CORETX_I6_SWD_SWITCHES "Use FS-i6 SWDIO/SWCLK as fixed SE/SF switch inputs" OFF)
 if(CORETX_I6_SWD_SWITCHES AND (NOT CORETX_KL16 OR CORETX_WEB_SITE))
@@ -60,6 +61,15 @@ if(CORETX_STM32F072 AND CORETX_I6_SWITCH_LABELS AND CORETX_A7105)
     message(FATAL_ERROR "FS-i6X/FS-i6S switch labels require -DCORETX_A7105=OFF in sender builds")
 endif()
 option(CORETX_CRSF "Enable external CRSF module" ON)
+set(elrs_bind_default OFF)
+if(CORETX_CRSF AND (CORETX_T12 OR CORETX_STM32F407))
+    set(elrs_bind_default ON)
+endif()
+option(CORETX_ELRS_BIND_MANAGER "Enable the ELRS binding dashboard and persistent history" ${elrs_bind_default})
+if(CORETX_ELRS_BIND_MANAGER AND
+   (NOT CORETX_CRSF OR NOT (CORETX_T12 OR CORETX_STM32F407 OR CORETX_STM32F072)))
+    message(FATAL_ERROR "CORETX_ELRS_BIND_MANAGER requires a supported physical sender with CRSF")
+endif()
 option(CORETX_MULTI_CRSF "Enable multiple board-supported CRSF links" OFF)
 if(CORETX_MULTI_CRSF AND NOT CORETX_CRSF)
     message(FATAL_ERROR "CORETX_MULTI_CRSF requires CORETX_CRSF")
@@ -192,6 +202,8 @@ if(CORETX_STM32F407 OR CORETX_T12 OR (CORETX_WEB AND CORETX_BOARD MATCHES "^(T12
     target_compile_definitions(coretx INTERFACE CORETX_SHOW_BUILD_REVISION=1)
 endif()
 target_compile_definitions(coretx INTERFACE
+    CORETX_ALTERNATE_LABELS=$<BOOL:${CORETX_ALTERNATE_LABELS}>
+    CORETX_ELRS_BIND_MANAGER=$<OR:$<BOOL:${CORETX_ELRS_BIND_MANAGER}>,$<BOOL:$<TARGET_PROPERTY:CORETX_TEST_ELRS_BIND_MANAGER>>>
     CORETX_A7105=$<BOOL:${CORETX_A7105}>
     CORETX_CRSF=$<BOOL:${CORETX_CRSF}>
     CORETX_CRSF_FULL_SENSOR_CATALOG=$<BOOL:${CORETX_CRSF_FULL_SENSOR_CATALOG}>
@@ -453,6 +465,7 @@ if(BUILD_TESTING)
     add_test(NAME coretx_i6x_crsf COMMAND coretx_i6x_crsf_tests)
     add_executable(coretx_crsf_config_tests tests/crsf_config_test.cpp)
     target_compile_definitions(coretx_crsf_config_tests PRIVATE CORETX_WEB_INPUT_HELP=1)
+    set_property(TARGET coretx_crsf_config_tests PROPERTY CORETX_TEST_ELRS_BIND_MANAGER TRUE)
     target_link_libraries(coretx_crsf_config_tests PRIVATE coretx_ui)
     add_test(NAME coretx_crsf_config COMMAND coretx_crsf_config_tests)
     add_executable(coretx_i6s_touch_tests tests/i6s_touch_test.cpp)

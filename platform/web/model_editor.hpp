@@ -39,10 +39,10 @@ inline const char* validation_message(const Status& status) {
     case ErrorCode::none:
         return "";
     case ErrorCode::logical_cycle:
-        return translate("Zyklus in den logischen Schaltern.", "Cycle in logical switches.");
+        return translate("Zyklus in den virtuellen Schaltern.", "Cycle in virtual switches.");
     case ErrorCode::logical_settings:
-        return translate("Ungueltige Operanden eines logischen Schalters.",
-                         "Invalid logical switch operands.");
+        return translate("Ungueltige Operanden eines virtuellen Schalters.",
+                         "Invalid virtual switch operands.");
     case ErrorCode::condition:
         return translate("Ungueltige Schaltbedingung.", "Invalid switch condition.");
     case ErrorCode::source:
@@ -516,6 +516,7 @@ class ModelEditor {
         const auto& current = active_ ? draft_ : app.models().data().model;
         candidate.rx_voltage_source = current.rx_voltage_source;
         candidate.rx_voltage_instance = current.rx_voltage_instance;
+        candidate.elrs_bind_dashboard = current.elrs_bind_dashboard;
         if (!coretx::detail::valid_tank(candidate.tank)) {
             return fail(translate("Ungueltige Kettenmischer-Einstellungen.",
                                   "Invalid tank mixer settings."));
@@ -537,7 +538,7 @@ class ModelEditor {
             error_ = editor_detail::validation_message(status);
             const auto section = editor_detail::error_section(status);
             constexpr std::array names{"Inputs", translate("Mischer", "Mixers"), "Outputs",
-                                       translate("Logische Schalter", "Logical switches")};
+                                       translate("Virtuelle Schalter", "Virtual switches")};
             error_ += " ";
             error_ += section < 0 ? translate("Modelleinstellungen", "Model settings")
                                   : names[static_cast<std::size_t>(section)];
@@ -961,7 +962,7 @@ class ModelEditor {
                                                                       static_cast<std::uint8_t>(
                                                                           line.a - analog_count)});
             if (!available) {
-                return translate("Logischer Schalter L", "Logical switch L") +
+                return translate("Virtueller Schalter V", "Virtual switch V") +
                        std::to_string(i + 1) +
                        translate(": Operand ist im Eingangssetup nicht verfuegbar.",
                                  ": Operand is unavailable in input setup.");

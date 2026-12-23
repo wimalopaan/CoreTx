@@ -656,7 +656,7 @@ six bytes per glyph instead of ten, with unchanged pixels.
 
 The FS-i6 LCD uses the i6X overview layout: TX and RX voltage and link data
 at the top, up to eight numbered output bars with center lines and graphical
-trim marks, and SWA–SWD and LS1–LS8 at the bottom. Trim marks identify channels
+trim marks, and SWA–SWD and V1–V8 at the bottom. Trim marks identify channels
 with a single unambiguous active trim source. The model selects the
 displayed channels, with channels 1–8 as the default. Physical positions are `^`, `-` and `v`;
 logical switches show `0`/`1`, `-` when disabled or `?` when unavailable.

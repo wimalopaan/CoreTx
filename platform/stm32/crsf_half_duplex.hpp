@@ -25,6 +25,9 @@ class CrsfHalfDuplex {
     static constexpr auto usart_irq = USART2_IRQn;
 
     static void power_off() noexcept {
+#if CORETX_ELRS_BIND_MANAGER
+        link_.bind_transport_lost();
+#endif
         for (const auto irq : {usart_irq, rx_irq, tx_irq}) {
             Io::disable_irq(irq);
             Io::clear_pending_irq(irq);
@@ -211,6 +214,12 @@ class CrsfHalfDuplex {
 
     struct Receiver {
         void on_frame(const std::span<const std::uint8_t> frame, const TimestampUs now) noexcept {
+#if CORETX_ELRS_BIND_MANAGER
+            if (frame[2] == crsf::CRSF_FRAMETYPE_MSP_RESP) {
+                link_.on_bind_frame(frame, now);
+                return;
+            }
+#endif
             discovery_.on_frame(frame, now);
             if (config_bound_) {
                 link_.config.on_frame(frame, now);
@@ -274,7 +283,16 @@ class CrsfHalfDuplex {
                 slot.reset();
             }
         }
-        const auto size = slot ? multiswitch_size : config_size;
+        auto size = slot ? multiswitch_size : config_size;
+#if CORETX_ELRS_BIND_MANAGER
+        const auto bind_size = link_.bind_frame_size();
+        const bool bind = bind_size != 0 &&
+                          fits_frame(wait_for_quiet ? quiet_at : now, bind_size, false);
+        if (bind) {
+            slot.reset();
+            size = bind_size;
+        }
+#endif
         const auto fits = [&](const TimestampUs at) { return fits_frame(at, size, slot.has_value()); };
         if (size == 0) {
             return;
@@ -294,6 +312,15 @@ class CrsfHalfDuplex {
         if (!fits(now)) {
             return;
         }
+#if CORETX_ELRS_BIND_MANAGER
+        if (bind) {
+            if (link_.prepare_bind_frame() == size) {
+                now = TimestampUs{Io::now_us()};
+                if (fits(now) && send(now, size)) link_.bind_frame_sent(now);
+            }
+            return;
+        }
+#endif
         if (slot) {
             const auto frame = pages->frame(*slot);
             std::ranges::copy(frame, link_.frame.begin());
@@ -421,8 +448,7 @@ class CrsfHalfDuplex {
                 Receiver receiver;
                 link_.telemetry.push_buffered(ring_[consumed_++ % ring_size], now, receiver);
             } else {
-                link_.telemetry.push_buffered(ring_[consumed_++ % ring_size], now,
-                                              link_.configuration());
+                link_.receive_buffered(ring_[consumed_++ % ring_size], now);
             }
             received_at_ = now;
         }

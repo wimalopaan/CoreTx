@@ -16,8 +16,10 @@ inline constexpr std::uint16_t telemetry_format_version =
 inline constexpr std::uint16_t pre_switch_labels_format =
     firmware::features::x9e ? 23 : telemetry_format_version + !firmware::features::minimal_sender_ui;
 inline constexpr std::uint16_t switch_labels_format = pre_switch_labels_format + 1;
-inline constexpr std::uint16_t format_version =
+inline constexpr std::uint16_t pre_elrs_bind_format =
     pre_switch_labels_format + 2 * firmware::features::switch_labels;
+inline constexpr std::uint16_t format_version =
+    pre_elrs_bind_format + !firmware::features::minimal_sender_ui;
 // Native X9E models and portable snapshots share switch numbering from format 23.
 inline constexpr std::uint16_t x9e_expanded_controls_format = 23;
 using Record = std::array<std::uint8_t, slot_size>;

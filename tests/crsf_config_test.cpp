@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/crsf_client.hpp"
 #include "boards/common/crsf_compact_menu.hpp"
+#include "boards/common/crsf_link.hpp"
 #include "boards/common/crsf_menu.hpp"
+#if CORETX_ELRS_BIND_MANAGER
+#include "boards/common/elrs_bind_dashboard.hpp"
+#endif
 #include "boards/common/multi_crsf_menu.hpp"
 #include "platform/web/crsf_input_help.hpp"
 
@@ -1915,9 +1919,188 @@ void many_link_error_label() {
                 ((0x50000000U + (std::uint32_t{address} << 8) + 1U) ^ 0x02020000U),
             "web input identities distinguish links above 127");
 }
+#if CORETX_ELRS_BIND_MANAGER
+void native_elrs_bind_dashboard() {
+    namespace fw = coretx::firmware;
+    using fw::Key;
+    using coretx::TimestampUs;
+    struct History {
+        bool pending{};
+        bool cached{};
+        std::string phrase{};
+        bool busy() const { return pending; }
+        bool error() const { return false; }
+        std::uint8_t count() const { return phrase.empty() ? 0 : 1; }
+        bool add(std::string_view value) { phrase = value; return true; }
+        bool read(unsigned, std::span<char> buffer) {
+            if (!cached) { pending = true; return false; }
+            std::ranges::copy(phrase, buffer.begin());
+            buffer[phrase.size()] = 0;
+            return true;
+        }
+        bool remove(unsigned) { return clear(); }
+        bool clear() { phrase.clear(); return true; }
+    } history;
+    fw::ElrsBindDashboard dashboard{};
+    fw::CrsfLink<cfg::CompactClient> first{}, second{};
+    const auto endpoint = [&](unsigned link, fw::ElrsBindTarget target) -> const void* {
+        if (target != fw::ElrsBindTarget::tx) return nullptr;
+        return link == 0 ? &first.configuration() : &second.configuration();
+    };
+    const auto press = [&](Key key) { return dashboard.handle(key, history, endpoint, 2); };
+    const auto down = [&](unsigned count) {
+        while (count-- != 0) press(Key::down);
+    };
+    auto& bind = fw::elrs_bind_transport;
+    press(Key::ok); // Select M2.
+    down(4);
+    press(Key::ok);
+    press(Key::up); // Enter A.
+    press(Key::ok_long);
+    down(1);
+    press(Key::ok);
+    require(dashboard.active() && !bind.busy(), "ELRS dashboard requires long confirmation");
+    press(Key::cancel);
+    require(!dashboard.active() && !bind.busy(), "ELRS dashboard cancel drops a pending write");
+    press(Key::ok);
+    press(Key::ok_long);
+    require(first.bind_frame_size() == 0 && second.prepare_bind_frame() == 11 &&
+                second.frame[9] == 'A',
+            "ELRS dashboard writes the entered phrase to the selected module");
+    second.bind_frame_sent(TimestampUs{});
+    bind.cancel();
+    down(2);
+    press(Key::ok);
+    require(history.phrase == "A", "ELRS dashboard saves a transmitted phrase on request");
+    dashboard.reset();
+    down(6);
+    press(Key::ok);
+    press(Key::ok);
+    require(history.pending && dashboard.active(), "ELRS history selection queues asynchronous load");
+    history.pending = false;
+    history.cached = true;
+    dashboard.service(history);
+    require(!dashboard.active(), "ELRS history load completes without a key press");
+    press(Key::up);
+    press(Key::ok);
+    press(Key::ok_long);
+    require(first.prepare_bind_frame() == 11 && first.frame[9] == 'A',
+            "ELRS dashboard can resend a loaded history entry");
+    dashboard.reset();
+}
+
+void native_elrs_bind_transport() {
+    namespace fw = coretx::firmware;
+    using fw::ElrsBindStatus;
+    using fw::ElrsBindTarget;
+    using coretx::TimestampUs;
+    auto& bind = fw::elrs_bind_transport;
+    fw::CrsfLink<cfg::CompactClient> active{}, other{};
+    const auto endpoint = &active.configuration();
+    const auto push_uid = [](auto& link, std::uint8_t source, TimestampUs at, bool corrupt = false) {
+        // ELRS sends the MSP checksum before the outer CRSF CRC.
+        std::array<std::uint8_t, 17> reply{
+            0xC8, 15, 0x7B, 0xEA, source, 0x30, 7, 0x2D, 0, 1, 2, 3, 4, 5, 6, 0x2D, 0};
+        reply.back() = static_cast<std::uint8_t>(c::crc8(std::span{reply}.subspan(2, 14)) ^ corrupt);
+        for (const auto byte : reply) link.receive(byte, at);
+    };
+    require(active.bind_frame_size() == 0 && other.bind_frame_size() == 0, "ELRS idle is silent");
+    require(bind.bind_tx(endpoint) && bind.busy(), "ELRS bind queued");
+    require(other.prepare_bind_frame() == 0, "ELRS bind never prepared by other link");
+    constexpr std::array<std::uint8_t, 9> command{0xEE, 7, 0x32, 0xEE, 0xEA, 0x10, 1, 0x14, 0xEB};
+    require(active.prepare_bind_frame() == command.size() &&
+                std::equal(command.begin(), command.end(), active.frame.begin()) &&
+                bind.status() == ElrsBindStatus::sending,
+            "ELRS bind command has both checksums and preparation doesn't mark sent");
+    active.bind_frame_sent({});
+    require(!bind.busy() && bind.status() == ElrsBindStatus::sent && !bind.write_transmitted(),
+            "ELRS bind is unacknowledged and is not a config write");
+
+    require(bind.write_uid(endpoint, ElrsBindTarget::both, {1, 2, 3, 4, 5, 6}),
+            "ELRS direct UID queued for both");
+    bind.service(TimestampUs{100});
+    require(active.prepare_bind_frame() == 16 && active.frame[2] == 0x7C &&
+                active.frame[3] == 0xEC && active.frame[6] == 7 && active.frame[8] == 0 &&
+                active.frame[14] == 6,
+            "ELRS UID write goes to RX first");
+    active.bind_frame_sent(TimestampUs{100});
+    bind.service(TimestampUs{1'000'099});
+    require(active.bind_frame_size() == 0 && bind.status(ElrsBindTarget::rx) == ElrsBindStatus::sent &&
+                bind.write_transmitted(ElrsBindTarget::rx) &&
+                !bind.write_transmitted(ElrsBindTarget::tx),
+            "ELRS receiver write is sent while TX waits for RX to apply it");
+    bind.service(TimestampUs{1'000'100});
+    require(active.prepare_bind_frame() == 16 && active.frame[3] == 0xEE,
+            "ELRS UID write goes to TX second");
+    active.bind_frame_sent(TimestampUs{1'000'100});
+    bind.service(TimestampUs{2'000'100});
+    require(active.prepare_bind_frame() == 10 && active.frame[3] == 0xEE,
+            "ELRS checks TX UID after reboot");
+    active.bind_frame_sent(TimestampUs{2'000'100});
+    push_uid(other, 0xEE, TimestampUs{2'000'200});
+    push_uid(active, 0xEC, TimestampUs{2'000'300});
+    push_uid(active, 0xEE, TimestampUs{2'000'400}, true);
+    require(!bind.uid(ElrsBindTarget::tx) && bind.busy(), "ELRS ignores wrong link, source and CRC");
+    active.service(TimestampUs{2'010'400});
+    push_uid(active, 0xEE, TimestampUs{2'010'500});
+    constexpr std::array<std::uint8_t, 10> request{0xEE, 8, 0x7A, 0xEC, 0xEA, 0x30, 1, 0x2D, 0, 0xBE};
+    require(bind.status(ElrsBindTarget::tx) == ElrsBindStatus::confirmed &&
+                active.prepare_bind_frame() == request.size() &&
+                std::equal(request.begin(), request.end(), active.frame.begin()),
+            "ELRS reads RX UID after confirming TX");
+    active.bind_frame_sent(TimestampUs{2'010'500});
+    push_uid(active, 0xEC, TimestampUs{2'010'600});
+    require(!bind.busy() && bind.status() == ElrsBindStatus::confirmed &&
+                bind.uid(ElrsBindTarget::rx) == fw::ElrsBindTransport::Uid{1, 2, 3, 4, 5, 6} &&
+                bind.write_transmitted(ElrsBindTarget::tx),
+            "ELRS both targets confirmed");
+
+    require(bind.write_phrase(endpoint, ElrsBindTarget::rx, "ab"), "ELRS phrase queued");
+    constexpr std::array<std::uint8_t, 12> phrase{
+        0xEE, 0x0A, 0x7C, 0xEC, 0xEA, 0x30, 3, 0x2D, 1, 0x61, 0x62, 3};
+    require(active.prepare_bind_frame() == phrase.size() &&
+                std::equal(phrase.begin(), phrase.end(), active.frame.begin()) &&
+                !bind.write_transmitted(),
+            "ELRS phrase sent verbatim without terminator");
+    active.bind_frame_sent(TimestampUs{3'000'000});
+    bind.service(TimestampUs{4'000'000});
+    active.bind_frame_sent(TimestampUs{4'000'000});
+    push_uid(active, 0xEC, TimestampUs{4'000'100});
+    require(!bind.busy() && bind.status() == ElrsBindStatus::sent && bind.write_transmitted() &&
+                bind.uid(ElrsBindTarget::rx).has_value(),
+            "ELRS phrase readback exposes the UID without confirming the write");
+
+    require(bind.write_phrase(endpoint, ElrsBindTarget::rx, "ab"), "ELRS second phrase queued");
+    active.bind_frame_sent(TimestampUs{5'000'000});
+    bind.service(TimestampUs{6'000'000});
+    bind.service(TimestampUs{12'000'000});
+    require(!bind.busy() && bind.status() == ElrsBindStatus::timeout &&
+                bind.status(ElrsBindTarget::rx) == ElrsBindStatus::timeout &&
+                bind.write_transmitted(),
+            "ELRS write transmission survives readback timeout");
+
+    require(bind.read_uid(endpoint, ElrsBindTarget::rx), "ELRS read queued for cancellation");
+    bind.cancel();
+    require(active.bind_frame_size() == 0 && bind.status() == ElrsBindStatus::cancelled &&
+                !bind.write_transmitted(),
+            "ELRS cancel suppresses queued traffic");
+    require(bind.read_uid(endpoint, ElrsBindTarget::rx), "ELRS RX read queued");
+    bind.service(TimestampUs{13'000'000});
+    active.bind_frame_sent(TimestampUs{13'000'000});
+    bind.service(TimestampUs{13'500'000});
+    require(active.bind_frame_size() == request.size(), "ELRS retries missing UID reply");
+    bind.service(TimestampUs{19'000'000});
+    require(!bind.busy() && active.bind_frame_size() == 0 && bind.status() == ElrsBindStatus::timeout,
+            "ELRS read retries stop at timeout");
+}
+#endif
 } // namespace
 
 int main() {
+#if CORETX_ELRS_BIND_MANAGER
+    native_elrs_bind_transport();
+    native_elrs_bind_dashboard();
+#endif
     four_link_menu();
     many_link_error_label();
     three_link_menu();

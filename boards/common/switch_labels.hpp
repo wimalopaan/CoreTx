@@ -107,7 +107,7 @@ class SwitchLabelUsage {
             indices |= mask;
             const auto number = index + 1;
             const std::string_view prefix = kind == KernelUse::input ? "I"
-                                          : kind == KernelUse::channel ? "CH" : "L";
+                                          : kind == KernelUse::channel ? "CH" : "V";
             std::array<char, 4> name{};
             std::ranges::copy(prefix, name.begin());
             auto length = prefix.size();

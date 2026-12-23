@@ -21,6 +21,7 @@ struct DisabledFeature {};
 namespace coretx::firmware::features {
 inline constexpr bool a7105 = CORETX_A7105 != 0;
 inline constexpr bool crsf = CORETX_CRSF != 0;
+inline constexpr bool elrs_bind_manager = CORETX_ELRS_BIND_MANAGER != 0;
 #if defined(CORETX_LOCAL_MULTISWITCH) && CORETX_LOCAL_MULTISWITCH
 inline constexpr bool local_multiswitch = true;
 #else

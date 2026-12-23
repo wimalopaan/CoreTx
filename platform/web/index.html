@@ -307,6 +307,39 @@
         Die Kanalpaketrate aendert nicht die Funk-Paketrate des Moduls.
         Hintergrundbetrieb ohne Echtzeitgarantie; bei Browser-Pause keine Ausgabe.
         Profilwechsel und Simulator-Neustart trennen die Verbindung.</p>
+      <details id="live-bind" hidden>
+        <summary data-en="ELRS bind manager (live)">ELRS-Bindemanager (live)</summary>
+        <p class="hint" data-en="Phrase and UID operations require ELRS 4.1+. Receiver changes can interrupt the radio link. Disconnect motors or other actuators before changing a binding. Live changes do not modify the EEPROM history.">Für Phrasen und UIDs ist ELRS 4.1+ nötig. Änderungen am Empfänger können die Funkverbindung unterbrechen. Vor Änderungen Motoren oder andere Aktoren abklemmen. Live-Änderungen verändern den EEPROM-Verlauf nicht.</p>
+        <fieldset id="live-bind-fields" disabled>
+          <legend class="sr-only" data-en="Change ELRS binding">ELRS-Bindung ändern</legend>
+          <div class="storage-actions">
+            <label for="live-bind-target"><span data-en="Target">Ziel</span>
+              <select id="live-bind-target">
+                <option value="0" data-en="Transmitter module">Sendemodul</option>
+                <option value="1" data-en="Receiver">Empfänger</option>
+                <option value="2" data-en="Receiver then transmitter module">Empfänger, dann Sendemodul</option>
+              </select>
+            </label>
+            <label for="live-bind-type"><span data-en="Value type">Werttyp</span>
+              <select id="live-bind-type">
+                <option value="" data-en="Select type">Typ wählen</option>
+                <option value="2" data-en="Bind phrase">Bind-Phrase</option>
+                <option value="3">UID</option>
+              </select>
+            </label>
+            <label for="live-bind-value" data-en="Phrase / UID">Phrase / UID</label>
+            <input id="live-bind-value" type="password" maxlength="52" autocomplete="off" spellcheck="false">
+            <label><input id="live-bind-show" type="checkbox"> <span data-en="Show value">Wert anzeigen</span></label>
+          </div>
+          <div class="storage-actions">
+            <button id="live-bind-read" type="button" data-en="Read UID">UID lesen</button>
+            <button id="live-bind-apply" type="button" data-en="Apply to device">Auf Gerät anwenden</button>
+            <button id="live-bind-bind" type="button" data-en="Start TX bind mode">TX-Bindemodus starten</button>
+          </div>
+        </fieldset>
+        <button id="live-bind-cancel" type="button" disabled data-en="Cancel operation">Vorgang abbrechen</button>
+        <p id="live-bind-status" class="hint" role="status"></p>
+      </details>
     </section>
 
     <section id="gamepad-panel" class="panel gamepad-panel" aria-labelledby="gamepad-heading" hidden>
@@ -362,6 +395,27 @@
         <button id="restore" type="button" data-en="Reload browser state" disabled>Browser-Stand neu laden</button>
         <button id="reset" type="button" class="danger" data-en="Simulator factory defaults" disabled>Simulator-Werkseinstellungen</button>
       </div>
+      <details id="bind-history" hidden>
+        <summary data-en="ELRS bind history (EEPROM)">ELRS-Bindeverlauf (EEPROM)</summary>
+        <p class="hint" data-en="Edits the loaded EEPROM image, not the transmitter or an SD card. Phrases and UIDs are stored in plain text in the browser copy and in EEPROM exports.">Bearbeitet das geladene EEPROM-Abbild, nicht den Sender oder eine SD-Karte. Phrasen und UIDs stehen im Browser-Abbild und in EEPROM-Exporten im Klartext.</p>
+        <fieldset id="bind-history-fields" disabled>
+          <legend class="sr-only" data-en="Edit ELRS bind history">ELRS-Bindeverlauf bearbeiten</legend>
+          <div class="storage-actions">
+            <label for="bind-history-entry" data-en="Entry">Eintrag</label>
+            <select id="bind-history-entry"></select>
+            <label for="bind-history-value" data-en="Phrase / UID">Phrase / UID</label>
+            <input id="bind-history-value" type="password" maxlength="52" autocomplete="off" spellcheck="false">
+            <label><input id="bind-history-show" type="checkbox"> <span data-en="Show value">Wert anzeigen</span></label>
+          </div>
+          <div class="storage-actions">
+            <button id="bind-history-save" type="button" data-en="Save entry">Eintrag speichern</button>
+            <button id="bind-history-copy" type="button" data-en="Copy value to live manager">Wert in Live-Manager übernehmen</button>
+            <button id="bind-history-delete" type="button" class="danger" data-en="Delete entry">Eintrag löschen</button>
+            <button id="bind-history-clear" type="button" class="danger" data-en="Clear history">Verlauf leeren</button>
+          </div>
+        </fieldset>
+        <p id="bind-history-status" class="hint" role="status"></p>
+      </details>
       <div id="t12-model-files" class="storage-actions" hidden>
         <button id="t12-model-export" type="button" disabled data-en="Export active T12 model">Aktives T12-Modell exportieren</button>
         <button id="t12-model-import" type="button" disabled data-en="Import T12 model (.bin)">T12-Modell importieren (.bin)</button>

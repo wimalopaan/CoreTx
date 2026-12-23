@@ -165,10 +165,14 @@ benötigt `CORETX_STM32F072=ON`, Spezialkabel und `CORETX_USB=OFF`.
  beim Modelltransfer das Format des Senders und unterstützt beide Varianten.
  Bei einem älteren Web-Build-Verzeichnis die Option gegebenenfalls explizit auf `ON` setzen.
  Vor der Erstinstallation das EEPROM sichern und mit dem Konverter aus
- demselben Sender-Build auf Format 22 umstellen. Firmware ohne die
- Option verwendet Format 21.
+ demselben Sender-Build auf Format 24 umstellen. Firmware ohne die
+ Option verwendet Format 23.
 |`CORETX_CRSF` |`ON`
 |Externes UART-CRSF-Modul.
+|`CORETX_ELRS_BIND_MANAGER` |T12, X9E und Pocket mit CRSF: `ON`; sonst `OFF`
+|Optionale ELRS-Bind-Dashboard-Seite mit dauerhaftem Verlauf.
+ Auf FS-i6X/FS-i6S mit `CORETX_A7105=OFF`, `CORETX_BLUETOOTH=OFF`
+ und `CORETX_I6_SWITCH_LABELS=OFF` bauen.
 |`CORETX_CRSF_FULL_SENSOR_CATALOG` |`ON` mit CRSF, außer auf der FS-i6S mit USB und auf KL16
 |Vollständige CRSF-Sensorerkennung und Detailansichten. Bei `OFF` bleiben
  die bisherige Telemetrie und die RX-Spannung erhalten. Ändert weder USB noch AFHDS 2A.

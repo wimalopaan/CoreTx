@@ -801,8 +801,8 @@ constexpr bool bound_tile_rendering() {
         "VRA4",
         {first_extra_label.data(), fw::switch_names[coretx::physical_switch_count].size() + 1},
         "!VRA4",
-        "L1",
-        "L2"};
+        "V1",
+        "V2"};
     for (std::size_t i{0}; i < conditions.size(); ++i) {
         if (!page.controls[i].set_condition(conditions[i])) {
             return false;

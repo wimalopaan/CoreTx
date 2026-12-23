@@ -38,4 +38,16 @@ struct SdProbe : SdStorage {
     static std::uint8_t acknowledged() noexcept { return result().addresses; }
 };
 
+struct SdBindHistoryFile {
+    inline static constexpr auto page_size = SdStorage::page_size;
+    inline static constexpr std::size_t capacity = 8 * page_size;
+
+    static void select(std::uint8_t) noexcept {}
+    static void service(TimestampUs) noexcept;
+    static bool busy() noexcept;
+    static I2cError error() noexcept;
+    static bool read(std::uint16_t address, std::span<std::uint8_t> bytes) noexcept;
+    static bool write(std::uint16_t address, std::span<const std::uint8_t> bytes) noexcept;
+};
+
 } // namespace coretx::firmware

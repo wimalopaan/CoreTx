@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/i6s/workload.hpp"
+#include "boards/common/elrs_bind_history.hpp"
 #include "coretx/storage/storage.hpp"
 
 #include <cstdio>
@@ -17,6 +18,136 @@ void check(const bool passed, const char* const expression, const int line) {
     }
 }
 #define CHECK(expression) check(static_cast<bool>(expression), #expression, __LINE__)
+
+struct BindMemory {
+    inline static constexpr std::size_t page_size = 64, capacity = 16'384;
+    inline static std::array<std::uint8_t, capacity> bytes{};
+    inline static int writes_left = -1;
+    inline static std::size_t tear{};
+    static void select(std::uint8_t) {}
+    static void service(coretx::TimestampUs) {}
+    static bool busy() { return false; }
+    static coretx::firmware::I2cError error() { return {}; }
+    static bool read(const std::uint16_t address, std::span<std::uint8_t> out) {
+        std::copy_n(bytes.begin() + address, out.size(), out.begin());
+        return true;
+    }
+    static bool write(const std::uint16_t address, std::span<const std::uint8_t> in) {
+        if (writes_left == 0) {
+            std::copy_n(in.begin(), std::min(tear, in.size()), bytes.begin() + address);
+            return false;
+        }
+        if (writes_left > 0) {
+            --writes_left;
+        }
+        std::ranges::copy(in, bytes.begin() + address);
+        return true;
+    }
+};
+using BindHistory = coretx::firmware::ElrsBindHistory<BindMemory>;
+
+void run_bind_history(BindHistory& history) {
+    const coretx::firmware::StorageProbeResult found{
+        coretx::firmware::StorageProbeState::found, {}, 1};
+    for (unsigned i = 0; i < 40; ++i) {
+        history.service({}, found);
+        if (!history.busy()) {
+            return;
+        }
+    }
+    CHECK(!history.busy());
+}
+
+void expect_bind_history(BindHistory& history, const std::uint8_t index,
+                         const std::string_view text) {
+    std::array<char, BindHistory::max_length + 1> out{};
+    if (!history.read(index, out)) {
+        CHECK(history.busy());
+        CHECK(!history.owns_memory());
+        run_bind_history(history);
+        CHECK(history.read(index, out));
+    }
+    CHECK(std::string_view(out.data()) == text);
+}
+
+void bind_history() {
+    BindMemory::bytes.fill(0xFF);
+    BindHistory history{};
+    CHECK(!history.busy());
+    run_bind_history(history);
+    CHECK(!history.error() && history.count() == 0);
+    constexpr std::string_view longest{"1234567890123456789012345678901234567890123456789012"};
+    CHECK(!history.add(""));
+    CHECK(!history.add("12345678901234567890123456789012345678901234567890123"));
+    CHECK(history.add("UID: 1,2,3,4,5,6"));
+    run_bind_history(history);
+    auto transient = std::to_array("phrase");
+    CHECK(history.add(transient.data()));
+    transient.fill('x');
+    run_bind_history(history);
+    expect_bind_history(history, 0, "phrase");
+    CHECK(history.add(longest));
+    run_bind_history(history);
+    CHECK(history.add("UID: 1,2,3,4,5,6"));
+    run_bind_history(history);
+    CHECK(history.count() == 3);
+    expect_bind_history(history, 0, "UID: 1,2,3,4,5,6");
+    expect_bind_history(history, 1, longest);
+    expect_bind_history(history, 2, "phrase");
+
+    const auto committed = BindMemory::bytes;
+    for (const auto successful_writes : {0, 1}) {
+        for (std::size_t prefix = 0; prefix < 13; ++prefix) {
+            BindMemory::bytes = committed;
+            BindMemory::writes_left = successful_writes;
+            BindMemory::tear = prefix;
+            BindHistory writer{};
+            run_bind_history(writer);
+            CHECK(writer.add("interrupted"));
+            run_bind_history(writer);
+            CHECK(writer.error());
+            BindHistory restart{};
+            run_bind_history(restart);
+            CHECK(restart.count() == 3);
+            expect_bind_history(restart, 0, "UID: 1,2,3,4,5,6");
+            expect_bind_history(restart, 1, longest);
+            expect_bind_history(restart, 2, "phrase");
+        }
+    }
+    BindMemory::bytes = committed;
+    BindMemory::writes_left = -1;
+
+    BindHistory edited{};
+    run_bind_history(edited);
+    BindMemory::writes_left = 1;
+    CHECK(edited.replace(1, "replacement"));
+    run_bind_history(edited);
+    CHECK(edited.error());
+    BindMemory::writes_left = -1;
+    BindHistory recovered{};
+    run_bind_history(recovered);
+    expect_bind_history(recovered, 1, longest);
+    CHECK(recovered.replace(1, "phrase"));
+    run_bind_history(recovered);
+    CHECK(recovered.count() == 2);
+    expect_bind_history(recovered, 0, "phrase");
+    expect_bind_history(recovered, 1, "UID: 1,2,3,4,5,6");
+
+    BindMemory::bytes = committed;
+    BindHistory restart{};
+    run_bind_history(restart);
+    CHECK(restart.add("new"));
+    run_bind_history(restart);
+    expect_bind_history(restart, 2, longest);
+    CHECK(restart.remove(1));
+    run_bind_history(restart);
+    expect_bind_history(restart, 1, longest);
+    CHECK(restart.clear());
+    run_bind_history(restart);
+    BindHistory cleared{};
+    run_bind_history(cleared);
+    CHECK(cleared.count() == 0);
+}
 
 constexpr store::State fixture() {
     store::State state{};
@@ -298,6 +429,7 @@ static_assert(recovery_and_versions());
 
 constexpr bool snapshot_extensions() {
     auto state = fixture();
+    state.model.elrs_bind_dashboard = true;
     state.model.dashboard_channels = {16, 0, 8, 0, 3, 2, 1, 15};
     for (auto& line : state.model.logical_switches) {
         line.function = coretx::LogicalFunction::less_equal;
@@ -312,6 +444,7 @@ constexpr bool snapshot_extensions() {
     store::State restored{};
     return store::encode(state, 4, record) && store::decode(record, restored) &&
            store::encode(restored, 4, again) && (record == again) &&
+           restored.model.elrs_bind_dashboard &&
            (restored.model.dashboard_channels == state.model.dashboard_channels) &&
            (restored.model.logical_switches[7].threshold == -1024) &&
            restored.model.logical_switches[7].inverted &&
@@ -794,6 +927,7 @@ void source_formats() {
 } // namespace
 
 int main() {
+    bind_history();
     CHECK(packed_field_boundaries());
     source_formats();
     if constexpr (coretx::firmware::features::tankmix) {

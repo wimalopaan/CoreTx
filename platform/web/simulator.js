@@ -835,7 +835,7 @@ function senderModelFormat(record, versions) {
 }
 
 export async function prepareI6ModelUpload(link, slot, source, module, confirmLabelLoss) {
-  const target = senderModelFormat(await receiveUSBModel(link, slot), [18, 20, 21, 22]);
+  const target = senderModelFormat(await receiveUSBModel(link, slot), [18, 20, 21, 22, 23, 24]);
   if (target === source[4]) return source;
   const address = module._sim_model_buffer();
   try {
@@ -857,8 +857,8 @@ export function validateX9eModelRecord(bytes) {
   if (bytes.length !== X9E_MODEL_RECORD_SIZE)
     throw new Error(t("Ungueltige Modellgroesse"));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== 0x314c444d || ![22, 23, 24, 25, 26].includes(bytes[4]))
-    throw new Error(t("Keine gueltige X9E-Modelldatei (Format 22 bis 26)."));
+  if (view.getUint32(0, true) !== 0x314c444d || bytes[4] < 22 || bytes[4] > 27)
+    throw new Error(t("Keine gueltige X9E-Modelldatei (Format 22 bis 27)."));
   if (modelCRC32(bytes.subarray(0, -4)) !== view.getUint32(bytes.length - 4, true))
     throw new Error(t("Transfermodell unvollstaendig oder CRC falsch"));
 }
@@ -883,12 +883,12 @@ function upgradeOutputModelBanks(image, previous, wide) {
         record.subarray(1, 4).every(byte => byte === 255)))) continue;
     const view = new DataView(record.buffer, record.byteOffset, size);
     if (view.getUint32(0, true) !== 0x314c444d || record[5] !== Math.floor(bank / 2) ||
-      record[4] < previous || record[4] > previous + 3 ||
+      record[4] < previous || record[4] > previous + 4 ||
       view.getUint32(size - 4, true) !== modelCRC32(record.subarray(0, -4)))
       throw new Error(t`Ungueltiger oder nicht unterstuetzter Modellspeicher ${Math.floor(bank / 2) + 1}.`);
-    if (record[4] < previous + 3) {
+    if (record[4] < previous + 4) {
       // Unset extension flags leave the old payload unchanged.
-      record[4] = previous + 3;
+      record[4] = previous + 4;
       view.setUint32(size - 4, modelCRC32(record.subarray(0, -4)), true);
       ++updated;
     }
@@ -1495,7 +1495,7 @@ const ENGLISH = {
   "Maximum %": "Maximum %",
   "Subtrim %": "Subtrim %",
   "Umkehrung": "Reversed",
-  "Logische Schalter": "Logical switches",
+  "Virtuelle Schalter": "Virtual switches",
   "Funktion": "Function",
   "Operand A": "Operand A",
   "Operand B": "Operand B",
@@ -1550,6 +1550,24 @@ const ENGLISH = {
   "Externes Modul aktiv.": "External module active.",
   "Kanalausgabe aus: externes Modul im Sender waehlen.": "Channel output off: select the external module in the transmitter.",
   "Nicht verbunden.": "Not connected.",
+  "ELRS: Externes Modul aktivieren und CRSF-Port verbinden.": "ELRS: Enable the external module and connect to the CRSF port.",
+  "Empfänger nur bei aktiver Telemetrie erreichbar.": "Receiver requires active telemetry.",
+  "Empfänger-Telemetrie aktiv.": "Receiver telemetry active.",
+  "Auf Gerät anwenden: {0}? Bereits gesendete Änderungen können nicht rückgängig gemacht werden.": "Apply to device: {0}? Changes already sent cannot be undone.",
+  "TX-Bindemodus am angeschlossenen Modul starten?": "Start TX bind mode on the connected module?",
+  "Vier bis sechs dezimale UID-Bytes (0–255), durch Kommas getrennt, eingeben.": "Enter four to six decimal UID bytes (0–255), separated by commas.",
+  "ELRS-Vorgang konnte nicht gestartet werden.": "Could not start ELRS operation.",
+  "Verbindung getrennt. Bereits gesendete Änderungen können wirksam sein.": "Disconnected. Changes already sent may have taken effect.",
+  "In Arbeit": "In progress",
+  "Gesendet, nicht bestätigt": "Sent, not confirmed",
+  "Bestätigt": "Confirmed",
+  "Keine Rückmeldung": "No response",
+  "Gesendet, keine Rückmeldung": "Sent, no response",
+  "Abgebrochen": "Cancelled",
+  "Gesendet, Prüfung abgebrochen": "Sent, verification cancelled",
+  "Abgelehnt oder UID stimmt nicht überein": "Rejected or UID mismatch",
+  "Verbindung zum Ziel nicht verfügbar": "Target connection unavailable",
+  "Gesendet, Verbindung zum Ziel nicht mehr verfügbar": "Sent, target connection no longer available",
   "CRSF-Verbindung unterbrochen: {0}": "CRSF connection interrupted: {0}",
   "Verbindungsfehler: {0}": "Connection error: {0}",
   "CRSF-Empfang fehlgeschlagen.": "CRSF reception failed.",
@@ -1664,7 +1682,7 @@ const ENGLISH = {
   "Kettenmischer": "Tank mixer",
   "Komplettes Template \"{0}\" als Entwurf laden?\n\n": "Load complete template \"{0}\" as a draft?\n\n",
   "{0} Inputs, {1} manuelle Mischer, 16 Outputs, ": "{0} inputs, {1} manual mixers, 16 outputs, ",
-  "8 logische Schalter, 4 Kurven sowie Dashboard, Trimmungen und Module.\n": "8 logical switches, 4 curves, dashboard, trims and modules.\n",
+  "8 virtuelle Schalter, 4 Kurven sowie Dashboard, Trimmungen und Module.\n": "8 virtual switches, 4 curves, dashboard, trims and modules.\n",
   "Aktive Module: {0}.\n\n": "Active modules: {0}.\n\n",
   "Der gesamte {0} wird ersetzt. ": "The entire {0} will be replaced. ",
   "offene Entwurf": "open draft",
@@ -1742,7 +1760,7 @@ const ENGLISH = {
   "Ausgangsseite": "Outputs dashboard",
   "Ausgangsname": "Output name",
   "Ausgangsname: bis zu 6 Buchstaben, Ziffern, Leerzeichen, - oder _.": "Output name: up to 6 letters, digits, spaces, - or _.",
-  "Keine gueltige X9E-Modelldatei (Format 22 bis 26).": "Not a valid X9E model file (format 22 to 26).",
+  "Keine gueltige X9E-Modelldatei (Format 22 bis 27).": "Not a valid X9E model file (format 22 to 27).",
   "Eine alte Modellkonvertierung ist noch offen.": "A previous model conversion is still pending.",
   "Ungueltiger oder nicht unterstuetzter Modellspeicher {0}.": "Invalid or unsupported model slot {0}.",
   "Keine gueltige CoreTX-SD-Datei.": "Not a valid CoreTX SD file.",
@@ -1833,6 +1851,16 @@ const ENGLISH = {
   "Vor dem Sprachwechsel HF ausschalten, LCD-Eingaben abschliessen, Modell-Entwurf uebernehmen oder verwerfen und Teststand oder Speicherwarnungen klaeren.": "Before changing language, turn RF off, finish LCD edits, apply or discard model drafts, and resolve staged data or storage warnings.",
   "Sprachwechsel abgebrochen: Aktuellen Stand zuerst sichern.": "Language change cancelled: save current data first.",
   "Spracheinstellung nur fuer diese Sitzung: {0}": "Language setting applies only to this session: {0}",
+  "Neuer Eintrag": "New entry",
+  "Eintrag {0}": "Entry {0}",
+  "Bindeverlauf konnte nicht gelesen werden.": "Unable to read bind history.",
+  "1 bis 52 druckbare ASCII-Zeichen eingeben.": "Enter 1 to 52 printable ASCII characters.",
+  "Eintrag konnte nicht gespeichert werden.": "Unable to save the entry.",
+  "Eintrag im EEPROM-Abbild gespeichert.": "Entry saved in the EEPROM image.",
+  "Ausgewählten Eintrag aus dem EEPROM-Verlauf löschen?": "Delete the selected entry from EEPROM history?",
+  "Gesamten EEPROM-Bindeverlauf leeren?": "Clear the entire EEPROM bind history?",
+  "Bindeverlauf konnte nicht geändert werden.": "Unable to change bind history.",
+  "Bindeverlauf im EEPROM-Abbild geändert.": "Bind history updated in the EEPROM image.",
 };
 const ENGLISH_VALUES = new Set(Object.values(ENGLISH));
 
@@ -1873,6 +1901,14 @@ function startBrowser() {
     "gamepad-deadzone", "gamepad-defaults", "gamepad-axes", "gamepad-buttons",
     "gamepad-status", "gamepad-preview",
   ].map(id => [id, $(id)]));
+  const bindHistory = Object.fromEntries(
+    ["fields", "entry", "value", "show", "save", "delete", "clear", "status", "copy"]
+      .map(name => [name, $(`bind-history-${name}`)]));
+  let bindHistoryReady = false;
+  const liveBind = Object.fromEntries(
+    ["fields", "target", "type", "value", "show", "read", "apply", "bind", "cancel", "status"]
+      .map(name => [name, $(`live-bind-${name}`)]));
+  let liveBindMessage = "";
   const staticTranslations = [...document.querySelectorAll("[data-en], [data-en-aria-label], [data-en-title], [data-en-placeholder]")]
     .map(element => ({
       element,
@@ -1948,7 +1984,7 @@ function startBrowser() {
     { name: "Mischer", columns: [[6, "Ziel"], [0, "Quelle"], [1, "Gewicht %"], [2, "Offset %"],
       [3, "Verknuepfung"], [4, "Trimmung"], [5, "Invertiert"], [7, "Bedingung"], [8, "Kurve"]] },
     { name: "Outputs", columns: [[0, "Minimum %"], [1, "Maximum %"], [2, "Subtrim %"], [3, "Umkehrung"]] },
-    { name: "Logische Schalter", columns: [[0, "Funktion"], [1, "Operand A"], [2, "Operand B"],
+    { name: "Virtuelle Schalter", columns: [[0, "Funktion"], [1, "Operand A"], [2, "Operand B"],
       [3, "Schwelle %"], [4, "Invertiert"]] },
   ];
   const switchLabelTab = editorSections.length;
@@ -2047,6 +2083,8 @@ function startBrowser() {
     refreshGamepads(true);
   }
 
+  const x9eAxisName = index => (index >= 4 ? hardwareState?.aux[index]?.name : null) ?? X9E_AXES[index];
+
   function buildGamepadMapping() {
     const pad = selectedGamepad();
     const buttonName = index => {
@@ -2073,7 +2111,7 @@ function startBrowser() {
       const row = document.createElement("div");
       row.className = "gamepad-row";
       const name = document.createElement("span");
-      name.textContent = profile === "x9e" ? X9E_AXES[index]
+      name.textContent = profile === "x9e" ? x9eAxisName(index)
         : profile === "t12" && (index === 4 || index === 5) ? `S${index - 3}` : AXES[index][0];
       const source = select(t`Gamepad ${name.textContent} Quelle`, axisOptions, mapping.source,
         value => { mapping.source = value; });
@@ -2091,7 +2129,8 @@ function startBrowser() {
       elements["gamepad-axes"].append(row);
     });
     elements["gamepad-buttons"].replaceChildren();
-    ["SA", "SB", "SC", "SD", t("Hoch"), t("Runter"), "OK", t("Zurueck")].forEach((name, index) => {
+    const switchNames = hardwareState?.aux.slice(0, 4).map(input => input.name) ?? ["SA", "SB", "SC", "SD"];
+    [...switchNames, t("Hoch"), t("Runter"), "OK", t("Zurueck")].forEach((name, index) => {
       if (profile === "i6s" && index === 5) return;
       const mapping = gamepadSettings.buttons[index];
       const row = document.createElement("div");
@@ -2222,7 +2261,13 @@ function startBrowser() {
     serialClock?.terminate();
     serialClock = null;
     lastFrame = null;
-    if (module && initialized) module._sim_crsf_connect(0);
+    if (module && initialized) {
+      if (link && (module._sim_live_bind_status(2) & 15) === 1) {
+        liveBindMessage = t("Verbindung getrennt. Bereits gesendete Änderungen können wirksam sein.");
+      }
+      module._sim_crsf_connect(0);
+    }
+    resetLiveBindValue();
     if (message) serialMessage = message;
     if (!link) { updateEnabled(); return; }
     serialClosing = true;
@@ -2320,6 +2365,7 @@ function startBrowser() {
         throw new Error(t("CRSF-Modul konnte nicht ausgewaehlt werden."));
       if (module._sim_crsf_connect(baudRate) !== 0) throw new Error(t("Ungueltige CRSF-Baudrate."));
       serialLink = new SerialLink(port, receiveSerial, serialFailure);
+      liveBindMessage = "";
       opened = false;
       packetClock = new CrsfPacketClock(Number(elements["serial-rate"].value));
       lastFrame = null;
@@ -2439,6 +2485,9 @@ function startBrowser() {
     elements["commit-import"].disabled = !active ||
       !(flags & STATUS.loaded) || Boolean(flags & (STATUS.recovery | STATUS.fatal | STATUS.off)) ||
       busy();
+    bindHistory.fields.disabled = !active || !bindHistoryReady;
+    bindHistory.copy.disabled = !active || !serialSupported || !bindHistory.value.value;
+    updateLiveBind(active);
     updateModelEditorEnabled();
   }
 
@@ -2474,6 +2523,98 @@ function startBrowser() {
     if (!initialized) throw new Error(t("EEPROM ist noch nicht gestartet."));
     if (busy()) throw new Error(t("Firmware ist beschaeftigt oder ein Menue-Edit ist offen. Erst abschliessen."));
     return module.HEAPU8.slice(module._sim_eeprom(), module._sim_eeprom() + PROFILE_EEPROM[profile]);
+  }
+
+  function hideBindValue() {
+    bindHistory.show.checked = false;
+    bindHistory.value.type = "password";
+    bindHistory.value.value = "";
+    bindHistory.copy.disabled = true;
+  }
+
+  function resetLiveBindValue() {
+    liveBind.show.checked = false;
+    liveBind.value.type = "password";
+    liveBind.value.value = "";
+    liveBind.type.value = "";
+  }
+
+  function updateLiveBind(active) {
+    const panel = $("live-bind");
+    panel.hidden = !serialSupported || profile === "i6";
+    const ready = active && serialLink ? module._sim_live_bind_ready() : 0;
+    const operation = initialized && !failed ? module._sim_live_bind_status(2) & 15 : 0;
+    const busy = operation === 1;
+    const receiver = Number(liveBind.target.value) !== 0;
+    liveBind.fields.disabled = !ready || busy;
+    liveBind.read.disabled = receiver && ready !== 2;
+    liveBind.apply.disabled = liveBind.read.disabled || !liveBind.type.value;
+    liveBind.bind.disabled = receiver;
+    liveBind.cancel.disabled = !busy;
+    if (panel.hidden || !panel.open) return;
+    const results = [];
+    if (initialized && !failed) {
+      const labels = ["", "In Arbeit", "Gesendet, nicht bestätigt", "Bestätigt",
+        "Keine Rückmeldung", "Abgebrochen", "Abgelehnt oder UID stimmt nicht überein",
+        "Verbindung zum Ziel nicht verfügbar"];
+      const written = { 4: "Gesendet, keine Rückmeldung", 5: "Gesendet, Prüfung abgebrochen",
+        7: "Gesendet, Verbindung zum Ziel nicht mehr verfügbar" };
+      if (operation === 5 || operation === 7) results.push(`${t(labels[operation])}.`);
+      for (const target of [0, 1]) {
+        const flags = module._sim_live_bind_status(target);
+        const status = flags & 15;
+        if (!status) continue;
+        let result = `${target === 0 ? "TX" : "RX"}: ${t((flags & 16 && written[status]) || labels[status])}`;
+        const length = module._sim_live_bind_uid(target);
+        if (length) {
+          const address = module._sim_live_bind_buffer();
+          result += ` (UID ${module.HEAPU8.subarray(address, address + length).join(", ")})`;
+          module.HEAPU8.fill(0, address, address + length);
+        }
+        results.push(result);
+      }
+    }
+    const hint = !ready ? t("ELRS: Externes Modul aktivieren und CRSF-Port verbinden.")
+      : ready === 2 ? t("Empfänger-Telemetrie aktiv.") : t("Empfänger nur bei aktiver Telemetrie erreichbar.");
+    const status = [hint, liveBindMessage, ...results].filter(Boolean).join(" ");
+    if (liveBind.status.textContent !== status) liveBind.status.textContent = status;
+  }
+
+  function startLiveBind(action) {
+    if (!serialLink || liveBind.fields.disabled || !Number.isInteger(action)) return;
+    const target = Number(liveBind.target.value);
+    const value = action >= 2 ? liveBind.value.value : "";
+    if (action >= 2 && !/^[ -~]{1,52}$/.test(value)) {
+      liveBindMessage = t("1 bis 52 druckbare ASCII-Zeichen eingeben.");
+      updateEnabled();
+      return;
+    }
+    const label = liveBind.target.selectedOptions[0].textContent;
+    if (action !== 1 && !window.confirm(action === 0 ? t("TX-Bindemodus am angeschlossenen Modul starten?")
+      : t`Auf Gerät anwenden: ${label}? Bereits gesendete Änderungen können nicht rückgängig gemacht werden.`)) return;
+    if (value) module.HEAPU8.set(new TextEncoder().encode(value), module._sim_live_bind_buffer());
+    const result = module._sim_live_bind_start(action, target, value.length);
+    liveBindMessage = result === 0 ? "" : result === -2 ? t("Empfänger nur bei aktiver Telemetrie erreichbar.")
+      : result === -3 && action === 3 ? t("Vier bis sechs dezimale UID-Bytes (0–255), durch Kommas getrennt, eingeben.")
+      : t("ELRS-Vorgang konnte nicht gestartet werden.");
+    if (result === 0 && action >= 2) resetLiveBindValue();
+    updateEnabled();
+  }
+
+  function refreshBindHistory() {
+    hideBindValue();
+    const panel = $("bind-history");
+    const supported = initialized && module._sim_bind_history_capacity() > 0;
+    panel.hidden = !supported;
+    const count = supported ? module._sim_bind_history_count() : 0;
+    bindHistoryReady = supported && count >= 0;
+    bindHistory.entry.replaceChildren(new Option(t("Neuer Eintrag"), "-1"));
+    for (let index = 0; index < count; index++) {
+      bindHistory.entry.add(new Option(t`Eintrag ${index + 1}`, String(index)));
+    }
+    bindHistory.delete.disabled = true;
+    bindHistory.clear.disabled = count <= 0;
+    bindHistory.status.textContent = count < 0 ? t("Bindeverlauf konnte nicht gelesen werden.") : "";
   }
 
   function loadControlSettings() {
@@ -2551,7 +2692,7 @@ function startBrowser() {
     let migration = profile === "x9e" ? module._sim_x9e_upgrade_eeprom()
       : profile === "i6" ? module._sim_i6_upgrade_eeprom() : 0;
     if (profile === "t12" && labelModelBanks(true).offsets.some(offset =>
-      bytes[offset] === 77 && [19, 20, 21].includes(bytes[offset + 4]))) {
+      bytes[offset] === 77 && [19, 20, 21, 22].includes(bytes[offset + 4]))) {
       const converted = bytes.slice();
       const wasProtected = protectedStorage;
       protectedStorage = true;
@@ -2566,6 +2707,8 @@ function startBrowser() {
     }
     module._sim_init();
     initialized = true;
+    $("bind-history").open = false;
+    refreshBindHistory();
     staged = asStaged;
     savedRevision = observedRevision = module._sim_revision();
     if (migration > 0) {
@@ -2646,6 +2789,14 @@ function startBrowser() {
       }
       for (const name of ["_sim_crsf_buffer", "_sim_crsf_connect", "_sim_crsf_receive", "_sim_crsf_transmit",
         "_sim_crsf_received_frames", "_sim_crsf_receive_errors"]) {
+        if (typeof nextModule[name] !== "function") throw new Error(t`WASM-Export fehlt: ${name}`);
+      }
+      for (const action of ["capacity", "count", "buffer", "read", "write", "delete"]) {
+        const name = `_sim_bind_history_${action}`;
+        if (typeof nextModule[name] !== "function") throw new Error(t`WASM-Export fehlt: ${name}`);
+      }
+      for (const action of ["ready", "buffer", "start", "status", "uid", "cancel"]) {
+        const name = `_sim_live_bind_${action}`;
         if (typeof nextModule[name] !== "function") throw new Error(t`WASM-Export fehlt: ${name}`);
       }
       const metadata = JSON.parse(nextModule.UTF8ToString(nextModule._sim_profile()));
@@ -2927,11 +3078,13 @@ function startBrowser() {
     if (now < hardwarePollAt) return;
     hardwarePollAt = now + 100;
     const next = JSON.parse(module.UTF8ToString(module._sim_hardware_state()));
+    const first = !hardwareState;
     const changed = !hardwareState || next.token !== hardwareState.token;
     hardwareState = next;
     if (changed) {
       endTouch(true);
       buildPhysicalControls();
+      if (first && profile === "x9e") buildGamepadMapping();
       for (let i = 0; i < 4; ++i) {
         if ([3, 4].includes(next.aux[i].mode)) setSwitch(i, switches[i]);
         else setAuxiliary(i, auxiliaryRaw[i]);
@@ -3274,7 +3427,7 @@ function startBrowser() {
 
   function buildAnalogPot(index, slider, auxiliary) {
     const name = auxiliary ? hardwareState.aux[index].name
-      : profile === "x9e" ? X9E_AXES[index] : AXES[index][0];
+      : profile === "x9e" ? x9eAxisName(index) : AXES[index][0];
     const selfCentres = slider && profile === "i6s";
     const current = () => auxiliary ? auxiliaryRaw[index] : analogs[index];
     const set = value => auxiliary ? setAuxiliary(index, value) : setAnalog(index, value);
@@ -3696,7 +3849,7 @@ function startBrowser() {
         document.multiswitch.pages.some(page => page.address >= 0) ? "MultiSwitch" : ""].filter(Boolean);
       if (!window.confirm(t`Komplettes Template "${document.name}" als Entwurf laden?\n\n` +
         t`${document.inputs.length} Inputs, ${document.mixers.length} manuelle Mischer, 16 Outputs, ` +
-        t("8 logische Schalter, 4 Kurven sowie Dashboard, Trimmungen und Module.\n") +
+        t("8 virtuelle Schalter, 4 Kurven sowie Dashboard, Trimmungen und Module.\n") +
         t`Aktive Module: ${modules.join(", ") || t("keine")}.\n\n` +
         t`Der gesamte ${before.active ? t("offene Entwurf") : t("Modellinhalt im neuen Entwurf")} wird ersetzt. ` +
         t("Funkdaten und Senderkalibrierung bleiben erhalten. Gespeichert wird erst mit 'Entwurf uebernehmen'."))) {
@@ -3992,7 +4145,7 @@ function startBrowser() {
         line.dataset.section = sectionIndex;
         line.dataset.row = rowIndex;
         const rowLabel = sectionIndex === 2 ? `CH${rowIndex + 1}`
-          : sectionIndex === 3 ? `L${rowIndex + 1}` : String(rowIndex + 1);
+          : sectionIndex === 3 ? `V${rowIndex + 1}` : String(rowIndex + 1);
         const targetField = sectionIndex === 0 ? 7 : 6;
         if (sectionIndex < 2 && (rowIndex === 0 ||
           row.fields[targetField].value !== section.rows[rowIndex - 1].fields[targetField].value))
@@ -4621,12 +4774,14 @@ function startBrowser() {
     const expert = elements["expert-mode"].checked;
     elements["analog-panel"].hidden = !expert;
     elements["storage-panel"].hidden = !expert;
+    if (!expert) $("bind-history").open = false;
     document.body.classList.toggle("expert-mode", expert);
   });
   elements["external-devices"].addEventListener("change", () => {
     const visible = elements["external-devices"].checked;
     elements["serial-panel"].hidden = !visible;
     elements["gamepad-panel"].hidden = !visible;
+    if (!visible) $("live-bind").open = false;
   });
   elements.profile.addEventListener("change", () => changeProfile(elements.profile.value));
   elements.language.addEventListener("change", () => void changeProfile(profile, false, elements.language.value));
@@ -5536,6 +5691,92 @@ function startBrowser() {
     }
   }
   $("usb-model-file").addEventListener("change", updateEnabled);
+  $("live-bind").addEventListener("toggle", event => {
+    if (!event.currentTarget.open) {
+      resetLiveBindValue();
+      if (initialized) module._sim_live_bind_cancel();
+      liveBindMessage = "";
+    }
+    updateEnabled();
+  });
+  liveBind.target.addEventListener("change", updateEnabled);
+  liveBind.type.addEventListener("change", updateEnabled);
+  liveBind.show.addEventListener("change", () => {
+    liveBind.value.type = liveBind.show.checked ? "text" : "password";
+  });
+  liveBind.read.addEventListener("click", () => startLiveBind(1));
+  liveBind.apply.addEventListener("click", () => {
+    if (liveBind.type.value) startLiveBind(Number(liveBind.type.value));
+  });
+  liveBind.bind.addEventListener("click", () => startLiveBind(0));
+  liveBind.cancel.addEventListener("click", () => {
+    module._sim_live_bind_cancel();
+    updateEnabled();
+  });
+  bindHistory.copy.addEventListener("click", () => {
+    if (bindHistory.copy.disabled) return;
+    resetLiveBindValue();
+    liveBind.value.value = bindHistory.value.value;
+    elements["external-devices"].checked = true;
+    elements["external-devices"].dispatchEvent(new Event("change"));
+    $("live-bind").open = true;
+    $("live-bind").querySelector("summary").focus();
+  });
+  $("bind-history").addEventListener("toggle", event => {
+    if (!event.currentTarget.open) {
+      hideBindValue();
+      bindHistory.entry.value = "-1";
+      bindHistory.delete.disabled = true;
+    }
+  });
+  bindHistory.entry.addEventListener("change", () => {
+    hideBindValue();
+    bindHistory.status.textContent = "";
+    const index = Number(bindHistory.entry.value);
+    bindHistory.delete.disabled = index < 0;
+    if (index < 0 || bindHistory.fields.disabled) return;
+    const length = module._sim_bind_history_read(index);
+    if (length < 0) {
+      bindHistory.status.textContent = t("Bindeverlauf konnte nicht gelesen werden.");
+      return;
+    }
+    const address = module._sim_bind_history_buffer();
+    bindHistory.value.value = module.UTF8ToString(address);
+    module.HEAPU8.fill(0, address, address + length + 1);
+  });
+  bindHistory.show.addEventListener("change", () => {
+    bindHistory.value.type = bindHistory.show.checked ? "text" : "password";
+  });
+  bindHistory.save.addEventListener("click", () => {
+    if (bindHistory.fields.disabled) return;
+    const text = bindHistory.value.value;
+    if (!/^[\x20-\x7e]{1,52}$/.test(text)) {
+      bindHistory.status.textContent = t("1 bis 52 druckbare ASCII-Zeichen eingeben.");
+      return;
+    }
+    module.HEAPU8.set(new TextEncoder().encode(text), module._sim_bind_history_buffer());
+    if (module._sim_bind_history_write(Number(bindHistory.entry.value), text.length) !== 0) {
+      bindHistory.status.textContent = t("Eintrag konnte nicht gespeichert werden.");
+      return;
+    }
+    refreshBindHistory();
+    bindHistory.status.textContent = t("Eintrag im EEPROM-Abbild gespeichert.");
+  });
+  function deleteBindHistory(index) {
+    if (bindHistory.fields.disabled || !window.confirm(index < 0
+      ? t("Gesamten EEPROM-Bindeverlauf leeren?")
+      : t("Ausgewählten Eintrag aus dem EEPROM-Verlauf löschen?"))) return;
+    if (module._sim_bind_history_delete(index) !== 0) {
+      bindHistory.status.textContent = t("Bindeverlauf konnte nicht geändert werden.");
+      return;
+    }
+    refreshBindHistory();
+    bindHistory.status.textContent = t("Bindeverlauf im EEPROM-Abbild geändert.");
+  }
+  bindHistory.delete.addEventListener("click", () => {
+    if (Number(bindHistory.entry.value) >= 0) deleteBindHistory(Number(bindHistory.entry.value));
+  });
+  bindHistory.clear.addEventListener("click", () => deleteBindHistory(-1));
   $("switch-labels-sd-file").addEventListener("change", async event => {
     const input = event.currentTarget;
     const [file] = input.files;

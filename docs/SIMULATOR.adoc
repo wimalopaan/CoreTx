@@ -80,7 +80,7 @@ For switch conditions, potentiometers provide virtual positions: up below -33%,
 middle between -33% and +33%, down above +33%. Five percentage points of hysteresis
 require returning to -28% or +28% before entering the middle again.
 Six-position conditions remain inactive for potentiometers, including inverted
-conditions. Use logical switches for custom thresholds.
+conditions. Use virtual switches for custom thresholds.
 
 [[input-assistance]]
 == Optional input assistance
@@ -90,7 +90,7 @@ Renaming a model, selecting a MultiSwitch label or an editable CRSF string
 parameter shows a text input below the transmitter controls without changing
 the LCD. Numbers and percentages use numeric inputs; sources, switches and
 functions use dropdowns; on/off values use checkboxes. Supported menus include
-input/mixer/output details, the tank mixer, logical switches, trims, dashboard
+input/mixer/output details, the tank mixer, virtual switches, trims, dashboard
 channels, MultiSwitch settings, transmitter/input setup and CRSF numeric/selection
 parameters. Curve points remain LCD-only. Allowed characters, length, bounds,
 steps and available options come from the native menu; CRSF fixed-point values
@@ -103,13 +103,13 @@ Using the HTML controls does not trigger transmitter keys.
 This feature is compiled only into the web simulator.
 
 The *Ansicht* selector additionally offers *Modell-Editor* and *Beides*.
-Four tables edit inputs, mixers, outputs and logical switches without replaying
+Four tables edit inputs, mixers, outputs and virtual switches without replaying
 LCD key sequences. Sticks and switches remain visible in editor-only view.
 With RF OFF, *Modell bearbeiten* opens an independent draft. Input and mixer
 rows support adding, duplicating, deleting and moving within the same target;
 changing a target re-sorts the row. Tank-managed mixer rows remain read-only.
 Sources, conditions, bounds and model validation come from the native application.
-Live columns show the native draft preview, including logical switches and
+Live columns show the native draft preview, including virtual switches and
 conditional MultiSwitch states; the normal channel bars continue to show the
 unchanged running model. *Entwurf uebernehmen* validates and saves through the
 native EEPROM journal, closes LCD model menus and shows storage progress.
@@ -299,9 +299,32 @@ firmware BINs or legacy 1-/2-KiB desktop-simulator state files. EEPROM downloads
 are *not flashable firmware*. Always calibrate real hardware separately; do not
 reuse virtual calibration values on a physical transmitter without verification.
 
+In expert mode, *Models & EEPROM → ELRS bind history (EEPROM)* lets you
+view, add, edit and delete phrases and UIDs in the loaded image. FS-i6X and
+FS-i6S hold three entries; T12 and X9E hold five. Values are masked until
+explicitly revealed. Download the edited EEPROM image to take the changes
+with you. The editor does not write to the physical transmitter or to an SD
+card's `ELRSBIND.DAT`. The local browser copy and EEPROM exports contain
+these values in plain text. Deleting an entry does not securely erase its raw data.
+
+For a real ELRS module, open *External devices → CRSF / serial interface →
+ELRS bind manager (live)* and connect to the external module's bidirectional
+CRSF port via Web Serial. You can read the UID or apply a phrase or UID to the
+transmitter module, the receiver, or both. The transmitter module also supports
+starting bind mode. Choose the value type explicitly when copying a history
+entry to the live manager. Nothing is sent until you start an operation; live
+writes are not saved to the EEPROM history automatically.
+
+Phrase and UID operations require ELRS 4.1+. Receiver operations require an
+active RF link with telemetry. Changing the receiver alone may immediately
+break that link. With both selected, the receiver is written first so the
+transmitter can follow with the same value. Check the result for each device:
+*sent* is not confirmation, and cancelling cannot undo a write already sent.
+Disconnect motors and other actuators before changing a binding.
+
 The original *Jumper T12* profile has physical navigation keys, trims, and
-64 input lines, 64 mixer lines and 64 logical switches per model. The expert
-panel imports and exports the active T12 model as a 1792-byte format-22 file,
+64 input lines, 64 mixer lines and 64 virtual switches per model. The expert
+panel imports and exports the active T12 model as a 1792-byte format-23 file,
 or transfers it directly to/from compatible T12 USB CDC firmware with RF off.
 T12 JSON templates use version 2 and are not interchangeable with i6 templates.
 Browser flashing is not available for T12. Convert old T12 storage separately
@@ -314,8 +337,8 @@ model setup assigns their channel blocks. The Web Serial bridge connects to one
 selected module at a time. The simulator mirrors input setup and shows enabled
 controls. The radio overview shows receiver voltage and `LQ/RSSI` only for the
 enabled CRSF modules, using their original module numbers. It upgrades older X9E
-EEPROM models on load and accepts model files in formats 22 through 26 for local
-import. In expert mode, exports use native format 26 rather than
+EEPROM models on load and accepts model files in formats 22 through 27 for local
+import. In expert mode, exports use native format 27 rather than
 JSON templates. USB transfers require the file format expected by the connected
 firmware. Browser flashing is not available for X9E.
 

@@ -1442,7 +1442,8 @@ bool check_output_names_and_paths() {
         !model.mixes.try_push_back({.destination = 31, .source = {SourceKind::input, 2}}) ||
         !model.mixes.try_push_back({.destination = 31, .source = {SourceKind::maximum},
                                   .condition = {true, 0, SwitchPosition::up}})) return false;
-    if (dashboard::paths(model, 31, 0, all_analogs, 1).text.view() != "LV>I3>M1;[SA^]MAX>M2" ||
+    const auto expected = CORETX_ALTERNATE_LABELS ? "LV>I3>M1;[L8^]MAX>M2" : "LV>I3>M1;[SA^]MAX>M2";
+    if (dashboard::paths(model, 31, 0, all_analogs, 1).text.view() != expected ||
         !dashboard::paths(model, 0, 0, all_analogs, 1).text.view().empty()) return false;
     for (int i = 0; i < 4; ++i) {
         if (!model.mixes.try_push_back({.destination = 31, .source = {SourceKind::maximum}}))
@@ -1622,7 +1623,7 @@ bool check_expansion_controls() {
     const auto defaults = fw::input_storage::decode(fw::input_storage::encode(setup, 1));
     if (!defaults.valid() || defaults.setup.digital_mode(3) != DigitalInputMode::momentary ||
         defaults.setup.digital_mode(digital_input_count - 1) != DigitalInputMode::off ||
-        std::string_view{fw::switch_names[sr]} != "SR") {
+        fw::switch_names[sr] != (CORETX_ALTERNATE_LABELS ? "R9" : "SR")) {
         return false;
     }
     setup.set_digital_mode(digital_input_count - 1, DigitalInputMode::three_position);

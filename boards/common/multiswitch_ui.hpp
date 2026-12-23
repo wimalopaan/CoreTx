@@ -78,7 +78,7 @@ switch_condition_label(const Condition& condition,
     return coretx::ui::detail::condition_label(condition, buffer, switch_names);
 }
 
-// MultiSwitch controls encode physical switches and LS1 through LS8 only.
+// MultiSwitch controls encode physical switches and V1 through V8 only.
 #if defined(CORETX_KL16_FLASH_OPTIMIZATIONS) && CORETX_KL16_FLASH_OPTIMIZATIONS && CORETX_MULTISWITCH
 [[gnu::used, gnu::section(".kl16_early_rodata")]]
 #endif
@@ -105,7 +105,7 @@ multiswitch_source_label(const Condition& condition,
     *out = '!';
     out += condition.inverted() != (logical && position == 0);
     if (logical) {
-        *out++ = 'L';
+        *out++ = 'V';
         *out++ = static_cast<char>('1' + index - switch_count);
     } else {
         const auto& name = multiswitch_source_names[index];

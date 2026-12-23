@@ -27,7 +27,7 @@ namespace detail {
 }
 
 // A switch condition is one signed choice of switch, position and negation, e.g. "SA^" or
-// "!SA^": 0 is off, inverted conditions are negative. L and M only offer "L1"/"!L1".
+// "!SA^": 0 is off, inverted conditions are negative. V and M have no position suffix.
 inline constexpr int condition_positions =
     static_cast<int>(SwitchPosition::pos6) - static_cast<int>(SwitchPosition::up) + 1;
 
@@ -127,7 +127,7 @@ using ConditionLabelBuffer = std::array<char, 1 + condition_switch_name_max_char
         buffer[size++] = '!';
     }
     if (logical_index(condition.index())) {
-        buffer[size++] = 'L';
+        buffer[size++] = 'V';
         const auto number = condition.index() - switch_count + 1;
         if (number >= 10) {
             buffer[size++] = static_cast<char>('0' + number / 10);

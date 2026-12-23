@@ -95,6 +95,12 @@ class CrsfFullDuplex {
 
     struct Receiver {
         void on_frame(const std::span<const std::uint8_t> frame, const TimestampUs now) noexcept {
+#if CORETX_ELRS_BIND_MANAGER
+            if (frame[2] == crsf::CRSF_FRAMETYPE_MSP_RESP) {
+                link_.on_bind_frame(frame, now);
+                return;
+            }
+#endif
             config().on_frame(frame, now);
             if (parameters_ != nullptr) {
                 parameters_->on_frame(frame, now);
@@ -107,6 +113,9 @@ class CrsfFullDuplex {
     static constexpr auto usart_irq = Port::usart_irq;
 
     static void power_off() noexcept {
+#if CORETX_ELRS_BIND_MANAGER
+        link_.bind_transport_lost();
+#endif
         if constexpr (requires { Port::template power_off<Io, Pins>(); }) {
             Port::template power_off<Io, Pins>();
         }
@@ -315,6 +324,15 @@ class CrsfFullDuplex {
             return (!sends_switches || fresh(at, sampled_at, size)) &&
                    link_.since_channels(at) + wire_time(size) + DurationUs{300} < baud().period_us;
         };
+#if CORETX_ELRS_BIND_MANAGER
+        if (const auto size = link_.bind_frame_size(); size != 0 && fits(now, size, false)) {
+            if (link_.prepare_bind_frame() == size) {
+                now = TimestampUs{Io::now_us()};
+                if (fits(now, size, false) && send(now, size)) link_.bind_frame_sent(now);
+            }
+            return error_;
+        }
+#endif
         if (slot && config_size != 0 && !fits(now, multiswitch::Frame{}.size(), true)) {
             slot.reset();
         }

@@ -33,6 +33,53 @@ for (const directory of process.argv.slice(2)) {
   for (let i = 0; i < 50; i++) module._sim_step(100);
   assert.equal(module._sim_status() & 7, 7, module.UTF8ToString(module._sim_error()));
   assert.equal(module._sim_busy(), 0);
+  const capacity = profile === "i6" ? 0 : profile === "t12" || profile === "x9e" ? 5 : 3;
+  assert.equal(module._sim_bind_history_capacity(), capacity);
+  if (capacity) {
+    const image = () => module.HEAPU8.slice(address, address + metadata.eepromSize);
+    const baseline = image();
+    const historyBase = 1920 - (capacity + 3) * 64;
+    const seal = bytes => new DataView(bytes.buffer).setUint32(bytes.length - 4,
+      modelCRC32(bytes.subarray(0, -4)), true);
+    const entry = new Uint8Array(57);
+    entry.set([3, 111, 108, 100]); // A firmware-format EEPROM entry containing "old".
+    seal(entry);
+    const directory = new Uint8Array(6 + capacity + 4);
+    directory.set([0xb1, 42, 0, 0, 0, 1, 0]);
+    seal(directory);
+    module.HEAPU8.set(directory, address + historyBase);
+    module.HEAPU8.set(entry, address + historyBase + 128);
+    const textBuffer = module._sim_bind_history_buffer();
+    const read = index => {
+      assert.ok(module._sim_bind_history_read(index) > 0);
+      return module.UTF8ToString(textBuffer);
+    };
+    const write = (index, text) => {
+      const bytes = new TextEncoder().encode(text);
+      module.HEAPU8.set(bytes, textBuffer);
+      return module._sim_bind_history_write(index, bytes.length);
+    };
+    assert.equal(module._sim_bind_history_count(), 1);
+    assert.equal(read(0), "old");
+    assert.equal(write(-1, "new"), 0);
+    assert.equal(write(1, "edited"), 0);
+    assert.equal(write(-1, "ümlaut"), -1);
+    assert.equal(module._sim_bind_history_count(), 2);
+    const edited = image();
+    assert.deepEqual(edited.subarray(0, historyBase), baseline.subarray(0, historyBase));
+    assert.deepEqual(edited.subarray(1920), baseline.subarray(1920), "Model and settings bytes untouched");
+    module._sim_init();
+    assert.equal(read(0), "edited");
+    assert.equal(read(1), "new");
+    assert.equal(module._sim_bind_history_delete(1), 0);
+    assert.equal(module._sim_bind_history_delete(-1), 0);
+    assert.equal(module._sim_bind_history_count(), 0);
+    module.HEAPU8.set(baseline, address);
+    module._sim_init();
+    for (let i = 0; i < 50; i++) module._sim_step(100);
+  } else {
+    assert.equal(module._sim_bind_history_count(), -1);
+  }
   if (profile === "t12" || profile === "x9e") {
     const snapshot = () => JSON.parse(module.UTF8ToString(module._sim_editor_snapshot()));
     const last = metadata.id === "x9e" ? 31 : 15;
@@ -46,7 +93,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(snapshot().sections[2].rows[last].name, "Motor");
     assert.equal(snapshot().outputDashboard, true);
     assert.equal(module._sim_model_export(), 0);
-    assert.equal(module.HEAPU8[module._sim_model_buffer() + 4], profile === "x9e" ? 26 : 22);
+    assert.equal(module.HEAPU8[module._sim_model_buffer() + 4], profile === "x9e" ? 27 : 23);
     if (profile === "t12") {
       const size = module._sim_template_export();
       assert.ok(size > 0);
@@ -133,6 +180,8 @@ for (const directory of process.argv.slice(2)) {
     continue;
   }
   if (profile === "x9e") {
+    const positional = !/^CORETX_ALTERNATE_LABELS:BOOL=OFF$/m.test(cache);
+    const lastSwitch = positional ? "R9" : "SR";
     const json = pointer => JSON.parse(module.UTF8ToString(pointer));
     const step = (count = 1) => { for (let i = 0; i < count; ++i) module._sim_step(100); };
     const press = (key, count = 1) => {
@@ -146,11 +195,13 @@ for (const directory of process.argv.slice(2)) {
     assert.deepEqual(metadata, { id: "x9e", eepromSize: 32768, recordSize: 1792,
       inputLines: 64, mixLines: 64, logicalSwitches: 64 });
     assert.deepEqual(json(module._sim_hardware_state()).aux.filter(input => input.available).map(input => input.name),
-      ["SA", "SB", "SC", "SD", "F1", "F2", "S1", "S2", "LS", "RS", "F3", "F4"]);
+      positional ? ["L8", "L9", "R7", "R8", "L5", "R1", "S1", "S2", "LS", "RS", "F3", "F4"]
+        : ["SA", "SB", "SC", "SD", "F1", "F2", "S1", "S2", "LS", "RS", "F3", "F4"]);
     const initialHardware = json(module._sim_hardware_state());
     assert.equal(module._sim_analog_count(), 12);
     assert.deepEqual(initialHardware.digital.map(input => input.name),
-      Array.from({ length: 14 }, (_, i) => `S${String.fromCharCode(69 + i)}`));
+      positional ? ["L6", "L2", "R10", "R4", "L1", "L3", "L4", "L7", "L10", "R2", "R3", "R5", "R6", "R9"]
+        : Array.from({ length: 14 }, (_, i) => `S${String.fromCharCode(69 + i)}`));
     assert.deepEqual(initialHardware.digital.map(input => input.mode),
       [2, 1, 2, 3, ...Array(10).fill(0)]);
     assert.deepEqual(initialHardware.aux.slice(-2).map(input => input.mode), [0, 0]);
@@ -181,7 +232,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_model_export(), 0);
     const base = module._sim_model_buffer();
     const record = module.HEAPU8.slice(base, base + metadata.recordSize);
-    assert.equal(record[4], 26);
+    assert.equal(record[4], 27);
     assert.equal(record.findLast((value, index) => index < record.length - 4 && value !== 255), 2,
       "Only M2 uses the upper channel block");
     module.HEAPU8.set(record, base);
@@ -213,13 +264,14 @@ for (const directory of process.argv.slice(2)) {
     const token = () => json(module._sim_editor_state()).token;
     assert.deepEqual(snapshot().switchLabels.inputs, []);
     const mixers = snapshot().sections[1].rows;
-    const [srDown] = mixers.at(-1).fields[7].options.find(([, name]) => name === "SRv");
-    const [srUp] = snapshot().multiswitchConditions.find(([, name]) => name === "SR^");
+    const [srDown] = mixers.at(-1).fields[7].options.find(([, name]) => name === `${lastSwitch}v`);
+    const [srUp] = snapshot().multiswitchConditions.find(([, name]) => name === `${lastSwitch}^`);
     assert.equal(module._sim_editor_set(token(), 1, mixers.length - 1, 7, srDown), 0);
     assert.equal(module._sim_editor_multiswitch_target(token(), 0, -1, 0, 0, 0), 0);
     assert.equal(module._sim_editor_multiswitch_detail(token(), 0, 0, srUp, -1), 0);
     const labels = snapshot().switchLabels;
-    assert.deepEqual(labels.inputs.map(({ name, locked }) => [name, locked]), [["SR^", 1], ["SRv", 0]]);
+    assert.deepEqual(labels.inputs.map(({ name, locked }) => [name, locked]),
+      [[`${lastSwitch}^`, 1], [`${lastSwitch}v`, 0]]);
     assert.deepEqual(labels.inputs[0].assignments, [{ name: "M11", text: "" }]);
     const setLabel = (index, label, state = json(module._sim_editor_state())) => {
       module.HEAPU8.set(new TextEncoder().encode(label), module._sim_text_buffer());
@@ -363,7 +415,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_template_load(state().token, state().stamp, encoded.length), 0,
       module.UTF8ToString(module._sim_editor_error()));
     assert.deepEqual(snapshot().sections.map(section => section.rows.length), [64, 64, 16, 64]);
-    assert.ok(snapshot().sections[3].rows[0].fields[1].options.some(([, label]) => label === "L64"));
+    assert.ok(snapshot().sections[3].rows[0].fields[1].options.some(([, label]) => label === "V64"));
     step();
     assert.equal(state().logicalStates[63], 1);
     assert.equal(state().logicalStates[0], 1);
@@ -380,7 +432,7 @@ for (const directory of process.argv.slice(2)) {
     module.HEAPU8.set(record, base);
     module.HEAPU8[base + metadata.recordSize - 1] ^= 1;
     assert.equal(module._sim_model_import(), -1, "Corrupt native model rejected");
-    assert.equal(record[4], 22);
+    assert.equal(record[4], 23);
     record[4] = 19; // Without labels the previous native payload is identical.
     new DataView(record.buffer).setUint32(record.length - 4, modelCRC32(record.subarray(0, -4)), true);
     module.HEAPU8.set(record, base);
@@ -530,7 +582,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_editor_apply(editorState().token), 0);
     step(50);
     assert.equal(module._sim_model_export(), 0);
-    assert.equal(module.HEAPU8[transfer + 4], 22);
+    assert.equal(module.HEAPU8[transfer + 4], 24);
     assert.equal(module._sim_model_convert_i6(1), -3, "Cannot silently drop the labels");
     const labeled = module.HEAPU8.slice(transfer, transfer + recordSize);
     const linkFor = record => {
@@ -553,18 +605,18 @@ for (const directory of process.argv.slice(2)) {
     const downgraded = await prepareI6ModelUpload(linkFor(standard), 0, labeled, module, () => true);
     assert.equal(downgraded[4], 18);
     assert.equal(await prepareI6ModelUpload(linkFor(labeled), 0, labeled, module,
-      () => assert.fail("Format 22 needs no confirmation")), labeled);
+      () => assert.fail("Matching formats need no confirmation")), labeled);
     const sbus = labeled.slice();
     sbus[34] |= 0x80;
     new DataView(sbus.buffer).setUint32(sbus.length - 4, modelCRC32(sbus.subarray(0, -4)), true);
     await assert.rejects(prepareI6ModelUpload(linkFor(standard), 0, sbus, module,
       () => assert.fail("Do not offer to drop labels when S.BUS itself is unsupported")), /S\.BUS/);
     const currentStandard = standard.slice();
-    currentStandard[4] = 21;
+    currentStandard[4] = 23;
     new DataView(currentStandard.buffer).setUint32(currentStandard.length - 4,
       modelCRC32(currentStandard.subarray(0, -4)), true);
     const convertedSbus = await prepareI6ModelUpload(linkFor(currentStandard), 0, sbus, module, () => true);
-    assert.equal(convertedSbus[4], 21);
+    assert.equal(convertedSbus[4], 23);
     assert.ok(convertedSbus[34] & 0x80, "Label conversion preserves the receiver output");
     module.HEAPU8.set(sbus, transfer);
     assert.equal(module._sim_model_convert_i6(1, 16), -4);
@@ -975,9 +1027,9 @@ for (const directory of process.argv.slice(2)) {
   assert.equal(editorSet(3, 1, 0, 7), 0); // L2 AND.
   const logicalChoice = (row, label) =>
     editorSnapshot().sections[3].rows[row].fields[1].options.find(([, text]) => text === label)[0];
-  assert.equal(editorSet(3, 0, 1, logicalChoice(0, "L2")), 0,
+  assert.equal(editorSet(3, 0, 1, logicalChoice(0, "V2")), 0,
     "Sources include logical switches enabled in the draft, not just the saved model");
-  assert.equal(editorSet(3, 1, 1, logicalChoice(1, "L1")), 0);
+  assert.equal(editorSet(3, 1, 1, logicalChoice(1, "V1")), 0);
   assert.equal(editorState().valid, 0);
   assert.equal(editorState().validation.section, 3);
   assert.match(editorState().validation.message, /Zyklus/);
@@ -1203,7 +1255,7 @@ for (const directory of process.argv.slice(2)) {
   step(200);
   assert.equal(module._sim_status() & 7, 7,
     `Old EEPROM converts in the simulator: ${module.UTF8ToString(module._sim_error())}`);
-  assert.equal(module.HEAPU8[record + recordSize + 4], i6SwitchLabels ? 22 : 21,
+  assert.equal(module.HEAPU8[record + recordSize + 4], i6SwitchLabels ? 24 : 23,
     "Converted model uses the current native format");
   assert.equal(module._sim_model_review(), 1, "Converted models require explicit review");
   console.log(`${profile}: WASM application, controls, LCD and native EEPROM passed`);

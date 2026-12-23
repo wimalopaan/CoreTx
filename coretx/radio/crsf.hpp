@@ -388,7 +388,9 @@ class Telemetry {
                 }
             }
             if constexpr (!std::is_same_v<Receiver, NoFrameReceiver>) {
+                constexpr bool receive_msp = requires { typename Receiver::ReceiveMspResponses; };
                 if ((at(2) == CRSF_FRAMETYPE_DEVICE_INFO) ||
+                    (receive_msp && at(2) == CRSF_FRAMETYPE_MSP_RESP) ||
                     (at(2) == CRSF_FRAMETYPE_PARAMETER_SETTINGS_ENTRY) ||
                     (at(2) == CRSF_FRAMETYPE_PARAMETER_WRITE)) {
                     std::array<std::uint8_t, CRSF_MAX_PACKET_LEN> frame{};

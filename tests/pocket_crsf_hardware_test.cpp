@@ -283,16 +283,19 @@ void output_names_round_trip() {
     CHECK((models::encode_native<false, false, 20>(data, 0, true, 1, before)));
     data.model.output_names.fill({'S', 'e', 'r', 'v', 'o'});
     data.model.set_output_dashboard_enabled(true);
+    data.model.elrs_bind_dashboard = true;
     CHECK(models::encode(data, 0, true, 2, after));
-    CHECK(after[4] == 21);
+    CHECK(after[4] == 22);
     models::Data read{models::empty_model};
     models::Info info{};
     CHECK(models::decode(after, 0, transmitter, read, info) == 1);
     CHECK(read.model.output_names == data.model.output_names);
     CHECK(read.model.output_dashboard_enabled());
+    CHECK(read.model.elrs_bind_dashboard);
     CHECK(models::decode(before, 0, transmitter, read, info) == 3);
     CHECK(models::decode<true>(before, 0, transmitter, read, info) == 1);
-    CHECK(!has_output_names(read.model) && !read.model.output_dashboard_enabled());
+    CHECK(!has_output_names(read.model) && !read.model.output_dashboard_enabled() &&
+          !read.model.elrs_bind_dashboard);
 }
 } // namespace
 

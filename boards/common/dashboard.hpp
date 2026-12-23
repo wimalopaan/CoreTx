@@ -261,8 +261,13 @@ constexpr void render_physical_switches(coretx::ui::Framebuffer& display,
                                         const std::uint32_t active,
                                         const std::uint32_t available) noexcept {
     using Layout = OverviewLayout;
-    const auto spacing = std::popcount(active) > static_cast<int>(physical_switch_count)
-                             ? coretx::ui::Framebuffer::width / std::popcount(active)
+    constexpr bool positional = features::x9e && CORETX_ALTERNATE_LABELS;
+    const auto active_count = std::popcount(active);
+    const auto spacing = positional
+                             ? coretx::ui::Framebuffer::width /
+                                   std::max(active_count, static_cast<int>(overview_channel_count))
+                         : active_count > static_cast<int>(physical_switch_count)
+                             ? coretx::ui::Framebuffer::width / active_count
                              : Layout::switch_spacing;
     std::size_t cell{};
     for (std::size_t i{0}; i < switch_count; ++i) {
@@ -271,7 +276,7 @@ constexpr void render_physical_switches(coretx::ui::Framebuffer& display,
         }
         const auto position = positions[i];
         // Use the mixer switch names, with lowercase letters for potentiometers (VRA -> a).
-        const auto full = switch_names[i];
+        const auto full = positional ? x9e_original_switch_names[i] : switch_names[i];
         const auto name = i < 4                    ? static_cast<char>('A' + i)
                           : full.starts_with("VR") ? static_cast<char>(full.back() - 'A' + 'a')
                                                    : full.back();
@@ -283,9 +288,14 @@ constexpr void render_physical_switches(coretx::ui::Framebuffer& display,
                       ? '-'
                       : static_cast<char>('1' + (static_cast<int>(position) - 2))};
         const int x = static_cast<int>(cell) * spacing;
-        if (spacing < Layout::switch_spacing) {
-            // More than sixteen switches: a single glyph plus a vertical position marker.
-            display.text(x, Layout::switches_y, {label.data(), 1});
+        if (positional || spacing < Layout::switch_spacing) {
+            const auto short_name = switch_names[i];
+            if (positional &&
+                static_cast<int>(short_name.size()) * Layout::character_width + 1 <= spacing) {
+                display.small_text(x, Layout::switches_y, short_name);
+            } else {
+                display.text(x, Layout::switches_y, {label.data(), 1});
+            }
             const int marker =
                 position == SwitchPosition::up       ? 0
                 : position == SwitchPosition::middle ? Layout::character_height / 2
@@ -607,7 +617,7 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
             const bool disabled =
                 state.model().logical_switches[i].function == LogicalFunction::disabled;
             const std::array<char, 3> label{
-                wide ? static_cast<char>('0' + (i + 1) / 10) : 'L',
+                wide ? static_cast<char>('0' + (i + 1) / 10) : 'V',
                 wide ? static_cast<char>('0' + (i + 1) % 10) : static_cast<char>('1' + i),
                 disabled                                                    ? (wide ? '.' : '-')
                 : !state.output_valid() || ((logical.available & bit) == 0) ? '?'
@@ -863,7 +873,7 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
             const auto logical = frame.logical;
             for (std::size_t i{0}; i < legacy_logical_switch_count; ++i) {
                 const auto bit = logical_bit(i);
-                const std::array<char, 3> label{'L', static_cast<char>('1' + i),
+                const std::array<char, 3> label{'V', static_cast<char>('1' + i),
                     state.model().logical_switches[i].function == LogicalFunction::disabled ? '-'
                     : !(logical.available & bit) ? '?' : (logical.active & bit) ? '1' : '0'};
                 display.text(static_cast<int>(i) * Overview::logical_switch_spacing,

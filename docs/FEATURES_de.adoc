@@ -75,6 +75,34 @@ Die originale FS-i6 behält die bisherige Übersicht. Der Web-Simulator überset
 beim Transfer und Live-Editieren; Modelle mit aktivierter Telemetrie-Seite oder
 Favoriten werden beim Senden an die FS-i6 abgewiesen.
 
+[[elrs-bind-manager]]
+== ELRS Bind-Phrase-Manager
+
+Unter *Modell-Einst. → ELRS-Bindung* lässt sich die Dashboard-Seite pro Modell
+einschalten. Dort das aktive CRSF-Modul (M1, bei Multi-CRSF auch M2/M3) und
+für UID/Phrase das Ziel TX, RX oder TX+RX wählen. *Binden (TX)* startet den
+Bindemodus am gewählten Modul. UID und Phrase über CRSF setzen oder die UID
+auslesen erfordert ExpressLRS 4.1 oder neuer. Für RX muss bereits eine
+Verbindung bestehen. Bei TX+RX wird zuerst an RX geschrieben; der Funklink
+kann dabei vorübergehend abbrechen. *Gesendet* ist keine Bestätigung. Ein
+direkter UID-Schreibvorgang gilt erst nach passendem Readback als bestätigt.
+Eine UID kann als vier bis sechs durch Kommas getrennte Dezimalbytes eingegeben
+werden; vier oder fünf Bytes werden links mit Nullen ergänzt.
+
+Nach dem Senden lässt sich der Eintrag ausdrücklich im senderweiten Verlauf
+speichern. Über *Verlauf laden* kann er wiederverwendet, über *Eintrag löschen*
+oder *Verlauf leeren* aus der Liste entfernt werden. Die Liste ist nach letzter
+Speicherung sortiert, ohne Duplikate. Phrasen bleiben außerhalb des Editors
+verdeckt. Sie liegen im Speicher im Klartext, nicht in Modellexporten.
+Das Löschen aus der Liste ist keine sichere Löschung der Rohdaten.
+
+Auf T12, X9E und Pocket ist der Manager bei CRSF-Builds standardmäßig
+enthalten. Fünf Einträge werden im EEPROM gespeichert, bei
+`CORETX_SD_STORAGE=ON` ausschließlich in `ELRSBIND.DAT` auf der SD-Karte.
+Auf FS-i6X und FS-i6S ist `CORETX_ELRS_BIND_MANAGER` standardmäßig aus.
+Die kompakte Variante mit drei EEPROM-Einträgen passt mit
+`-DCORETX_ELRS_BIND_MANAGER=ON -DCORETX_A7105=OFF -DCORETX_BLUETOOTH=OFF -DCORETX_I6_SWITCH_LABELS=OFF`.
+
 [[multiswitch]]
 == MultiSwitch
 
@@ -115,7 +143,7 @@ image::../images/roboremo-layout-example.png[Beispielpanel mit vier Mxy-Schalter
 == Schalterbedingungen
 
 Schalter, Position und Negation sind wie in EdgeTX eine
-Auswahl, z.B. `SA^`, `SB3`, `L1`, `M23`; negierte Einträge wie `!SA^`, `!L1`
+Auswahl, z.B. `SA^`, `SB3`, `V1`, `M23`; negierte Einträge wie `!SA^`, `!V1`
 liegen unterhalb von AUS.
 
 [[inputs]]
@@ -157,7 +185,7 @@ eine Dashboardseite pro Modell aktivieren. Sie zeigt nur verwendete Positionen
 wie `SC^` oder `SD-`. Ein Schalter als direkte Quelle zählt mit allen verfügbaren
 Stellungen; bei einer negierten Bedingung zählen die Stellungen, in denen sie
 zutrifft. Die Anzeige nennt auch die Verwendung, z. B. `SD^/M12` (MultiSwitch),
-`SD^/I3` (Input), `SD^/CH4` (Mischer) oder `SD^/L1` (logischer Schalter).
+`SD^/I3` (Input), `SD^/CH4` (Mischer) oder `SD^/V1` (virtueller Schalter).
 Der Web-Editor zeigt alle Verwendungen; auf dem Sender steht `+` für weitere.
 Positionen auf aktiven MultiSwitch-Seiten sind hier schreibgeschützt,
 auch wenn die Taste keine Beschriftung hat. Der Web-Editor zeigt alle Zuordnungen

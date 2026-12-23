@@ -78,6 +78,9 @@ class CrsfState : CrsfRegisters<Assignment> {
     inline static constexpr std::size_t receive_budget = coretx::crsf::CRSF_MAX_PACKET_LEN;
     constexpr void set_power_inverted(const bool inverted) noexcept { power_inverted_ = inverted; }
     constexpr void power_off() noexcept {
+#if CORETX_ELRS_BIND_MANAGER
+        link_.bind_transport_lost();
+#endif
         external_module_off<Io, Assignment>(power_inverted_);
         if (initialized_) {
             stop();
@@ -251,6 +254,9 @@ class CrsfState : CrsfRegisters<Assignment> {
         const auto elapsed = link_.since_channels(now);
         configuration_frame_ = !link_.channels_due(now, period);
         std::optional<std::size_t> multiswitch_slot{};
+#if CORETX_ELRS_BIND_MANAGER
+        bool bind{};
+#endif
         if (!configuration_frame_) {
             prepare_channels(now, channels);
         } else {
@@ -262,11 +268,27 @@ class CrsfState : CrsfRegisters<Assignment> {
             if ((config_size != 0) && last_aux_multiswitch_) {
                 multiswitch_slot.reset();
             }
-            const auto size = multiswitch_slot ? coretx::multiswitch::Frame{}.size() : config_size;
-            const auto wire_us = CrsfLink<Client>::wire_time(size, actual_baudrate()).count();
+            auto size = multiswitch_slot ? coretx::multiswitch::Frame{}.size() : config_size;
+            const auto wire_time = [this](std::size_t length) {
+                return CrsfLink<Client>::wire_time(length, actual_baudrate()).count();
+            };
+#if CORETX_ELRS_BIND_MANAGER
+            const auto bind_size = link_.bind_frame_size();
+            if (bind_size != 0 && elapsed.count() + wire_time(bind_size) + 100U < period.count()) {
+                multiswitch_slot.reset();
+                size = bind_size;
+                bind = true;
+            }
+#endif
+            const auto wire_us = wire_time(size);
             if ((size == 0) || ((elapsed.count() + wire_us + 100U) >= period.count())) {
                 return error_;
             }
+#if CORETX_ELRS_BIND_MANAGER
+            if (bind) {
+                transmit_size_ = static_cast<std::uint8_t>(link_.prepare_bind_frame());
+            } else
+#endif
             if (multiswitch_slot) {
                 const auto frame = multiswitch->frame(*multiswitch_slot);
                 std::copy(frame.begin(), frame.end(), link_.frame.begin());
@@ -280,7 +302,11 @@ class CrsfState : CrsfRegisters<Assignment> {
             const auto preparation = Io::now_us() - preparation_started;
             if (((elapsed.count() + preparation.count() + wire_us + 100U) >= period.count()) ||
                 (((now + preparation) - sampled_at) >= freshness_us)) {
-                if (!multiswitch_slot) {
+                if (!multiswitch_slot
+#if CORETX_ELRS_BIND_MANAGER
+                    && !bind
+#endif
+                ) {
                     link_.config.defer_frame();
                 }
                 multiswitch_slot.reset();
@@ -302,6 +328,12 @@ class CrsfState : CrsfRegisters<Assignment> {
         started_ = now;
         busy_ = true;
         if (configuration_frame_) {
+#if CORETX_ELRS_BIND_MANAGER
+            if (bind) {
+                link_.bind_frame_sent(now);
+                return error_;
+            }
+#endif
             last_aux_multiswitch_ = multiswitch_slot.has_value();
             if (multiswitch_slot) {
                 multiswitch->sent(*multiswitch_slot, now);
@@ -445,6 +477,9 @@ class CrsfState : CrsfRegisters<Assignment> {
         error_ = CrsfError::none;
     }
     constexpr CrsfError fail(const CrsfError error) noexcept {
+#if CORETX_ELRS_BIND_MANAGER
+        link_.bind_transport_lost();
+#endif
         stop();
         channels_valid_ = false;
         error_ = error;

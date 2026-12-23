@@ -1595,8 +1595,8 @@ constexpr bool overview_and_latch_lifecycle() {
     coretx::ui::Framebuffer footer{};
     footer.compact();
     footer.text(0, 52, "AvBv");
-    footer.text(0, 58, "L11");
-    footer.text(112, 58, "L8?");
+    footer.text(0, 58, "V11");
+    footer.text(112, 58, "V8?");
     for (int y{52}; y < 64; ++y) {
         for (int x{0}; x < 16; ++x) {
             if (display.pixel_at(x, y) != footer.pixel_at(x, y)) {

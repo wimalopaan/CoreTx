@@ -521,6 +521,7 @@ struct Model {
     }();
     std::array<MultiSwitchPage, multiswitch_page_count> multiswitch{};
     bool crsf_dashboard : 1 {};
+    bool elrs_bind_dashboard : 1 {};
     telemetry::DashboardSettings telemetry_dashboard{};
     [[no_unique_address]] std::conditional_t<firmware::features::switch_labels, SwitchLabels,
                                              firmware::DisabledFeature> switch_labels{};

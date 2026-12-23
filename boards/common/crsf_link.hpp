@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "boards/common/elrs_bind_transport.hpp"
 #include "coretx/features.hpp"
 #include "coretx/radio/crsf_baud.hpp"
 #include "coretx/radio/crsf_config.hpp"
@@ -34,12 +35,49 @@ template <typename Client, Client* ExternalClient = nullptr> struct CrsfLink {
             static_cast<std::uint32_t>((size * byte_time_numerator + baud - 1U) / baud)};
     }
     constexpr void service(TimestampUs now) noexcept {
+#if CORETX_ELRS_BIND_MANAGER
+        Receiver receiver{*this};
+        telemetry.service(now, receiver);
+#else
         telemetry.service(now, configuration());
+#endif
         configuration().service(now);
     }
     constexpr void receive(std::uint8_t byte, TimestampUs now) noexcept {
+#if CORETX_ELRS_BIND_MANAGER
+        Receiver receiver{*this};
+        telemetry.push(byte, now, receiver);
+#else
         telemetry.push(byte, now, configuration());
+#endif
     }
+    constexpr void receive_buffered(std::uint8_t byte, TimestampUs now) noexcept {
+#if CORETX_ELRS_BIND_MANAGER
+        Receiver receiver{*this};
+        telemetry.push_buffered(byte, now, receiver);
+#else
+        telemetry.push_buffered(byte, now, configuration());
+#endif
+    }
+#if CORETX_ELRS_BIND_MANAGER
+    constexpr void on_bind_frame(std::span<const std::uint8_t> packet, TimestampUs now) noexcept {
+        if (packet[2] == crsf::CRSF_FRAMETYPE_MSP_RESP) {
+            elrs_bind_transport.on_frame(&configuration(), packet, now);
+        }
+    }
+    constexpr void bind_transport_lost() noexcept {
+        elrs_bind_transport.transport_lost(&configuration());
+    }
+    [[nodiscard]] constexpr std::size_t bind_frame_size() noexcept {
+        return elrs_bind_transport.next_frame_size(&configuration());
+    }
+    [[nodiscard]] constexpr std::size_t prepare_bind_frame() noexcept {
+        return elrs_bind_transport.prepare_frame(&configuration(), frame);
+    }
+    constexpr void bind_frame_sent(TimestampUs now) noexcept {
+        elrs_bind_transport.frame_sent(&configuration(), now);
+    }
+#endif
     constexpr void reset_stream() noexcept {
         telemetry.reset_stream();
         configuration().reset_stream();
@@ -73,6 +111,16 @@ template <typename Client, Client* ExternalClient = nullptr> struct CrsfLink {
     }
 
   private:
+#if CORETX_ELRS_BIND_MANAGER
+    struct Receiver {
+        using ReceiveMspResponses = void;
+        CrsfLink& link;
+        constexpr void on_frame(std::span<const std::uint8_t> packet, TimestampUs now) noexcept {
+            if (packet[2] == crsf::CRSF_FRAMETYPE_MSP_RESP) link.on_bind_frame(packet, now);
+            else link.configuration().on_frame(packet, now);
+        }
+    };
+#endif
     TimestampUs channels_started_{};
     bool sent_{};
 };

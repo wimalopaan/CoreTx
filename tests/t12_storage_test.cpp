@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/storage_set.hpp"
 #include "boards/common/eeprom24xx.hpp"
+#include "boards/common/elrs_bind_history.hpp"
 #include "boards/common/sd_storage.hpp"
 #include "boards/t12/hardware.hpp"
 #include "coretx/ui/translation.hpp"
@@ -316,6 +317,62 @@ void reject_foreign_signature() {
     CHECK(SdStorage::state() == StorageProbeState::failed);
     CHECK(media == before);
 }
+
+void bind_history_uses_a_separate_file() {
+    format_test_volume();
+    host_write("0:/ELRSBIND.DAT", "interrupted allocation");
+    SdStorage::initialize();
+    for (unsigned i = 0; i < 600 && SdStorage::state() == StorageProbeState::scanning; ++i) {
+        SdStorage::probe({});
+    }
+    CHECK(SdStorage::state() == StorageProbeState::found);
+    constexpr std::array<std::uint8_t, 1> sentinel{0xA5};
+    CHECK(SdStorage::write(0, sentinel));
+    CHECK(SdStorage::write(1472, sentinel));
+
+    using History = ElrsBindHistory<SdStorage>;
+    const auto service = [](History& history) {
+        for (unsigned i = 0; i < 40; ++i) {
+            history.service({}, SdStorage::result());
+            if (!history.busy()) {
+                return;
+            }
+        }
+        CHECK(!history.busy());
+    };
+    History history{};
+    service(history);
+    CHECK(history.count() == 0 && !history.error());
+    for (const auto text : {"one", "two", "three", "four", "five", "six"}) {
+        CHECK(history.add(text));
+        service(history);
+        CHECK(!history.error());
+    }
+    CHECK(history.count() == 5);
+    CHECK(f_stat("0:/ELRSBIND.DAT", nullptr) == FR_OK);
+    std::array<std::uint8_t, 1> unchanged{};
+    CHECK(SdStorage::read(0, unchanged) && unchanged == sentinel);
+    CHECK(SdStorage::read(1472, unchanged) && unchanged == sentinel);
+
+    SdStorage::initialize();
+    SdStorage::probe({});
+    History remounted{};
+    service(remounted);
+    CHECK(remounted.count() == 5);
+    std::array<char, 53> text{};
+    CHECK(!remounted.read(4, text));
+    service(remounted);
+    CHECK(remounted.read(4, text) && std::string_view{text.data()} == "two");
+
+    fail_writes = true;
+    CHECK(remounted.add("unsaved"));
+    service(remounted);
+    fail_writes = false;
+    CHECK(remounted.error());
+    CHECK(SdStorage::state() == StorageProbeState::found);
+    CHECK(SdStorage::read(0, unchanged) && unchanged == sentinel);
+    CHECK(SdStorage::read(1472, unchanged) && unchanged == sentinel);
+}
 } // namespace
 
 extern "C" DSTATUS disk_status(const BYTE drive) {
@@ -350,6 +407,7 @@ int main() {
         occupied_eeprom_uses_model_recovery();
     }
     model_and_calibration_survive_remount();
+    bind_history_uses_a_separate_file();
     require_manual_rename();
     reject_foreign_signature();
     reject_unknown_file_and_stop_on_media_error();

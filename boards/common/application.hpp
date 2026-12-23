@@ -7,6 +7,9 @@
 #include "boards/common/crsf_ui.hpp"
 #include "boards/common/dashboard.hpp"
 #include "boards/common/driver_types.hpp"
+#if CORETX_ELRS_BIND_MANAGER
+#include "boards/common/elrs_bind_dashboard.hpp"
+#endif
 #include "boards/common/input_menu.hpp"
 #include "boards/common/menu.hpp"
 #include "boards/common/model_transfer.hpp"
@@ -252,6 +255,20 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
         }
         service_keys(now);
+#if CORETX_ELRS_BIND_MANAGER
+        if constexpr (has_external_rf) {
+            if (elrs_bind_page() && !shutting_down() && !model_transfer_active()) {
+                bind_dashboard_.engage();
+                if (output_ != RadioOutput::external && elrs_bind_transport.busy()) {
+                    elrs_bind_transport.cancel();
+                }
+                elrs_bind_transport.service(now);
+                bind_dashboard_.service(storage_.bind_history);
+            } else if (bind_dashboard_.engaged()) {
+                bind_dashboard_.reset();
+            }
+        }
+#endif
         if constexpr (has_external_rf) {
             sync_crsf_dashboard(now);
             if constexpr (has_multiswitch) {
@@ -675,6 +692,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         diagnostics_.set_model_available(!storage_.models.replacing_model());
         if (storage_.models.take_changed()) {
+#if CORETX_ELRS_BIND_MANAGER
+            if constexpr (has_external_rf) {
+                bind_dashboard_.reset();
+            }
+#endif
             if constexpr (has_telemetry_dashboard) {
                 telemetry_dashboard_.reset();
             }
@@ -1172,10 +1194,17 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
         }
         context.taps = !context.active && (telemetry_dashboard_page() || crsf_dashboard_page() ||
+                                           elrs_bind_page() ||
                                            menu_.visible() ||
                                            (diagnostics_.phase() != CalibrationPhase::idle));
+#if CORETX_ELRS_BIND_MANAGER
+        if constexpr (has_external_rf) {
+            context.long_back = elrs_bind_page();
+        }
+#endif
         if constexpr (Input::touch && has_crsf_sensors) {
-            context.long_back = telemetry_dashboard_page() && sensor_catalog() != nullptr;
+            context.long_back = context.long_back ||
+                                (telemetry_dashboard_page() && sensor_catalog() != nullptr);
         }
         if constexpr (requires { input_.rear_buttons(); }) {
             context.jog_enabled = diagnostics_.valid() && !input_menu_.visible() &&
@@ -1215,6 +1244,42 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         return false;
     }
+    [[nodiscard]] constexpr bool elrs_bind_page() const noexcept {
+        if constexpr (features::elrs_bind_manager && has_external_rf) {
+            return recovery_ == Recovery::none && diagnostics_.model().elrs_bind_dashboard &&
+                   dashboard_touch() && !crsf_menu_visible() &&
+                   diagnostics_.page() + 1 == diagnostics_.dashboard_pages();
+        }
+        return false;
+    }
+#if CORETX_ELRS_BIND_MANAGER
+    [[nodiscard]] const void* bind_endpoint(unsigned link, ElrsBindTarget target,
+                                            TimestampUs now) const noexcept {
+        if (output_ != RadioOutput::external || !diagnostics_.output_valid()) return nullptr;
+        const auto endpoint = [&]<typename Module>() -> const void* {
+            const auto& telemetry = Module::telemetry();
+            if (target != ElrsBindTarget::tx && (!telemetry.fresh(now) || !telemetry.link().quality)) {
+                return nullptr;
+            }
+            return &Module::config();
+        };
+        const void* selected{};
+        if (link == 0 && (!has_second_external_rf || diagnostics_.input_setup().external_module)) {
+            selected = endpoint.template operator()<ExternalRFModule>();
+        }
+        for_each_auxiliary_crsf([&]<typename Module, std::size_t Index, auto, auto Enabled, auto>() {
+            if (link == Index && (diagnostics_.input_setup().*Enabled)) {
+                selected = endpoint.template operator()<Module>();
+            }
+        });
+        return selected;
+    }
+    [[nodiscard]] static constexpr std::string_view bind_link_label(unsigned link) noexcept {
+        if (link == 0) return features::pocket ? "EXT" : "";
+        constexpr auto& links = menu_detail::auxiliary_crsf_settings<CrsfModules>;
+        return link <= links.size() ? links[link - 1].label : std::string_view{};
+    }
+#endif
     [[nodiscard]] constexpr bool crsf_dashboard_busy() const noexcept {
         if constexpr (has_crsf_ui) {
             if (crsf_dashboard_page()) {
@@ -1470,6 +1535,27 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if (key != Key::none) {
             dashboard_draw_.reset();
         }
+#if CORETX_ELRS_BIND_MANAGER
+        if constexpr (has_external_rf) {
+            if (elrs_bind_page()) {
+                const bool leaving = key == Key::page || key == Key::page_back ||
+                    key == Key::radio_setup || key == Key::model_setup || key == Key::telemetry;
+                if (leaving && bind_dashboard_.active()) return;
+                if (!leaving && bind_dashboard_.handle(key, storage_.bind_history,
+                    [&](unsigned link, ElrsBindTarget target) {
+                        return bind_endpoint(link, target, now);
+                    }, crsf_count)) {
+                    request_redraw(now);
+                    return;
+                }
+                if (key == Key::cancel || key == Key::cancel_long) {
+                    diagnostics_.handle(Key::down);
+                    request_redraw(now);
+                    return;
+                }
+            }
+        }
+#endif
         if constexpr (features::pocket) {
             if (key != Key::none) {
                 pocket_shortcuts_.notice_at.reset();
@@ -2242,6 +2328,17 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 return;
             }
         }
+#if CORETX_ELRS_BIND_MANAGER
+        if constexpr (has_external_rf) {
+            if (elrs_bind_page()) {
+                begin_menu_band();
+                bind_dashboard_.render(framebuffer_, storage_.bind_history,
+                                       bind_link_label(bind_dashboard_.link()));
+                finish_menu_band();
+                return;
+            }
+        }
+#endif
         if constexpr (has_crsf_ui) {
             if (crsf_menu_visible() || crsf_dashboard_page()) {
                 begin_menu_band();
@@ -2562,6 +2659,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     [[no_unique_address]] std::conditional_t<features::output_names, OutputDashboard,
                                              DisabledOutputDashboard> output_dashboard_{};
     [[no_unique_address]] Input input_{};
+#if CORETX_ELRS_BIND_MANAGER
+    [[no_unique_address]] std::conditional_t<has_external_rf, ElrsBindDashboard, DisabledFeature>
+        bind_dashboard_{};
+#endif
     [[no_unique_address]] std::conditional_t<Input::touch, DisabledFeature, TrimKeys> trim_keys_{};
     StorageSet<Memory, Probe> storage_{[] {
         if constexpr (requires { Board::input_defaults(); }) {

@@ -10,8 +10,9 @@ namespace coretx::firmware {
 
 // Updating the native format requires explicit converter/fixture review.
 inline constexpr std::uint8_t converter_target =
-    features::minimal_sender_ui ? 17 : features::i6_switch_labels ? 22 : 21;
-static_assert(models::wide_layout || converter_target == models::format_version,
+    features::minimal_sender_ui ? 17 : features::x9e ? 27 : features::pocket ? 22
+    : features::i6_switch_labels ? 24 : 23;
+static_assert(converter_target == models::format_version,
               "Update the converter and its independent version fixtures");
 static_assert(storage::oldest_format_version == 6,
               "Review supported source versions and converter fixtures");

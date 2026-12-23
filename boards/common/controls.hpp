@@ -386,6 +386,9 @@ class Diagnostics {
         if constexpr (features::crsf && !features::minimal_sender_ui) {
             count += model_->crsf_dashboard;
         }
+        if constexpr (features::elrs_bind_manager) {
+            count += model_->elrs_bind_dashboard;
+        }
         return count;
     }
     constexpr void constrain_page() noexcept {

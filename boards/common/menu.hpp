@@ -236,7 +236,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
     static constexpr auto telemetry_row = output_dashboard_row + features::output_names;
     static constexpr auto crsf_dashboard_row = telemetry_row + features::telemetry_dashboard;
     static constexpr auto switch_labels_row = crsf_dashboard_row + features::crsf;
-    static constexpr auto review_row = switch_labels_row + features::switch_labels;
+    static constexpr auto elrs_bind_dashboard_row = switch_labels_row + features::switch_labels;
+    static constexpr auto review_row = elrs_bind_dashboard_row + features::elrs_bind_manager;
     static constexpr std::size_t crsf_config_row =
         menu_detail::first_auxiliary_crsf_row + 2 * auxiliary_crsf.size();
     static constexpr std::size_t bluetooth_row = crsf_config_row + features::crsf;
@@ -1053,6 +1054,14 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                         notice_ = message ? message : coretx::ui::tr::bad_request;
                     }
                     diagnostics.constrain_page();
+                } else if (features::elrs_bind_manager && selected_ == elrs_bind_dashboard_row) {
+                    const bool old = model.elrs_bind_dashboard;
+                    model.elrs_bind_dashboard = !old;
+                    if (!store.save()) {
+                        model.elrs_bind_dashboard = old;
+                        notice_ = store.message();
+                    }
+                    diagnostics.constrain_page();
                 } else if (selected_ == review_row) {
                     if (store.data().hardware_revision ==
                         diagnostics.input_setup().hardware_revision) {
@@ -1290,7 +1299,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
         display.compact(false);
         display.text(0, 0, title());
         if (screen_ == MenuScreen::logical_editor) {
-            coretx::ui::detail::indexed_label(display, 110, 0, "L", logical_slot_, true);
+            coretx::ui::detail::indexed_label(display, 110, 0, "V", logical_slot_, true);
         }
         if ((screen_ == MenuScreen::editor) && (editor_.page() == coretx::ui::Page::curves)) {
             coretx::ui::detail::indexed_label(display, 74, 0, "C", editor_.selected_curve(), true);
@@ -1431,7 +1440,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                         display.number(ui::Framebuffer::width - 1, y, channel, ink);
                     }
                 } else if (screen_ == MenuScreen::logical_switches) {
-                    coretx::ui::detail::indexed_label(display, 1, y, "L", i, ink);
+                    coretx::ui::detail::indexed_label(display, 1, y, "V", i, ink);
                     display.text(48, y,
                                  menu_detail::logical_functions[static_cast<std::size_t>(
                                      store.data().model.logical_switches[i].function)],
@@ -1474,6 +1483,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 } else if (screen_ == MenuScreen::setup) {
                     label = features::output_names && i == output_dashboard_row ? tr::menu_outputs_dashboard
                             : features::switch_labels && i == switch_labels_row ? tr::menu_switch_labels
+                            : features::elrs_bind_manager && i == elrs_bind_dashboard_row
+                                ? tr::menu_elrs_bind_dashboard
                             : channel_block_menu && i == menu_detail::channel_block_row
                                 ? tr::menu_crsf_channel_blocks
                             : rx_voltage_menu && i == rx_voltage_row ? tr::menu_rx_voltage
@@ -1622,6 +1633,13 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                     (i == crsf_dashboard_row)) {
                     const std::string_view value =
                         store.data().model.crsf_dashboard ? tr::menu_yes : tr::menu_no;
+                    display.text(ui::Framebuffer::width - 1 - static_cast<int>(value.size()) * 6,
+                                 y, value, ink);
+                }
+                if (screen_ == MenuScreen::setup && features::elrs_bind_manager &&
+                    i == elrs_bind_dashboard_row) {
+                    const std::string_view value =
+                        store.data().model.elrs_bind_dashboard ? tr::menu_yes : tr::menu_no;
                     display.text(ui::Framebuffer::width - 1 - static_cast<int>(value.size()) * 6,
                                  y, value, ink);
                 }

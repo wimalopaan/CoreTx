@@ -159,6 +159,22 @@ md::Record source_fixture(const std::uint8_t version, const std::uint8_t source)
     return record;
 }
 
+void prior_current_receiver_format() {
+    auto record = fixture(21);
+    record[34] |= 0x80; // Receiver output was already encoded in the input count.
+    seal(record);
+    md::Data data{md::empty_model};
+    md::Info info{};
+    CHECK(md::decode(record, 0, tx, data, info) == 3);
+    CHECK(md::decode<true>(record, 0, tx, data, info) == 1);
+    CHECK(data.radio.receiver_output == coretx::afhds2a::ReceiverOutput::sbus &&
+          !data.model.elrs_bind_dashboard);
+    CHECK(md::encode(data, 0, true, info.generation, record));
+    CHECK(record[4] == fw::converter_target && md::decode(record, 0, tx, data, info) == 1);
+    CHECK(data.radio.receiver_output == coretx::afhds2a::ReceiverOutput::sbus &&
+          !data.model.elrs_bind_dashboard);
+}
+
 void source_formats() {
     using coretx::SourceKind;
     for (const auto version : fixture_versions) {
@@ -774,6 +790,7 @@ void physical_stick_interruption() {
 } // namespace
 int main() {
     source_formats();
+    prior_current_receiver_format();
     logical_operand_formats();
     fixture_contract();
     physical_stick_migration();

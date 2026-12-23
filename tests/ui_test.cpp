@@ -184,12 +184,12 @@ constexpr bool combined_condition_steps() {
         d::condition_label(d::select_condition(not_sa_up), long_buffer, long_names);
     return (step(sa_up, -1) == 0) && (step(l1, 1) == l1) && (not_sa_up == -sa_up) &&
            (step(-l1, -1) == -l1) && (label(sa_up) == "SA^") && (label(sa_down) == "SAv") &&
-           (label(sb_1) == "SB1") && (label(sb_6) == "SB6") && (label(l1) == "L1") &&
-           (label(not_sa_up) == "!SA^") && (long_label == "!SW1^") && (label(-l1) == "!L1") &&
+           (label(sb_1) == "SB1") && (label(sb_6) == "SB6") && (label(l1) == "V1") &&
+           (label(not_sa_up) == "!SA^") && (long_label == "!SW1^") && (label(-l1) == "!V1") &&
            (d::condition_choice({true, coretx::switch_count, coretx::SwitchPosition::up, false}) ==
             -l1) &&
            (label(d::condition_choice(
-                {true, coretx::switch_count, coretx::SwitchPosition::up, true})) == "L1");
+                {true, coretx::switch_count, coretx::SwitchPosition::up, true})) == "V1");
 }
 
 bool text_matches_pixel_rendering() {

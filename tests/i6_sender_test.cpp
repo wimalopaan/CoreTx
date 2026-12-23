@@ -755,8 +755,8 @@ void minimal_dashboard_reports_model_and_calibration() {
                          coretx::telemetry::Pool{}, fw::RadioOutput::off);
     expected.clear();
     expected.text(0, 52, "A^ Bv C- D^");
-    expected.text(0, 58, "L11");
-    expected.text(16, 58, "L20");
+    expected.text(0, 58, "V11");
+    expected.text(16, 58, "V20");
     for (int x = 0; x < 32; ++x) {
         for (int y = 52; y < 64; ++y) {
             CHECK(actual.pixel_at(x, y) == expected.pixel_at(x, y));

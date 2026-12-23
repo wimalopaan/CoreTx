@@ -5,6 +5,9 @@
 #include "boards/common/input_storage.hpp"
 #include "boards/common/model_storage.hpp"
 #include "boards/common/radio_errors.hpp"
+#if CORETX_ELRS_BIND_MANAGER
+#include "boards/common/elrs_bind_history.hpp"
+#endif
 
 namespace coretx::firmware {
 
@@ -25,12 +28,18 @@ template <typename Memory, typename Probe> struct StorageSet {
         return calibration.busy() || input.owns_memory();
     }
     [[nodiscard]] constexpr bool memory_busy() const noexcept {
+#if CORETX_ELRS_BIND_MANAGER
+        if (bind_history.owns_memory()) return true;
+#endif
         return settings_busy() || models.owns_memory();
     }
 
     // Probe the memory, then load calibration and input setup (in that priority).
     constexpr void service_inputs(const TimestampUs now, Diagnostics& diagnostics) noexcept {
         Probe::service(now);
+#if CORETX_ELRS_BIND_MANAGER
+        if (bind_history.owns_memory()) return;
+#endif
         const bool model_memory = models.owns_memory();
         if (!model_memory && !input.owns_memory()) {
             calibration.service(now, Probe::result(), diagnostics);
@@ -41,12 +50,22 @@ template <typename Memory, typename Probe> struct StorageSet {
     }
     constexpr void service_models(const TimestampUs now, const Model& active,
                                   const RadioSettings& settings) noexcept {
+#if CORETX_ELRS_BIND_MANAGER
+        if (bind_history.owns_memory() ||
+            (!calibration.busy() && !input.busy() && !models.busy() && !Memory::busy())) {
+            bind_history.service(now, Probe::result());
+            if (bind_history.owns_memory()) return;
+        }
+#endif
         if (!calibration.busy() && !input.owns_memory()) {
             models.service(now, Probe::result(), active, settings);
         }
     }
 
     [[nodiscard]] constexpr bool shutdown_ready() const noexcept {
+#if CORETX_ELRS_BIND_MANAGER
+        if (bind_history.busy()) return false;
+#endif
         return !calibration.busy() && !input.busy() && !Memory::busy() && !models.busy();
     }
     [[nodiscard]] constexpr const char* shutdown_error() const noexcept {
@@ -82,6 +101,9 @@ template <typename Memory, typename Probe> struct StorageSet {
     CalibrationStorage<Memory> calibration{};
     InputStorage<Memory> input;
     ModelStorage<Memory> models{};
+#if CORETX_ELRS_BIND_MANAGER
+    ElrsBindHistory<Memory> bind_history{};
+#endif
 };
 
 } // namespace coretx::firmware

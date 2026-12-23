@@ -51,7 +51,7 @@ constexpr void source(auto& text, const Source& source) noexcept {
         break;
     case SourceKind::switch_position:
         if (logical_index(source.index)) {
-            text.append("L");
+            text.append("V");
             text.number(source.index - switch_count + 1U);
         } else if (multiswitch_index(source.index)) {
             const auto index = source.index - multiswitch_switch_base;

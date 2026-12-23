@@ -1010,14 +1010,15 @@ constexpr bool transfer_dashboard_options(Archive& archive, Snapshot& model,
                                           const bool sound_options = true,
                                           const bool rx_voltage = false,
                                           const bool telemetry_page = false,
-                                          bool* const has_output_names = nullptr) noexcept {
+                                          bool* const has_output_names = nullptr,
+                                          const bool elrs_bind_option = false) noexcept {
     // Format 6 has no mute bit, so its feedback remains enabled.
     const auto source = rx_voltage ? static_cast<unsigned>(model.rx_voltage_source) : 0U;
     auto flags = static_cast<std::uint8_t>((model.crsf_dashboard ? 1U : 0U) |
                                           (model.multiswitch_beep ? 0U : 2U) | (source << 2) |
                                           (telemetry_page && model.telemetry_dashboard.enabled
-                                               ? 16U : 0U));
-    // Unnamed models retain the old payload byte for byte.
+                                               ? 16U : 0U) |
+                                          (elrs_bind_option && model.elrs_bind_dashboard ? 32U : 0U));
     if constexpr (std::is_const_v<Snapshot>) {
         if (has_output_names) {
             if (*has_output_names) flags |= 0x80U;
@@ -1033,6 +1034,8 @@ constexpr bool transfer_dashboard_options(Archive& archive, Snapshot& model,
             *has_output_names = (flags & 0x80U) != 0;
             flags &= 0x3FU;
         }
+        model.elrs_bind_dashboard = elrs_bind_option && (flags & 32U) != 0;
+        if (elrs_bind_option) flags &= 0xDFU;
         if (flags > (telemetry_page ? 31U : rx_voltage ? 15U : sound_options ? 3U : 1U)) {
             archive.reject(archive.position - 1);
         }
@@ -1367,7 +1370,8 @@ constexpr bool transfer(Archive& archive, Snapshot& state, const bool sound_opti
     return transfer_model_lines(archive, state.model, false, multiswitch_switches, source_format) &&
            transfer_model_extension(archive, state.model, source_format) &&
            transfer_multiswitch(archive, state.model, false, multiswitch_layouts) &&
-           transfer_dashboard_options(archive, state.model, sound_options) &&
+           transfer_dashboard_options(archive, state.model, sound_options, false, false, nullptr,
+                                      source_format > pre_elrs_bind_format) &&
            transfer_multiswitch_controls(archive, state.model, source_format) &&
            transfer_curves(archive, state.model, curve_options) &&
 #ifdef CORETX_LEGACY_RADIO

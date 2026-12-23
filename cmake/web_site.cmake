@@ -24,6 +24,7 @@ foreach(board I6 I6X I6S T12 X9E)
             COMMAND "${EMCMAKE}" "${CMAKE_COMMAND}" -S "${PROJECT_SOURCE_DIR}" -B "${directory}"
                 -G Ninja -DCORETX_WEB=ON "-DCORETX_BOARD=${board}"
                 "-DCORETX_I6_SWITCH_LABELS=${switch_labels}"
+                "-DCORETX_ALTERNATE_LABELS=${CORETX_ALTERNATE_LABELS}"
                 "-DTRANSLATION=${language}" -DCMAKE_BUILD_TYPE=Release
             COMMAND "${CMAKE_COMMAND}" --build "${directory}" --parallel 2)
         foreach(extension js wasm json)

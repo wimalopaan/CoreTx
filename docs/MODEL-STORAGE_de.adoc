@@ -118,7 +118,7 @@ Fehlercodes: `1` nicht bereit/Slot nicht aktiv, `2` PUT, `3` DATA, `4` COMMIT,
 
 Vor der HF-Freigabe prüft die Hauptfirmware das Modellverzeichnis und beide Bänke
 aller acht Modellplätze. Die Hauptfirmware verlangt in jedem gültigen Modelldatensatz
-bei der i6X und i6S Format 21 (22 mit Schalterbelegung), bei der originalen FS-i6
+bei der i6X und i6S Format 23 (24 mit Schalterbelegung), bei der originalen FS-i6
 Format 17.
 Das gilt auch für inaktive Plätze und ältere Journalbänke. Der separate Konverter
 kann Modellformate ab 6 bis zum aktuellen Format des Zielsenders lesen.
@@ -160,7 +160,7 @@ Diese Abbilder sind keine Betriebsfirmware.
 * Das *externe EEPROM* sichern, nicht nur den internen Flash.
 * Den zum Sender passenden Konverter über link:INSTALLING_de.adoc#dfu-update[ROM-DFU] flashen.
 * Normal einschalten (i6S: beide vorderen Tasten 3 s halten). Quellversionen,
-  Zielformat 21 (22 für den Build mit Schalterbelegung) und Modellanzahl prüfen.
+  Zielformat 23 (24 für den Build mit Schalterbelegung) und Modellanzahl prüfen.
   Tasten zunächst loslassen, dann mit OK
   (i6X) beziehungsweise der linken Rücktaste (i6S) bestätigen; Zurück/rechte
   Rücktaste bricht ab.
@@ -197,7 +197,13 @@ Kettenmischer der Hauptfirmware.
 
 == SD-Modellspeicher konvertieren
 
-Für ältere SD-Speicher (X9E 23–25 auf 26, T12 19–21 auf 22, Pocket 18–20 auf 21)
+Für ältere SD-Speicher (X9E 23–26 auf 27, T12 19–22 auf 23, Pocket 18–21 auf 22)
 zuerst `CORETX.DAT` sichern, dann im Web-Simulator unter *Modelle & EEPROM*
 *SD-Modellspeicher konvertieren* wählen. Die heruntergeladene `CORETX.DAT` erst
 nach dem Sichern des Originals auf die Karte kopieren.
+
+Für EEPROM-Modelle der X9E, T12 und Pocket zuerst das EEPROM sichern und dann
+das HF-AUS-Wartungsabbild `coretx-<sender>-converter.hex` per SWD flashen,
+nicht über den EdgeTX-SD-Bootloader. Die neuen
+Versionen speichern zusätzlich, ob die ELRS-Bind-Seite pro Modell aktiviert ist.
+Der senderweite Bind-Phrasen-Verlauf ist nicht Teil des Modellformats.

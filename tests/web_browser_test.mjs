@@ -990,6 +990,45 @@ try {
     assert.equal(await weight.inputValue(), "37", "Switching back preserves model settings");
     await languageContext.close();
   }
+  {
+    const historyContext = await browser.newContext({ acceptDownloads: true });
+    const history = await historyContext.newPage();
+    history.on("dialog", dialog => dialog.accept());
+    await history.goto(url);
+    await history.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
+    await history.locator("#expert-mode").check();
+    const panel = history.locator("#bind-history");
+    const entry = panel.locator("select");
+    const value = panel.locator("#bind-history-value");
+    await panel.locator("summary").click();
+    await value.fill("web-original");
+    await panel.locator("#bind-history-save").click();
+    await entry.selectOption("0");
+    assert.equal(await value.getAttribute("type"), "password");
+    assert.equal(await value.inputValue(), "web-original");
+    await panel.locator("#bind-history-show").check();
+    assert.equal(await value.getAttribute("type"), "text");
+    await value.fill("web-edited");
+    await panel.locator("#bind-history-save").click();
+    assert.equal(await entry.locator("option").count(), 2, "Editing does not append an entry");
+    const [download] = await Promise.all([
+      history.waitForEvent("download"), history.locator("#download").click(),
+    ]);
+    await entry.selectOption("0");
+    await panel.locator("#bind-history-delete").click();
+    assert.equal(await entry.locator("option").count(), 1);
+    await history.locator("#import-file").setInputFiles({
+      name: "with-history.bin", mimeType: "application/octet-stream", buffer: await readFile(await download.path()),
+    });
+    await history.locator("#commit-import").waitFor();
+    await panel.locator("summary").click();
+    await entry.selectOption("0");
+    assert.equal(await value.inputValue(), "web-edited");
+    assert.equal(await value.getAttribute("type"), "password", "Reimport does not reveal values");
+    await panel.locator("#bind-history-clear").click();
+    assert.equal(await entry.locator("option").count(), 1);
+    await historyContext.close();
+  }
   const i6Context = await browser.newContext({ acceptDownloads: true });
   const i6 = await i6Context.newPage();
   await i6.goto(url);
@@ -1001,6 +1040,7 @@ try {
   assert.ok(await i6.locator("#firmware-open").isDisabled());
   assert.equal(await i6.locator(".channel-value").count(), 16);
   await i6.locator("#expert-mode").check();
+  assert.ok(await i6.locator("#bind-history").isHidden());
   await i6.locator("#hardware-panel summary").click();
   await i6.locator("#hardware-digital-0").selectOption("1");
   await i6.locator("#hardware-apply").click();
@@ -1082,7 +1122,7 @@ try {
   assert.equal(t12EEPROM.length, 32768);
   const t12Model = await getDownload("#t12-model-export");
   assert.equal(t12Model.length, 1792);
-  assert.equal(t12Model[4], 22);
+  assert.equal(t12Model[4], 23);
   const importFile = (selector, buffer) => t12.locator(selector).setInputFiles({
     name: "model.bin", mimeType: "application/octet-stream", buffer,
   });
@@ -1170,7 +1210,7 @@ try {
   ]);
   const x9eModel = await readFile(await x9eDownload.path());
   assert.equal(x9eModel.length, 1792);
-  assert.equal(x9eModel[4], 26);
+  assert.equal(x9eModel[4], 27);
   await x9e.locator("#t12-model-input").setInputFiles({
     name: "x9e.bin", mimeType: "application/octet-stream", buffer: x9eModel,
   });
@@ -1179,14 +1219,22 @@ try {
   await x9e.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Valid"));
   assert.equal(await x9e.locator("#profile").inputValue(), "x9e");
   await x9e.locator("#hardware-panel summary").click();
-  await x9e.getByRole("button", { name: "Switch SF", exact: true }).waitFor();
-  assert.equal(await x9e.getByRole("button", { name: "Switch SR", exact: true }).count(), 0);
+  const firstPot = await x9e.locator('label[for="hardware-aux-4"]')
+    .evaluate(label => label.firstChild.textContent);
+  await x9e.getByRole("slider", { name: `${firstPot} rotary pot`, exact: true }).waitFor();
+  const switchName = index => x9e.locator(`label[for="hardware-digital-${index}"]`)
+    .evaluate(label => label.firstChild.textContent);
+  await x9e.getByRole("button", { name: `Switch ${await switchName(1)}`, exact: true }).waitFor();
+  const lastSwitch = await switchName(13);
+  assert.equal(await x9e.getByRole("button", { name: `Switch ${lastSwitch}`, exact: true }).count(), 0);
   await x9e.locator("#hardware-digital-13").selectOption("2");
   await x9e.locator("#hardware-aux-11").selectOption("2");
   await x9e.locator("#hardware-apply").click();
-  await x9e.getByRole("button", { name: "Switch SR", exact: true }).waitFor();
+  await x9e.getByRole("button", { name: `Switch ${lastSwitch}`, exact: true }).waitFor();
   await x9e.getByRole("slider", { name: "F4 rotary pot", exact: true }).waitFor();
   await x9e.locator("#model-view").selectOption("both");
+  await x9e.getByRole("tab", { name: "Virtual switches" }).click();
+  await x9e.getByRole("rowheader", { name: "V64", exact: true }).waitFor();
   await x9e.getByRole("tab", { name: "Inputs" }).press("End");
   assert.equal(await x9e.getByRole("tab", { name: "Switch labels" }).getAttribute("aria-selected"), "true");
   const rows = x9e.locator("#model-switch-label-fields tr");
@@ -1197,17 +1245,18 @@ try {
   await x9e.locator("#model-field-2-31-name").fill("Motor");
   await x9e.locator("#model-field-2-31-name").press("Tab");
   await x9e.locator("#model-tab-0").click();
-  await x9e.locator("#model-field-0-2-8").selectOption({ label: "SRv" });
+  await x9e.locator("#model-field-0-2-8").selectOption({ label: `${lastSwitch}v` });
   await x9e.locator("#model-tab-1").click();
-  await x9e.locator("#model-field-1-0-7").selectOption({ label: "SRv" });
+  await x9e.locator("#model-field-1-0-7").selectOption({ label: `${lastSwitch}v` });
   await x9e.locator("#model-ms-0 summary").click();
   await x9e.locator("#model-ms-0-mode").selectOption("1");
-  await x9e.locator("#model-ms-0-button-0-condition").selectOption({ label: "SR^" });
+  await x9e.locator("#model-ms-0-button-0-condition").selectOption({ label: `${lastSwitch}^` });
   await x9e.getByRole("tab", { name: "Switch labels" }).click();
-  assert.deepEqual(await rows.locator("th").allTextContents(), ["SR^/M11", "SRv/I3/CH1"]);
+  assert.deepEqual(await rows.locator("th").allTextContents(),
+    [`${lastSwitch}^/M11`, `${lastSwitch}v/I3/CH1`]);
   const locked = rows.filter({ hasText: "M11" });
   assert.equal(await locked.getByRole("textbox").count(), 0);
-  const label = x9e.getByRole("textbox", { name: "SRv", exact: true });
+  const label = x9e.getByRole("textbox", { name: `${lastSwitch}v`, exact: true });
   const preview = rows.filter({ has: label }).locator("td").last();
   await label.fill("Lights");
   await x9e.locator("#model-switch-label-page").check();
@@ -1419,6 +1468,78 @@ try {
   });
   await serialPage.waitForFunction(() => !document.querySelector("#text-help").hidden &&
     document.querySelector("#text-value").value === "Web_Remote");
+
+  const liveBind = serialPage.locator("#live-bind");
+  await liveBind.locator("summary").click();
+  await liveBind.locator("#live-bind-target").selectOption("1");
+  await serialPage.evaluate(() => serialMock.reply(0x14, [40, 42, 0, 5, 0, 0, 0, 0, 0, 0]));
+  await serialPage.waitForFunction(() => document.querySelector("#live-bind-read").disabled);
+  assert.equal(await liveBind.locator("#live-bind-bind").isDisabled(), true);
+  await serialPage.evaluate(() => serialMock.reply(0x14, [40, 42, 99, 5, 0, 0, 0, 0, 0, 0]));
+  await serialPage.waitForFunction(() => !document.querySelector("#live-bind-read").disabled);
+  await liveBind.locator("#live-bind-read").click();
+  await serialPage.waitForFunction(() => serialMock.packets().some(frame => frame[2] === 0x7a && frame[3] === 0xec));
+  await serialPage.evaluate(() => {
+    serialMock.reply(0x7b, [0xea, 0xee, 0x30, 7, 0x2d, 0, 9, 9, 9, 9, 9, 9]);
+    serialMock.reply(0x7b, [0xea, 0xec, 0x30, 7, 0x2d, 0, 0, 0, 1, 2, 3, 4]);
+  });
+  await serialPage.waitForFunction(() => document.querySelector("#live-bind-status").textContent
+    .includes("RX: Bestätigt (UID 0, 0, 1, 2, 3, 4)"));
+
+  await serialPage.locator("#bind-history summary").click();
+  await serialPage.locator("#bind-history-value").fill("mock-rx-phrase");
+  await serialPage.locator("#bind-history-copy").click();
+  assert.equal(await liveBind.locator("#live-bind-value").inputValue(), "mock-rx-phrase");
+  assert.equal(await liveBind.locator("#live-bind-value").getAttribute("type"), "password");
+  assert.equal(await serialPage.evaluate(() => serialMock.packets().some(frame => frame[2] === 0x7c)), false);
+  await liveBind.locator("#live-bind-type").selectOption("2");
+  await serialPage.evaluate(() => serialMock.reply(0x14, [40, 42, 99, 5, 0, 0, 0, 0, 0, 0]));
+  await liveBind.locator("#live-bind-apply").click();
+  await serialPage.waitForFunction(() => serialMock.packets().some(frame => frame[2] === 0x7c));
+  const rxPhrase = await serialPage.evaluate(() => serialMock.packets().find(frame => frame[2] === 0x7c));
+  assert.deepEqual(rxPhrase.slice(2, 9), [0x7c, 0xec, 0xea, 0x30, 15, 0x2d, 1]);
+  assert.equal(Buffer.from(rxPhrase.slice(9, -1)).toString(), "mock-rx-phrase");
+  await serialPage.waitForFunction(() => serialMock.packets().filter(frame => frame[2] === 0x7a && frame[3] === 0xec).length >= 2);
+  await serialPage.evaluate(() => serialMock.reply(0x7b, [0xea, 0xec, 0x30, 7, 0x2d, 0, 0, 0, 1, 2, 3, 4]));
+  await serialPage.waitForFunction(() => document.querySelector("#live-bind-status").textContent
+    .includes("RX: Gesendet, nicht bestätigt"));
+
+  await liveBind.locator("#live-bind-target").selectOption("2");
+  await liveBind.locator("#live-bind-type").selectOption("3");
+  await liveBind.locator("#live-bind-value").fill("12, 34, 56, 999");
+  await serialPage.evaluate(() => serialMock.reply(0x14, [40, 42, 99, 5, 0, 0, 0, 0, 0, 0]));
+  await liveBind.locator("#live-bind-apply").click();
+  await serialPage.waitForFunction(() => document.querySelector("#live-bind-status").textContent.includes("UID-Bytes"));
+  await liveBind.locator("#live-bind-value").fill("12, 34, 56, 78");
+  await liveBind.locator("#live-bind-apply").click();
+  await serialPage.waitForFunction(() => serialMock.packets().filter(frame => frame[2] === 0x7c).length === 3);
+  const uidWrites = await serialPage.evaluate(() => serialMock.packets().filter(frame => frame[2] === 0x7c).slice(1));
+  assert.deepEqual(uidWrites.map(frame => [frame[3], ...frame.slice(8, -1)]), [
+    [0xec, 0, 0, 0, 12, 34, 56, 78],
+    [0xee, 0, 0, 0, 12, 34, 56, 78],
+  ]);
+  await serialPage.waitForFunction(() => serialMock.packets().some(frame => frame[2] === 0x7a && frame[3] === 0xee));
+  const rxReads = await serialPage.evaluate(() => serialMock.packets().filter(frame => frame[2] === 0x7a && frame[3] === 0xec).length);
+  await serialPage.evaluate(() => serialMock.reply(0x7b, [0xea, 0xee, 0x30, 7, 0x2d, 0, 0, 0, 12, 34, 56, 78]));
+  await serialPage.waitForFunction(count =>
+    serialMock.packets().filter(frame => frame[2] === 0x7a && frame[3] === 0xec).length > count, rxReads);
+  await serialPage.evaluate(() => serialMock.reply(0x7b, [0xea, 0xec, 0x30, 7, 0x2d, 0, 0, 0, 12, 34, 56, 78]));
+  await serialPage.waitForFunction(() => ["TX", "RX"].every(device => document.querySelector("#live-bind-status")
+    .textContent.includes(`${device}: Bestätigt (UID 0, 0, 12, 34, 56, 78)`)));
+  assert.equal(await serialPage.locator("#bind-history-entry option").count(), 1, "Live writes do not save history");
+
+  await serialPage.evaluate(() => serialMock.reply(0x14, [40, 42, 99, 5, 0, 0, 0, 0, 0, 0]));
+  await liveBind.locator("#live-bind-type").selectOption("3");
+  await liveBind.locator("#live-bind-value").fill("21, 43, 65, 87");
+  await liveBind.locator("#live-bind-apply").click();
+  await serialPage.waitForFunction(() => serialMock.packets().filter(frame => frame[2] === 0x7c).length === 4);
+  await liveBind.locator("#live-bind-cancel").click();
+  await serialPage.waitForFunction(() => document.querySelector("#live-bind-status").textContent.includes("Abgebrochen"));
+  await liveBind.locator("#live-bind-target").selectOption("0");
+  await liveBind.locator("#live-bind-bind").click();
+  await serialPage.waitForFunction(() => serialMock.packets().some(frame => frame[2] === 0x32 && frame[3] === 0xee));
+  assert.equal(await serialPage.evaluate(() => serialMock.packets().filter(frame => frame[2] === 0x7c).length), 4,
+    "Cancelling after the receiver write prevents the follow-up transmitter write");
   await serialPage.locator("#serial-disconnect").click();
   await serialPage.waitForFunction(() => serialMock.closes === 2);
   await serialPage.locator("#text-help").waitFor({ state: "hidden" });

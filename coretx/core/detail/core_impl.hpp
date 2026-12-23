@@ -924,9 +924,9 @@ constexpr const char* error_message(const ErrorCode& code) noexcept {
     case ErrorCode::arithmetic_overflow:
         return "mixer accumulator overflow";
     case ErrorCode::logical_settings:
-        return "invalid logical switch";
+        return "invalid virtual switch";
     case ErrorCode::logical_cycle:
-        return "logical switch cycle";
+        return "virtual switch cycle";
     case ErrorCode::dashboard_settings:
         return "invalid dashboard channel";
     case ErrorCode::multiswitch_settings:

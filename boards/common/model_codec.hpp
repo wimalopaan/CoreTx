@@ -194,6 +194,7 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
     if (!store_receiver_output && sbus) {
         return false;
     }
+    if (version < elrs_bind_format && data.model.elrs_bind_dashboard) return false;
     if constexpr (Previous) {
         if (data.model.telemetry_dashboard != telemetry::DashboardSettings{} ||
             std::ranges::any_of(data.model.crsf_channel_blocks(), std::identity{})) {
@@ -233,7 +234,8 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
         !coretx::storage::detail::transfer_multiswitch(out, data.model, true, true) ||
         !coretx::storage::detail::transfer_dashboard_options(
             out, data.model, true, true, telemetry_layout,
-            features::output_names && version >= output_names_format ? &has_output_names : nullptr) ||
+            features::output_names && version >= output_names_format ? &has_output_names : nullptr,
+            version >= elrs_bind_format) ||
         !(telemetry_layout
               ? coretx::storage::detail::transfer_native_multiswitch_controls(out, data.model)
               : coretx::storage::detail::transfer_multiswitch_controls(out, data.model)) ||
@@ -398,7 +400,8 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
         !coretx::storage::detail::transfer_dashboard_options(in, data.model, source_format >= 7,
             rx_voltage, telemetry_layout,
             features::output_names && source_format >= output_names_format
-                ? &has_output_names : nullptr) ||
+                ? &has_output_names : nullptr,
+            source_format >= elrs_bind_format) ||
         !(packed_controls
               ? coretx::storage::detail::transfer_native_multiswitch_controls(in, data.model, source_format)
               : coretx::storage::detail::transfer_multiswitch_controls(in, data.model, source_format)) ||

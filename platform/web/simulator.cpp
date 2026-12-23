@@ -8,6 +8,8 @@
 #include "boards/x9e/model_conversion.hpp"
 #endif
 #include "boards/common/button_navigation.hpp"
+#include "boards/common/elrs_bind_history.hpp"
+#include "boards/common/elrs_bind_transport.hpp"
 #include "platform/web/model_editor.hpp"
 
 #include "boards/i6s/setup_controls.hpp"
@@ -277,6 +279,24 @@ struct Memory {
     }
 };
 
+using BindHistory = fw::ElrsBindHistory<Memory>;
+std::array<char, BindHistory::max_length + 1> bind_history_text{};
+std::array<char, fw::ElrsBindTransport::phrase_max> live_bind_text{};
+int live_bind_slot{-1};
+
+bool settle_bind_history(BindHistory& history) {
+    // The simulated EEPROM completes each page operation synchronously.
+    for (unsigned step{}; step < 64; ++step) {
+        history.service(TimestampUs{io.now}, Probe::result());
+        if (!history.busy()) return !history.error();
+    }
+    return false;
+}
+
+bool load_bind_history(BindHistory& history) {
+    return !fw::features::minimal_sender_ui && io.started && settle_bind_history(history);
+}
+
 // The internal radio has no transport or receiver in the browser.
 struct Radio {
     static void initialize(TimestampUs) {}
@@ -333,7 +353,11 @@ template <int Link> struct ExternalLink {
     }
 
     struct Frames {
+        using ReceiveMspResponses = void;
         void on_frame(std::span<const std::uint8_t> frame, TimestampUs now) const {
+            if (frame[2] == coretx::crsf::CRSF_FRAMETYPE_MSP_RESP) {
+                fw::elrs_bind_transport.on_frame(&config(), frame, now);
+            }
             if constexpr (multi) {
                 discovery_.on_frame(frame, now);
                 if (bound_) bound_->on_frame(frame, now);
@@ -346,6 +370,7 @@ template <int Link> struct ExternalLink {
     static void bind_config(fw::CrsfClient* client) { bound_ = client; }
     static auto& discovery() { return discovery_; }
     static void disconnect() {
+        fw::elrs_bind_transport.transport_lost(&config());
         if constexpr (multi) {
             discovery_.transport_lost();
             if (bound_) bound_->transport_lost();
@@ -404,6 +429,11 @@ template <int Link> struct ExternalLink {
             std::copy(frame.begin(), frame.end(), io.serial.begin());
             ++frames_;
             return static_cast<int>(frame.size());
+        }
+        if (const auto size = fw::elrs_bind_transport.prepare_frame(&config(), io.serial)) {
+            fw::elrs_bind_transport.frame_sent(&config(), now);
+            last_multiswitch_ = false;
+            return static_cast<int>(size);
         }
         std::optional<std::size_t> slot{};
         if constexpr (fw::features::multiswitch) {
@@ -851,6 +881,10 @@ int sim_template_load(const std::uint32_t token, const std::uint32_t stamp, cons
 }
 
 void sim_init() {
+    bind_history_text.fill('\0');
+    live_bind_text.fill('\0');
+    fw::elrs_bind_transport = {};
+    live_bind_slot = -1;
     model_editor.reset();
     hardware.advance();
     hardware.error = nullptr;
@@ -1016,6 +1050,9 @@ int sim_crsf_connect(int baudrate) {
     }
     io.serial_baud = static_cast<std::uint32_t>(baudrate);
     serial_module([]<typename Module> { Module::disconnect(); });
+    live_bind_text.fill('\0');
+    fw::elrs_bind_transport = {};
+    live_bind_slot = -1;
     return 0;
 }
 int sim_crsf_receive(int size) {
@@ -1029,8 +1066,28 @@ int sim_crsf_receive(int size) {
     }
     return 0;
 }
+EMSCRIPTEN_KEEPALIVE int sim_live_bind_ready() {
+   if (fw::features::minimal_sender_ui || !io.serial_baud || sim_output() != 2 ||
+       (sim_status() & (4 | 8 | 16 | 32 | 64)) != 4) return 0;
+   return serial_module([]<typename Module> {
+       if (!Module::active_ || !Module::valid_) return 0;
+       const auto& telemetry = Module::telemetry();
+       return telemetry.fresh(TimestampUs{io.now}) && telemetry.link().quality ? 2 : 1;
+   });
+}
 int sim_crsf_transmit(int channels_due) {
-    if (sim_output() != 2 || (sim_status() & 4) == 0) {
+   if (fw::elrs_bind_transport.busy()) {
+       const auto ready = sim_live_bind_ready();
+       if (ready == 0 || live_bind_slot != static_cast<int>(app.models().active()) ||
+           (ready != 2 && fw::elrs_bind_transport.starting_receiver_operation())) {
+           serial_module([]<typename Module> {
+               fw::elrs_bind_transport.transport_lost(&Module::config());
+           });
+       } else {
+           fw::elrs_bind_transport.service(TimestampUs{io.now});
+       }
+   }
+   if (sim_output() != 2 || (sim_status() & 4) == 0) {
         return 0;
     }
     return serial_module([&]<typename Module> { return Module::transmit(channels_due != 0); });
@@ -1156,6 +1213,87 @@ void sim_touch(int x, int y, int down) {
     }
 }
 std::uint8_t* sim_eeprom() { return io.eeprom.data(); }
+EMSCRIPTEN_KEEPALIVE int sim_bind_history_capacity() {
+    return fw::features::minimal_sender_ui ? 0 : BindHistory::capacity;
+}
+EMSCRIPTEN_KEEPALIVE char* sim_bind_history_buffer() { return bind_history_text.data(); }
+EMSCRIPTEN_KEEPALIVE int sim_bind_history_count() {
+    BindHistory history{};
+    return load_bind_history(history) ? history.count() : -1;
+}
+EMSCRIPTEN_KEEPALIVE int sim_bind_history_read(const int index) {
+    bind_history_text.fill('\0');
+    BindHistory history{};
+    if (!load_bind_history(history) || index < 0 || index >= history.count()) return -1;
+    const auto entry = static_cast<std::uint8_t>(index);
+    if (!history.read(entry, bind_history_text) &&
+        (!settle_bind_history(history) || !history.read(entry, bind_history_text))) return -1;
+    return static_cast<int>(std::char_traits<char>::length(bind_history_text.data()));
+}
+EMSCRIPTEN_KEEPALIVE int sim_bind_history_write(const int index, const int length) {
+    BindHistory history{};
+    bool queued{};
+    if (length > 0 && static_cast<std::size_t>(length) <= BindHistory::max_length &&
+        load_bind_history(history) && index >= -1 && index < history.count()) {
+        const std::string_view text{bind_history_text.data(), static_cast<std::size_t>(length)};
+        if (std::ranges::all_of(text, [](char ch) { return ch >= ' ' && ch <= '~'; })) {
+            queued = index < 0 ? history.add(text)
+                               : history.replace(static_cast<std::uint8_t>(index), text);
+        }
+    }
+    bind_history_text.fill('\0');
+    return queued && settle_bind_history(history) ? 0 : -1;
+}
+EMSCRIPTEN_KEEPALIVE int sim_bind_history_delete(const int index) {
+    BindHistory history{};
+    if (!load_bind_history(history) || index < -1 || index >= history.count()) return -1;
+    const bool queued = index < 0 ? history.clear() : history.remove(static_cast<std::uint8_t>(index));
+    return queued && settle_bind_history(history) ? 0 : -1;
+}
+EMSCRIPTEN_KEEPALIVE char* sim_live_bind_buffer() { return live_bind_text.data(); }
+EMSCRIPTEN_KEEPALIVE int sim_live_bind_start(int action, int target, int length) {
+    using Transport = fw::ElrsBindTransport;
+    using Target = Transport::Target;
+    auto& bind = fw::elrs_bind_transport;
+    const int ready = sim_live_bind_ready();
+    int result = -1;
+    if (ready && !bind.busy() && target >= 0 && target <= 2 && action >= 0 && action <= 3 &&
+        (action != 0 || target == 0)) {
+        result = target && ready != 2 ? -2 : serial_module([&]<typename Module> {
+            const auto endpoint = &Module::config();
+            const auto device = static_cast<Target>(target);
+            if (action == 0) return bind.bind_tx(endpoint) ? 0 : -1;
+            if (action == 1) return bind.read_uid(endpoint, device) ? 0 : -1;
+            if (length <= 0 || static_cast<std::size_t>(length) > live_bind_text.size()) return -3;
+            const std::string_view value{live_bind_text.data(), static_cast<std::size_t>(length)};
+            if (action == 2) {
+                if (!std::ranges::all_of(value, [](char ch) { return ch >= ' ' && ch <= '~'; })) return -3;
+                return bind.write_phrase(endpoint, device, value) ? 0 : -1;
+            }
+            Transport::Uid uid{};
+            if (!Transport::parse_uid(value, uid)) return -3;
+            return bind.write_uid(endpoint, device, uid) ? 0 : -1;
+        });
+    }
+    live_bind_text.fill('\0');
+    if (result == 0) live_bind_slot = static_cast<int>(app.models().active());
+    return result;
+}
+EMSCRIPTEN_KEEPALIVE int sim_live_bind_status(int target) {
+    if (target < 0 || target > 2) return -1;
+    const auto device = static_cast<fw::ElrsBindTarget>(target);
+    auto& bind = fw::elrs_bind_transport;
+    return static_cast<int>(bind.status(device)) | (bind.write_transmitted(device) ? 16 : 0);
+}
+EMSCRIPTEN_KEEPALIVE int sim_live_bind_uid(int target) {
+    live_bind_text.fill('\0');
+    if (target < 0 || target > 1) return 0;
+    const auto uid = fw::elrs_bind_transport.uid(static_cast<fw::ElrsBindTarget>(target));
+    if (!uid) return 0;
+    std::copy(uid->begin(), uid->end(), reinterpret_cast<std::uint8_t*>(live_bind_text.data()));
+    return static_cast<int>(uid->size());
+}
+EMSCRIPTEN_KEEPALIVE void sim_live_bind_cancel() { fw::elrs_bind_transport.cancel(); }
 #if defined(CORETX_LEGACY_RADIO) && CORETX_LEGACY_RADIO
 EMSCRIPTEN_KEEPALIVE int sim_i6_upgrade_eeprom() {
     namespace models = fw::models;
@@ -1238,18 +1376,24 @@ EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6_standard(const int allow_label_los
             const auto target = target_version == 0 ? models::pre_switch_labels_format : target_version;
             if (target < models::receiver_output_format &&
                 data.radio.receiver_output == coretx::afhds2a::ReceiverOutput::sbus) return -4;
-            if (target == models::pre_switch_labels_format || target == models::receiver_output_format) {
+            if (target < models::elrs_bind_format && data.model.elrs_bind_dashboard) return -5;
+            if (target == models::pre_switch_labels_format || target == models::receiver_output_format ||
+                target == models::flysky_elrs_bind_format) {
                 if (!allow_label_loss && data.model.has_switch_label_settings()) return -2;
                 if (target == models::pre_switch_labels_format) {
                     return models::encode_native<false, Labels, models::pre_switch_labels_format>(
                         data, slot, true, info.generation, record) ? 0 : -1;
                 }
-                return models::encode_native<false, Labels, models::receiver_output_format>(
+                if (target == models::receiver_output_format) {
+                    return models::encode_native<false, Labels, models::receiver_output_format>(
+                        data, slot, true, info.generation, record) ? 0 : -1;
+                }
+                return models::encode_native<false, Labels, models::flysky_elrs_bind_format>(
                     data, slot, true, info.generation, record) ? 0 : -1;
             }
             if constexpr (Labels) {
-                if (target == models::legacy_format_version) {
-                    return models::encode_native<false, false, models::legacy_format_version>(
+                if (target == models::pre_elrs_bind_format) {
+                    return models::encode_native<false, false, models::pre_elrs_bind_format>(
                         data, slot, true, info.generation, record) ? 0 : -1;
                 }
             }
@@ -1303,6 +1447,7 @@ EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6(const int to_sender, const int tar
             return -1;
         }
         if (to_sender) {
+            if (data.model.elrs_bind_dashboard) return -5;
             const auto target = target_version == 0 ? models::original_i6_legacy_format : target_version;
             if (target == models::original_i6_legacy_format &&
                 data.radio.receiver_output == coretx::afhds2a::ReceiverOutput::sbus) {

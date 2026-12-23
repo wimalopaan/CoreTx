@@ -25,14 +25,21 @@ inline constexpr std::uint8_t original_i6_receiver_output_format = 17;
 inline constexpr std::uint8_t receiver_output_format =
     features::minimal_sender_ui ? original_i6_receiver_output_format : 21;
 inline constexpr std::uint8_t output_names_format = legacy_format_version + features::output_names;
-inline constexpr std::uint8_t format_version = receiver_output_layout
+inline constexpr std::uint8_t pre_elrs_bind_format = receiver_output_layout
     ? receiver_output_format + features::i6_switch_labels : output_names_format;
+inline constexpr std::uint8_t flysky_elrs_bind_format = 23;
+inline constexpr std::uint8_t elrs_bind_format = receiver_output_layout
+    ? flysky_elrs_bind_format : output_names_format + 1;
+inline constexpr std::uint8_t format_version =
+    features::minimal_sender_ui ? pre_elrs_bind_format
+                                : elrs_bind_format + (receiver_output_layout && features::i6_switch_labels);
 
 [[nodiscard]] constexpr auto switch_labels_format(std::uint8_t version) noexcept {
     if constexpr (receiver_output_layout) {
         if (version >= receiver_output_format) {
-            return version == receiver_output_format ? pre_switch_labels_format
-                                                      : legacy_format_version;
+            const bool labeled = version == receiver_output_format + 1 ||
+                                 version == flysky_elrs_bind_format + 1;
+            return labeled ? legacy_format_version : pre_switch_labels_format;
         }
     }
     return version;

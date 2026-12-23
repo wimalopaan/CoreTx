@@ -461,6 +461,14 @@ void legacy_t12_banks_convert_without_changing_sender_settings() {
     CHECK(model_conversion::convert(format21, target, transmitter) == nullptr);
     CHECK(std::ranges::equal(current, std::span{target}.subspan(models::bank_address(slot, 1),
                                                                current.size())));
+    CHECK(!data.model.elrs_bind_dashboard);
+    data.model.elrs_bind_dashboard = true;
+    CHECK((!models::encode_native<false, false, models::pre_elrs_bind_format>(
+        data, slot, true, info.generation, previous)));
+    CHECK(models::encode(data, slot, true, info.generation, current));
+    data.model.elrs_bind_dashboard = false;
+    CHECK(models::decode(current, slot, transmitter, data, info) == 1 &&
+          data.model.elrs_bind_dashboard);
     legacy[100] ^= 1;
     CHECK(model_conversion::convert(source, target, transmitter) != nullptr);
 }

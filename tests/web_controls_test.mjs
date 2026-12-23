@@ -36,7 +36,7 @@ test("SD label migration updates both wide and narrow banks without changing oth
     place(source);
     const original = source.slice();
     const converted = upgradeSdModelFile(source);
-    record[4] = version + 3;
+    record[4] = version + 4;
     seal();
     const expected = original.slice();
     place(expected);
@@ -47,6 +47,10 @@ test("SD label migration updates both wide and narrow banks without changing oth
     place(source);
     assert.deepEqual(upgradeSdModelFile(source), expected);
     record[4] = version + 2;
+    seal();
+    place(source);
+    assert.deepEqual(upgradeSdModelFile(source), expected);
+    record[4] = version + 3;
     seal();
     place(source);
     assert.deepEqual(upgradeSdModelFile(source), expected);

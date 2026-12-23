@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "boards/common/slot_transfer.hpp"
-#include "boards/x9e/model_conversion.hpp"
-#include "boards/x9e/runtime.hpp"
+#include "boards/common/native_model_conversion.hpp"
+#include "boards/common/model_migration.hpp"
+#include CORETX_RUNTIME_HEADER
 
 namespace {
 namespace fw = coretx::firmware;
@@ -22,7 +23,7 @@ void render(const char* message, const Stage stage) noexcept {
     auto& screen = Board::Display::framebuffer();
     screen.clear();
     screen.compact();
-    screen.text(0, 0, "X9E EEPROM: 17-25 -> 26");
+    screen.text(0, 0, fw::features::pocket ? "Pocket EEPROM: 21 -> 22" : "X9E EEPROM: 17-26 -> 27");
     screen.text(0, 17, message);
     if (stage == Stage::confirm) {
         screen.text(0, 33, "EEPROM vorher sichern");
@@ -85,7 +86,14 @@ extern "C" [[noreturn]] int main() noexcept {
                     auto output = std::span{target};
                     switch (stage) {
                     case Stage::read:
-                        message = coretx::x9e::convert_models(source, target, Board::transmitter_id());
+                        if (!std::ranges::all_of(std::span{source}.subspan(
+                                migration::address, migration::record_size),
+                                [](std::uint8_t byte) { return byte == 0xFF; })) {
+                            message = "Migration offen; Backup laden";
+                        } else {
+                            message = models::upgrade_native_models(
+                                source, target, Board::transmitter_id(), fw::features::pocket ? 21 : 17);
+                        }
                         stage = message ? Stage::failed : Stage::confirm;
                         if (!message) {
                             message = "Bereit (HF aus)";
@@ -94,17 +102,21 @@ extern "C" [[noreturn]] int main() noexcept {
                     case Stage::mark:
                         transfer.write(models::base,
                                        output.subspan(models::base,
-                                                      models::legacy_directory_base - models::base),
+                                                      (models::wide_layout ? models::legacy_directory_base
+                                                                           : models::directory_base) - models::base),
                                        Memory::page_size);
                         stage = Stage::lower;
                         break;
                     case Stage::lower:
-                        transfer.write(models::t12_upper_banks,
-                                       output.subspan(models::t12_upper_banks,
-                                                      models::directory_base - models::t12_upper_banks),
-                                       Memory::page_size);
-                        stage = Stage::upper;
-                        break;
+                        if constexpr (models::wide_layout) {
+                            transfer.write(models::t12_upper_banks,
+                                           output.subspan(models::t12_upper_banks,
+                                                          models::directory_base - models::t12_upper_banks),
+                                           Memory::page_size);
+                            stage = Stage::upper;
+                            break;
+                        }
+                        [[fallthrough]];
                     case Stage::upper:
                         marker.fill(0xFF);
                         transfer.write(migration::address, marker, Memory::page_size, false);
