@@ -16,10 +16,10 @@ function t(text, ...values) {
 }
 
 export const EEPROM_SIZE = 16384;
-const PROFILE_EEPROM = { i6x: EEPROM_SIZE, i6s: EEPROM_SIZE, i6: EEPROM_SIZE, t12: 32768, x9e: 32768 };
-const BOARD_LABELS = { i6x: "FlySky FS-i6X", i6s: "FlySky FS-i6S", i6: "FS-I6", t12: "Jumper T12", x9e: "FrSky X9E" };
+const PROFILE_EEPROM = { i6x: EEPROM_SIZE, i6s: EEPROM_SIZE, i6: EEPROM_SIZE, t12: 32768, x9e: 32768, pocket: EEPROM_SIZE };
+const BOARD_LABELS = { i6x: "FlySky FS-i6X", i6s: "FlySky FS-i6S", i6: "FS-I6", t12: "Jumper T12", x9e: "FrSky X9E", pocket: "RadioMaster Pocket" };
 const wideModel = profile => profile === "t12" || profile === "x9e";
-const nativeModelFiles = profile => profile === "i6" || wideModel(profile);
+const nativeModelFiles = profile => profile === "i6" || profile === "pocket" || wideModel(profile);
 const crsfBaudChoices = ["115200", "400000", "416666", "420000", "921600", "1870000", "3750000", "5250000"];
 export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
@@ -363,6 +363,31 @@ export async function readTransmitterInfo(link, { i6Uart = false, x9eTransfer = 
   if (!board || !language || !version || (dfu !== 0 && (i6Uart || x9eTransfer || dfu !== 1)))
     throw new Error(t("Ungueltige Senderkennung"));
   return { board, language, version, dfu: dfu === 1 };
+}
+
+const usbBoards = [null, "i6x", "i6s", "i6", "x9e", "t12", "pocket"];
+
+export async function readTransferInfo(link) {
+  try {
+    await link.write(22);
+    const [id, slot, format, flags] = await link.expect(0x86, undefined, 4);
+    if (!usbBoards[id] || usbBoards[id] === "i6" || slot > 7 || !format || ![0, 1, 3].includes(flags))
+      throw new Error(t("Ungueltige Senderkennung"));
+    return { board: usbBoards[id], slot, format, live: Boolean(flags & 1), bench: Boolean(flags & 2) };
+  } catch (error) {
+    if (error.transferCode !== 10) throw error;
+  }
+  try {
+    await link.write(7);
+    const [id] = await link.expect(0x86, undefined, 5);
+    // Older Pocket and X9E firmware report the same ID.
+    if (id === 4) return { board: null, legacy: true, candidates: ["x9e", "pocket"] };
+    if (!usbBoards[id] || id === 3) throw new Error(t("Ungueltige Senderkennung"));
+    return { board: usbBoards[id], legacy: true };
+  } catch (error) {
+    if (error.transferCode !== 10) throw error;
+    return { board: null, legacy: true };
+  }
 }
 
 function validateFirmwareSize(size, x9e = false) {
@@ -963,7 +988,7 @@ const AXES = [
 const STICK_AXES = 4;
 const PANEL_AXES = 6;
 const DIGITAL_INPUTS = 5;
-const DIGITAL_NAMES = { i6: ["SE", "SF"], i6x: ["SE", "SF"], i6s: ["SG", "SH", "SN", "SO", "SP"], t12: ["SG", "SH"], x9e: [] };
+const DIGITAL_NAMES = { i6: ["SE", "SF"], i6x: ["SE", "SF"], i6s: ["SG", "SH", "SN", "SO", "SP"], t12: ["SG", "SH"], x9e: [], pocket: ["SE"] };
 const X9E_AXES = ["RH", "RV", "LV", "LH", "F1", "F2", "S1", "S2", "LS", "RS", "F3", "F4"];
 const STATUS = { loaded: 1, editable: 2, valid: 4, busy: 8, recovery: 16, off: 32, fatal: 64 };
 const STORAGE_PREFIX = "coretx.simulator.eeprom.v1.";
@@ -1278,6 +1303,29 @@ export function validateTemplateCatalog(value) {
 }
 
 const ENGLISH = {
+  "Aktives Simulatormodell als .bin exportieren": "Export active simulator model as .bin",
+  "Modelldatei (.bin) in den Simulator importieren": "Import model file (.bin) into the simulator",
+  "Das aktive Simulator-Modell ersetzen?": "Replace the active simulator model?",
+  "Modell aus Datei im Simulator gespeichert; HF bleibt aus.": "Model file saved in the simulator; RF remains off.",
+  "Aeltere Firmware: Sender fuer den Modelltransfer auswaehlen.": "Older firmware: select the transmitter for model transfer.",
+  "Verbunden: {0}": "Connected: {0}",
+  "Verbunden: {0} · Aktives Modell {1}": "Connected: {0} · Active model {1}",
+  "Fuer Livebearbeitung das Profil {0} waehlen.": "Select the {0} profile for live editing.",
+  "Live: {0}": "Live: {0}",
+  "Pruefstand: {0}": "Bench mode: {0}",
+  "Nur am gesicherten Pruefstand verwenden. HF kann eingeschaltet bleiben und Modellaenderungen wirken sofort.": "Use only on a secured test bench. RF can remain on and model changes take effect immediately.",
+  "Am Sender OK lang druecken, um den Pruefstandmodus freizugeben.": "Hold OK on the transmitter to authorize bench mode.",
+  "Pruefstandmodus aktiv; Modell wird nicht automatisch gespeichert.": "Bench mode active; the model is not saved automatically.",
+  "Pruefstandmodus beendet. Am Sender speichern oder verwerfen.": "Bench mode ended. Save or discard on the transmitter.",
+  "Pruefstandmodus nicht freigegeben.": "Bench mode was not authorized.",
+  "Pruefstandverbindung beendet. Falls gestartet, am Sender speichern oder verwerfen.": "Bench connection ended. If it was active, save or discard on the transmitter.",
+  "HF aus · Aenderungen nicht gespeichert": "RF off · Changes not saved",
+  "Sender getrennt.": "Transmitter disconnected.",
+  "Modell gelesen. Im Simulator oeffnen oder als .bin sichern.": "Model read. Open it in the simulator or save it as .bin.",
+  "Modelldatei passt nicht zum Format der Sender-Firmware.": "Model file does not match the transmitter firmware format.",
+  "Aktives Sendermodell hat sich geaendert. Senden erneut starten.": "The active transmitter model changed. Start the upload again.",
+  "Liveverbindung beendet: {0}": "Live connection ended: {0}",
+  "Das aktive Sender-Modell ersetzen?\n\nVorher das EEPROM sichern. HF muss ausgeschaltet sein.": "Replace the active transmitter model?\n\nBack up the EEPROM first. RF must be off.",
   "Ungueltige Senderkennung": "Invalid transmitter identification",
   "Firmware auf dem Sender:": "Firmware on the transmitter:",
   "Firmwareversion nicht abrufbar.": "Firmware version unavailable.",
@@ -2015,6 +2063,8 @@ function startBrowser() {
   let packetClock = null;
   let serialMessage = "";
   let usbBusy = false;
+  let usbConnection = null;
+  let receivedModel = null;
   let liveI6 = null;
   let liveI6FailureNotice = null;
   const serialSupported = Boolean(navigator.serial && window.isSecureContext);
@@ -2445,7 +2495,7 @@ function startBrowser() {
     const serialTransition = serialOpening || serialClosing;
     elements.profile.disabled = changing || serialTransition || usbBusy;
     elements.language.disabled = changing || serialTransition || usbBusy || templateBusy;
-    elements["serial-connect"].disabled = !serialSupported || !active || serialTransition || Boolean(serialLink);
+    elements["serial-connect"].disabled = !serialSupported || !active || serialTransition || Boolean(serialLink || usbConnection);
     elements["serial-disconnect"].disabled = !serialLink;
     elements["serial-baud"].disabled = serialTransition || Boolean(serialLink) || usbBusy;
     $("serial-link").disabled = elements["serial-baud"].disabled;
@@ -2457,29 +2507,57 @@ function startBrowser() {
     elements.reset.disabled = !module || changing || usbBusy;
     elements.restore.disabled = !module || changing || usbBusy;
     const usbUnavailable = !serialSupported || !active || serialTransition || Boolean(serialLink);
-    elements["usb-read-model"].disabled = usbUnavailable;
     const usbTransport = elements["usb-transport"].value;
-    const x9eFileMode = usbTransport === "x9e";
-    const fileMode = x9eFileMode || (usbTransport === "t12" && profile !== "t12");
+    const usb = usbTransport === "usb";
+    const uart = usbTransport === "i6-uart";
+    const board = usb ? usbConnection?.info.board || $("usb-legacy-board").value : uart ? "i6" : profile;
+    const matchesProfile = board === profile || (uart && (profile === "i6x" || profile === "i6s"));
+    const transferReady = !usbUnavailable && (!usb || Boolean(usbConnection && board)) &&
+      (usbTransport !== "raw" || profile === "i6x" || profile === "i6s");
+    const fileMode = $("usb-source").value === "file";
     const modelFile = $("usb-model-file");
-    modelFile.hidden = !fileMode;
-    modelFile.disabled = usbUnavailable;
-    elements["usb-write-model"].disabled = usbUnavailable || (fileMode && !modelFile.files.length);
-    elements["usb-read-model"].textContent = x9eFileMode ? t("X9E-Modell herunterladen") :
-      fileMode ? t("T12-Modell herunterladen") : t("Sender → Simulator");
-    elements["usb-write-model"].textContent = x9eFileMode ? t("Datei → X9E") :
-      fileMode ? t("Datei → T12") : t("Simulator → Sender");
-    elements["usb-slot"].disabled = usbUnavailable;
-    elements["usb-transport"].disabled = usbUnavailable;
-    $("i6-live-connect").hidden = elements["usb-transport"].value !== "i6-uart";
-    $("i6-live-connect").disabled = usbUnavailable || staged || protectedStorage || hardwareDirty ||
+    $("usb-connect").hidden = !usb || Boolean(usbConnection);
+    $("usb-connect").disabled = usbUnavailable;
+    $("usb-disconnect").hidden = !usbConnection;
+    $("usb-disconnect").disabled = usbBusy;
+    $("usb-advanced").hidden = profile !== "i6x" && profile !== "i6s";
+    $("usb-raw").disabled = usbUnavailable || Boolean(usbConnection);
+    $("usb-raw").checked = usbTransport === "raw";
+    $("usb-legacy-label").hidden = !usbConnection || Boolean(usbConnection.info.board);
+    $("usb-legacy-board").disabled = usbBusy;
+    $("usb-slot-label").hidden = elements["usb-slot"].hidden = usbConnection?.info.slot !== undefined;
+    $("usb-source").options[0].disabled = Boolean(board && !matchesProfile);
+    if ($("usb-source").options[0].disabled && !fileMode) $("usb-source").value = "file";
+    const fromFile = $("usb-source").value === "file";
+    $("usb-source").disabled = !transferReady;
+    modelFile.hidden = !fromFile;
+    modelFile.disabled = !transferReady;
+    elements["usb-read-model"].disabled = !transferReady;
+    elements["usb-write-model"].disabled = !transferReady || (fromFile ? !modelFile.files.length : !matchesProfile);
+    $("usb-read-open").hidden = !receivedModel;
+    const canOpenRead = receivedModel?.board === profile || (receivedModel?.convertI6 &&
+      (profile === "i6x" || profile === "i6s"));
+    $("usb-read-open").disabled = usbUnavailable || !canOpenRead || staged ||
+      protectedStorage || Boolean(editorState?.active) || hardwareDirty || templateBusy;
+    $("usb-read-download").hidden = !receivedModel;
+    $("usb-read-download").disabled = usbBusy;
+    elements["usb-slot"].disabled = !transferReady;
+    elements["usb-transport"].disabled = usbUnavailable || Boolean(usbConnection);
+    const liveCompatible = usb && usbConnection?.info.live && board === profile;
+    $("i6-live-connect").hidden = !(liveCompatible || (uart && matchesProfile));
+    $("usb-live-hint").hidden = !usbConnection || !usbConnection.info.live || liveCompatible;
+    if (!$("usb-live-hint").hidden)
+      $("usb-live-hint").textContent = t`Fuer Livebearbeitung das Profil ${BOARD_LABELS[board]} waehlen.`;
+    $("i6-live-connect").disabled = !transferReady || staged || protectedStorage || hardwareDirty ||
       busy() || module?._sim_output() !== 0 || Boolean(editorState?.active) || templateBusy ||
       typeof module?._sim_editor_live_begin !== "function";
-    $("i6-cal-connect").hidden = $("i6-live-connect").hidden;
+    $("usb-bench-start").hidden = !liveCompatible || !usbConnection?.info.bench;
+    $("usb-bench-start").disabled = $("usb-bench-start").hidden || $("i6-live-connect").disabled;
+    $("i6-cal-connect").hidden = !uart || !matchesProfile;
     $("i6-cal-connect").disabled = usbUnavailable || usbBusy || Boolean(editorState?.active);
     $("t12-model-import").disabled = $("t12-model-export").disabled =
       !active || busy() || staged || protectedStorage;
-    $("firmware-open").disabled = (nativeModelFiles(profile) && profile !== "x9e") ||
+    $("firmware-open").disabled = Boolean(usbConnection) || (nativeModelFiles(profile) && profile !== "x9e") ||
       usbBusy || serialTransition || Boolean(serialLink);
     elements["commit-import"].hidden = !staged;
     elements["commit-import"].disabled = !active ||
@@ -2826,13 +2904,12 @@ function startBrowser() {
       if (!languageChange) $("serial-link").value = "0";
       $("eeprom-size").textContent = `${metadata.eepromSize / 1024} KiB`;
       $("t12-model-files").hidden = !nativeModelFiles(profile);
-      $("t12-model-export").textContent = t(i6 ? "Aktives FS-i6-Modell exportieren"
-        : x9e ? "Aktives X9E-Modell exportieren" : "Aktives T12-Modell exportieren");
-      $("t12-model-import").textContent = t(i6 ? "FS-i6-Modell importieren (.bin)"
-        : x9e ? "X9E-Modell importieren (.bin)" : "T12-Modell importieren (.bin)");
-      if (!languageChange) elements["usb-transport"].value = wide ? profile : i6 ? "i6-uart" : "usb";
-      for (const transport of ["raw", "i6-uart", "usb"])
-        elements["usb-transport"].querySelector(`[value="${transport}"]`).disabled = wide || (i6 && transport !== "i6-uart");
+      $("t12-model-export").textContent = t("Aktives Simulatormodell als .bin exportieren");
+      $("t12-model-import").textContent = t("Modelldatei (.bin) in den Simulator importieren");
+      if (!languageChange && !usbConnection) {
+        $("usb-raw").checked = false;
+        elements["usb-transport"].value = i6 ? "i6-uart" : "usb";
+      }
       hardwareState = null;
       hardwareDirty = false;
       hardwarePollAt = 0;
@@ -3731,6 +3808,7 @@ function startBrowser() {
 
   function updateModelEditorEnabled() {
     const liveEditing = Boolean(liveI6?.ready);
+    const bench = liveEditing && liveI6.bench;
     const available = initialized && !changing && !failed && !usbBusy && editorState?.loaded;
     const editing = (available || (liveEditing && !liveI6.finishing)) && editorState?.active &&
       editorState.ready && !editorState.conflict && !templateBusy;
@@ -3747,14 +3825,18 @@ function startBrowser() {
     for (const id of ["model-edit", "model-apply", "model-discard"])
       elements[id].hidden = liveEditing;
     $("model-local-hint").hidden = liveEditing;
-    $("model-live-hint").hidden = !liveEditing;
-    $("i6-live-rf").hidden = !liveEditing || typeof module?._sim_editor_live_radio !== "function";
+    $("model-live-hint").hidden = !liveEditing || bench;
+    $("model-bench-hint").hidden = !bench;
+    $("i6-live-rf").hidden = !liveEditing || !liveI6.uart || typeof module?._sim_editor_live_radio !== "function";
     $("i6-live-rf").disabled = !editing;
-    $("i6-live-multiswitch").hidden = !liveEditing ||
+    $("i6-live-multiswitch").hidden = !liveEditing || !liveI6.uart ||
       typeof module?._sim_editor_multiswitch_target !== "function";
     $("i6-live-multiswitch").disabled = !editing;
-    for (const id of ["i6-live-save", "i6-live-discard", "i6-live-status"])
-      $(id).hidden = !liveEditing;
+    for (const id of ["i6-live-save", "i6-live-discard"])
+      $(id).hidden = !liveEditing || bench;
+    $("i6-live-status").hidden = !liveEditing;
+    $("usb-bench-end").hidden = !bench;
+    $("usb-bench-end").disabled = !bench || Boolean(liveI6.finishing);
     $("i6-live-save").disabled = !liveEditing || !liveI6.canSave || !liveI6.preview ||
       liveI6.pending || liveI6.finishing || liveI6.token !== editorState?.token ||
       Boolean(editorError || editorState?.validation.message);
@@ -3768,11 +3850,11 @@ function startBrowser() {
     elements["template-local"].disabled = profile === "x9e" || !canLoad;
     elements["template-file"].disabled = profile === "x9e" || !canLoad;
     elements["template-load"].disabled = wideModel(profile) || !canLoad || templateEntries.length === 0;
-    if (wideModel(profile)) elements["template-repository"].hidden = true;
+    if (wideModel(profile) || profile === "pocket") elements["template-repository"].hidden = true;
     elements["template-choice"].disabled = templateBusy;
-    elements["template-export"].disabled = profile === "x9e" || !available || templateBusy ||
+    elements["template-export"].disabled = profile === "x9e" || profile === "pocket" || !available || templateBusy ||
       Boolean(editorState.validation.message || editorError);
-    elements["template-catalog"].disabled = wideModel(profile) || !available || templateBusy;
+    elements["template-catalog"].disabled = wideModel(profile) || profile === "pocket" || !available || templateBusy;
     if (editorState?.dirty) {
       elements["usb-read-model"].disabled = true;
       elements["usb-write-model"].disabled = true;
@@ -4291,8 +4373,10 @@ function startBrowser() {
     elements["model-review-label"].hidden = !state.reviewRequired;
     elements["model-review-confirm"].hidden = !state.reviewRequired;
     if (!state.active) templateMetadata = null;
-    const modelBoard = liveI6?.ready ? "FS-i6" : profile.toUpperCase();
-    elements["model-editor-name"].textContent = t`${modelBoard} · Modell ${state.slot}: ${state.name.trimEnd()}`;
+    const modelBoard = !liveI6?.ready ? profile.toUpperCase() : liveI6.bench
+      ? t`Pruefstand: ${BOARD_LABELS[liveI6.board]}` : t`Live: ${BOARD_LABELS[liveI6.board]}`;
+    elements["model-editor-name"].textContent = t`${modelBoard} · Modell ${state.slot}: ${state.name.trimEnd()}` +
+      (liveI6?.ready ? ` · ${t("HF aus · Aenderungen nicht gespeichert")}` : "");
     elements["model-editor-status"].textContent = state.conflict
       ? t("Konflikt: Modell oder Eingangssetup wurde ausserhalb des Editors geaendert. Entwurf verwerfen und neu laden.")
       : !state.loaded ? t("Modell noch nicht bereit.")
@@ -5199,11 +5283,7 @@ function startBrowser() {
       notice(t("Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten."), true);
       return;
     }
-    if (!window.confirm(t(profile === "i6"
-      ? "Aktives FS-i6-Modell durch die Datei ersetzen? Vorher das EEPROM sichern."
-      : profile === "x9e"
-      ? "Aktives X9E-Modell durch die Datei ersetzen? Vorher das EEPROM sichern."
-      : "Aktives T12-Modell durch die Datei ersetzen? Vorher das EEPROM sichern."))) return;
+    if (!window.confirm(t("Das aktive Simulator-Modell ersetzen?"))) return;
     usbBusy = true;
     releaseAll();
     updateEnabled();
@@ -5215,9 +5295,7 @@ function startBrowser() {
       if (module._sim_model_import() !== 0)
         throw new Error(t("Modelldatei ungueltig oder Simulator nicht bereit."));
       await waitForModelSave();
-      notice(t(profile === "i6" ? "FS-i6-Modell aus Datei gespeichert; HF bleibt aus."
-        : profile === "x9e" ? "X9E-Modell aus Datei gespeichert; HF bleibt aus."
-        : "T12-Modell aus Datei gespeichert; HF bleibt aus."));
+      notice(t("Modell aus Datei im Simulator gespeichert; HF bleibt aus."));
     } catch (error) {
       notice(t`Modelltransfer fehlgeschlagen: ${error.message}`, true);
     } finally {
@@ -5238,130 +5316,216 @@ function startBrowser() {
       throw new Error(t("FS-i6-Modellformat konnte nicht konvertiert werden."));
   }
 
-  async function transferUSBModel(toSender) {
-    if (usbBusy || !initialized || changing || failed || serialLink || serialOpening || serialClosing)
-      return;
-    const transport = elements["usb-transport"].value;
-    const x9eFileMode = transport === "x9e";
-    const fileMode = x9eFileMode || (transport === "t12" && profile !== "t12");
-    const recordSize = x9eFileMode ? X9E_MODEL_RECORD_SIZE :
-      fileMode ? T12_MODEL_RECORD_SIZE : modelRecordSize(profile);
-    if (!fileMode && (staged || protectedStorage)) {
-      notice(t("Modelltransfer gesperrt: Teststand erst uebernehmen oder Browser-Stand wiederherstellen."), true);
-      return;
+  const usbStatus = message => { elements["usb-model-status"].textContent = message; };
+  const usbError = error => {
+    const message = t`Modelltransfer fehlgeschlagen: ${error.message}`;
+    usbStatus(message);
+    notice(message, true);
+  };
+
+  async function openModelLink(transport) {
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: transport === "raw" ? 300 : 115200,
+      dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
+    try {
+      if (transport === "usb") await port.setSignals({ dataTerminalReady: true });
+      return new ModelSerial(port);
+    } catch (error) {
+      await port.close();
+      throw error;
     }
-    if (!fileMode && module._sim_model_export() !== 0) {
-      notice(t("Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten."), true);
-      return;
+  }
+
+  const usbBoard = () => usbConnection?.info.board || $("usb-legacy-board").value;
+  function showConnectedSender() {
+    const board = usbBoard();
+    const slot = usbConnection.info.slot;
+    usbStatus(!board ? t("Aeltere Firmware: Sender fuer den Modelltransfer auswaehlen.")
+      : slot === undefined ? t`Verbunden: ${BOARD_LABELS[board]}`
+      : t`Verbunden: ${BOARD_LABELS[board]} · Aktives Modell ${slot + 1}`);
+  }
+  async function refreshUSBInfo() {
+    if (!usbConnection.info.legacy) {
+      const next = await readTransferInfo(usbConnection.link);
+      if (next.board !== usbConnection.info.board || next.legacy)
+        throw new Error(t("Ungueltige Senderkennung"));
+      usbConnection.info = next;
     }
-    const target = fileMode ? null : module._sim_model_slot();
-    const senderSlot = Number(elements["usb-slot"].value);
-    const rawSerial = transport === "raw";
-    const i6Uart = transport === "i6-uart";
-    const activeModule = module;
-    const activeProfile = profile;
-    const source = fileMode ? null : module.HEAPU8.slice(module._sim_model_buffer(),
-      module._sim_model_buffer() + recordSize);
-    const modelFile = fileMode && toSender ? $("usb-model-file").files[0] : null;
-    const action = toSender ? t("Das aktive Sender-Modell ersetzen") :
-      x9eFileMode ? t("X9E-Modell herunterladen") :
-        fileMode ? t("T12-Modell herunterladen") : t("Das aktive Simulator-Modell ersetzen");
-    if (!window.confirm(t`${action}?\n\nVorher das EEPROM sichern. HF muss ausgeschaltet sein. ` +
-      (fileMode ? "" : t("Sender und Simulator muessen jeweils das gewuenschte Modell aktiv haben.")))) return;
+  }
+
+  $("usb-connect").addEventListener("click", async () => {
+    if ($("usb-connect").disabled) return;
     usbBusy = true;
+    receivedModel = null;
     releaseAll();
     updateEnabled();
-    let port;
     let link;
-    let opened = false;
-    let error = null;
     try {
-      let upload = source;
-      if (fileMode && toSender) {
-        if (!modelFile || modelFile.size !== recordSize)
-          throw new Error(t("Ungueltige Modellgroesse"));
-        upload = new Uint8Array(await modelFile.arrayBuffer());
-        if (x9eFileMode) validateX9eModelRecord(upload);
-      }
-      elements["usb-model-status"].textContent = rawSerial
-        ? t("UART-Adapter auswaehlen (300 Baud) ...")
-        : i6Uart ? t("FS-i6 UART-Adapter auswaehlen (115200 Baud) ...")
-          : t("USB-Port auswaehlen ...");
-      port = await navigator.serial.requestPort();
-      await port.open({ baudRate: rawSerial ? 300 : 115200,
-        dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
-      opened = true;
-      if (!rawSerial && !i6Uart) await port.setSignals({ dataTerminalReady: true });
-      elements["usb-model-status"].textContent = rawSerial
-        ? t("Modelltransfer mit 300 Baud; bitte etwa eine Minute warten ...") : t("Modelltransfer ...");
-      link = new ModelSerial(port);
-      if (x9eFileMode) await readTransmitterInfo(link, { x9eTransfer: true });
-      if (toSender) {
-        if (i6Uart) {
-          const format = senderModelFormat(await receiveUSBModel(link, senderSlot, recordSize), [16, 17]);
-          const start = activeModule._sim_model_buffer();
-          activeModule.HEAPU8.set(source, start);
-          try {
-            convertI6Model(true, format);
-            upload = activeModule.HEAPU8.slice(start, start + recordSize);
-          } finally {
-            activeModule.HEAPU8.set(source, start);
-          }
-        } else if (!fileMode && (profile === "i6x" || profile === "i6s")) {
-          upload = await prepareI6ModelUpload(link, senderSlot, source, activeModule,
-            () => window.confirm(t("Ohne Schalterbelegung an den Sender uebertragen? Die Schalterbelegung im Simulator bleibt erhalten.")));
-        }
-        if (upload) {
-          await sendUSBModel(link, senderSlot, upload, () => {
-            elements["usb-model-status"].textContent = t("Am Sender das Ersetzen des Modells bestaetigen.");
-          });
-          elements["usb-model-status"].textContent = t("Modell auf dem Sender gespeichert; HF bleibt aus.");
-        } else {
-          elements["usb-model-status"].textContent = t("Modelltransfer abgebrochen.");
-        }
-      } else if (fileMode) {
-        const received = await receiveUSBModel(link, senderSlot, recordSize);
-        if (x9eFileMode) validateX9eModelRecord(received);
-        downloadModel(received, `coretx-${transport}-model-${senderSlot + 1}.bin`);
-        elements["usb-model-status"].textContent = x9eFileMode ?
-          t("X9E-Modell heruntergeladen.") : t("T12-Modell heruntergeladen.");
-      } else {
-        const received = await receiveUSBModel(link, senderSlot, recordSize);
-        if (module !== activeModule || profile !== activeProfile || module._sim_model_slot() !== target ||
-            module._sim_model_export() !== 0)
-          throw new Error(t("Simulatorzustand hat sich geaendert; Modell wurde nicht ersetzt"));
-        const current = module.HEAPU8.subarray(module._sim_model_buffer(),
-          module._sim_model_buffer() + recordSize);
-        if (!source.every((byte, index) => byte === current[index]))
-          throw new Error(t("Simulator-Modell hat sich geaendert; Modell wurde nicht ersetzt"));
-        module.HEAPU8.set(received, module._sim_model_buffer());
-        if (i6Uart) convertI6Model(false);
-        if (module._sim_model_import() !== 0)
-          throw new Error(t("Sender-Modell ungueltig oder Simulator nicht bereit"));
-        await waitForModelSave();
-        elements["usb-model-status"].textContent = t("Sender-Modell im Simulator gespeichert; HF bleibt aus.");
-      }
-    } catch (caught) {
-      error = caught;
+      link = await openModelLink("usb");
+      const info = await readTransferInfo(link);
+      usbConnection = { link, info };
+      const select = $("usb-legacy-board");
+      for (const option of select.options)
+        option.disabled = Boolean(option.value && info.candidates && !info.candidates.includes(option.value));
+      select.value = "";
+      showConnectedSender();
+    } catch (error) {
+      if (link) await link.close().catch(() => {});
+      if (error.name !== "NotFoundError") usbError(error);
     } finally {
-      try {
-        if (link) await link.close();
-        else if (opened) await port.close();
-      } catch (closeError) {
-        error = error ? new AggregateError([error, closeError], `${error.message}; ${closeError.message}`) : closeError;
-      }
       usbBusy = false;
       updateEnabled();
     }
-    if (error) {
-      elements["usb-model-status"].textContent = t`Modelltransfer fehlgeschlagen: ${error.message}`;
-      notice(elements["usb-model-status"].textContent, true);
+  });
+  async function disconnectModelUSB() {
+    const connection = usbConnection;
+    if (!connection) return;
+    usbConnection = null;
+    await connection.link.close();
+  }
+  $("usb-disconnect").addEventListener("click", async () => {
+    if (usbBusy) return;
+    usbBusy = true;
+    updateEnabled();
+    try {
+      await disconnectModelUSB();
+      usbStatus(t("Sender getrennt."));
+    } catch (error) {
+      usbError(error);
+    } finally {
+      usbBusy = false;
+      updateEnabled();
+    }
+  });
+  navigator.serial?.addEventListener("disconnect", event => {
+    if ((event.port ?? event.target) !== usbConnection?.link.port) return;
+    const idle = !usbBusy;
+    void disconnectModelUSB().catch(() => {}).finally(() => {
+      if (idle) {
+        usbStatus(t("Sender getrennt."));
+        updateEnabled();
+      }
+    });
+  });
+  $("usb-legacy-board").addEventListener("change", () => { showConnectedSender(); updateEnabled(); });
+  $("usb-raw").addEventListener("change", event => {
+    elements["usb-transport"].value = event.target.checked ? "raw" : "usb";
+    updateEnabled();
+  });
+  $("usb-source").addEventListener("change", updateEnabled);
+
+  async function transferUSBModel(toSender) {
+    if (elements[toSender ? "usb-write-model" : "usb-read-model"].disabled) return;
+    const transport = elements["usb-transport"].value;
+    const board = transport === "usb" ? usbBoard() : transport === "i6-uart" ? "i6" : profile;
+    const file = toSender && $("usb-source").value === "file" ? $("usb-model-file").files[0] : null;
+    const size = modelRecordSize(board);
+    let upload;
+    if (toSender && !file) {
+      if (staged || protectedStorage || module._sim_model_export() !== 0) {
+        notice(t("Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten."), true);
+        return;
+      }
+      const start = module._sim_model_buffer();
+      upload = module.HEAPU8.slice(start, start + size);
+    }
+    if (toSender && !window.confirm(t("Das aktive Sender-Modell ersetzen?\n\nVorher das EEPROM sichern. HF muss ausgeschaltet sein."))) return;
+    usbBusy = true;
+    if (!toSender) receivedModel = null;
+    releaseAll();
+    updateEnabled();
+    const connection = usbConnection;
+    const selectedSlot = connection?.info.slot;
+    let link = connection?.link;
+    try {
+      if (file) {
+        if (file.size !== size) throw new Error(t("Ungueltige Modellgroesse"));
+        upload = new Uint8Array(await file.arrayBuffer());
+      }
+      if (!link) link = await openModelLink(transport);
+      if (connection) await refreshUSBInfo();
+      const slot = connection?.info.slot ?? Number(elements["usb-slot"].value);
+      if (toSender && selectedSlot !== undefined && selectedSlot !== slot) {
+        showConnectedSender();
+        throw new Error(t("Aktives Sendermodell hat sich geaendert. Senden erneut starten."));
+      }
+      usbStatus(transport === "raw" ? t("Modelltransfer mit 300 Baud; bitte etwa eine Minute warten ...") : t("Modelltransfer ..."));
+      if (!toSender) {
+        const bytes = await receiveUSBModel(link, slot, size);
+        if (board === "x9e") validateX9eModelRecord(bytes);
+        receivedModel = { board, slot, bytes, convertI6: transport === "i6-uart" };
+        usbStatus(t("Modell gelesen. Im Simulator oeffnen oder als .bin sichern."));
+      } else {
+        if (!file && transport === "i6-uart") {
+          const format = senderModelFormat(await receiveUSBModel(link, slot, size), [16, 17]);
+          const start = module._sim_model_buffer();
+          module.HEAPU8.set(upload, start);
+          convertI6Model(true, format);
+          upload = module.HEAPU8.slice(start, start + size);
+        } else if (!file && (board === "i6x" || board === "i6s")) {
+          upload = await prepareI6ModelUpload(link, slot, upload, module,
+            () => window.confirm(t("Ohne Schalterbelegung an den Sender uebertragen? Die Schalterbelegung im Simulator bleibt erhalten.")));
+        }
+        if (upload) {
+          const format = connection?.info.format ?? (file || (nativeModelFiles(board) && board !== "i6")
+            ? (await receiveUSBModel(link, slot, size))[4] : upload[4]);
+          if (board === "x9e") validateX9eModelRecord(upload);
+          if (upload[4] !== format) throw new Error(t("Modelldatei passt nicht zum Format der Sender-Firmware."));
+          senderModelFormat(upload, [format]);
+          await sendUSBModel(link, slot, upload, () => usbStatus(t("Am Sender das Ersetzen des Modells bestaetigen.")));
+          usbStatus(t("Modell auf dem Sender gespeichert; HF bleibt aus."));
+        } else {
+          usbStatus(t("Modelltransfer abgebrochen."));
+        }
+      }
+    } catch (error) {
+      if (connection && !error.transferCode) await disconnectModelUSB().catch(() => {});
+      if (error.name !== "NotFoundError") usbError(error);
+    } finally {
+      if (!connection && link) await link.close().catch(usbError);
+      usbBusy = false;
+      updateEnabled();
     }
   }
+  $("usb-read-download").addEventListener("click", () => {
+    if (!receivedModel) return;
+    const { bytes, board, slot } = receivedModel;
+    downloadModel(bytes, `coretx-${board}-model-${slot + 1}.bin`);
+  });
+  $("usb-read-open").addEventListener("click", async () => {
+    if ($("usb-read-open").disabled || !receivedModel) return;
+    if (module._sim_model_export() !== 0) {
+      notice(t("Modelltransfer: Simulator-HF ausschalten, Menues schliessen und Speichern abwarten."), true);
+      return;
+    }
+    if (!window.confirm(t("Das aktive Simulator-Modell ersetzen?"))) return;
+    usbBusy = true;
+    updateEnabled();
+    try {
+      module.HEAPU8.set(receivedModel.bytes, module._sim_model_buffer());
+      if (receivedModel.convertI6) convertI6Model(false);
+      if (module._sim_model_import() !== 0)
+        throw new Error(t("Sender-Modell ungueltig oder Simulator nicht bereit"));
+      await waitForModelSave();
+      usbStatus(t("Sender-Modell im Simulator gespeichert; HF bleibt aus."));
+    } catch (error) {
+      usbError(error);
+    } finally {
+      usbBusy = false;
+      updateEnabled();
+    }
+  });
   elements["usb-read-model"].addEventListener("click", () => void transferUSBModel(false));
   elements["usb-write-model"].addEventListener("click", () => void transferUSBModel(true));
   elements["usb-transport"].addEventListener("change", updateEnabled);
   $("i6-live-connect").addEventListener("click", () => void startI6Live());
+  $("usb-bench-start").addEventListener("click", () => void startI6Live(true));
+  $("usb-bench-end").addEventListener("click", () => {
+    if (!liveI6?.bench || $("usb-bench-end").disabled) return;
+    liveI6.finishing = "bench";
+    updateModelEditorEnabled();
+    void serviceI6Live(liveI6);
+  });
   $("i6-cal-connect").addEventListener("click", () => void i6Calibration());
   for (const id of ["i6-live-rf-output", "i6-live-afhds-mode", "i6-live-receiver-output"]) {
     $(id).addEventListener("change", () => {
@@ -5580,7 +5744,7 @@ function startBrowser() {
     editorError = "";
     updateEnabled();
     if (initialized && !failed) renderModelEditor(true);
-    const status = error ? t`FS-i6-Liveverbindung beendet: ${error.message}` : message;
+    const status = error ? `${t`Liveverbindung beendet: ${error.message}`}${message ? ` ${message}` : ""}` : message;
     liveI6Status(status);
     if (error) {
       liveI6FailureNotice = status;
@@ -5588,27 +5752,46 @@ function startBrowser() {
     }
   }
 
-  async function startI6Live() {
-    if ($("i6-live-connect").disabled || usbBusy) return;
-    const session = { ready: false, pending: false, finishing: "", preview: false };
+  async function startI6Live(bench = false) {
+    if ($(bench ? "usb-bench-start" : "i6-live-connect").disabled || usbBusy) return;
+    if (bench && !window.confirm(t("Nur am gesicherten Pruefstand verwenden. HF kann eingeschaltet bleiben und Modellaenderungen wirken sofort."))) return;
+    const uart = elements["usb-transport"].value === "i6-uart";
+    const session = { uart, bench, board: uart ? "i6" : usbConnection.info.board,
+      ready: false, pending: false, finishing: "", preview: false };
     liveI6 = session;
     usbBusy = true;
     releaseAll();
     updateEnabled();
     try {
-      liveI6Status(t("Simulatorverbindung am Sender oeffnen und UART-Adapter auswaehlen."));
-      session.port = await navigator.serial.requestPort();
-      await session.port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
-      session.opened = true;
-      const link = session.link = new ModelSerial(session.port);
-      await link.write(10);
-      const [slot, writable] = await link.expect(0x86, undefined, 2);
+      if (uart) {
+        liveI6Status(t("Simulatorverbindung am Sender oeffnen und UART-Adapter auswaehlen."));
+        session.link = await openModelLink("i6-uart");
+      } else {
+        await refreshUSBInfo();
+        session.link = usbConnection.link;
+        session.modelFormat = usbConnection.info.format;
+        usbConnection = null;
+      }
+      const link = session.link;
+      await link.write(bench ? 23 : 10);
+      const [slot, writable] = await link.expect(0x86, undefined, bench ? 1 : 2);
+      if (bench) {
+        liveI6Status(t("Am Sender OK lang druecken, um den Pruefstandmodus freizugeben."));
+        const deadline = performance.now() + 30_000;
+        for (;;) {
+          const phase = await readBenchPhase(link);
+          if (phase === 2) break;
+          if (phase !== 1 || performance.now() >= deadline)
+            throw new Error(t("Pruefstandmodus nicht freigegeben."));
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+      }
       session.slot = slot;
       session.canSave = writable === 1;
-      const record = await receiveUSBModel(link, slot);
-      session.modelFormat = senderModelFormat(record, [16, 17]);
+      const record = await receiveUSBModel(link, slot, modelRecordSize(uart ? profile : session.board));
+      session.modelFormat = senderModelFormat(record, uart ? [16, 17] : [session.modelFormat]);
       module.HEAPU8.set(record, module._sim_model_buffer());
-      convertI6Model(false);
+      if (uart) convertI6Model(false);
       if (module._sim_editor_live_begin() !== 0)
         throw new Error(module.UTF8ToString(module._sim_editor_error()));
       session.ready = true;
@@ -5617,19 +5800,26 @@ function startBrowser() {
       elements["model-view"].dispatchEvent(new Event("change"));
       session.token = editorState.token;
       session.lastActivity = session.changedAt = performance.now();
-      liveI6Status(session.canSave ? t("Sendermodell zur Livebearbeitung geoeffnet.")
+      liveI6Status(bench ? t("Pruefstandmodus aktiv; Modell wird nicht automatisch gespeichert.")
+        : session.canSave ? t("Sendermodell zur Livebearbeitung geoeffnet.")
         : t("Live uebernommen; die Sender-Firmware erlaubt kein Speichern."));
       if (elements.notice.textContent === liveI6FailureNotice) notice("");
       liveI6FailureNotice = null;
       session.timer = setInterval(() => void serviceI6Live(session), 100);
       updateEnabled();
     } catch (error) {
-      if (!session.port && error.name === "NotFoundError") {
+      if (!session.link && error.name === "NotFoundError") {
         await closeI6Live(session, t("Keine serielle Schnittstelle ausgewaehlt."));
       } else {
         await closeI6Live(session, "", error);
       }
     }
+  }
+
+  async function readBenchPhase(link) {
+    await link.write(24);
+    const [phase] = await link.expect(0x8a, undefined, 1);
+    return phase;
   }
 
   async function serviceI6Live(session) {
@@ -5643,6 +5833,16 @@ function startBrowser() {
     session.pending = true;
     updateModelEditorEnabled();
     try {
+      if (session.finishing === "bench") {
+        await link.write(25);
+        await link.expect(0x80);
+        await closeI6Live(session, t("Pruefstandmodus beendet. Am Sender speichern oder verwerfen."));
+        return;
+      }
+      if (session.bench && await readBenchPhase(link) !== 2) {
+        await closeI6Live(session, t("Pruefstandmodus beendet. Am Sender speichern oder verwerfen."));
+        return;
+      }
       if (session.finishing === "discard") {
         await link.write(6);
         await link.expect(0x80);
@@ -5667,24 +5867,28 @@ function startBrowser() {
       if (send) {
         if (module._sim_editor_live_export(token) !== 0)
           throw new Error(t("Live-Entwurf konnte nicht kodiert werden."));
-        convertI6Model(true, session.modelFormat);
+        if (session.uart) convertI6Model(true, session.modelFormat);
         const start = module._sim_model_buffer();
-        const bytes = module.HEAPU8.slice(start, start + MODEL_RECORD_SIZE);
+        const bytes = module.HEAPU8.slice(start, start + modelRecordSize(profile));
+        if (bytes[4] !== session.modelFormat) throw new Error(t("Modelldatei passt nicht zum Format der Sender-Firmware."));
         await sendModelChunks(link, 11, session.slot, bytes);
+        if (session.bench && session.finishing) return;
         await link.write(12);
         await link.expect(0x87);
         session.preview = true;
         session.token = token;
         if (editorState.token === token)
-          liveI6Status(session.canSave ? t("Live uebernommen; noch nicht gespeichert.")
+          liveI6Status(session.canSave || session.bench ? t("Live uebernommen; noch nicht gespeichert.")
             : t("Live uebernommen; die Sender-Firmware erlaubt kein Speichern."));
-      } else {
+      } else if (!session.bench) {
         await link.write(14);
         await link.expect(0x80);
       }
       session.lastActivity = performance.now();
     } catch (error) {
-      await closeI6Live(session, "", error);
+      await closeI6Live(session,
+        session.bench ? t("Pruefstandverbindung beendet. Falls gestartet, am Sender speichern oder verwerfen.") : "",
+        error);
     } finally {
       session.pending = false;
       updateModelEditorEnabled();

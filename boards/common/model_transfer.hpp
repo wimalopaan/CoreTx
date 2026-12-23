@@ -12,6 +12,10 @@
 
 namespace coretx::firmware {
 
+enum class UsbBenchState : std::uint8_t {
+    off, authorize, editing, decision, saving, restoring, save_error,
+};
+
 enum class UsbTransferState : std::uint8_t {
     idle,
     receiving,

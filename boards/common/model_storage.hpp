@@ -49,6 +49,9 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
         if constexpr (single_model) {
             in_place_ = {};
         }
+        if constexpr (features::usb_live_model && !single_model) {
+            live_restore_ = {};
+        }
         entries_.fill({});
         message_ = coretx::ui::tr::models_loading;
         make_diagnostic_model(data_.model);
@@ -68,6 +71,9 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
     [[nodiscard]] constexpr bool replacing_model() const noexcept {
         if constexpr (single_model) {
             return in_place_.active;
+        }
+        if constexpr (features::usb_live_model) {
+            return stage_ == Stage::restore;
         }
         return false;
     }
@@ -208,38 +214,60 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
         return begin_save(active_, true, !single_model);
     }
 
-    constexpr bool preview_active(const models::Record& record) noexcept
-        requires(single_model)
+    constexpr bool preview_active(const models::Record& record, const bool bench = false) noexcept
+        requires(single_model || features::usb_live_model)
     {
-        if (!decode_import(record, false, ImportRf::live_settings)) {
-            return false;
+        if constexpr (single_model) {
+            if (!decode_import(record, false, ImportRf::live_settings)) {
+                return false;
+            }
+            in_place_.active = false;
+            in_place_.preview = true;
+        } else {
+            if (!decode_import(record, bench, bench ? ImportRf::preserve : ImportRf::off)) {
+                return false;
+            }
+            data_ = scratch_;
+            live_restore_.preview = true;
+            live_restore_.bench = bench;
         }
-        in_place_.active = false;
-        in_place_.preview = true;
         changed_ = true;
         return true;
     }
 
     constexpr bool save_preview() noexcept
-        requires(single_model)
+        requires(single_model || features::usb_live_model)
     {
-        if (!in_place_.preview || !available()) {
-            return false;
+        if constexpr (single_model) {
+            if (!in_place_.preview || !available()) return false;
+            start_in_place();
+            in_place_.replace_active = true;
+        } else {
+            if (!live_restore_.preview || !available()) return false;
+            scratch_ = data_;
+            live_restore_.save_failed = false;
         }
-        start_in_place();
-        in_place_.replace_active = true;
         return begin_save(active_, true, false);
     }
 
     constexpr bool discard_preview() noexcept
-        requires(single_model)
+        requires(single_model || features::usb_live_model)
     {
-        if (!in_place_.preview || !available()) {
-            return false;
+        if constexpr (single_model) {
+            if (!in_place_.preview || !available()) return false;
+            start_in_place();
+            start_restore(coretx::ui::tr::models_loaded, true);
+        } else {
+            if (!live_restore_.preview || !available()) return false;
+            start_live_restore(coretx::ui::tr::models_loaded);
         }
-        start_in_place();
-        start_restore(coretx::ui::tr::models_loaded, true);
         return true;
+    }
+
+    [[nodiscard]] constexpr bool bench_save_failed() const noexcept
+        requires(features::usb_live_model && !single_model)
+    {
+        return live_restore_.save_failed;
     }
 
     constexpr bool confirm_review(const std::uint32_t revision) noexcept {
@@ -432,7 +460,7 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
     }
 
   private:
-    enum class ImportRf : std::uint8_t { off, live_settings };
+    enum class ImportRf : std::uint8_t { off, live_settings, preserve };
 
     enum class Stage : std::uint8_t {
         wait,
@@ -628,6 +656,12 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
                     in_place_.preview = false;
                     changed_ = true;
                 }
+            } else if constexpr (features::usb_live_model) {
+                if (live_restore_.preview) {
+                    changed_ = !live_restore_.bench;
+                    live_restore_.preview = false;
+                    live_restore_.bench = false;
+                }
             }
             if (switch_after_) {
                 start_directory();
@@ -648,6 +682,14 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
                 changed_ = changed_ || !loaded_ || in_place_.preview;
                 in_place_.preview = false;
                 finish(in_place_.restore_message, in_place_.restore_writable);
+            } else if constexpr (features::usb_live_model) {
+                models::Info info{};
+                const bool restored = models::decode(record_, active_, transmitter_, scratch_, info) == 1 &&
+                                      info.present && info.checksum == entries_[active_].checksum;
+                live_restore_.restored = restored;
+                if (restored) data_ = scratch_;
+                finish(restored ? live_restore_.restore_message : coretx::ui::tr::models_error,
+                       restored && (!live_restore_.save_failed || live_restore_.bench));
             }
             return false;
         case Stage::directory:
@@ -720,15 +762,37 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
             radio.output = next.radio.output;
             radio.channel_mode = next.radio.channel_mode;
         } else {
-            radio.output = RadioOutput::off;
+            if (rf == ImportRf::off) radio.output = RadioOutput::off;
             next.baud_index = baud;
         }
-        radio.receiver_output = next.radio.receiver_output;
+        if (rf != ImportRf::preserve) radio.receiver_output = next.radio.receiver_output;
         next.radio = radio;
         next.hardware_revision = revision;
         return true;
     }
     constexpr void finish(const char* message, const bool writable) noexcept {
+        if constexpr (features::usb_live_model && !single_model) {
+            if (live_restore_.preview && stage_ == Stage::write && !writable) {
+                live_restore_.save_failed = true;
+                if (!live_restore_.bench) {
+                    start_live_restore(message);
+                    return;
+                }
+                // Keep the model in use; a write error must not switch live channels.
+                message_ = message;
+                stage_ = Stage::ready;
+                transfer_ = {};
+                return;
+            }
+            if (stage_ == Stage::restore) {
+                if (!writable && !live_restore_.restored) {
+                    make_diagnostic_model(data_.model);
+                    data_.hardware_revision = models::review_required;
+                }
+                live_restore_ = {};
+                changed_ = true;
+            }
+        }
         if constexpr (single_model) {
             in_place_.replace_active = false;
             if (in_place_.active) {
@@ -797,6 +861,16 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
     constexpr void start_restore(const char* message, const bool writable) noexcept {
         in_place_.restore_message = message;
         in_place_.restore_writable = writable;
+        target_ = active_;
+        bank_ = entries_[active_].bank;
+        transfer_ = {};
+        stage_ = Stage::restore;
+        message_ = coretx::ui::tr::models_loading_one;
+    }
+    constexpr void start_live_restore(const char* message) noexcept
+        requires(features::usb_live_model && !single_model)
+    {
+        live_restore_.restore_message = message;
         target_ = active_;
         bank_ = entries_[active_].bank;
         transfer_ = {};
@@ -1005,6 +1079,12 @@ template <typename Memory, bool SingleModel = features::single_model_storage> cl
             }
         }()};
     [[no_unique_address]] std::conditional_t<single_model, InPlace, DisabledFeature> in_place_{};
+    struct LiveRestore {
+        const char* restore_message{};
+        bool preview{}, save_failed{}, restored{}, bench{};
+    };
+    [[no_unique_address]] std::conditional_t<features::usb_live_model && !single_model,
+                                             LiveRestore, DisabledFeature> live_restore_{};
     models::Name pending_name_{};
     models::Record record_{};
     [[no_unique_address]]

@@ -109,6 +109,9 @@ template <typename Link, typename Device = void> class Session {
             upload_.abort();
             app.usb_end();
             if constexpr (supports_live<App>) {
+                if constexpr (requires { app.usb_live_close(); }) {
+                    if (live_.active) app.usb_live_close();
+                }
                 live_ = {};
             }
         }
@@ -263,7 +266,17 @@ template <typename Link, typename Device = void> class Session {
 
     template <typename App> bool end_live(App& app) noexcept {
         if constexpr (supports_live<App>) {
+            if constexpr (requires { app.usb_bench_end(); }) {
+                if (live_.bench) {
+                    app.usb_bench_end();
+                    live_ = {};
+                    return false;
+                }
+            }
             const bool restore = live_.preview && app.usb_transfer_state() != UsbTransferState::saving;
+            if constexpr (requires { app.usb_live_close(); }) {
+                if (live_.active) app.usb_live_close();
+            }
             live_ = {};
             return restore && app.usb_live_discard();
         }
@@ -274,11 +287,47 @@ template <typename Link, typename Device = void> class Session {
     bool handle_live(App& app, const Request& request, const TimestampUs now) noexcept {
         const auto command = request.command;
         const auto state = app.usb_transfer_state();
+        if constexpr (requires { app.usb_bench_open(); }) {
+            if (command == bench_open) {
+                if (live_.active || !app.usb_bench_open()) {
+                    error(Error::unavailable);
+                } else {
+                    live_.active = live_.bench = true;
+                    const std::array info{static_cast<std::uint8_t>(app.models().active())};
+                    reply(Reply::device_info, info);
+                }
+                return true;
+            }
+            if (live_.bench) {
+                const auto bench = app.usb_bench_state();
+                if (command == bench_status) {
+                    const std::array status{static_cast<std::uint8_t>(bench)};
+                    reply(Reply::bench_status, status);
+                    return true;
+                }
+                if (command == bench_end) {
+                    end_live(app);
+                    close_upload(app);
+                    reply(Reply::ok);
+                    return true;
+                }
+                if (bench == UsbBenchState::editing &&
+                    (command == Command::hello || command == Command::get || command == Command::live_put ||
+                     command == Command::data || command == Command::live_apply)) {
+                    return false;
+                }
+                error(Error::unavailable);
+                return true;
+            }
+        }
         if (command == Command::live_open) {
             const auto slot = app.models().active();
             if (live_.active || state != UsbTransferState::idle || !app.transfer_ready(slot)) {
                 error(Error::unavailable);
             } else {
+                if constexpr (requires { app.usb_live_open(); }) {
+                    app.usb_live_open();
+                }
                 live_.active = true;
                 app.usb_live_activity(now);
                 const std::array info{static_cast<std::uint8_t>(slot), std::uint8_t{1}};
@@ -353,6 +402,21 @@ template <typename Link, typename Device = void> class Session {
             }
             if (request.command == Command::live_put || request.command == Command::live_apply) {
                 reject_upload(app, Error::command);
+                return;
+            }
+        }
+        if constexpr (!std::is_void_v<Device> && !supports_calibration<App>) {
+            if (request.command == transfer_info) {
+                if (state == UsbTransferState::idle && app.models().loaded()) {
+                    const std::array<std::uint8_t, 4> info{
+                        Device::board, static_cast<std::uint8_t>(app.models().active()),
+                        models::format_version,
+                        static_cast<std::uint8_t>(supports_live<App> |
+                            (requires { app.usb_bench_open(); } ? 2 : 0))};
+                    reply(Reply::device_info, info);
+                } else {
+                    error(Error::unavailable);
+                }
                 return;
             }
         }
@@ -562,7 +626,7 @@ template <typename Link, typename Device = void> class Session {
     bool sending_{};
     bool dfu_notified_{};
     struct {
-        bool active{}, preview{}, discarding{};
+        bool active{}, preview{}, discarding{}, bench{};
     } live_{};
 };
 } // namespace coretx::firmware::usb

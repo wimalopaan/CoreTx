@@ -2,12 +2,16 @@
 #include "boards/common/application.hpp"
 #include "boards/common/button_navigation.hpp"
 #include "boards/common/power_button.hpp"
+#if CORETX_MODEL_TRANSFER
+#include "boards/common/usb_session.hpp"
+#endif
 #if CORETX_CRSF
 #include "boards/common/multi_crsf_menu.hpp"
 #endif
 #include "boards/x9e/model_conversion.hpp"
 
 #include <cstdio>
+#include <vector>
 
 namespace {
 
@@ -19,6 +23,7 @@ struct EepromImage {
     inline static std::array<std::uint8_t, 32768> bytes{};
     inline static unsigned operation_writes{};
     inline static bool fail_operation_write{};
+    inline static bool fail_model_write{};
 
     static void initialize() noexcept {}
     static void select(std::uint8_t) noexcept {}
@@ -35,6 +40,8 @@ struct EepromImage {
         return true;
     }
     static bool write(std::uint16_t address, std::span<const std::uint8_t> data) noexcept {
+        if (fail_model_write && address >= fw::models::bank_address(0, 1) &&
+            address < fw::models::bank_address(0, 1) + fw::models::record_size) return false;
         if (address >= coretx::x9e::OperationCodec::base_address &&
             address < coretx::x9e::BatteryCodec::base_address) {
             ++operation_writes;
@@ -473,6 +480,119 @@ struct TopStatusBoard : RfOffBoard {
     };
 };
 
+#if CORETX_MODEL_TRANSFER
+struct LiveUsbLink {
+    inline static bool online{true};
+    inline static std::vector<std::uint8_t> input{}, output{};
+    inline static std::size_t read_at{};
+    static bool connected() { return online; }
+    static std::size_t read(std::uint8_t* byte, std::size_t) {
+        if (read_at == input.size()) return 0;
+        *byte = input[read_at++];
+        return 1;
+    }
+    static std::size_t write(const std::uint8_t* data, std::size_t size) {
+        output.insert(output.end(), data, data + size);
+        return size;
+    }
+};
+
+bool check_usb_live_model() {
+    namespace usb = fw::usb;
+    struct Identity {
+        enum : std::uint8_t { board = 4, language = 1 };
+    };
+    EepromImage::bytes.fill(0xFF);
+    fw::models::Data model{};
+    model.radio.transmitter = transmitter;
+    fw::models::default_name(model.name, 0);
+    const auto original_name = model.name;
+    fw::models::Record record{};
+    if (!fw::models::encode(model, 0, true, 0, record)) return false;
+    std::ranges::copy(record, EepromImage::bytes.begin() + fw::models::base);
+    RfOffBoard::time = {};
+    fw::Application<RfOffBoard> app{};
+    usb::Session<LiveUsbLink, Identity> session{};
+    if (app.initialize() != fw::ApplicationState::starting) return false;
+    const auto step = [&](fw::Key key = fw::Key::none, unsigned elapsed = 10'000) {
+        RfOffBoard::Keys::key = key;
+        RfOffBoard::time = RfOffBoard::time + coretx::DurationUs{elapsed};
+        session.service(app, RfOffBoard::time);
+        (void)app.service(RfOffBoard::time);
+    };
+    for (unsigned i = 0; i < 700; ++i) step();
+    if (!app.transfer_ready(0)) return false;
+    const auto baseline = EepromImage::bytes;
+    const auto send = [&](usb::Command command, usb::Reply reply,
+                          std::span<const std::uint8_t> payload = {}) {
+        std::array<std::uint8_t, usb::frame_size> frame{};
+        const auto size = usb::encode(std::to_underlying(command), payload, frame);
+        LiveUsbLink::input.assign(frame.begin(), frame.begin() + static_cast<std::ptrdiff_t>(size));
+        LiveUsbLink::read_at = 0;
+        LiveUsbLink::output.clear();
+        for (unsigned i = 0; i < 60 && LiveUsbLink::output.empty(); ++i) step();
+        return LiveUsbLink::output.size() >= 10 &&
+               LiveUsbLink::output[3] == std::to_underlying(reply);
+    };
+    if (!send(usb::transfer_info, usb::Reply::device_info) ||
+        !std::ranges::equal(std::span{LiveUsbLink::output}.subspan(6, 4),
+                            std::array<std::uint8_t, 4>{4, 0, fw::models::format_version, 3})) {
+        return false;
+    }
+    model.name[0] = 'Z';
+    model.radio.output = fw::RadioOutput::external;
+    if (!fw::models::encode(model, 0, true, 0, record)) return false;
+    const auto preview = [&] {
+        if (!send(usb::Command::live_open, usb::Reply::device_info)) return false;
+        std::array<std::uint8_t, 7> header{};
+        usb::put_word(header.data() + 1, static_cast<std::uint16_t>(record.size()));
+        usb::put_dword(header.data() + 3, coretx::storage::crc32(record));
+        if (!send(usb::Command::live_put, usb::Reply::ok, header)) return false;
+        for (std::size_t offset = 0; offset < record.size(); offset += 32) {
+            std::array<std::uint8_t, 34> chunk{};
+            usb::put_word(chunk.data(), static_cast<std::uint16_t>(offset));
+            std::copy_n(record.begin() + static_cast<std::ptrdiff_t>(offset), 32, chunk.begin() + 2);
+            if (!send(usb::Command::data, usb::Reply::ok, chunk)) return false;
+        }
+        return send(usb::Command::live_apply, usb::Reply::live_applied) &&
+               app.models().data().name == model.name &&
+               app.models().data().radio.output == fw::RadioOutput::off &&
+               EepromImage::bytes == baseline;
+    };
+    if (!preview()) return false;
+    step(fw::Key::menu);
+    if (app.menu().visible() || !send(usb::Command::abort, usb::Reply::ok) ||
+        app.models().data().name != original_name || !preview()) return false;
+    LiveUsbLink::online = false;
+    for (unsigned i = 0; i < 60; ++i) step();
+    LiveUsbLink::online = true;
+    if (app.models().data().name != original_name || EepromImage::bytes != baseline || !preview()) {
+        return false;
+    }
+    step(fw::Key::none, 8'100'000);
+    for (unsigned i = 0; i < 60; ++i) step();
+    if (app.models().data().name != original_name || EepromImage::bytes != baseline ||
+        !preview() || !send(usb::Command::live_save, usb::Reply::wait)) return false;
+    for (unsigned i = 0; i < 30; ++i) step();
+    if (EepromImage::bytes != baseline) return false;
+    LiveUsbLink::output.clear();
+    step(fw::Key::ok);
+    for (unsigned i = 0; i < 100; ++i) step();
+    if (LiveUsbLink::output.size() < 10 ||
+        LiveUsbLink::output[3] != std::to_underlying(usb::Reply::saved) ||
+        app.usb_transfer_state() != fw::UsbTransferState::idle || EepromImage::bytes == baseline) {
+        return false;
+    }
+    fw::Application<RfOffBoard> reboot{};
+    if (reboot.initialize() != fw::ApplicationState::starting) return false;
+    for (unsigned i = 0; i < 700; ++i) {
+        RfOffBoard::time = RfOffBoard::time + coretx::DurationUs{10'000};
+        (void)reboot.service(RfOffBoard::time);
+    }
+    return reboot.models().data().name == model.name && reboot.models().editable();
+}
+#endif
+
 bool check_operation_time_shutdown(const bool fail, const bool reset = false) {
     namespace x9e = coretx::x9e;
     EepromImage::bytes.fill(0xFF);
@@ -734,6 +854,134 @@ struct TripleRfBoard : DualRfBoard {
 struct SingleRfBoard : RfOffBoard {
     using ExternalRFModule = FakeDualRf<0>;
 };
+
+#if CORETX_MODEL_TRANSFER
+bool check_usb_bench() {
+    namespace usb = fw::usb;
+    using coretx::SubtrimPermille;
+    using enum fw::UsbBenchState;
+    using Rf = FakeDualRf<0>;
+    EepromImage::bytes.fill(0xFF);
+    EepromImage::fail_model_write = false;
+    fw::models::Data model{};
+    model.radio = {transmitter, {}, fw::RadioOutput::external};
+    fw::models::Record record{};
+    if (!fw::models::encode(model, 0, true, 0, record)) return false;
+    std::ranges::copy(record, EepromImage::bytes.begin() + fw::models::base);
+    coretx::InputSetup inputs{true};
+    const auto input_record = fw::input_storage::encode(inputs, 0);
+    std::ranges::copy(input_record, EepromImage::bytes.begin() + fw::input_storage::base_address);
+    coretx::ControlSetup setup{};
+    setup.calibration.fill({0, 2048, 4095});
+    setup.mapping[0].reversed = setup.mapping[1].reversed = true;
+    const auto cal = fw::calibration_storage::encode(setup, 0);
+    std::ranges::copy(cal, EepromImage::bytes.begin() + fw::calibration_storage::base_address);
+    SingleRfBoard::time = {};
+    Rf::starts = Rf::services = 0;
+    Rf::fault = false;
+    LiveUsbLink::online = true;
+    fw::Application<SingleRfBoard> app{};
+    usb::Session<LiveUsbLink> session{};
+    if (app.initialize() != fw::ApplicationState::starting) return false;
+    const auto step = [&](fw::Key key = fw::Key::none) {
+        SingleRfBoard::Keys::key = key;
+        SingleRfBoard::time = SingleRfBoard::time + coretx::DurationUs{5'000};
+        session.service(app, SingleRfBoard::time);
+        (void)app.service(SingleRfBoard::time);
+    };
+    const auto steps = [&](const unsigned count) {
+        for (unsigned i = 0; i < count; ++i) step();
+    };
+    steps(500);
+    if (!Rf::active || Rf::starts != 1) return false;
+    const auto initial_channels = Rf::last_channels;
+    const auto initial_eeprom = EepromImage::bytes;
+    const auto send = [&](usb::Command command, usb::Reply reply,
+                          std::span<const std::uint8_t> payload = {}) {
+        std::array<std::uint8_t, usb::frame_size> frame{};
+        const auto size = usb::encode(std::to_underlying(command), payload, frame);
+        LiveUsbLink::input.assign(frame.begin(), frame.begin() + static_cast<std::ptrdiff_t>(size));
+        LiveUsbLink::read_at = 0;
+        LiveUsbLink::output.clear();
+        for (unsigned i = 0; i < 12 && LiveUsbLink::output.empty(); ++i) step();
+        return LiveUsbLink::output.size() >= 10 &&
+               LiveUsbLink::output[3] == std::to_underlying(reply);
+    };
+    const auto open = [&] {
+        if (!send(usb::bench_open, usb::Reply::device_info) ||
+            app.usb_bench_state() != authorize ||
+            !send(usb::Command::live_put, usb::Reply::error, std::array<std::uint8_t, 7>{
+                0, static_cast<std::uint8_t>(record.size() & 0xff),
+                static_cast<std::uint8_t>(record.size() >> 8)})) return false;
+        step(fw::Key::ok);
+        if (app.usb_bench_state() != authorize) return false;
+        step(fw::Key::ok_long);
+        return app.usb_bench_state() == editing &&
+               send(usb::bench_status, usb::Reply::bench_status) &&
+               LiveUsbLink::output[6] == std::to_underlying(editing);
+    };
+    const auto preview = [&] {
+        std::array<std::uint8_t, 7> header{};
+        usb::put_word(header.data() + 1, static_cast<std::uint16_t>(record.size()));
+        usb::put_dword(header.data() + 3, coretx::storage::crc32(record));
+        if (!send(usb::Command::live_put, usb::Reply::ok, header)) return false;
+        for (std::size_t offset = 0; offset < record.size(); offset += 32) {
+            std::array<std::uint8_t, 34> chunk{};
+            usb::put_word(chunk.data(), static_cast<std::uint16_t>(offset));
+            std::copy_n(record.begin() + static_cast<std::ptrdiff_t>(offset), 32, chunk.begin() + 2);
+            if (!send(usb::Command::data, usb::Reply::ok, chunk)) return false;
+        }
+        return send(usb::Command::live_apply, usb::Reply::live_applied);
+    };
+    model.model.outputs[0].subtrim_permille = SubtrimPermille::constant<250>();
+    model.radio.output = fw::RadioOutput::off;
+    model.hardware_revision = fw::models::review_required;
+    if (!fw::models::encode(model, 0, true, 0, record) || !open() || !preview() ||
+        !Rf::active || Rf::starts != 1 || Rf::last_channels == initial_channels ||
+        EepromImage::bytes != initial_eeprom ||
+        !send(usb::Command::live_save, usb::Reply::error) ||
+        !send(usb::bench_end, usb::Reply::ok) || app.usb_bench_state() != decision ||
+        EepromImage::bytes != initial_eeprom) return false;
+    const auto channels = Rf::last_channels;
+    const auto frames = Rf::services;
+    EepromImage::fail_model_write = true;
+    step(fw::Key::ok);
+    steps(28);
+    EepromImage::fail_model_write = false;
+    if (app.usb_bench_state() != save_error || EepromImage::bytes != initial_eeprom ||
+        !Rf::active || Rf::starts != 1 || Rf::services != frames + 29 ||
+        Rf::last_channels != channels) return false;
+    const auto before_save = Rf::services;
+    step(fw::Key::ok);
+    steps(160);
+    if (app.usb_bench_state() != off || EepromImage::bytes == initial_eeprom ||
+        !Rf::active || Rf::starts != 1 || Rf::services != before_save + 161 ||
+        Rf::last_channels != channels) return false;
+    const auto saved = EepromImage::bytes;
+    if (!open()) return false;
+    step(fw::Key::cancel);
+    if (app.usb_bench_state() != decision || !Rf::active ||
+        !send(usb::bench_status, usb::Reply::bench_status) ||
+        LiveUsbLink::output[6] != std::to_underlying(decision) ||
+        !send(usb::bench_end, usb::Reply::ok)) return false;
+    step(fw::Key::ok);
+    if (app.usb_bench_state() != off || !Rf::active || EepromImage::bytes != saved) return false;
+    model.model.outputs[0].subtrim_permille = SubtrimPermille::constant<500>();
+    if (!fw::models::encode(model, 0, true, 0, record) || !open() || !preview() ||
+        Rf::last_channels == channels) return false;
+    const auto latest = Rf::last_channels;
+    LiveUsbLink::online = false;
+    steps(4);
+    if (app.usb_bench_state() != decision || !Rf::active ||
+        Rf::last_channels != latest || EepromImage::bytes != saved) return false;
+    step(fw::Key::cancel);
+    if (Rf::active || app.output() != fw::RadioOutput::off) return false;
+    steps(160);
+    return app.usb_bench_state() == off && EepromImage::bytes == saved &&
+           app.models().data().model.outputs[0].subtrim_permille ==
+               SubtrimPermille::constant<250>();
+}
+#endif
 
 bool check_crsf_shutdown() {
     using First = FakeDualRf<0>;
@@ -2210,6 +2458,16 @@ bool check_positional_switch_dashboard() {
 } // namespace
 
 int main(int argc, char** argv) {
+#if CORETX_MODEL_TRANSFER
+    if (!check_usb_live_model()) {
+        std::fputs("X9E USB live model transaction failed\n", stderr);
+        return 1;
+    }
+    if (!check_usb_bench()) {
+        std::fputs("X9E USB bench RF and model transaction failed\n", stderr);
+        return 1;
+    }
+#endif
     if (!check_positional_switch_dashboard()) {
         std::fputs("X9E positional switch dashboard rendering failed\n", stderr);
         return 1;

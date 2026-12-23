@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "platform/usb/device.hpp"
+#if defined(CORETX_POCKET)
+#include "boards/pocket/hardware.hpp"
+#else
 #include "boards/x9e/hardware.hpp"
+#endif
 #include "platform/stm32f4/native_io.hpp"
 
 #include <tusb.h>
@@ -13,7 +17,11 @@ constinit std::uint32_t SystemCoreClock = coretx::stm32f4::core_clock_hz;
 namespace coretx::firmware::usb {
 bool initialize() noexcept {
     using namespace coretx::stm32f4;
+#if defined(CORETX_POCKET)
+    using Hardware = pocket::Hardware;
+#else
     using Hardware = x9e::Hardware;
+#endif
     configure<NativeIo>(Hardware::usb_vbus, 0);
     for (const auto pin : {Hardware::usb_dm, Hardware::usb_dp}) {
         alternate<NativeIo>(pin, 10);

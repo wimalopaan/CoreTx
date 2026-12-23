@@ -13,6 +13,7 @@ struct Hardware {
     inline static constexpr auto name = "Pocket";
     inline static constexpr std::uint32_t hse_mhz = 12;
     inline static constexpr Pin power_hold{d, 0}, power_button{d, 1};
+    inline static constexpr Pin usb_vbus{a, 9}, usb_dm{a, 11}, usb_dp{a, 12};
     inline static constexpr Pin internal_module_power{c, 4}, internal_module_boot{b, 1};
     inline static constexpr Pin internal_module_tx{b, 6}, internal_module_rx{b, 7};
     inline static constexpr Pin module_external_power{d, 8}, module_direction{d, 4};

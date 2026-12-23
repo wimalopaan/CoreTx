@@ -238,9 +238,8 @@ if(CORETX_KL16 AND (CORETX_WEB OR CORETX_STM32F072 OR CORETX_T12 OR CORETX_SANIT
     message(FATAL_ERROR "FS-i6 sender requires a separate build directory")
 endif()
 
-if(CORETX_USB AND NOT (CORETX_STM32F072 OR CORETX_T12 OR
-                     (CORETX_STM32F407 AND CORETX_BOARD STREQUAL "X9E")))
-    message(FATAL_ERROR "CORETX_USB requires an STM32F072, Jumper T12 or FrSky X9E firmware build")
+if(CORETX_USB AND NOT (CORETX_STM32F072 OR CORETX_T12 OR CORETX_STM32F407))
+    message(FATAL_ERROR "CORETX_USB requires an STM32F072, T12, X9E or Pocket firmware build")
 endif()
 if(CORETX_RAW_SERIAL AND NOT CORETX_STM32F072)
     message(FATAL_ERROR "CORETX_RAW_SERIAL requires an STM32F072 firmware build")
@@ -431,7 +430,7 @@ if(BUILD_TESTING)
         add_executable(coretx_x9e_calibration_tests tests/x9e_calibration_test.cpp)
         set_property(TARGET coretx_x9e_calibration_tests PROPERTY CORETX_TEST_MULTI_CRSF TRUE)
         target_compile_definitions(coretx_x9e_calibration_tests PRIVATE
-            CORETX_X9E=1 CORETX_LOCAL_MULTISWITCH=1)
+            CORETX_X9E=1 CORETX_LOCAL_MULTISWITCH=1 CORETX_MODEL_TRANSFER=1)
         target_link_libraries(coretx_x9e_calibration_tests PRIVATE coretx_ui coretx_stm32f072_cmsis)
         add_test(NAME coretx_x9e_calibration COMMAND coretx_x9e_calibration_tests)
         if(CORETX_CRSF)

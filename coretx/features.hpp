@@ -99,6 +99,7 @@ inline constexpr bool i6_uart_transfer = model_transfer;
 #else
 inline constexpr bool i6_uart_transfer = false;
 #endif
+inline constexpr bool usb_live_model = model_transfer && (x9e || t12 || pocket);
 #if defined(CORETX_I6_SWD_SWITCHES) && CORETX_I6_SWD_SWITCHES
 inline constexpr bool i6_swd_switches = true;
 #else

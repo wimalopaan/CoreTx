@@ -201,7 +201,48 @@ Simulator: Ihre Fingerabdruecke halten JavaScript und WASM auch bei Browser-Cach
 zusammen. Bereits vor dieser Korrektur geoeffnete Seiten einmal mit
 `Strg+Umschalt+R` vollstaendig neu laden.
 
-== Originale FlySky FS-i6 mit dem PC verbinden
+== Sender verbinden: Modelltransfer und Livebearbeitung
+
+*USB-CDC* ist der gemeinsame Anschluss für unterstützte CoreTX-Sender. Dazu
+Chromium über HTTPS oder `localhost` öffnen, den Sender mit einem USB-Datenkabel
+anschließen, HF am Sender ausschalten und *Per USB verbinden* wählen. Die
+Oberfläche zeigt Sendertyp und aktives Modell an. Bei älterer Firmware ohne
+eindeutige Kennung den Sender und gegebenenfalls den aktiven Modellplatz
+manuell auswählen.
+
+*Modell vom Sender lesen* ändert weder Sender noch Simulator. Danach kann man
+das Modell *als .bin sichern* oder bei passendem Profil *im Simulator öffnen*.
+*Modell an Sender senden* nimmt das aktive Simulatormodell oder eine passende
+`.bin`-Datei. Der Sender speichert erst nach Bestätigung an seinem Display.
+*Raw Serial* unter *Erweitert* ist nur für i6X/i6S mit Spezialkabel.
+
+*Modell live bearbeiten* wird bei USB-Firmware mit Live-Unterstützung im
+passenden X9E-, T12- oder Pocket-Profil angeboten. Die Vorschau läuft im RAM des
+Senders; HF bleibt gesperrt. *Auf Sender speichern* erfordert eine Bestätigung
+am Sender. Abbruch, Trennung oder ausbleibende Antworten verwerfen die
+ungespeicherte Vorschau. Das Simulatormodell bleibt unverändert. Die
+Kanalwerte im Browser sind eine Vorschau, keine Rückmeldung vom Sender.
+Die USB-Unterstützung muss in der Senderfirmware mit `CORETX_USB=ON`
+enthalten sein. Dieser Anschluss ist weder die CRSF-Schnittstelle zum
+HF-Modul noch der DFU-Bootloader.
+
+=== Pruefstandmodus (X9E, T12 und Pocket)
+
+Nur am gesicherten Pruefstand verwenden: Modellaenderungen koennen Antriebe
+und Servos sofort bewegen. Falls HF benoetigt wird, vor der Sitzung am Sender
+einschalten. Per USB verbinden, *Pruefstandmodus (HF moeglich)* waehlen und am
+Sender *OK* lange druecken. Gueltige Modellaenderungen werden auch bei HF AN
+direkt im RAM wirksam. HF-Module, Steuerknueppel und Schalter bleiben am
+Sender unter lokaler Kontrolle.
+
+*Pruefstandmodus beenden* im Browser, *EXIT* am Sender oder der Verlust der
+Verbindung sperrt weitere Web-Aenderungen. Der zuletzt uebernommene Stand
+bleibt aktiv. Am Sender speichert *OK* ohne Aenderung des HF-Zustands.
+*EXIT* schaltet zuerst HF aus und laedt dann den gespeicherten Stand.
+Es wird nichts automatisch gespeichert. Bei einem Schreibfehler bleibt das
+Modell im RAM aktiv und die Auswahl erscheint erneut.
+
+=== Originale FlySky FS-i6
 
 Fast die gesamte Bedienoberfläche der FS-i6 für Modellbearbeitung und
 Senderkonfiguration ist im Web-Simulator verfügbar: aktives Modell lesen,
@@ -213,7 +254,7 @@ erfolgen weiterhin direkt am Sender.
 image::../images/fsi6-usb-uart.svg[PC per USB am 3,3-V-USB-UART-Adapter; TX und RX zur rückseitigen Mini-DIN-Buchse der FS-i6 kreuzen und Masse mit dem Metallkragen verbinden]
 
 Bei ausgeschalteter HF am Sender *Simulatorverbindung* öffnen und im Browser
-unter *Modelltransfer* den Eintrag *FS-i6 UART2* auswählen. Die FS-i6 wird
+unter *Sender verbinden* den Anschluss *FS-i6 UART2* auswählen. Die FS-i6 wird
 aus ihrem eigenen Akku oder ihren Batterien versorgt; keine Versorgung vom
 Adapter anschließen. Siehe
 link:INSTALLING_de.adoc#i6-uart2[Pinbelegung und Anschlussanleitung].
@@ -385,12 +426,13 @@ Hoch/Runter die Seite und OK startet die Kanalwahl. Jede Zeile zeigt Kanal, Name
 und konfigurierte Signalpfade, etwa `LV>I3>M5;[SA^]MAX>M6`. Der Drehgeber
 wählt den Kanal; bei `+n` blättern ENTER/EXIT durch dessen weitere Pfade.
 Namen und Schalter finden sich auch im Reiter Outputs der Web-Profile X9E und T12.
-Kanal- und Schalternamen teilen sich den freien Platz im Modelldatensatz. Für
-Pocket gibt es kein eigenes Simulatorprofil.
+Kanal- und Schalternamen teilen sich den freien Platz im Modelldatensatz. Das
+*RadioMaster Pocket*-Profil unterstützt den Modelltransfer und Live-Editor mit
+dem nativen Pocket-Modellformat.
 
 == Bauen und starten
 
-Mit Emscripten 7.x, CMake >= 3.30 und Ninja alle fünf Profile in beiden Sprachen bauen.
+Mit Emscripten 7.x, CMake >= 3.30 und Ninja alle sechs Profile in beiden Sprachen bauen.
 Der Workflow legt die Website in `build-web-site/` ab. Sie muss ueber HTTP ausgeliefert
 werden; direktes Oeffnen per `file://` funktioniert nicht:
 

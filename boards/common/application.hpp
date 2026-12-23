@@ -128,6 +128,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     inline static constexpr bool has_touch_trace = features::i6s_touch_trace && Input::touch;
     inline static constexpr bool has_i6_uart =
         features::i6_uart_transfer && requires { requires Board::uart_model_transfer; };
+    inline static constexpr bool has_usb_live = features::usb_live_model && !has_i6_uart;
     inline static constexpr bool has_multiswitch =
         features::multiswitch &&
         (features::local_multiswitch || has_crsf_ui || (has_external_rf && has_i6_uart));
@@ -381,6 +382,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         return storage_.models;
     }
     [[nodiscard]] constexpr bool transfer_ready(const std::size_t slot) const noexcept {
+        if constexpr (has_usb_live) {
+            if (bench_.state != UsbBenchState::off) {
+                return bench_.state == UsbBenchState::editing &&
+                       slot == storage_.models.active() && ready_for_usb_bench();
+            }
+        }
         return (slot == storage_.models.active()) && !menu_.visible() && ready_with_rf_off();
     }
     [[nodiscard]] constexpr bool export_active_model(const std::size_t slot,
@@ -404,9 +411,44 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                !shutting_down();
     }
     constexpr void usb_live_activity(const TimestampUs now) noexcept
-        requires(has_i6_uart)
+        requires(has_i6_uart || features::usb_live_model)
     {
-        uart_transfer_.activity(now);
+        if constexpr (has_i6_uart) uart_transfer_.activity(now);
+    }
+    constexpr void usb_live_open() noexcept
+        requires(has_usb_live)
+    {
+        usb_live_active_ = true;
+        redraw_transfer();
+    }
+    constexpr void usb_live_close() noexcept
+        requires(has_usb_live)
+    {
+        usb_live_active_ = false;
+        redraw_transfer();
+    }
+    constexpr bool usb_bench_open() noexcept
+        requires(has_usb_live)
+    {
+        if (usb_live_active_ || bench_.state != UsbBenchState::off || transfer_.active() ||
+            !ready_for_usb_bench()) return false;
+        set_bench_state(UsbBenchState::authorize);
+        return true;
+    }
+    [[nodiscard]] constexpr UsbBenchState usb_bench_state() const noexcept
+        requires(has_usb_live)
+    {
+        return bench_.state;
+    }
+    constexpr void usb_bench_end() noexcept
+        requires(has_usb_live)
+    {
+        if (bench_.state == UsbBenchState::authorize) {
+            set_bench_state(UsbBenchState::off);
+        } else if (bench_.state == UsbBenchState::editing) {
+            usb_end();
+            set_bench_state(UsbBenchState::decision);
+        }
     }
     [[nodiscard]] constexpr bool usb_calibration_active() const noexcept {
         if constexpr (has_i6_uart) {
@@ -506,18 +548,27 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 storage_.calibration.status() == SettingsStatus::saved);
     }
     constexpr bool usb_live_apply(const models::Record& record) noexcept
-        requires(has_i6_uart)
+        requires(has_i6_uart || features::usb_live_model)
     {
+        if constexpr (has_usb_live) {
+            if (bench_.state == UsbBenchState::editing) {
+                if (transfer_.state() != UsbTransferState::receiving ||
+                    !transfer_ready(storage_.models.active()) ||
+                    !storage_.models.preview_active(record, true)) return false;
+                bench_.changed = true;
+                return true;
+            }
+        }
         return transfer_.state() == UsbTransferState::receiving &&
                transfer_ready(storage_.models.active()) && storage_.models.preview_active(record);
     }
     constexpr bool usb_live_confirm_save() noexcept
-        requires(has_i6_uart)
+        requires(has_i6_uart || features::usb_live_model)
     {
         return usb_begin(storage_.models.active()) && usb_confirm();
     }
     constexpr bool usb_live_save() noexcept
-        requires(has_i6_uart)
+        requires(has_i6_uart || features::usb_live_model)
     {
         if (transfer_.state() != UsbTransferState::approved ||
             !transfer_ready(storage_.models.active()) || !storage_.models.save_preview()) {
@@ -527,7 +578,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         return true;
     }
     constexpr bool usb_live_discard() noexcept
-        requires(has_i6_uart)
+        requires(has_i6_uart || features::usb_live_model)
     {
         return storage_.models.discard_preview();
     }
@@ -641,6 +692,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     [[nodiscard]] constexpr bool model_transfer_active() const noexcept {
         if constexpr (features::model_transfer) {
+            if constexpr (has_usb_live) {
+                if (usb_live_active_ || bench_.state != UsbBenchState::off) return true;
+            }
             if constexpr (has_i6_uart) {
                 if (serial_model_transfer_enabled()) {
                     return true;
@@ -654,6 +708,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     constexpr void service_power_button(const TimestampUs now) noexcept {
         if (power_.update(now, Board::power_button_pressed())) {
             if constexpr (features::model_transfer) {
+                if constexpr (has_usb_live) {
+                    if (usb_live_active_ && !transfer_.active()) transfer_.begin();
+                    usb_bench_end();
+                }
                 transfer_.cancel_for_shutdown();
             }
             if (storage_.models.recovery_required()) {
@@ -756,16 +814,28 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 internal_.deactivate();
                 initialize_internal_rf(Board::now_us());
             }
-            const auto selected_output =
-                minimal_ui || features::t12 || model_applied_ || shutting_down() ||
-                        storage_.models.background_loading()
-                    ? RadioOutput::off
-                    : settings_.output;
-            model_applied_ = true;
-            select_output(selected_output, Board::now_us());
+            if (!bench_preview_running()) {
+                const auto selected_output =
+                    minimal_ui || features::t12 || model_applied_ || shutting_down() ||
+                            storage_.models.background_loading()
+                        ? RadioOutput::off
+                        : settings_.output;
+                model_applied_ = true;
+                select_output(selected_output, Board::now_us());
+            }
         } else if (!minimal_ui && !features::t12 && models_loading_in_background &&
                    storage_.models.editable() && !shutting_down()) {
             select_output(settings_.output, Board::now_us());
+        }
+        if constexpr (has_usb_live) {
+            if (!storage_.models.busy()) {
+                if (bench_.state == UsbBenchState::saving && storage_.models.bench_save_failed()) {
+                    set_bench_state(UsbBenchState::save_error);
+                } else if (bench_.state == UsbBenchState::saving ||
+                           bench_.state == UsbBenchState::restoring) {
+                    set_bench_state(UsbBenchState::off);
+                }
+            }
         }
         if constexpr (Input::touch || features::t12) {
             if (!startup_calibration_checked_ && input_applied_ &&
@@ -846,7 +916,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         if (!shutting_down()) {
             const bool transfer_active = model_transfer_active();
             if constexpr (features::model_transfer) {
-                if (transfer_active) {
+                if (handle_usb_bench_key(key, now)) {
+                    // This screen owns the keys, including while the USB link is gone.
+                } else if (transfer_active) {
                     const bool cancel = (key == Key::cancel) || (key == Key::cancel_long);
                     if constexpr (has_i6_uart) {
                         if (!transfer_.active() && (cancel || uart_transfer_.timed_out(now))) {
@@ -855,6 +927,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                         }
                     }
                     if (cancel) {
+                        if constexpr (has_usb_live) {
+                            if (usb_live_active_ && !transfer_.active()) transfer_.begin();
+                        }
                         transfer_.cancel();
                     } else if ((key == Key::ok) && transfer_.pending_confirmation() &&
                                transfer_.confirmation_drawn() && !Display::busy() &&
@@ -1484,6 +1559,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         diagnostics_.invalidate();
     }
     constexpr void save_radio() noexcept {
+        if constexpr (has_usb_live) {
+            if (bench_.state != UsbBenchState::off) return;
+        }
         storage_.models.data().radio = settings_;
         if (!storage_.models.save()) {
             radio_message_ = storage_.models.message();
@@ -1910,6 +1988,56 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
     [[nodiscard]] constexpr bool ready_to_enable_rf() const noexcept {
         return ready_with_rf_off() && diagnostics_.calibrated() && diagnostics_.output_valid();
+    }
+    [[nodiscard]] constexpr bool bench_preview_running() const noexcept {
+        if constexpr (has_usb_live) {
+            return bench_.state == UsbBenchState::editing || bench_.state == UsbBenchState::decision;
+        }
+        return false;
+    }
+    [[nodiscard]] constexpr bool ready_for_usb_bench() const noexcept
+        requires(has_usb_live)
+    {
+        return state_ == ApplicationState::running && !shutting_down() &&
+               recovery_ == Recovery::none && !menu_.visible() && !input_menu_.visible() &&
+               !crsf_menu_visible() && diagnostics_.phase() == CalibrationPhase::idle &&
+               storage_.shutdown_ready() && storage_.models.editable() && !model_review_required() &&
+               diagnostics_.calibrated() && diagnostics_.output_valid();
+    }
+    constexpr void set_bench_state(const UsbBenchState state) noexcept
+        requires(has_usb_live)
+    {
+        if (state == UsbBenchState::off) bench_ = {};
+        bench_.state = state;
+        bench_.drawn = false;
+        redraw_transfer();
+    }
+    constexpr bool handle_usb_bench_key(const Key key, const TimestampUs now) noexcept {
+        if constexpr (has_usb_live) {
+            const auto state = bench_.state;
+            if (state == UsbBenchState::off) return false;
+            const bool cancel = key == Key::cancel || key == Key::cancel_long;
+            if (state == UsbBenchState::authorize || state == UsbBenchState::editing) {
+                if (cancel) usb_bench_end();
+                else if (state == UsbBenchState::authorize && key == Key::ok_long &&
+                         bench_.drawn && !Display::busy() && ready_for_usb_bench()) {
+                    set_bench_state(UsbBenchState::editing);
+                }
+            } else if ((state == UsbBenchState::decision || state == UsbBenchState::save_error) &&
+                       bench_.drawn && !Display::busy()) {
+                if (key == Key::ok) {
+                    set_bench_state(!bench_.changed ? UsbBenchState::off :
+                        storage_.models.save_preview() ? UsbBenchState::saving :
+                                                        UsbBenchState::save_error);
+                } else if (cancel) {
+                    select_output(RadioOutput::off, now);
+                    set_bench_state(bench_.changed && storage_.models.discard_preview() ?
+                                    UsbBenchState::restoring : UsbBenchState::off);
+                }
+            }
+            return true;
+        }
+        return false;
     }
 #if defined(CORETX_KL16_FLASH_OPTIMIZATIONS) && CORETX_KL16_FLASH_OPTIMIZATIONS
     [[gnu::noinline]]
@@ -2392,6 +2520,39 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                    : nullptr;
     }
 
+    constexpr void render_usb_bench() noexcept
+        requires(has_usb_live)
+    {
+        using namespace coretx::ui::tr;
+        framebuffer_.reset_clip();
+        framebuffer_.clear();
+        framebuffer_.compact();
+        framebuffer_.text(0, 0, output_ == RadioOutput::off ? bench_rf_off : bench_rf_on);
+        switch (bench_.state) {
+        case UsbBenchState::authorize:
+            framebuffer_.text(0, 20, bench_authorize);
+            framebuffer_.text(0, 42, bench_hold_ok);
+            break;
+        case UsbBenchState::editing:
+            framebuffer_.text(0, 20, bench_live);
+            framebuffer_.text(0, 42, bench_end);
+            break;
+        case UsbBenchState::decision:
+        case UsbBenchState::save_error:
+            framebuffer_.text(0, 18, bench_.state == UsbBenchState::save_error ?
+                                                bench_save_error : bench_decision);
+            framebuffer_.text(0, 34, bench_save);
+            framebuffer_.text(0, 49, bench_discard);
+            break;
+        case UsbBenchState::saving: framebuffer_.text(0, 20, models_saving); break;
+        case UsbBenchState::restoring: framebuffer_.text(0, 20, models_loading_one); break;
+        case UsbBenchState::off: break;
+        }
+        framebuffer_.compact(false);
+        dashboard_draw_.reset();
+        present_display();
+        bench_.drawn = true;
+    }
     constexpr void render() noexcept {
         if (shutting_down()) {
             render_shutdown();
@@ -2417,12 +2578,18 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
         }
         if constexpr (features::model_transfer) {
+            if constexpr (has_usb_live) {
+                if (bench_.state != UsbBenchState::off) {
+                    render_usb_bench();
+                    return;
+                }
+            }
             if (model_transfer_active()) {
                 framebuffer_.clear();
                 framebuffer_.compact();
                 constexpr bool serial = features::raw_serial || has_i6_uart;
                 framebuffer_.text(0, 0, serial ? "UART" : "USB");
-                constexpr auto receiving =
+                auto receiving =
                     serial ? coretx::ui::tr::uart_receiving : coretx::ui::tr::usb_receiving;
                 auto confirmation = coretx::ui::tr::usb_replace_model;
                 if constexpr (has_i6_uart) {
@@ -2433,6 +2600,11 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     }
                 }
                 const auto state = transfer_.state();
+                if constexpr (has_usb_live) {
+                    if (usb_live_active_ && state == UsbTransferState::idle) {
+                        receiving = coretx::ui::tr::usb_live_edit;
+                    }
+                }
                 const bool dfu = (state == UsbTransferState::dfu_confirm) ||
                                  (state == UsbTransferState::dfu_approved);
                 framebuffer_.text(0, 20,
@@ -2864,6 +3036,12 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         transfer_{};
     [[no_unique_address]]
     std::conditional_t<has_i6_uart, UartModelTransfer, DisabledFeature> uart_transfer_{};
+    [[no_unique_address]] std::conditional_t<has_usb_live, bool, DisabledFeature> usb_live_active_{};
+    struct UsbBench {
+        UsbBenchState state{};
+        bool drawn{}, changed{};
+    };
+    [[no_unique_address]] std::conditional_t<has_usb_live, UsbBench, DisabledFeature> bench_{};
     Recovery recovery_{};
     std::uint8_t recovery_selected_{};
     bool recovery_drawn_{};

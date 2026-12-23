@@ -74,7 +74,7 @@ template <typename RadioBoard> struct Runtime {
     inline static constinit Sender sender_{};
 #if CORETX_USB
     struct UsbIdentity {
-        static constexpr std::uint8_t board = 4;
+        static constexpr std::uint8_t board = firmware::features::x9e ? 4 : 6;
 #ifdef CORETX_LANGUAGE_DE
         static constexpr std::uint8_t language = 1;
 #else

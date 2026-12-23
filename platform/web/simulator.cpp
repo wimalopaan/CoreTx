@@ -487,9 +487,9 @@ using External = ExternalLink<0>;
 struct Board {
     inline static constexpr auto name =
         fw::virtual_i6 ? "FlySky FS-i6" : fw::features::x9e ? "X9E"
-        : fw::features::t12 ? "Jumper T12" : fw::stm32f072::Hardware::name;
+        : fw::features::t12 ? "Jumper T12" : fw::features::pocket ? "Pocket" : fw::stm32f072::Hardware::name;
     inline static constexpr bool sb_three_position =
-        fw::features::x9e || fw::features::t12 || fw::stm32f072::Hardware::sb_three_position;
+        fw::features::x9e || fw::features::t12 || fw::features::pocket || fw::stm32f072::Hardware::sb_three_position;
     inline static constexpr bool uart_model_transfer = fw::virtual_i6;
     using Adc = ::Adc;
     using Display = ::Display;
@@ -522,6 +522,13 @@ struct Board {
             coretx::InputSetup setup{};
             setup.external_module = false;
             setup.trim_beep = false;
+            return setup;
+        }
+        if constexpr (fw::features::pocket) {
+            coretx::InputSetup setup{true};
+            setup.modes[5] = coretx::InputMode::off;
+            setup.set_digital_mode(0, coretx::DigitalInputMode::two_position);
+            setup.external_module = false;
             return setup;
         }
         return fw::features::t12 ? coretx::t12::input_defaults()
@@ -669,6 +676,7 @@ EMSCRIPTEN_KEEPALIVE const char* sim_profile() {
         (fw::virtual_i6    ? "i6"
          : fw::features::x9e ? "x9e"
          : fw::features::t12 ? "t12"
+         : fw::features::pocket ? "pocket"
          : fw::features::i6s ? "i6s"
                              : "i6x") +
         "\",\"eepromSize\":" + std::to_string(fw::models::memory_size) +
@@ -845,7 +853,7 @@ int sim_editor_set(const std::uint32_t token, const int section, const int row, 
                    const double value) {
     return model_editor.set(app, token, section, row, field, value);
 }
-#if defined(CORETX_X9E) || defined(CORETX_T12)
+#if CORETX_HAS_OUTPUT_NAMES
 EMSCRIPTEN_KEEPALIVE int sim_editor_output_name(const std::uint32_t token, const int row,
                                                const int length) {
     const auto size = length < 0 ? text.buffer.size()
@@ -1404,7 +1412,7 @@ EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6_standard(const int allow_label_los
     }();
 }
 int sim_model_import() {
-    if constexpr (fw::features::x9e || fw::features::t12 || fw::models::receiver_output_layout) {
+    if constexpr (fw::features::output_names || fw::models::receiver_output_layout) {
         namespace models = fw::models;
         auto& record = io.model_transfer;
         if (record[4] >= (fw::features::x9e ? models::channel_blocks_format_version

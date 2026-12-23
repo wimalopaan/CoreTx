@@ -186,7 +186,45 @@ simulator. Include the generated `coretx-i6x.json` and `coretx-i6s.json` build
 manifests: their fingerprints keep cached JavaScript and WASM matched.
 Hard-reload pages opened before this correction once (`Ctrl+Shift+R`).
 
-== Connect an original FlySky FS-i6
+== Connect a transmitter: model transfer and live editing
+
+Use *USB CDC* with a USB data cable, RF off on the transmitter and a
+Chromium desktop browser on HTTPS or `localhost`. Under *Connect transmitter*,
+select *Connect via USB*. CoreTX reports the transmitter and active model.
+With older firmware, select the transmitter and active slot manually if
+they cannot be identified.
+
+*Read model from transmitter* changes neither the transmitter nor the simulator.
+Then *Save as .bin* or, in a matching profile, *Open in simulator*.
+*Send model to transmitter* accepts the active simulator model or a compatible
+`.bin`; saving requires confirmation on the transmitter. *Raw Serial* under
+*Advanced* is only for i6X/i6S with the special cable.
+
+*Edit model live on transmitter* is available in the matching X9E, T12 or
+Pocket profile when the connected firmware advertises live support. The
+preview runs in transmitter RAM with RF locked off. Saving requires physical
+confirmation; discarding, disconnecting or losing the session restores the
+saved model. The simulator model is untouched and its channel values are
+not transmitter feedback. Build the transmitter firmware with `CORETX_USB=ON`.
+This connection is separate from the CRSF module connection and DFU flashing.
+
+=== Bench mode (X9E, T12 and Pocket)
+
+Use only on a secured test bench: model changes can move actuators immediately.
+If RF is needed, enable it on the transmitter before starting the session.
+Connect via USB, select *Bench mode (RF allowed)* and hold *OK* on the
+transmitter to authorize. Valid model edits take effect in transmitter RAM,
+including while RF is on. The transmitter retains control of its RF modules
+and uses its own sticks and switches.
+
+Select *End bench mode* in the browser or press *EXIT* on the transmitter.
+Either action (or loss of the link) stops web editing and leaves the last
+applied model running. On the transmitter, *OK* saves it without changing
+the RF state; *EXIT* turns RF off before restoring the saved model.
+Nothing is saved automatically. A write failure retains the RAM model and
+returns to the choice screen.
+
+=== Original FlySky FS-i6
 
 Most of the FS-i6's editing and setup interface is available in the Web
 Simulator: read, edit and save the active model, configure RF and MultiSwitch,
@@ -197,7 +235,7 @@ and confirming writes still happen on the transmitter.
 image::../images/fsi6-usb-uart.svg[PC connected by USB to a 3.3 V USB-UART adapter; adapter TX and RX cross at the FS-i6 rear mini-DIN socket and ground goes to the metal shell]
 
 With RF off, open *Simulator link* on the transmitter and select *FS-i6 UART2*
-under *Model transfer* in the browser. The FS-i6 runs on its own battery;
+under *Connect transmitter* in the browser. The FS-i6 runs on its own battery;
 do not connect adapter power. See the
 link:../boards/i6/README.adoc#i6-uart2-model-transfer[pinout and connection instructions].
 
@@ -350,11 +388,12 @@ channel selection. Each row shows the channel, name, live value
 and configured signal paths, for example `LV>I3>M5;[SA^]MAX>M6`. The encoder
 selects a channel; ENTER/EXIT browse its paths when `+n` indicates more.
 The X9E and T12 Web editor's Outputs tab offers the same names and switch.
-Output and switch names share space in the model record; Pocket has no simulator profile.
+Output and switch names share space in the model record. The *RadioMaster
+Pocket* profile supports model transfer and live editing in its native format.
 
 == Building and running
 
-Build all five profiles in both languages with Emscripten 7.x, CMake >= 3.30 and Ninja.
+Build all six profiles in both languages with Emscripten 7.x, CMake >= 3.30 and Ninja.
 The workflow assembles the site in `build-web-site/`. Serve it over HTTP (not `file://`):
 
 [source,shell]
@@ -367,7 +406,7 @@ Open `http://127.0.0.1:8080`. Activate the Emscripten environment first if neces
 some distributions install its tools in `/usr/lib/emscripten` without updating
 `PATH`.
 
-The `Browser simulator` Action builds/tests all five profiles in both languages on pushes/PRs and
+The `Browser simulator` Action builds/tests all six profiles in both languages on pushes/PRs and
 uploads a website artifact. Version tags (`v...`) and manual runs additionally
 deploy to GitHub Pages. The same version tags build the firmware and attach
 `coretx-browser-simulator.zip` to the shared GitHub release. Extract the ZIP and

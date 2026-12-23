@@ -39,6 +39,10 @@ enum class Command : std::uint8_t {
     input_settings_save = 21,
     invalid = 255
 };
+inline constexpr auto transfer_info = static_cast<Command>(22);
+inline constexpr auto bench_open = static_cast<Command>(23);
+inline constexpr auto bench_status = static_cast<Command>(24);
+inline constexpr auto bench_end = static_cast<Command>(25);
 enum class Reply : std::uint8_t {
     ok = 0x80,
     info = 0x81,
@@ -50,6 +54,7 @@ enum class Reply : std::uint8_t {
     live_applied = 0x87,
     calibration = 0x88,
     input_settings = 0x89,
+    bench_status = 0x8a,
     error = 0xff
 };
 enum class Error : std::uint8_t {
@@ -152,6 +157,9 @@ class Parser {
              (command == Command::dfu_prepare) || (command == Command::dfu_reset) ||
              (command == Command::live_open) || (command == Command::live_apply) ||
              (command == Command::live_save) || (command == Command::live_ping) ||
+             (!features::i6_uart_transfer && command == transfer_info) ||
+             (features::usb_live_model &&
+              (command == bench_open || command == bench_status || command == bench_end)) ||
              (command >= Command::calibration_open && command <= Command::input_settings)) &&
             (length == 0)) {
             return {command};

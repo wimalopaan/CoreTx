@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 include("${PROJECT_SOURCE_DIR}/cmake/cmsis.cmake")
 
-set(CORETX_BOARD "I6X" CACHE STRING "Virtual transmitter: I6, I6X, I6S, T12 or X9E")
-set_property(CACHE CORETX_BOARD PROPERTY STRINGS I6 I6X I6S T12 X9E)
-if(NOT CORETX_BOARD MATCHES "^(I6|I6X|I6S|T12|X9E)$")
-    message(FATAL_ERROR "CORETX_BOARD must be I6, I6X, I6S, T12 or X9E")
+set(CORETX_BOARD "I6X" CACHE STRING "Virtual transmitter: I6, I6X, I6S, T12, X9E or POCKET")
+set_property(CACHE CORETX_BOARD PROPERTY STRINGS I6 I6X I6S T12 X9E POCKET)
+if(NOT CORETX_BOARD MATCHES "^(I6|I6X|I6S|T12|X9E|POCKET)$")
+    message(FATAL_ERROR "CORETX_BOARD must be I6, I6X, I6S, T12, X9E or POCKET")
 endif()
 if(CORETX_I6_SWITCH_LABELS AND NOT CORETX_BOARD MATCHES "^I6[XS]$")
     message(FATAL_ERROR "CORETX_I6_SWITCH_LABELS requires an FS-i6X or FS-i6S web profile")
@@ -26,6 +26,8 @@ elseif(CORETX_BOARD STREQUAL "T12")
     target_compile_definitions(coretx_web PRIVATE CORETX_T12=1)
 elseif(CORETX_BOARD STREQUAL "X9E")
     target_compile_definitions(coretx_web PRIVATE CORETX_X9E=1)
+elseif(CORETX_BOARD STREQUAL "POCKET")
+    target_compile_definitions(coretx_web PRIVATE CORETX_POCKET=1)
 endif()
 target_link_libraries(coretx_web PRIVATE coretx coretx_stm32f072_cmsis)
 set_target_properties(coretx_web PROPERTIES

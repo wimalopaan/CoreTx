@@ -57,7 +57,15 @@ struct Runtime {
   private:
     inline static constinit Sender storage_{};
 #if CORETX_USB
-    inline static constinit firmware::usb::Session<firmware::usb::Link> usb_session_{};
+    struct UsbIdentity {
+        static constexpr std::uint8_t board = 5;
+#ifdef CORETX_LANGUAGE_DE
+        static constexpr std::uint8_t language = 1;
+#else
+        static constexpr std::uint8_t language = 2;
+#endif
+    };
+    inline static constinit firmware::usb::Session<firmware::usb::Link, UsbIdentity> usb_session_{};
 #endif
 };
 

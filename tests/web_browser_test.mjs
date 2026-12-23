@@ -1060,7 +1060,7 @@ try {
   await setI6File(i6xModel);
   await i6.locator("#notice").filter({ hasText: "erwartet Modellformat 16 oder 17" }).waitFor();
   await setI6File(i6Model);
-  await i6.locator("#notice").filter({ hasText: "FS-i6-Modell aus Datei gespeichert" }).waitFor();
+  await i6.locator("#notice").filter({ hasText: "Modell aus Datei im Simulator gespeichert" }).waitFor();
   await i6.locator("#model-view").selectOption("both");
   await i6.locator("#model-edit").click();
   assert.ok(await i6.locator('#model-rx-source option[value="2"]').isDisabled());
@@ -1129,7 +1129,7 @@ try {
   await importFile("#t12-model-input", Buffer.alloc(768));
   await t12.waitForFunction(() => document.querySelector("#notice").textContent.includes("Ungueltige Modellgroesse"));
   await importFile("#t12-model-input", t12Model);
-  await t12.waitForFunction(() => document.querySelector("#notice").textContent.includes("T12-Modell aus Datei gespeichert"));
+  await t12.waitForFunction(() => document.querySelector("#notice").textContent.includes("Modell aus Datei im Simulator gespeichert"));
   await t12.locator("#language").selectOption("en");
   await t12.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Valid"));
   assert.equal(await t12.locator("#profile").inputValue(), "t12");
@@ -1214,7 +1214,7 @@ try {
   await x9e.locator("#t12-model-input").setInputFiles({
     name: "x9e.bin", mimeType: "application/octet-stream", buffer: x9eModel,
   });
-  await x9e.waitForFunction(() => document.querySelector("#notice").textContent.includes("X9E-Modell aus Datei gespeichert"));
+  await x9e.waitForFunction(() => document.querySelector("#notice").textContent.includes("Modell aus Datei im Simulator gespeichert"));
   await x9e.locator("#language").selectOption("en");
   await x9e.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Valid"));
   assert.equal(await x9e.locator("#profile").inputValue(), "x9e");
@@ -1686,9 +1686,9 @@ try {
   assert.match(await serialPage.locator("#gamepad-status").textContent(), /getrennt/);
   assert.deepEqual(errors, []);
   await serialContext.close();
-  const usbContext = await browser.newContext();
+  const usbContext = await browser.newContext({ acceptDownloads: true });
   await usbContext.addInitScript(({ model }) => {
-    const mock = window.usbMock = { model, commands: [], closes: 0, signals: [], opens: [],
+    const mock = window.usbMock = { model, commands: [], closes: 0, signals: [], opens: [], board: 1,
       calPhase: 0, calWritable: false, calError: 0, swdSwitchFlags: 0, waitingForCalConfirm: false,
       senderSettings: [2, 1, 1], settingsDraft: null, switchUpdate: false, polarity: null, crsfBaud: null,
       cancelPortSelection: false, dropLiveOpen: false, legacyInfo: false };
@@ -1742,7 +1742,7 @@ try {
             else if (command === 2) {
               const info = new Uint8Array(6);
               const view = new DataView(info.buffer);
-              view.setUint16(0, 768, true);
+              view.setUint16(0, mock.model.length, true);
               view.setUint32(2, crc32(mock.model), true);
               respond(0x81, info);
               for (let offset = 0; offset < mock.model.length; offset += 32)
@@ -1760,7 +1760,18 @@ try {
               respond(0x84);
               respond(0x85);
             }
-            else if (command === 7) {
+            else if (command === 22) {
+              if (mock.legacyInfo) respond(0xff, [10]);
+              else respond(0x86, [mock.board, 0, mock.model[4], mock.board >= 4 ? 3 : 0]);
+            } else if (command === 23) {
+              mock.bench = 1;
+              respond(0x86, [0]);
+            } else if (command === 24) {
+              respond(0x8a, [mock.bench]);
+            } else if (command === 25) {
+              mock.bench = 3;
+              respond(0x80);
+            } else if (command === 7) {
               if (mock.legacyInfo) respond(0xff, [10]);
               else respond(0x86, [3, 1, 42, 0, 0]);
             }
@@ -1804,16 +1815,23 @@ try {
   await usbPage.goto(url);
   await usbPage.waitForFunction(() => document.querySelector("#output-state").textContent.startsWith("Gueltige"));
   await usbPage.locator("#expert-mode").check();
+  await usbPage.locator("#usb-connect").click();
+  await usbPage.locator("#usb-model-status").filter({ hasText: "Verbunden: FlySky FS-i6X" }).waitFor();
   await usbPage.locator("#usb-read-model").click();
+  await usbPage.locator("#usb-read-open").click();
   await usbPage.waitForFunction(() => document.querySelector("#usb-model-status").textContent.includes("im Simulator gespeichert"));
   await usbPage.locator("#usb-write-model").click();
   await usbPage.waitForFunction(() => document.querySelector("#usb-model-status").textContent.includes("auf dem Sender gespeichert"));
-  assert.equal(await usbPage.evaluate(() => usbMock.closes), 2);
+  await usbPage.locator("#usb-disconnect").click();
+  await usbPage.locator("#usb-connect").waitFor();
+  assert.equal(await usbPage.evaluate(() => usbMock.closes), 1);
   assert.equal(await usbPage.evaluate(() => usbMock.signals.every(signal => signal.dataTerminalReady)), true);
   assert.equal(await usbPage.evaluate(() => usbMock.commands.filter(command => command === 4).length), 24);
   assert.equal(await usbPage.evaluate(() => usbMock.model[4]), 18);
-  await usbPage.locator("#usb-transport").selectOption("raw");
+  await usbPage.locator("#usb-advanced summary").click();
+  await usbPage.locator("#usb-raw").check();
   await usbPage.locator("#usb-read-model").click();
+  await usbPage.locator("#usb-read-open").click();
   await usbPage.waitForFunction(() => document.querySelector("#usb-model-status").textContent.includes("im Simulator gespeichert"));
   await usbPage.locator("#usb-write-model").click();
   await usbPage.waitForFunction(() => document.querySelector("#usb-model-status").textContent.includes("auf dem Sender gespeichert"));
@@ -1836,14 +1854,15 @@ try {
     if (usbMock.model[4] !== 16) throw new Error("Expected FS-i6 format 16");
   });
   await usbPage.locator("#usb-read-model").click();
+  await usbPage.locator("#usb-read-open").click();
   await usbPage.waitForFunction(() => document.querySelector("#usb-model-status").textContent.includes("im Simulator gespeichert"));
   await usbPage.locator("#usb-write-model").click();
   await usbPage.waitForFunction(() => document.querySelector("#usb-model-status").textContent.includes("auf dem Sender gespeichert"));
   assert.deepEqual(await usbPage.evaluate(() => usbMock.opens.map(options => options.baudRate)),
-    [115200, 115200, 300, 300, 115200, 115200]);
-  assert.equal(await usbPage.evaluate(() => usbMock.signals.length), 2,
+    [115200, 300, 300, 115200, 115200]);
+  assert.equal(await usbPage.evaluate(() => usbMock.signals.length), 1,
     "UART connections do not require adapter DTR support");
-  assert.equal(await usbPage.evaluate(() => usbMock.closes), 6);
+  assert.equal(await usbPage.evaluate(() => usbMock.closes), 5);
   await usbPage.waitForFunction(() => document.querySelector("#storage-status").textContent === "Browser-Stand gesichert");
   const simulatorStorage = await usbPage.evaluate(() => JSON.stringify(localStorage));
   const noticeBeforeCancel = await usbPage.locator("#notice").textContent();
@@ -1855,7 +1874,7 @@ try {
   assert.equal(await usbPage.locator("#i6-live-connect").isEnabled(), true);
   await usbPage.evaluate(() => { usbMock.cancelPortSelection = false; usbMock.dropLiveOpen = true; });
   await usbPage.locator("#i6-live-connect").click();
-  await usbPage.locator("#notice").filter({ hasText: "FS-i6-Liveverbindung beendet: Transfer-Antwortzeit ueberschritten" })
+  await usbPage.locator("#notice").filter({ hasText: "Liveverbindung beendet: Transfer-Antwortzeit ueberschritten" })
     .waitFor({ timeout: 10000 });
   await usbPage.evaluate(() => { usbMock.dropLiveOpen = false; });
   let liveCloses = await usbPage.evaluate(() => usbMock.closes);
@@ -2005,7 +2024,83 @@ try {
   await usbPage.locator("#i6-cal-close").click();
   await usbPage.locator("#i6-cal-panel").waitFor({ state: "hidden" });
   assert.equal(await usbPage.evaluate(() => JSON.stringify(localStorage)), simulatorStorage);
-  assert.equal(await usbPage.evaluate(() => usbMock.signals.length), 2);
+  assert.equal(await usbPage.evaluate(() => usbMock.signals.length), 1);
+  assert.deepEqual(errors, []);
+  await usbPage.evaluate(() => { usbMock.legacyInfo = true; });
+  await usbPage.locator("#usb-transport").selectOption("usb");
+  await usbPage.locator("#usb-connect").click();
+  await usbPage.locator("#usb-legacy-board").waitFor();
+  assert.equal(await usbPage.locator("#usb-read-model").isDisabled(), true);
+  await usbPage.locator("#usb-legacy-board").selectOption("t12");
+  assert.equal(await usbPage.locator("#usb-source").inputValue(), "file");
+  assert.equal(await usbPage.locator("#i6-live-connect").isVisible(), false);
+  await usbPage.locator("#usb-disconnect").click();
+  for (const [profile, board, name] of [["x9e", 4, "FrSky X9E"], ["t12", 5, "Jumper T12"],
+    ["pocket", 6, "RadioMaster Pocket"]]) {
+    const picker = usbPage.locator("#profile");
+    await picker.selectOption(profile);
+    await usbPage.waitForFunction(value => document.querySelector("#profile").value === value &&
+      !document.querySelector("#profile").disabled &&
+      document.querySelector("#output-state").textContent.startsWith("Gueltige"), profile);
+    await usbPage.evaluate(async ({ profile, board }) => {
+      const { default: create } = await import(`./coretx-${profile}.js`);
+      const module = await create();
+      const eeprom = module._sim_eeprom();
+      const { eepromSize, recordSize } = JSON.parse(module.UTF8ToString(module._sim_profile()));
+      module.HEAPU8.fill(255, eeprom, eeprom + eepromSize);
+      module._sim_init();
+      for (let i = 0; i < 50; ++i) module._sim_step(100);
+      if (module._sim_model_export() !== 0) throw new Error("Unable to export transmitter test model");
+      const start = module._sim_model_buffer();
+      Object.assign(usbMock, { model: Array.from(module.HEAPU8.subarray(start, start + recordSize)),
+        board, legacyInfo: false, preview: null });
+    }, { profile, board });
+    await usbPage.locator("#usb-connect").click();
+    await usbPage.locator("#usb-model-status").filter({ hasText: `Verbunden: ${name} · Aktives Modell 1` }).waitFor();
+    await usbPage.locator("#usb-read-model").click();
+    await usbPage.locator("#usb-read-open").waitFor();
+    assert.equal(await usbPage.locator("#usb-read-download").isEnabled(), true);
+    if (profile === "pocket") {
+      const [download] = await Promise.all([
+        usbPage.waitForEvent("download"), usbPage.locator("#usb-read-download").click(),
+      ]);
+      const record = await readFile(await download.path());
+      assert.deepEqual(record, Buffer.from(await usbPage.evaluate(() => usbMock.model)));
+      await usbPage.locator("#usb-source").selectOption("file");
+      await usbPage.locator("#usb-model-file").setInputFiles({
+        name: "pocket.bin", mimeType: "application/octet-stream", buffer: record,
+      });
+      await usbPage.locator("#usb-write-model").click();
+      await usbPage.locator("#usb-model-status").filter({ hasText: "auf dem Sender gespeichert" }).waitFor();
+    }
+    await usbPage.locator("#i6-live-connect").click();
+    await usbPage.locator("#model-editor-name").filter({ hasText: `Live: ${name}` }).waitFor();
+    const weight = usbPage.locator("#model-field-0-0-1");
+    await weight.fill("85");
+    await weight.press("Tab");
+    await usbPage.waitForFunction(() => usbMock.preview?.length === usbMock.model.length);
+    await usbPage.locator("#i6-live-discard").click();
+    await usbPage.locator("#usb-connect").waitFor();
+    if (profile === "x9e" || profile === "pocket") {
+      await usbPage.locator("#usb-connect").click();
+      await usbPage.locator("#usb-bench-start").click();
+      await usbPage.locator("#usb-model-status").filter({ hasText: "Am Sender OK lang" }).waitFor();
+      assert.equal(await usbPage.locator("#usb-bench-end").isVisible(), false);
+      await usbPage.evaluate(() => { usbMock.bench = 2; usbMock.preview = null; });
+      await usbPage.locator("#model-editor-name").filter({ hasText: `Pruefstand: ${name}` }).waitFor();
+      assert.equal(await usbPage.locator("#i6-live-save").isVisible(), false);
+      assert.equal(await usbPage.locator("#i6-live-discard").isVisible(), false);
+      await weight.fill("72");
+      await weight.press("Tab");
+      await usbPage.locator("#usb-model-status").filter({ hasText: "Live uebernommen" }).waitFor();
+      const ends = () => usbPage.evaluate(() => usbMock.commands.filter(command => command === 25).length);
+      const priorEnds = await ends();
+      if (profile === "x9e") await usbPage.locator("#usb-bench-end").click();
+      else await usbPage.evaluate(() => { usbMock.bench = 3; });
+      await usbPage.locator("#usb-model-status").filter({ hasText: "Am Sender speichern oder verwerfen" }).waitFor();
+      assert.equal(await ends(), priorEnds + Number(profile === "x9e"));
+    }
+  }
   assert.deepEqual(errors, []);
   await usbContext.close();
   for (const profile of ["i6x", "i6s"]) {

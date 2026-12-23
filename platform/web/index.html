@@ -39,7 +39,7 @@
         <select id="language"><option value="de">Deutsch</option><option value="en">English</option></select>
       </label>
       <label class="profile-label" for="profile"><span data-en="Transmitter profile">Senderprofil</span>
-        <select id="profile"><option value="i6x">FlySky FS-i6X</option><option value="i6s">FlySky FS-i6S</option><option value="i6">FS-I6</option><option value="t12">Jumper T12</option><option value="x9e">FrSky X9E</option></select>
+        <select id="profile"><option value="i6x">FlySky FS-i6X</option><option value="i6s">FlySky FS-i6S</option><option value="i6">FS-I6</option><option value="t12">Jumper T12</option><option value="x9e">FrSky X9E</option><option value="pocket">RadioMaster Pocket</option></select>
       </label>
       <label class="profile-label" for="model-view"><span data-en="View">Ansicht</span>
         <select id="model-view">
@@ -165,13 +165,15 @@
       <p id="model-local-hint" class="hint" data-en="Editing requires RF OFF. Changes remain a draft until explicitly applied. Live values in the tables show the native draft preview; the channel bars alongside still show the saved model. No model data is uploaded.">Bearbeiten nur bei HF AUS. Aenderungen bleiben ein Entwurf, bis sie bewusst uebernommen werden.
         Live-Anzeigen in den Tabellen zeigen die native Entwurfsvorschau; die Kanalbalken daneben
         zeigen weiterhin das gespeicherte Modell. Es werden keine Modelldaten hochgeladen.</p>
-      <p id="model-live-hint" class="hint" hidden data-en="Valid edits are applied to the FS-i6 in RAM with RF off. The simulator model is not changed. The displayed channels are a simulator preview, not telemetry from the FS-i6.">Gueltige Aenderungen gelten live im RAM der FS-i6 bei ausgeschaltetem HF. Das Simulator-Modell bleibt unveraendert. Die Kanalwerte sind eine Simulator-Vorschau, keine Rueckmeldung der FS-i6.</p>
+      <p id="model-live-hint" class="hint" hidden data-en="Valid edits are applied in transmitter RAM with RF off. The simulator model is not changed. The displayed channels are a simulator preview, not transmitter feedback.">Gueltige Aenderungen gelten live im RAM des Senders bei ausgeschalteter HF. Das Simulatormodell bleibt unveraendert. Die Kanalwerte sind eine Simulator-Vorschau, keine Rueckmeldung vom Sender.</p>
+      <p id="model-bench-hint" class="hint" hidden data-en="Bench only: valid model changes apply immediately, including with RF on. The transmitter sticks control the model. Displayed channels are not transmitter feedback.">Nur am Pruefstand: Gueltige Modellaenderungen wirken sofort, auch bei HF AN. Gesteuert wird am Sender. Die Kanalwerte hier sind keine Rueckmeldung vom Sender.</p>
       <div class="storage-actions">
         <button id="model-edit" type="button" data-en="Edit model">Modell bearbeiten</button>
         <button id="model-apply" type="button" class="primary" data-en="Apply draft" disabled>Entwurf uebernehmen</button>
         <button id="model-discard" type="button" data-en="Discard draft" disabled>Entwurf verwerfen</button>
         <button id="i6-live-save" type="button" class="primary" data-en="Save on transmitter" hidden disabled>Auf Sender speichern</button>
         <button id="i6-live-discard" type="button" data-en="Discard live changes and disconnect" hidden disabled>Live-Aenderungen verwerfen und trennen</button>
+        <button id="usb-bench-end" type="button" data-en="End bench mode" hidden disabled>Pruefstandmodus beenden</button>
         <span id="i6-live-status" role="status" hidden></span>
       </div>
       <p id="model-editor-status" class="hint" role="status" data-en="Loading model.">Modell wird geladen.</p>
@@ -425,32 +427,58 @@
         <label class="file-button" for="switch-labels-sd-file" data-en="Upgrade SD model storage (CORETX.DAT)">SD-Modellspeicher konvertieren (CORETX.DAT)</label>
         <input id="switch-labels-sd-file" type="file" class="sr-only" accept=".dat,application/octet-stream">
       </div>
-      <p data-en="Model transfer (experimental): turn RF off on both transmitters and activate the desired model on both. Save an EEPROM backup before overwriting.">Modelltransfer (experimentell): HF an beiden Sendern ausschalten und auf beiden
-        das gewuenschte Modell aktivieren. Vor dem Ueberschreiben ein EEPROM-Backup speichern.</p>
+      <p id="save-detail" class="hint" aria-live="polite" data-en="Not started yet.">Noch nicht gestartet.</p>
+      <p class="hint" data-en="Browser storage is not a backup. Private windows, cleared website data or insufficient storage can cause data loss. Save important models to a file.">Browser-Speicher ist kein Backup. Private Fenster, geloeschte Websitedaten oder
+        Speichermangel koennen ihn verlieren lassen. Sichere wichtige Modelle als Datei.</p>
+    </section>
+
+    <section class="panel storage-panel sender-panel" aria-labelledby="sender-connect-heading">
+      <div class="section-heading"><h2 id="sender-connect-heading" data-en="Connect transmitter">Sender verbinden</h2></div>
+      <p class="hint" data-en="Turn RF off on the transmitter and select the model there. Reading does not change the transmitter. Sending replaces its active model only after confirmation on the transmitter.">Am Sender HF ausschalten und das gewuenschte Modell aktivieren. Lesen aendert nichts am Sender. Senden ersetzt sein aktives Modell erst nach Bestaetigung am Sender.</p>
+      <details id="usb-advanced">
+        <summary data-en="Advanced: Raw Serial (i6X/i6S only)">Erweitert: Raw Serial (nur i6X/i6S)</summary>
+        <label><input id="usb-raw" type="checkbox"> <span data-en="Use Raw Serial (300 baud) instead of USB CDC">Raw Serial (300 Baud) statt USB-CDC verwenden</span></label>
+        <p class="hint" data-en="Requires special firmware and a 3.3 V UART adapter: TX to D-/PA11, RX to D+/PA12, common ground. Leave VBUS disconnected; do not use a normal USB cable.">Nur mit passender Firmware und 3,3-V-Spezialkabel: TX an D-/PA11, RX an D+/PA12, gemeinsame Masse. VBUS frei lassen, kein normales USB-Kabel verwenden.</p>
+      </details>
       <div class="storage-actions">
-        <label for="usb-transport" data-en="Connection">Verbindung</label>
+        <label for="usb-transport" data-en="Connection">Anschluss</label>
         <select id="usb-transport">
-          <option value="usb">USB CDC</option>
-          <option value="t12" data-en="Jumper T12 USB (model file)">Jumper T12 USB (Modelldatei)</option>
-          <option value="x9e" data-en="FrSky X9E USB (model file)">FrSky X9E USB (Modelldatei)</option>
-          <option value="raw" data-en="Raw Serial (300 baud, special cable)">Raw Serial (300 Baud, Spezialkabel)</option>
+          <option value="usb">USB-CDC</option>
+          <option value="raw" hidden>Raw Serial (300 Baud)</option>
           <option value="i6-uart" data-en="FS-i6 UART2 (115200 baud, 3.3 V adapter)">FS-i6 UART2 (115200 Baud, 3,3-V-Adapter)</option>
         </select>
-        <label for="usb-slot" data-en="Active transmitter model">Aktives Sender-Modell</label>
+        <button id="usb-connect" type="button" data-en="Connect via USB">Per USB verbinden</button>
+        <button id="usb-disconnect" type="button" data-en="Disconnect" hidden>Trennen</button>
+        <label id="usb-legacy-label" hidden><span data-en="Transmitter (older firmware)">Sender (aeltere Firmware)</span>
+          <select id="usb-legacy-board">
+            <option value="" data-en="Select transmitter">Sender auswaehlen</option>
+            <option value="i6x">FlySky FS-i6X</option><option value="i6s">FlySky FS-i6S</option>
+            <option value="t12">Jumper T12</option><option value="x9e">FrSky X9E</option>
+            <option value="pocket">RadioMaster Pocket</option>
+          </select>
+        </label>
+        <label id="usb-slot-label" for="usb-slot" data-en="Active transmitter model">Aktives Sendermodell</label>
         <select id="usb-slot">
           <option value="0">1</option><option value="1">2</option><option value="2">3</option>
           <option value="3">4</option><option value="4">5</option><option value="5">6</option>
           <option value="6">7</option><option value="7">8</option>
         </select>
-        <button id="usb-read-model" type="button" data-en="Transmitter &rarr; Simulator" disabled>Sender &rarr; Simulator</button>
-        <button id="usb-write-model" type="button" data-en="Simulator &rarr; Transmitter" disabled>Simulator &rarr; Sender</button>
-        <button id="i6-live-connect" type="button" data-en="Edit live on FS-i6" hidden disabled>FS-i6 live bearbeiten</button>
+        <button id="usb-read-model" type="button" data-en="Read model from transmitter" disabled>Modell vom Sender lesen</button>
+        <button id="usb-read-open" type="button" data-en="Open in simulator" hidden>Im Simulator oeffnen</button>
+        <button id="usb-read-download" type="button" data-en="Save as .bin" hidden>Als .bin sichern</button>
+        <label id="usb-source-label"><span data-en="Send source">Quelle zum Senden</span>
+          <select id="usb-source">
+            <option value="sim" data-en="Active simulator model">Aktives Simulatormodell</option>
+            <option value="file" data-en=".bin model file">.bin-Modelldatei</option>
+          </select>
+        </label>
+        <button id="usb-write-model" type="button" data-en="Send model to transmitter" disabled>Modell an Sender senden</button>
+        <button id="i6-live-connect" type="button" data-en="Edit model live on transmitter" hidden disabled>Modell live bearbeiten</button>
+        <button id="usb-bench-start" type="button" data-en="Bench mode (RF allowed)" hidden disabled>Pruefstandmodus (HF moeglich)</button>
         <button id="i6-cal-connect" type="button" data-en="Configure FS-i6" hidden disabled>FS-i6 konfigurieren</button>
         <input id="usb-model-file" type="file" accept=".bin" aria-label="Model file" hidden>
       </div>
-      <p class="hint" data-en="Raw Serial requires compatible firmware and a 3.3 V UART adapter: TX to D-/PA11, RX to D+/PA12, common ground; leave VBUS disconnected. Not a normal USB cable to the PC! A transfer takes about one minute.">Raw Serial braucht passende Firmware und einen 3,3-V-UART-Adapter:
-        TX an D-/PA11, RX an D+/PA12, gemeinsame Masse; VBUS bleibt frei.
-        Kein normales USB-Kabel zum PC! Ein Transfer dauert etwa eine Minute.</p>
+      <p id="usb-live-hint" class="hint" hidden></p>
       <p id="usb-model-status" class="hint" aria-live="polite" data-en="Model transfer not connected.">Modelltransfer nicht verbunden.</p>
       <div id="i6-cal-panel" hidden>
         <fieldset id="i6-sender-settings">
@@ -465,9 +493,6 @@
         <button id="i6-cal-next" type="button" class="primary" disabled></button>
         <button id="i6-cal-close" type="button" data-en="Discard and disconnect">Verwerfen und trennen</button>
       </div>
-      <p id="save-detail" class="hint" aria-live="polite" data-en="Not started yet.">Noch nicht gestartet.</p>
-      <p class="hint" data-en="Browser storage is not a backup. Private windows, cleared website data or insufficient storage can cause data loss. Save important models to a file.">Browser-Speicher ist kein Backup. Private Fenster, geloeschte Websitedaten oder
-        Speichermangel koennen ihn verlieren lassen. Sichere wichtige Modelle als Datei.</p>
     </section>
   </main>
   <dialog id="firmware-dialog" class="panel firmware-dialog" aria-labelledby="firmware-heading">

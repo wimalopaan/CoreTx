@@ -13,6 +13,7 @@ const emptyTemplate = parseModelTemplate(await readFile(new URL("../templates/le
 
 for (const directory of process.argv.slice(2)) {
   const profile = directory.includes("x9e") ? "x9e" : directory.includes("t12") ? "t12"
+    : directory.includes("pocket") ? "pocket"
     : directory.includes("i6s") ? "i6s" : directory.includes("i6x") ? "i6x" : "i6";
   const cache = await readFile(resolve(directory, "CMakeCache.txt"), "utf8");
   const converterEnabled = /^CORETX_STORAGE_CONVERTER:BOOL=ON$/m.test(cache);
@@ -33,7 +34,7 @@ for (const directory of process.argv.slice(2)) {
   for (let i = 0; i < 50; i++) module._sim_step(100);
   assert.equal(module._sim_status() & 7, 7, module.UTF8ToString(module._sim_error()));
   assert.equal(module._sim_busy(), 0);
-  const capacity = profile === "i6" ? 0 : profile === "t12" || profile === "x9e" ? 5 : 3;
+  const capacity = profile === "i6" ? 0 : ["t12", "x9e", "pocket"].includes(profile) ? 5 : 3;
   assert.equal(module._sim_bind_history_capacity(), capacity);
   if (capacity) {
     const image = () => module.HEAPU8.slice(address, address + metadata.eepromSize);
@@ -80,7 +81,7 @@ for (const directory of process.argv.slice(2)) {
   } else {
     assert.equal(module._sim_bind_history_count(), -1);
   }
-  if (profile === "t12" || profile === "x9e") {
+  if (["t12", "x9e", "pocket"].includes(profile)) {
     const snapshot = () => JSON.parse(module.UTF8ToString(module._sim_editor_snapshot()));
     const last = metadata.id === "x9e" ? 31 : 15;
     assert.equal(snapshot().outputDashboard, false);
@@ -93,7 +94,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(snapshot().sections[2].rows[last].name, "Motor");
     assert.equal(snapshot().outputDashboard, true);
     assert.equal(module._sim_model_export(), 0);
-    assert.equal(module.HEAPU8[module._sim_model_buffer() + 4], profile === "x9e" ? 28 : 23);
+    assert.equal(module.HEAPU8[module._sim_model_buffer() + 4], { x9e: 28, t12: 23, pocket: 22 }[profile]);
     if (profile === "t12") {
       const size = module._sim_template_export();
       assert.ok(size > 0);
@@ -102,6 +103,20 @@ for (const directory of process.argv.slice(2)) {
       assert.equal(document.outputs[last].name, "Motor");
       assert.equal(document.dashboard.outputs, true);
       assert.deepEqual(encodeModelTemplate(document, profile), words);
+    }
+    if (["x9e", "t12", "pocket"].includes(profile)) {
+      const start = module._sim_model_buffer();
+      assert.equal(module._sim_model_export(), 0);
+      const original = module.HEAPU8.slice(start, start + metadata.recordSize);
+      assert.equal(module._sim_editor_live_begin(), 0);
+      const draft = JSON.parse(module.UTF8ToString(module._sim_editor_snapshot()));
+      assert.equal(module._sim_editor_output_name(draft.token, 0, 0), 0);
+      assert.equal(module._sim_editor_live_export(draft.token), 0);
+      assert.equal(module.HEAPU8[start + 4], original[4]);
+      module._sim_editor_live_end();
+      assert.equal(module._sim_model_export(), 0);
+      assert.deepEqual(module.HEAPU8.slice(start, start + metadata.recordSize), original);
+      if (profile === "pocket") continue;
     }
     // Keep the remaining profile tests on their default model.
     module.HEAPU8.fill(255, address, address + metadata.eepromSize);
