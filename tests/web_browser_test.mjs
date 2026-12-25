@@ -85,6 +85,10 @@ async function testCrsfConfig(browser) {
             if (target === 0xee && origin !== 0xef) throw new Error("Wrong ELRS configuration origin");
             if (target === 0xec && origin !== 0xea) throw new Error("Wrong generic configuration origin");
             if (window.crsfDropReads) return;
+            if ([0xd0, 0xd1, 0xd2, 0xd3, 0xe0, 0xe1].includes(target)) {
+              if (id === 0) entry(origin, target, id, 0, [0, 11, 0, 255]);
+              return;
+            }
             if (target === 0xec) {
               if (id === 0) {
                 const reply = () => entry(origin, target, id, 0, [0, 127]);
@@ -137,6 +141,11 @@ async function testCrsfConfig(browser) {
       async close() { window.crsfPortClosed = true; },
     };
     navigator.serial.requestPort = async () => port;
+    window.crsfAnnounceAccessories = () => {
+      for (const address of [0xd0, 0xd1, 0xd2, 0xd3, 0xe0, 0xe1]) {
+        send(0x29, 0xea, address, [...text("Accessory"), ...Array(14).fill(0)]);
+      }
+    };
     window.crsfUnplug = () => {
       const event = new Event("disconnect");
       Object.defineProperty(event, "port", { value: port });
@@ -159,6 +168,8 @@ async function testCrsfConfig(browser) {
     assert.deepEqual(await page.evaluate(() => window.crsfRequests.slice(0, 2)),
       [[0xee, 0, 0], [0xec, 0, 0]], "Both devices begin loading before selection");
     assert.equal(await page.locator(".crsf-device[aria-pressed=true]").count(), 0);
+    assert.equal(await page.getByRole("button", { name: /Mock ELRS.*Transmitter module.*0xEE/ }).count(), 1);
+    assert.equal(await page.getByRole("button", { name: /Mock RX.*Receiver.*0xEC/ }).count(), 1);
     await page.getByRole("button", { name: /Mock ELRS/ }).click();
     assert.ok(await page.locator("#crsf-reload").isEnabled(), "Selecting a device enables folder refresh");
     await page.evaluate(() => window.crsfReleaseRoot());
@@ -234,6 +245,17 @@ async function testCrsfConfig(browser) {
     await page.getByText("1.2.3", { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.crsfRequests.length), cachedRequests,
       "Returning to a known device and folder uses its cached parameters");
+    await page.evaluate(() => window.crsfAnnounceAccessories());
+    for (const [address, role] of [
+      ["0xD0", "ESP-NOW receiver (alias 0)"],
+      ["0xD1", "ESP-NOW receiver (alias 1)"],
+      ["0xD2", "ESP-NOW receiver (alias 2)"],
+      ["0xD3", "ESP-NOW control slot (reserved)"],
+      ["0xE0", "ESP-NOW bridge"],
+      ["0xE1", "Unknown device role"],
+    ]) {
+      await page.getByRole("button", { name: `Accessory ${role} ${address} Loaded`, exact: true }).waitFor();
+    }
     assert.ok(await page.evaluate(() => window.crsfFrames.every(([type]) => [0x0b, 0x28, 0x2c, 0x2d].includes(type))),
       "Discovery and keepalive never send RC channel frames");
     await page.evaluate(() => { window.crsfDropReads = true; });

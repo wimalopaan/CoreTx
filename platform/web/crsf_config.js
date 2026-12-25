@@ -2,6 +2,36 @@
 
 import { CrsfClient, ParameterCache, encodeValue, SELECT, STRING, FOLDER, INFO, COMMAND } from "./crsf_protocol.js";
 
+// https://github.com/tbs-fpv/tbs-crsf-spec/blob/main/crsf.md#device-addresses
+const DEVICE_ROLES = new Map([
+  [0x0e, ["Cloud", "Cloud"]],
+  [0x10, ["USB-Gerät", "USB device"]],
+  [0x12, ["Bluetooth-/WLAN-Modul", "Bluetooth/Wi-Fi module"]],
+  [0x13, ["WLAN-Empfänger", "Wi-Fi receiver"]],
+  [0x14, ["Videoempfänger", "Video receiver"]],
+  [0x80, ["OSD / TBS CORE PNP PRO", "OSD / TBS CORE PNP PRO"]],
+  [0xc0, ["Spannungs-/Stromsensor", "Voltage/current sensor"]],
+  [0xc2, ["GPS", "GPS"]],
+  [0xc4, ["TBS Blackbox", "TBS Blackbox"]],
+  [0xc8, ["Flugsteuerung", "Flight controller"]],
+  [0xcc, ["Race-Tag", "Race tag"]],
+  [0xce, ["Videosender", "Video transmitter"]],
+  [0xea, ["Fernsteuerung", "Radio handset"]],
+  [0xeb, ["Repeater-Empfänger", "Repeater receiver"]],
+  [0xec, ["Empfänger", "Receiver"]],
+  [0xed, ["Repeater-Sendemodul", "Repeater transmitter module"]],
+  [0xee, ["Sendemodul", "Transmitter module"]],
+]);
+
+// https://github.com/wimalopaan/ExpressLRS/blob/wmextensions/docs/ESP-NOW-Protokoll.adoc#routing-und-rx-sicherheit
+const ESP_NOW_ROLES = new Map([
+  [0xd0, ["ESP-NOW-Empfänger (Alias 0)", "ESP-NOW receiver (alias 0)"]],
+  [0xd1, ["ESP-NOW-Empfänger (Alias 1)", "ESP-NOW receiver (alias 1)"]],
+  [0xd2, ["ESP-NOW-Empfänger (Alias 2)", "ESP-NOW receiver (alias 2)"]],
+  [0xd3, ["ESP-NOW-Steuerplatz (reserviert)", "ESP-NOW control slot (reserved)"]],
+  [0xe0, ["ESP-NOW-Bridge", "ESP-NOW bridge"]],
+]);
+
 export function mountCrsfConfig(root, language) {
   const $ = id => root.querySelector(`#crsf-${id}`);
   const t = (de, en) => language() === "en" ? en : de;
@@ -39,6 +69,13 @@ export function mountCrsfConfig(root, language) {
     return `0x${device.address.toString(16).toUpperCase().padStart(2, "0")}`;
   }
 
+  function deviceRole(address) {
+    if (address >= 0x90 && address <= 0x97) return `ESC ${address - 0x90 + 1}`;
+    if (address >= 0x20 && address <= 0x7f) return t("Dynamische Adresse", "Dynamic address");
+    return t(...(DEVICE_ROLES.get(address) ?? ESP_NOW_ROLES.get(address) ??
+      ["Unbekannte Geräterolle", "Unknown device role"]));
+  }
+
   function controls() {
     $("close").disabled = busy;
     $("scan").disabled = !connection || connection.closing || busy;
@@ -71,17 +108,24 @@ export function mountCrsfConfig(root, language) {
       return;
     }
     for (const device of connection.client.devices.values()) {
-      const node = button(device.name || address(device), () => selectDevice(device), "crsf-device");
+      const node = button("", () => selectDevice(device), "crsf-device");
+      const identity = document.createElement("span");
+      identity.className = "crsf-device-identity";
+      if (device.name) identity.append(document.createTextNode(device.name));
+      const role = document.createElement("span");
+      role.className = "crsf-device-detail";
+      role.textContent = deviceRole(device.address);
+      identity.append(role);
       const badge = document.createElement("span");
       badge.className = "badge";
       badge.textContent = address(device);
       const meta = document.createElement("span");
       meta.className = "crsf-device-meta";
       const progress = document.createElement("span");
-      progress.className = "crsf-device-progress";
+      progress.className = "crsf-device-detail";
       deviceProgress.set(device.address, progress);
       meta.append(badge, progress);
-      node.append(meta);
+      node.append(identity, meta);
       node.setAttribute("aria-pressed", String(selected?.address === device.address));
       node.disabled = busy || connection.closing;
       list.append(node);
