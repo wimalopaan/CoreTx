@@ -86,7 +86,11 @@ async function testCrsfConfig(browser) {
             if (target === 0xec && origin !== 0xea) throw new Error("Wrong generic configuration origin");
             if (window.crsfDropReads) return;
             if (target === 0xec) {
-              if (id === 0) entry(origin, target, id, 0, [0, 127]);
+              if (id === 0) {
+                const reply = () => entry(origin, target, id, 0, [0, 127]);
+                if (window.crsfHoldRoot) window.crsfReleaseRoot = () => { window.crsfHoldRoot = false; reply(); };
+                else reply();
+              }
               if (id === 1) entry(origin, target, id, 0, [0, 11, ...text("Receiver folder")]);
               if (id === 2) entry(origin, target, id, 0, [1, 12, ...text("RX firmware"), ...text("1.2.3")]);
               return;
@@ -145,12 +149,22 @@ async function testCrsfConfig(browser) {
     await page.locator("#serial-baud").selectOption("921600");
     assert.ok(await page.locator("#serial-configure").isDisabled(), "Configuration requires an opened port");
     await page.locator("#serial-connect").click();
+    await page.evaluate(() => { window.crsfHoldField = window.crsfHoldRoot = true; });
     await page.locator("#serial-configure").click();
     await page.getByRole("heading", { name: "CRSF configuration" }).waitFor();
     assert.equal(await page.evaluate(() => window.crsfBaud), 921600);
     assert.equal(await page.evaluate(() => window.crsfOpenCount), 1);
-    await page.evaluate(() => { window.crsfHoldField = true; });
+    assert.ok(await page.locator("#crsf-reload").isDisabled());
+    await page.waitForFunction(() => typeof window.crsfReleaseRoot === "function");
+    assert.deepEqual(await page.evaluate(() => window.crsfRequests.slice(0, 2)),
+      [[0xee, 0, 0], [0xec, 0, 0]], "Both devices begin loading before selection");
+    assert.equal(await page.locator(".crsf-device[aria-pressed=true]").count(), 0);
     await page.getByRole("button", { name: /Mock ELRS/ }).click();
+    assert.ok(await page.locator("#crsf-reload").isEnabled(), "Selecting a device enables folder refresh");
+    await page.evaluate(() => window.crsfReleaseRoot());
+    await page.waitForFunction(() => window.crsfRequests.length >= 3);
+    assert.deepEqual(await page.evaluate(() => window.crsfRequests[2]), [0xee, 1, 0],
+      "The selected device's visible folder gets the next read");
     await page.getByRole("button", { name: "Radio ›" }).click();
     const power = page.getByRole("combobox", { name: "Power" });
     assert.equal(await power.inputValue(), "1");
@@ -174,6 +188,8 @@ async function testCrsfConfig(browser) {
     await page.getByText(/does not meet the allowed/).waitFor();
     await power.selectOption("2");
     assert.deepEqual(await page.evaluate(() => window.crsfWrites), []);
+    const receiver = page.getByRole("button", { name: /Mock RX/ });
+    await receiver.getByText("Loaded", { exact: true }).waitFor();
     const beforeWrite = await page.evaluate(() => window.crsfRequests.length);
     await apply("Power").click();
     await page.getByText("Power: change verified.").waitFor();
@@ -204,7 +220,9 @@ async function testCrsfConfig(browser) {
     assert.deepEqual(await page.evaluate(() => window.crsfWrites),
       [[2, 2], [2, 0], [3, 1], [3, 6], [3, 4], [3, 1], [3, 6], [3, 5]]);
 
-    await page.getByRole("button", { name: /Mock RX/ }).click();
+    assert.ok(await page.evaluate(() => window.crsfRequests.some(([target, id]) => target === 0xec && id === 2)),
+      "The unselected receiver's nested parameter is already loaded");
+    await receiver.click();
     await page.getByRole("button", { name: "Receiver folder ›" }).click();
     await page.getByText("1.2.3", { exact: true }).waitFor();
     const cachedRequests = await page.evaluate(() => window.crsfRequests.length);

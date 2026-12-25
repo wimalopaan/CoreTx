@@ -148,6 +148,10 @@ export class ParameterCache {
 
   stale(id) { return this.pending.has(id) || this.failed.has(id); }
 
+  pendingIn(folder) {
+    return this.pending.has(folder) || [...this.pending.values()].includes(folder);
+  }
+
   refresh(folder) {
     if (folder !== 0 || !this.legacy) this.queue(folder, this.entries.get(folder)?.parent ?? null);
     for (const entry of this.children(folder)) this.queue(entry.id, folder);

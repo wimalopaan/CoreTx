@@ -10,6 +10,7 @@ export function mountCrsfConfig(root, language) {
   let selected;
   let cache;
   const caches = new Map();
+  const deviceProgress = new Map();
   const rows = new Map();
   let folder = 0;
   let settingsMessage;
@@ -59,6 +60,7 @@ export function mountCrsfConfig(root, language) {
   function renderDevices() {
     const list = $("devices");
     list.replaceChildren();
+    deviceProgress.clear();
     if (!connection?.client.devices.size) {
       const text = document.createElement("p");
       text.className = "hint";
@@ -73,11 +75,27 @@ export function mountCrsfConfig(root, language) {
       const badge = document.createElement("span");
       badge.className = "badge";
       badge.textContent = address(device);
-      node.append(badge);
+      const meta = document.createElement("span");
+      meta.className = "crsf-device-meta";
+      const progress = document.createElement("span");
+      progress.className = "crsf-device-progress";
+      deviceProgress.set(device.address, progress);
+      meta.append(badge, progress);
+      node.append(meta);
       node.setAttribute("aria-pressed", String(selected?.address === device.address));
       node.disabled = busy || connection.closing;
       list.append(node);
+      renderDeviceProgress(caches.get(device.address));
     }
+  }
+
+  function renderDeviceProgress(current) {
+    const progress = deviceProgress.get(current.device.address);
+    const pending = current.pending.size;
+    const failed = current.failed.size;
+    const text = pending ? t(`${pending} ausstehend`, `${pending} pending`) :
+      failed ? t(`${failed} nicht gelesen`, `${failed} unread`) : t("Geladen", "Loaded");
+    if (progress.textContent !== text) progress.textContent = text;
   }
 
   function renderSettings(resetRows = false) {
@@ -223,7 +241,6 @@ export function mountCrsfConfig(root, language) {
   function navigate(id) {
     folder = id;
     renderSettings();
-    prefetch(connection);
     ($("parent").hidden ? $("reload") : $("parent")).focus();
   }
 
@@ -253,41 +270,48 @@ export function mountCrsfConfig(root, language) {
             "The device changed. Select it again.", true);
         }
         controls();
-        prefetch(link);
+        if (cache && !link.closing) renderDeviceProgress(cache);
       }
     })();
   }
 
   function prefetch(link) {
-    if (!link || link.closing || link.loading || busy || !cache?.pending.size) return;
-    link.loading = (async () => {
-      while (!link.closing && !busy && cache?.pending.size) {
-        const current = cache;
-        await current.loadNext(link.client, folder);
-        if (!link.closing && cache === current) renderSettings();
+    if (link.closing || link.loading || busy) return false;
+    let current = cache?.pendingIn(folder) ? cache : undefined;
+    if (!current) {
+      const devices = [...caches.values()];
+      const last = devices.findIndex(item => item.device.address === link.lastBackground);
+      for (let offset = 1; offset <= devices.length; ++offset) {
+        const candidate = devices[(last + offset) % devices.length];
+        if (!candidate.pending.size) continue;
+        current = candidate;
+        link.lastBackground = current.device.address;
+        break;
       }
-    })().catch(error => {
-      if (!link.closing) message("settings-status", ...describeError(error), true);
-    }).finally(() => {
-      link.loading = null;
-    });
+    }
+    if (!current) return false;
+    link.loading = current.loadNext(link.client, current === cache ? folder : 0)
+      .then(() => {
+        if (link.closing || caches.get(current.device.address) !== current) return;
+        renderDeviceProgress(current);
+        if (cache === current) renderSettings();
+      }).catch(error => {
+        if (!link.closing) message("settings-status", ...describeError(error), true);
+      }).finally(() => {
+        link.loading = null;
+      });
+    return true;
   }
 
   function selectDevice(device) {
     if (busy || !connection || connection.closing || selected === device) return;
     selected = device;
     cache = caches.get(device.address);
-    if (cache?.device.key !== device.key) {
-      cache = new ParameterCache(device);
-      caches.set(device.address, cache);
-    } else {
-      cache.device = device;
-    }
     folder = 0;
     settingsMessage = undefined;
     renderDevices();
     renderSettings(true);
-    prefetch(connection);
+    controls();
   }
 
   function applyValue(entry, value) {
@@ -402,7 +426,7 @@ export function mountCrsfConfig(root, language) {
         const useSync = link.useSync;
         link.useSync = !useSync;
         await link.client.ping(useSync);
-      } else {
+      } else if (!prefetch(link)) {
         // A steady stream also gives ELRS handset detection and autobaud enough UART edges.
         await link.client.heartbeat();
       }
@@ -414,7 +438,7 @@ export function mountCrsfConfig(root, language) {
   function start({ send, canSend, onError }) {
     const client = new CrsfClient(send, () => {
       for (const [address, device] of client.devices) {
-        if (caches.has(address) && device.key !== caches.get(address).device.key) caches.delete(address);
+        if (caches.get(address)?.device.key !== device.key) caches.set(address, new ParameterCache(device));
       }
       if (selected && selected.key !== client.devices.get(selected.address)?.key && !busy) {
         clearSettings();

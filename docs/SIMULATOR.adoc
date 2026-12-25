@@ -46,7 +46,9 @@ LCD menu and does not use Lua. Select a discovered device. Folders, selections,
 numbers, text and device commands are displayed
 as browser controls as soon as each parameter is received. The open folder
 is loaded first; other parameters are fetched in the background and cached per
-device while configuring. Edits are sent only when applied and checked by
+device while configuring. Loading starts as soon as a device is discovered,
+without selecting it. The device list shows progress, and devices are read in
+turn while visible folders take priority. Edits are sent only when applied and checked by
 reading the value back. After a write, only the containing folder and its direct
 entries are refreshed, just like *Refresh folder*. If a device exposes another
 node through its CRSF link, that node can also appear in the device list.
