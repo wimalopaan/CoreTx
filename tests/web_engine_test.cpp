@@ -427,6 +427,15 @@ int main() {
         require(sim_crsf_receive(static_cast<int>(link.size() - 5)) == 0 &&
                     sim_crsf_received_frames() == 1,
                 "Serial RX feeds the real native telemetry decoder");
+        sim_crsf_web_config(1);
+        require(sim_crsf_transmit(1) == size &&
+                    std::equal(expected.begin(), expected.end(), sim_crsf_buffer()),
+                "Web configuration ownership preserves the native mixer output");
+        std::copy(link.begin(), link.end(), sim_crsf_buffer());
+        require(sim_crsf_receive(static_cast<int>(link.size())) == 0 &&
+                    sim_crsf_received_frames() == 2,
+                "Web configuration ownership preserves the native telemetry decoder");
+        sim_crsf_web_config(0);
         link.back() ^= 1;
         std::copy(link.begin(), link.end(), sim_crsf_buffer());
         require(sim_crsf_receive(static_cast<int>(link.size())) == 0 &&

@@ -51,8 +51,8 @@
       <label class="expert-toggle"><input id="expert-mode" type="checkbox" aria-controls="analog-panel storage-panel"><span data-en="Expert mode">Expertenmodus</span></label>
       <label class="expert-toggle"><input id="external-devices" type="checkbox" aria-controls="serial-panel gamepad-panel"><span data-en="External devices">Externe Geraete</span></label>
       <label class="expert-toggle"><input id="input-help" type="checkbox" aria-controls="text-help"><span data-en="Input assistance">Eingabehilfe</span></label>
-      <button id="firmware-open" type="button" data-en="Flash firmware ...">Firmware flashen ...</button>
     </div>
+    <button id="firmware-open" class="firmware-action" type="button" data-en="Flash firmware ...">Firmware flashen ...</button>
   </header>
 
   <div class="status-strip" role="status" aria-live="polite">
@@ -301,6 +301,7 @@
         </label>
         <button id="serial-connect" type="button" data-en="Select port / connect" disabled>Port waehlen / verbinden</button>
         <button id="serial-disconnect" type="button" data-en="Disconnect" disabled>Trennen</button>
+        <button id="serial-configure" type="button" aria-haspopup="dialog" data-en="Configure module …" disabled>Modul konfigurieren …</button>
       </div>
       <p id="serial-status" class="hint" role="status" data-en="Not connected.">Nicht verbunden.</p>
       <p class="hint" data-en="Full duplex via Web Serial (Chromium, HTTPS or localhost). Select the port in the browser dialog. Enable the external module on the transmitter to send. The UART baud rate above applies to the real port, independently of the simulated UART setting. The channel packet rate does not change the module's radio packet rate. Background operation has no real-time guarantee; no output while the browser is paused. Switching profiles and restarting the simulator disconnect the port.">Full Duplex ueber Web Serial (Chromium, HTTPS oder localhost).
@@ -309,6 +310,7 @@
         Die Kanalpaketrate aendert nicht die Funk-Paketrate des Moduls.
         Hintergrundbetrieb ohne Echtzeitgarantie; bei Browser-Pause keine Ausgabe.
         Profilwechsel und Simulator-Neustart trennen die Verbindung.</p>
+      <p class="hint" data-en="ELRS RX-as-TX: If you use a classic CP2102 on Linux, try 115200 baud and 100 Hz for diagnosis, provided the module supports that baud rate. The adapter may use 460800 even when 400000 is selected. A connected port alone does not confirm communication: check that TX bytes and valid RX frames increase.">ELRS RX-as-TX: Beim klassischen CP2102 unter Linux zum Testen 115200 Baud und 100 Hz wählen, sofern das Modul diese Baudrate unterstützt. Der Adapter kann trotz eingestellter 400000 tatsächlich 460800 verwenden. Ein geöffneter Port bestätigt noch keine Kommunikation: Prüfen, ob TX-Bytes und gültige RX-Frames hochzählen.</p>
       <details id="live-bind" hidden>
         <summary data-en="ELRS bind manager (live)">ELRS-Bindemanager (live)</summary>
         <p class="hint" data-en="Phrase and UID operations require ELRS 4.1+. Receiver changes can interrupt the radio link. Disconnect motors or other actuators before changing a binding. Live changes do not modify the EEPROM history.">Für Phrasen und UIDs ist ELRS 4.1+ nötig. Änderungen am Empfänger können die Funkverbindung unterbrechen. Vor Änderungen Motoren oder andere Aktoren abklemmen. Live-Änderungen verändern den EEPROM-Verlauf nicht.</p>
@@ -495,6 +497,47 @@
       </div>
     </section>
   </main>
+  <dialog id="crsf-dialog" class="panel crsf-dialog crsf-config-dialog" aria-labelledby="crsf-heading">
+    <div class="section-heading">
+      <h2 id="crsf-heading" data-en="CRSF configuration">CRSF-Konfiguration</h2>
+      <button id="crsf-close" type="button" data-en="Close">Schließen</button>
+    </div>
+    <p id="crsf-output-status" class="crsf-status" role="status"></p>
+    <p class="crsf-status" data-en="The dialog does not turn channel output off. Disconnect motor power and other actuators before applying settings.">Der Dialog schaltet die Kanalausgabe nicht ab. Vor Änderungen Motorversorgung und andere Aktoren trennen.</p>
+    <div class="crsf-layout">
+      <section class="panel crsf-devices" aria-labelledby="crsf-device-heading">
+        <div class="section-heading">
+          <h2 id="crsf-device-heading" data-en="Devices">Geräte</h2>
+          <button id="crsf-scan" type="button" data-en="Scan again" disabled>Neu suchen</button>
+        </div>
+        <div id="crsf-devices" class="crsf-device-list"></div>
+      </section>
+      <section class="panel crsf-settings" aria-labelledby="crsf-settings-heading">
+        <div class="section-heading">
+          <h2 id="crsf-settings-heading" data-en="Parameters">Parameter</h2>
+          <button id="crsf-reload" type="button" data-en="Refresh folder" disabled>Ordner neu lesen</button>
+        </div>
+        <p id="crsf-settings-status" class="crsf-status" role="status"></p>
+        <p id="crsf-parameter-progress" class="crsf-status"></p>
+        <fieldset id="crsf-settings-fields" disabled>
+          <legend class="sr-only" data-en="Device parameters">Geräteparameter</legend>
+          <div id="crsf-folder-bar" class="crsf-folder" hidden>
+            <button id="crsf-parent" type="button" data-en="Up one level">Eine Ebene höher</button>
+            <h3 id="crsf-folder-path"></h3>
+          </div>
+          <div id="crsf-parameters" class="crsf-parameters"></div>
+        </fieldset>
+      </section>
+    </div>
+    <dialog id="crsf-command-dialog" class="panel crsf-dialog" aria-labelledby="crsf-command-title">
+      <h2 id="crsf-command-title"></h2>
+      <p id="crsf-command-status" role="status"></p>
+      <div class="storage-actions">
+        <button id="crsf-command-confirm" class="primary" type="button"></button>
+        <button id="crsf-command-cancel" type="button" data-en="Cancel">Abbrechen</button>
+      </div>
+    </dialog>
+  </dialog>
   <dialog id="firmware-dialog" class="panel firmware-dialog" aria-labelledby="firmware-heading">
     <div class="section-heading">
       <h2 id="firmware-heading" data-en="Flash transmitter firmware">Sender-Firmware flashen</h2>

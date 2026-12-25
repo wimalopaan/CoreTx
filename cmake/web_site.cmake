@@ -4,7 +4,7 @@ find_program(EMCMAKE NAMES emcmake HINTS /usr/lib/emscripten REQUIRED)
 set(site "${PROJECT_SOURCE_DIR}/build-web-site")
 set(build_commands)
 set(site_files)
-foreach(asset index.html simulator.js simulator.css logo.png)
+foreach(asset index.html simulator.js simulator.css logo.png crsf.html crsf_config.js crsf_protocol.js)
     list(APPEND site_files "${PROJECT_SOURCE_DIR}/platform/web/${asset}")
 endforeach()
 

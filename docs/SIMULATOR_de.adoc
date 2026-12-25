@@ -38,6 +38,36 @@ exportiert native Modelldateien im Format 17 und akzeptiert FS-i6-Dateien im
 Format 16. Dateien von i6X/i6S
 sind nicht austauschbar. Der USB-DFU-Flasher unterstützt den originalen FS-i6 nicht.
 
+[[web-crsf]]
+== CRSF-Konfigurationsdialog
+
+Unter *Externe Geräte → CRSF / serielle Schnittstelle* den Port verbinden und
+*Modul konfigurieren …* wählen. Der Dialog übernimmt den geöffneten Port und
+die Baudrate des Simulators ohne erneute Browserfreigabe. Er ist eine Alternative
+zum simulierten LCD-Menü und benötigt kein Lua. Ein gefundenes Gerät auswählen.
+Ordner, Auswahllisten, Zahlen, Texte und Gerätebefehle erscheinen als
+Browser-Bedienelemente, sobald der jeweilige Parameter eintrifft. Der geöffnete
+Ordner hat Vorrang; weitere Parameter werden im Hintergrund geladen und pro
+Gerät während der Konfiguration zwischengespeichert. Änderungen werden erst
+nach *Anwenden* geschrieben und durch erneutes Auslesen geprüft. Danach werden
+wie bei *Ordner neu lesen* nur der betroffene Ordner und seine direkten
+Einträge aktualisiert. Meldet ein Gerät weitere Knoten über die CRSF-Verbindung,
+können diese ebenfalls in der Geräteliste erscheinen.
+Solange der Dialog geöffnet ist, sendet der simulierte Sender weiterhin die
+laufend berechneten Kanalwerte in der eingestellten Rate, sofern die externe
+CRSF-Ausgabe aktiv und gültig ist. Kanalpakete haben Vorrang vor
+Konfigurationspaketen. Telemetrie und MultiSwitch laufen weiter; auf die
+Geräteparameter greift nur der Dialog zu. Bei ausgeschalteter Kanalausgabe
+halten CRSF-Heartbeats den seriellen Link aktiv. Beim Schließen bleiben
+Kanalausgabe und Port unverändert.
+
+Chromium unter HTTPS oder localhost und einen Port mit direktem CRSF-Datenstrom
+verwenden. Baudrate und Signalpegel müssen zur Hardware passen. Invertierte oder
+Eindraht-Schnittstellen benötigen einen passenden Adapter bzw. eine Bridge;
+ein USB-Flash-Port führt nicht zwingend CRSF. Vor Änderungen Motorversorgung und
+andere Aktoren trennen. Die Konfiguration des Moduls ändert weder Simulatormodelle
+noch EEPROM-Daten.
+
 [[simulator-inputs]]
 == Senderumbau und Erweiterungen
 
@@ -313,6 +343,13 @@ die laufende CRSF-Schnittstelle bereitstellt; ein reiner Flash-/Debug-Port genü
 5. Kanalrichtungen, Telemetrie und Failsafe mit abgeklemmten Motoren/entfernten
    Propellern prüfen. Der Browser bietet keine Echtzeitgarantie; dies ist kein
    sicherheitszertifizierter Sender.
+
+Beim klassischen CP2102 (nicht CP2102N) kann Linux angeforderte 400000 Baud
+auf 460800 umsetzen. Zum Testen *115200 Baud und 100 Hz* wählen, sofern das
+Modul diese Baudrate unterstützt, oder einen Adapter verwenden, der 400000
+exakt unterstützt. *Verbunden* bedeutet nur, dass
+Web Serial den Adapter geöffnet hat: An TX-Bytes und gültigen RX-Frames lässt
+sich erkennen, ob die Kanalausgabe aus ist oder Antworten fehlen bzw. fehlerhaft sind.
 
 [[gamepad]]
 == Gamecontroller über USB oder Bluetooth

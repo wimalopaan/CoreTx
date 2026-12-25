@@ -1885,6 +1885,10 @@ const ENGLISH = {
   "Gespeicherten Browser-Stand neu geladen.": "Saved browser data reloaded.",
   "Verbindung getrennt.": "Disconnected.",
   "USB-UART-Adapter entfernt.": "USB-UART adapter removed.",
+  "CRSF-Konfiguration aktiv.": "CRSF configuration active.",
+  "Steuerkanäle werden weiter gesendet.": "Channel output continues.",
+  "Steuerkanäle sind ausgeschaltet.": "Channel output is off.",
+  "CRSF-Konfiguration konnte nicht geöffnet werden: {0}": "Could not open CRSF configuration: {0}",
   "Gamepad deaktiviert; manuelle Eingaben aktiv.": "Gamepad disabled; manual controls active.",
   "Gamepad-Totzone muss zwischen 0 und 40 Prozent liegen.": "Gamepad deadzone must be between 0 and 40 percent.",
   "Controller wurde getrennt. Erneut verbinden und aktivieren.": "Controller disconnected. Reconnect and activate again.",
@@ -2068,6 +2072,8 @@ function startBrowser() {
   let liveI6 = null;
   let liveI6FailureNotice = null;
   const serialSupported = Boolean(navigator.serial && window.isSecureContext);
+  const crsfDialog = $("crsf-dialog");
+  let crsfView;
   const firmwareDialog = $("firmware-dialog");
   let firmwareWriting = false;
   let gamepadSettings = defaultGamepadSettings();
@@ -2283,7 +2289,7 @@ function startBrowser() {
       sample.buttons.slice(0, 4).forEach((value, index) => {
         if (value !== null && switches[index] !== value) setSwitch(index, value, true);
       });
-      GAMEPAD_NAV_KEYS.forEach((key, index) => {
+      if (!serialLink?.configuration) GAMEPAD_NAV_KEYS.forEach((key, index) => {
         const control = navigationKeys.get(key);
         if (control) setHold(control.id, "gamepad", Boolean(sample.buttons[index + 4]), control.setter);
       });
@@ -2300,6 +2306,7 @@ function startBrowser() {
       : serialClosing ? t("Port wird geschlossen ...")
       : serialLink ? t`Verbunden / TX ${serialLink.sent} Bytes / RX ${serialLink.received} Bytes ` +
         t`(${module._sim_crsf_received_frames()} Frames, ${module._sim_crsf_receive_errors()} Fehler). ` +
+        (serialLink.configuration ? `${t("CRSF-Konfiguration aktiv.")} ` : "") +
         (module._sim_output() === 2 ? t("Externes Modul aktiv.") : t("Kanalausgabe aus: externes Modul im Sender waehlen."))
       : serialMessage || t("Nicht verbunden.");
   }
@@ -2323,12 +2330,13 @@ function startBrowser() {
     serialClosing = true;
     updateEnabled();
     try {
-      await link.close();
+      await Promise.all([endCrsfConfig(link), link.close()]);
     } catch (error) {
       serialMessage = error.message;
       notice(error.message, true);
     } finally {
       serialClosing = false;
+      crsfView?.resetCache();
       updateEnabled();
     }
   }
@@ -2339,6 +2347,7 @@ function startBrowser() {
   }
 
   function receiveSerial(bytes) {
+    serialLink?.configuration?.view?.receive(bytes);
     for (let offset = 0; offset < bytes.length; offset += 64) {
       const chunk = bytes.subarray(offset, offset + 64);
       module.HEAPU8.set(chunk, module._sim_crsf_buffer());
@@ -2369,7 +2378,9 @@ function startBrowser() {
         if (!serialLink) return;
         if (module._sim_status() & STATUS.fatal) throw new Error(module.UTF8ToString(module._sim_error()));
         if (!serialLink.busy) {
-          const bytes = new Uint8Array(128);
+          const link = serialLink;
+          const queued = link.configuration?.queued;
+          const bytes = new Uint8Array(128 + (queued?.bytes.length ?? 0));
           let length = 0;
           // Service auxiliary traffic even when every browser tick has a channel packet due.
           for (const due of packetClock.due(now) ? [1, 0] : [0]) {
@@ -2379,7 +2390,15 @@ function startBrowser() {
             bytes.set(module.HEAPU8.subarray(pointer, pointer + size), length);
             length += size;
           }
-          if (length) serialLink.write(bytes.subarray(0, length));
+          if (queued) {
+            link.configuration.queued = null;
+            bytes.set(queued.bytes, length);
+            length += queued.bytes.length;
+          }
+          if (length) {
+            link.write(bytes.subarray(0, length));
+            if (queued) link.writing.then(queued.resolve, queued.reject);
+          }
         }
       } catch (error) {
         fatal(error);
@@ -2435,6 +2454,64 @@ function startBrowser() {
       serialOpening = false;
       updateEnabled();
     }
+  }
+
+  async function openCrsfConfig() {
+    const link = serialLink;
+    if (!link || $("serial-configure").disabled) return;
+    const configuration = link.configuration = {};
+    releaseAll(!gamepadActive);
+    module._sim_crsf_web_config(1);
+    updateEnabled();
+    const current = () => serialLink === link && link.configuration === configuration && !configuration.closed;
+    try {
+      if (!crsfView) {
+        const url = new URL("./crsf_config.js", import.meta.url);
+        url.search = new URL(import.meta.url).search;
+        const { mountCrsfConfig } = await import(url);
+        if (!current()) return;
+        crsfView = mountCrsfConfig(crsfDialog, () => interfaceLanguage);
+      }
+      if (!current()) return;
+      crsfDialog.showModal();
+      configuration.view = crsfView;
+      crsfView.start({
+        canSend: () => current() && !configuration.queued && !link.busy,
+        send(bytes, periodic = false) {
+          return new Promise((resolve, reject) => {
+            if (!current()) throw new DOMException("CRSF configuration closed", "AbortError");
+            if (configuration.queued) {
+              if (periodic) { resolve(); return; }
+              if (!configuration.queued.periodic) throw new Error("busy");
+              configuration.queued.resolve();
+            }
+            configuration.queued = { bytes, periodic, resolve, reject };
+          });
+        },
+        onError: () => serialFailure(new Error(t("CRSF-Empfang fehlgeschlagen."))),
+      });
+    } catch (error) {
+      if (!current()) return;
+      await endCrsfConfig(link);
+      notice(t`CRSF-Konfiguration konnte nicht geöffnet werden: ${error.message}`, true);
+    }
+  }
+
+  async function endCrsfConfig(link) {
+    const configuration = link?.configuration;
+    if (!configuration) return;
+    if (configuration.closed) return configuration.stopping;
+    configuration.closed = true;
+    if (crsfDialog.open) crsfDialog.close();
+    configuration.stopping = configuration.view?.stop();
+    configuration.queued?.reject(new DOMException("CRSF configuration closed", "AbortError"));
+    configuration.queued = null;
+    await configuration.stopping;
+    link.configuration = null;
+    if (serialLink === link) module._sim_crsf_web_config(0);
+    crsfView?.resetCache();
+    updateEnabled();
+    if (serialLink === link) $("serial-configure").focus();
   }
 
   function notice(text, error = false) {
@@ -2497,6 +2574,14 @@ function startBrowser() {
     elements.language.disabled = changing || serialTransition || usbBusy || templateBusy;
     elements["serial-connect"].disabled = !serialSupported || !active || serialTransition || Boolean(serialLink || usbConnection);
     elements["serial-disconnect"].disabled = !serialLink;
+    $("serial-configure").disabled = !active || !serialLink || !!serialLink.configuration ||
+      (module._sim_live_bind_status(2) & 15) === 1;
+    if (serialLink?.configuration) {
+      const sending = active && !!(module._sim_status() & STATUS.valid) && module._sim_output() === 2;
+      const status = $("crsf-output-status");
+      const text = sending ? t("Steuerkanäle werden weiter gesendet.") : t("Steuerkanäle sind ausgeschaltet.");
+      if (status.textContent !== text) status.textContent = text;
+    }
     elements["serial-baud"].disabled = serialTransition || Boolean(serialLink) || usbBusy;
     $("serial-link").disabled = elements["serial-baud"].disabled;
     elements["serial-rate"].disabled = serialTransition || usbBusy;
@@ -2865,7 +2950,7 @@ function startBrowser() {
         "_sim_template_export", "_sim_template_load"]) {
         if (typeof nextModule[name] !== "function") throw new Error(t`WASM-Export fehlt: ${name}`);
       }
-      for (const name of ["_sim_crsf_buffer", "_sim_crsf_connect", "_sim_crsf_receive", "_sim_crsf_transmit",
+      for (const name of ["_sim_crsf_buffer", "_sim_crsf_connect", "_sim_crsf_web_config", "_sim_crsf_receive", "_sim_crsf_transmit",
         "_sim_crsf_received_frames", "_sim_crsf_receive_errors"]) {
         if (typeof nextModule[name] !== "function") throw new Error(t`WASM-Export fehlt: ${name}`);
       }
@@ -4658,7 +4743,7 @@ function startBrowser() {
     nativeCall(() => module._sim_touch(previous.x, previous.y, cancel ? -1 : 0));
   }
 
-  function releaseAll() {
+  function releaseAll(centerSticks = true) {
     endTouch(true);
     for (const release of pointerReleases) release();
     for (const hold of holds.values()) {
@@ -4672,7 +4757,7 @@ function startBrowser() {
     holds.clear();
     keyboardHolds.clear();
     document.querySelectorAll("button.held").forEach(button => button.classList.remove("held"));
-    if (axisViews.length === AXES.length) {
+    if (centerSticks && axisViews.length === AXES.length) {
       for (let i = 0; i < STICK_AXES; i++) if (springs[i]) setAnalog(i, 2048);
     }
   }
@@ -4815,7 +4900,7 @@ function startBrowser() {
   }
 
   document.addEventListener("keydown", event => {
-    if (firmwareDialog.open || elements["model-view"].value === "editor") return;
+    if (firmwareDialog.open || crsfDialog.open || elements["model-view"].value === "editor") return;
     if (event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
       isFormEdit(event.target) || !initialized || failed || changing || usbBusy) return;
     const control = navigationKeys.get(event.key);
@@ -6087,11 +6172,18 @@ function startBrowser() {
 
   elements["serial-connect"].addEventListener("click", connectSerial);
   elements["serial-disconnect"].addEventListener("click", () => { void stopSerial(t("Verbindung getrennt.")); });
+  $("serial-configure").addEventListener("click", openCrsfConfig);
+  $("crsf-close").addEventListener("click", () => void endCrsfConfig(serialLink));
+  crsfDialog.addEventListener("cancel", event => {
+    if (event.target !== crsfDialog) return;
+    event.preventDefault();
+    if (!crsfView?.busy) void endCrsfConfig(serialLink);
+  });
   elements["serial-rate"].addEventListener("change", () => {
     packetClock = new CrsfPacketClock(Number(elements["serial-rate"].value));
   });
   navigator.serial?.addEventListener("disconnect", event => {
-    if (event.target === serialLink?.port) serialFailure(new Error(t("USB-UART-Adapter entfernt.")));
+    if ((event.port ?? event.target) === serialLink?.port) serialFailure(new Error(t("USB-UART-Adapter entfernt.")));
   });
 
   elements["gamepad-enable"].addEventListener("click", activateGamepad);

@@ -36,6 +36,34 @@ format-17 model files and accepts original FS-i6 files in format 16. i6X/i6S
 files are not directly interchangeable.
 The USB DFU flasher does not support the original FS-i6.
 
+[[web-crsf]]
+== CRSF configuration dialog
+
+Under *External devices → CRSF / serial interface*, connect the port and click
+*Configure module …*. The dialog uses the simulator's open port and baud rate
+without a second browser permission prompt. It is an alternative to the simulated
+LCD menu and does not use Lua. Select a discovered device. Folders, selections,
+numbers, text and device commands are displayed
+as browser controls as soon as each parameter is received. The open folder
+is loaded first; other parameters are fetched in the background and cached per
+device while configuring. Edits are sent only when applied and checked by
+reading the value back. After a write, only the containing folder and its direct
+entries are refreshed, just like *Refresh folder*. If a device exposes another
+node through its CRSF link, that node can also appear in the device list.
+While the dialog is open, the native sender keeps sending live channel values
+at the selected rate if external CRSF output is enabled and valid. Channel frames
+take priority over configuration packets. Telemetry and MultiSwitch continue
+normally, but the dialog is the only client accessing device parameters.
+CRSF heartbeats also keep the serial link active when channel output is off.
+Closing the dialog does not change channel output or close the port.
+
+Use Chromium on HTTPS or localhost and a port that exposes raw CRSF.
+The baud rate and signal levels must match the hardware. An inverted or
+single-wire link needs an appropriate adapter or bridge; a USB flashing port
+does not necessarily carry CRSF. Disconnect motor power and other actuators
+before configuring hardware. Configuring the module does not change simulator
+models or EEPROM data.
+
 [[simulator-inputs]]
 == Transmitter modifications and extensions
 
@@ -284,6 +312,13 @@ runtime CRSF interface there; a flashing/debug port alone is insufficient.
 5. Check channel directions, telemetry and failsafe behavior with motors
    disconnected/propellers removed. The browser has no real-time guarantee;
    this is not a safety-certified transmitter.
+
+With the classic CP2102 (not CP2102N), Linux can map a request for
+400000 baud to 460800. For diagnosis, try *115200 baud and 100 Hz* if the
+module supports that baud rate, or use an adapter that supports 400000 exactly.
+*Connected* only means Web Serial
+opened the adapter: watch the TX bytes and valid RX frames to distinguish
+disabled channel output from missing or corrupted replies.
 
 [[gamepad]]
 == Gamecontroller via USB or Bluetooth

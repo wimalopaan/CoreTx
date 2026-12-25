@@ -52,7 +52,7 @@ add_custom_command(TARGET coretx_web POST_BUILD
         -P "${PROJECT_SOURCE_DIR}/cmake/web_manifest.cmake"
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/${web_base}.json"
     VERBATIM)
-foreach(asset index.html simulator.js simulator.css logo.png)
+foreach(asset index.html simulator.js simulator.css logo.png crsf.html crsf_config.js crsf_protocol.js)
     configure_file("${PROJECT_SOURCE_DIR}/platform/web/${asset}"
                    "${CMAKE_CURRENT_BINARY_DIR}/${asset}" COPYONLY)
 endforeach()

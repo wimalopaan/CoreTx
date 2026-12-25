@@ -47,6 +47,7 @@ struct Peripherals {
     coretx::firmware::CrsfClient crsf{};
     std::array<std::uint8_t, coretx::crsf::CRSF_MAX_PACKET_LEN> serial{};
     std::uint32_t serial_baud{};
+    bool web_crsf_config{};
     int serial_link{};
     fw::i6s::TouchSample contact{};
     std::array<fw::i6s::TouchSample, 64> touch_events{};
@@ -355,6 +356,7 @@ template <int Link> struct ExternalLink {
     struct Frames {
         using ReceiveMspResponses = void;
         void on_frame(std::span<const std::uint8_t> frame, TimestampUs now) const {
+            if (io.web_crsf_config) return;
             if (frame[2] == coretx::crsf::CRSF_FRAMETYPE_MSP_RESP) {
                 fw::elrs_bind_transport.on_frame(&config(), frame, now);
             }
@@ -369,7 +371,7 @@ template <int Link> struct ExternalLink {
     static void bind_config(bool enabled) { bound_ = enabled ? &io.crsf : nullptr; }
     static void bind_config(fw::CrsfClient* client) { bound_ = client; }
     static auto& discovery() { return discovery_; }
-    static void disconnect() {
+    static void disconnect_config() {
         fw::elrs_bind_transport.transport_lost(&config());
         if constexpr (multi) {
             discovery_.transport_lost();
@@ -377,6 +379,9 @@ template <int Link> struct ExternalLink {
         } else {
             config().close();
         }
+    }
+    static void disconnect() {
+        disconnect_config();
         telemetry_.invalidate();
     }
     static void set_power_inverted(bool) {}
@@ -430,10 +435,12 @@ template <int Link> struct ExternalLink {
             ++frames_;
             return static_cast<int>(frame.size());
         }
-        if (const auto size = fw::elrs_bind_transport.prepare_frame(&config(), io.serial)) {
-            fw::elrs_bind_transport.frame_sent(&config(), now);
-            last_multiswitch_ = false;
-            return static_cast<int>(size);
+        if (!io.web_crsf_config) {
+            if (const auto size = fw::elrs_bind_transport.prepare_frame(&config(), io.serial)) {
+                fw::elrs_bind_transport.frame_sent(&config(), now);
+                last_multiswitch_ = false;
+                return static_cast<int>(size);
+            }
         }
         std::optional<std::size_t> slot{};
         if constexpr (fw::features::multiswitch) {
@@ -441,8 +448,8 @@ template <int Link> struct ExternalLink {
                 slot = pages_->due(now);
             }
         }
-        if (last_multiswitch_ && (multi ? (bound_ && bound_->next_frame_size() != 0)
-                                        : config().next_frame_size() != 0)) {
+        if (!io.web_crsf_config && last_multiswitch_ &&
+            (multi ? (bound_ && bound_->next_frame_size() != 0) : config().next_frame_size() != 0)) {
             slot.reset();
         }
         last_multiswitch_ = slot.has_value();
@@ -452,6 +459,7 @@ template <int Link> struct ExternalLink {
             pages_->sent(*slot, now);
             return static_cast<int>(frame.size());
         }
+        if (io.web_crsf_config) return 0;
         if constexpr (multi) {
             if (bound_) {
                 if (const auto size = bound_->next_frame(now, io.serial)) return static_cast<int>(size);
@@ -897,6 +905,7 @@ void sim_init() {
     hardware.advance();
     hardware.error = nullptr;
     io.serial_baud = 0;
+    io.web_crsf_config = false;
     io.serial_link = 0;
     External::power_off();
     External::telemetry() = {};
@@ -1057,11 +1066,18 @@ int sim_crsf_connect(int baudrate) {
         return -1;
     }
     io.serial_baud = static_cast<std::uint32_t>(baudrate);
+    io.web_crsf_config = false;
     serial_module([]<typename Module> { Module::disconnect(); });
     live_bind_text.fill('\0');
     fw::elrs_bind_transport = {};
     live_bind_slot = -1;
     return 0;
+}
+EMSCRIPTEN_KEEPALIVE void sim_crsf_web_config(int enabled) {
+    const bool active = enabled != 0 && io.serial_baud != 0;
+    if (io.web_crsf_config == active) return;
+    io.web_crsf_config = active;
+    if (active) serial_module([]<typename Module> { Module::disconnect_config(); });
 }
 int sim_crsf_receive(int size) {
     if (size < 0 || static_cast<std::size_t>(size) > io.serial.size()) {
@@ -1075,7 +1091,7 @@ int sim_crsf_receive(int size) {
     return 0;
 }
 EMSCRIPTEN_KEEPALIVE int sim_live_bind_ready() {
-   if (fw::features::minimal_sender_ui || !io.serial_baud || sim_output() != 2 ||
+   if (fw::features::minimal_sender_ui || !io.serial_baud || io.web_crsf_config || sim_output() != 2 ||
        (sim_status() & (4 | 8 | 16 | 32 | 64)) != 4) return 0;
    return serial_module([]<typename Module> {
        if (!Module::active_ || !Module::valid_) return 0;

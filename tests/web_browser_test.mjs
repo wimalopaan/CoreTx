@@ -28,12 +28,218 @@ const server = createServer(async (request, response) => {
 });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const url = `http://127.0.0.1:${server.address().port}/`;
+
+async function testCrsfConfig(browser) {
+  const page = await browser.newPage({ viewport: { width: 360, height: 780 } });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem("coretx.simulator.language", "en");
+    const text = str => [...new TextEncoder().encode(str), 0];
+    window.crsfWrites = [];
+    window.crsfFrames = [];
+    window.crsfRequests = [];
+    let power = 1;
+    let signed = 249;
+    let heartbeats = 0;
+    let input;
+    const packet = (kind, target, source, data) => {
+      const bytes = [0xea, data.length + 4, kind, target, source, ...data];
+      let crc = 0;
+      for (const value of bytes.slice(2)) {
+        crc ^= value;
+        for (let i = 0; i < 8; ++i) crc = ((crc << 1) ^ ((crc & 128) ? 0xd5 : 0)) & 255;
+      }
+      return Uint8Array.of(...bytes, crc);
+    };
+    const send = (kind, target, source, data) => {
+      const bytes = packet(kind, target, source, data);
+      input.enqueue(bytes.slice(0, 3));
+      input.enqueue(bytes.slice(3));
+    };
+    const entry = (target, source, id, remaining, data) => send(0x2b, target, source, [id, remaining, ...data]);
+    const command = (state, message) => [0, 13, ...text("Bind"), state, 1, ...text(message)];
+    const port = {
+      async open(options) {
+        window.crsfBaud = options.baudRate;
+        window.crsfOpenCount = (window.crsfOpenCount ?? 0) + 1;
+        this.readable = new ReadableStream({ start(controller) { input = controller; } });
+        this.writable = new WritableStream({ write(frame) {
+          const [sync, , kind, target, origin, id, arg] = frame;
+          window.crsfFrames.push([kind, target, origin, sync]);
+          const expected = packet(kind, target, origin, [...frame.slice(5, -1)]).at(-1);
+          if (frame.at(-1) !== expected) throw new Error("Bad outgoing CRC");
+          if (kind === 0x0b) {
+            if (frame.length !== 6 || frame[1] !== 4 || target !== 0 || origin !== 0xea) {
+              throw new Error("Bad CRSF heartbeat");
+            }
+            ++heartbeats;
+          } else if (kind === 0x28) {
+            // Model an RX-as-TX that needs sustained input before it can decode pings.
+            if (heartbeats < 20) return;
+            input.enqueue(Uint8Array.of(0x79, 0xea, 2, 1, 2)); // Junk, including a bad CRC.
+            send(0x29, 0xea, 0xee, [...text("Mock ELRS"), ...text("ELRS").slice(0, 4), ...Array(8).fill(0), 9, 0]);
+            send(0x29, 0xea, 0xec, [...text("Mock RX"), ...Array(12).fill(0), 2, 0]);
+          } else if (kind === 0x2c) {
+            window.crsfRequests.push([target, id, arg]);
+            if (target === 0xee && origin !== 0xef) throw new Error("Wrong ELRS configuration origin");
+            if (target === 0xec && origin !== 0xea) throw new Error("Wrong generic configuration origin");
+            if (window.crsfDropReads) return;
+            if (target === 0xec) {
+              if (id === 0) entry(origin, target, id, 0, [0, 127]);
+              if (id === 1) entry(origin, target, id, 0, [0, 11, ...text("Receiver folder")]);
+              if (id === 2) entry(origin, target, id, 0, [1, 12, ...text("RX firmware"), ...text("1.2.3")]);
+              return;
+            }
+            if (id === 0) entry(origin, target, id, 0, [0, 11, 0, 1, 3, 4, 8, 255]);
+            if (id === 1) entry(origin, target, id, 0, [0, 11, ...text("Radio"), 2, 5, 6, 7, 255]);
+            if (id === 2) {
+              const value = [1, 9, ...text("Power"), ...text("10;25;100"), power, 0, 2, 0, ...text("mW")];
+              if (arg === 0) {
+                entry(origin, 0xec, id, 0, value); // Wrong device must not satisfy the request.
+                entry(origin, target, id, 1, value.slice(0, 8));
+              } else {
+                entry(origin, target, id, 1, value.slice(0, 8)); // Stale duplicate of chunk 0.
+                entry(origin, target, id, 0, value.slice(8));
+              }
+            }
+            if (id === 3) entry(origin, target, id, 0, command(0, ""));
+            if (id === 4) entry(origin, target, id, 0, [0, 0x8c, ...text("Hidden"), ...text("Hidden value")]);
+            if (id === 5) entry(origin, target, id, 0, [1, 3, ...text("Signed"), 255, signed, 255, 246, 0, 10, 0, 0]);
+            if (id === 6) entry(origin, target, id, 0, [1, 10, ...text("Label"), ...text("RX"), 3]);
+            if (id === 7) {
+              const reply = () => entry(origin, target, id, 0, [1, 10, ...text("Legacy text"), ...text("READ ONLY")]);
+              if (window.crsfHoldField) window.crsfReleaseField = () => { window.crsfHoldField = false; reply(); };
+              else reply();
+            }
+            if (id === 8) entry(origin, target, id, 0, [0, 11, ...text("Other"), 9, 255]);
+            if (id === 9) entry(origin, target, id, 0, [8, 12, ...text("Other level"), ...text("Cached separately")]);
+          } else if (kind === 0x2d) {
+            window.crsfWrites.push([...frame.slice(5, -1)]);
+            if (id === 2 && !window.crsfIgnoreWrite) {
+              power = arg;
+              signed = 250;
+            }
+            if (id === 3 && arg === 1) {
+              const value = command(3, "Put receiver in bind mode?");
+              entry(origin, target, id, 1, value.slice(0, 10));
+            }
+            if (id === 3 && arg === 6) entry(origin, target, id, 0, command(3, "Put receiver in bind mode?").slice(10));
+            if (id === 3 && arg === 4) entry(origin, target, id, 0, command(0, "Finished"));
+            if (id === 3 && arg === 5) entry(origin, target, id, 0, command(0, "Cancelled"));
+          }
+        } });
+      },
+      async close() { window.crsfPortClosed = true; },
+    };
+    navigator.serial.requestPort = async () => port;
+    window.crsfUnplug = () => {
+      const event = new Event("disconnect");
+      Object.defineProperty(event, "port", { value: port });
+      navigator.serial.dispatchEvent(event);
+    };
+  });
+  try {
+    await page.goto(url);
+    await page.locator("#external-devices").check();
+    await page.locator("#serial-baud").selectOption("921600");
+    assert.ok(await page.locator("#serial-configure").isDisabled(), "Configuration requires an opened port");
+    await page.locator("#serial-connect").click();
+    await page.locator("#serial-configure").click();
+    await page.getByRole("heading", { name: "CRSF configuration" }).waitFor();
+    assert.equal(await page.evaluate(() => window.crsfBaud), 921600);
+    assert.equal(await page.evaluate(() => window.crsfOpenCount), 1);
+    await page.evaluate(() => { window.crsfHoldField = true; });
+    await page.getByRole("button", { name: /Mock ELRS/ }).click();
+    await page.getByRole("button", { name: "Radio ›" }).click();
+    const power = page.getByRole("combobox", { name: "Power" });
+    assert.equal(await power.inputValue(), "1");
+    const signedValue = page.getByRole("spinbutton", { name: "Signed" });
+    await signedValue.waitFor();
+    assert.equal(await signedValue.inputValue(), "-7");
+    await page.waitForFunction(() => typeof window.crsfReleaseField === "function");
+    assert.equal(await page.getByText("READ ONLY", { exact: true }).count(), 0);
+    assert.ok(await power.isEnabled(), "A loaded field is editable while the rest of the tree is loading");
+    const apply = name => page.locator(".crsf-parameter").filter({ hasText: name }).getByRole("button", { name: "Apply" });
+    const label = page.getByRole("textbox", { name: "Label" });
+    await label.fill("ää");
+    await page.evaluate(() => window.crsfReleaseField());
+    await page.getByText("READ ONLY", { exact: true }).waitFor();
+    await page.waitForFunction(() => document.querySelector("#crsf-parameter-progress").textContent === "");
+    assert.equal(await label.inputValue(), "ää", "A late sibling does not overwrite an open edit");
+    assert.ok(await label.evaluate(input => document.activeElement === input), "A late sibling does not steal focus");
+    assert.equal(await page.getByText("Hidden", { exact: true }).count(), 0);
+    assert.ok(await page.locator("#crsf-dialog").evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth));
+    await apply("Label").click();
+    await page.getByText(/does not meet the allowed/).waitFor();
+    await power.selectOption("2");
+    assert.deepEqual(await page.evaluate(() => window.crsfWrites), []);
+    const beforeWrite = await page.evaluate(() => window.crsfRequests.length);
+    await apply("Power").click();
+    await page.getByText("Power: change verified.").waitFor();
+    await page.waitForFunction(() => document.querySelector("#crsf-parameter-progress").textContent === "");
+    assert.equal(await power.inputValue(), "2");
+    assert.equal(await signedValue.inputValue(), "-6", "A changed sibling is refreshed");
+    assert.deepEqual(await page.evaluate(index => [...new Set(window.crsfRequests.slice(index).map(([, id]) => id))].sort(), beforeWrite),
+      [1, 2, 5, 6, 7], "Only the updated folder and its direct parameters are read");
+    await page.evaluate(() => { window.crsfIgnoreWrite = true; });
+    await power.selectOption("0");
+    await apply("Power").click();
+    await page.getByText(/Power: change not confirmed/).waitFor();
+    await page.waitForFunction(() => document.querySelector("#crsf-parameter-progress").textContent === "");
+    assert.equal(await power.inputValue(), "2");
+
+    await page.getByRole("button", { name: "Up one level" }).click();
+    await page.getByRole("button", { name: "Run …" }).click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await page.getByText("Put receiver in bind mode?").waitFor();
+    assert.deepEqual(await page.evaluate(() => window.crsfWrites), [[2, 2], [2, 0], [3, 1], [3, 6]]);
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await page.getByText("Finished", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Run …" }).click();
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await page.getByText("Put receiver in bind mode?").waitFor();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByText("Cancelled", { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.crsfWrites),
+      [[2, 2], [2, 0], [3, 1], [3, 6], [3, 4], [3, 1], [3, 6], [3, 5]]);
+
+    await page.getByRole("button", { name: /Mock RX/ }).click();
+    await page.getByRole("button", { name: "Receiver folder ›" }).click();
+    await page.getByText("1.2.3", { exact: true }).waitFor();
+    const cachedRequests = await page.evaluate(() => window.crsfRequests.length);
+    await page.getByRole("button", { name: /Mock ELRS/ }).click();
+    await page.getByRole("button", { name: "Other ›" }).click();
+    await page.getByText("Cached separately", { exact: true }).waitFor();
+    await page.getByRole("button", { name: /Mock RX/ }).click();
+    await page.getByRole("button", { name: "Receiver folder ›" }).click();
+    await page.getByText("1.2.3", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.crsfRequests.length), cachedRequests,
+      "Returning to a known device and folder uses its cached parameters");
+    assert.ok(await page.evaluate(() => window.crsfFrames.every(([type]) => [0x0b, 0x28, 0x2c, 0x2d].includes(type))),
+      "Discovery and keepalive never send RC channel frames");
+    await page.evaluate(() => { window.crsfDropReads = true; });
+    const readCount = await page.evaluate(() => window.crsfRequests.length);
+    await page.locator("#crsf-reload").click();
+    await page.waitForFunction(count => window.crsfRequests.length > count, readCount);
+    await page.evaluate(() => window.crsfUnplug());
+    await page.locator("#crsf-dialog").waitFor({ state: "hidden" });
+    await page.waitForFunction(() => window.crsfPortClosed);
+    assert.ok(await page.locator("#serial-resume").isHidden());
+    assert.equal(await page.getByText("RX firmware").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
 let browser;
 try {
   browser = await chromium.launch({
     executablePath: process.env.CORETX_CHROMIUM || undefined,
     args: ["--no-sandbox"],
   });
+  await testCrsfConfig(browser);
   const context = await browser.newContext({ acceptDownloads: true });
   const page = await context.newPage();
   const errors = [];
@@ -57,6 +263,10 @@ try {
   assert.equal(await page.locator("#firmware-version").textContent(), firmwareVersion,
                "The page header shows the loaded firmware version");
   assert.ok(await page.locator("#firmware-version").isVisible());
+  const brand = await page.locator(".brand").boundingBox();
+  const flash = await page.locator("#firmware-open").boundingBox();
+  assert.ok(flash.y >= brand.y && flash.y < brand.y + brand.height && flash.x > brand.x,
+    "The firmware button stays on the first desktop header row when settings wrap");
   await page.route("**/firmware/latest.json", route => route.fulfill({
     json: { tag: "v23", images: Object.fromEntries(["i6x-de", "i6x-en", "i6s-de", "i6s-en"]
       .map(key => [key, { size: 124300, sha256: "a".repeat(64) }])) },
@@ -1400,6 +1610,39 @@ try {
   const frame = await serialPage.evaluate(() => serialMock.packets().find(bytes => bytes[2] === 0x16));
   assert.equal(frame.length, 26, "Real WASM generates CRSF channel frames");
   assert.equal(frame[0], 0xee);
+  await serialPage.locator("#serial-configure").click();
+  await serialPage.locator("#crsf-dialog").waitFor({ state: "visible" });
+  const channelCount = () => serialPage.evaluate(() => serialMock.packets().filter(packet => packet[2] === 0x16).length);
+  await serialPage.waitForFunction(() =>
+    serialMock.packets().some(packet => packet[2] === 0x28 && packet[3] === 0 && packet[4] === 0xea));
+  const openedAt = await channelCount();
+  await serialPage.evaluate(() => {
+    const info = [...new TextEncoder().encode("Web module"), 0, ...new Array(14).fill(0)];
+    info[info.length - 2] = 1;
+    serialMock.reply(0x29, [0xea, 0xee, ...info]);
+    serialMock.reply(0x14, [40, 42, 99, 5, 0, 0, 0, 0, 0, 0]);
+  });
+  await serialPage.getByRole("button", { name: /Web module/ }).click();
+  await serialPage.waitForFunction(() => serialMock.packets().some(packet => packet[2] === 0x2c));
+  await serialPage.waitForFunction(() => document.querySelector("#serial-status").textContent.includes("2 Frames, 0 Fehler"));
+  await serialPage.waitForFunction(count => serialMock.packets().filter(packet => packet[2] === 0x16).length >= count + 10,
+                                   openedAt);
+  await serialPage.waitForFunction(() => serialMock.frames.some(write => {
+    if (write[2] !== 0x16) return false;
+    for (let offset = write[1] + 2; offset < write.length; offset += write[offset + 1] + 2) {
+      if ([0x0b, 0x28, 0x2c].includes(write[offset + 2])) return true;
+    }
+    return false;
+  })); // A shared write always starts with the due channel frame.
+  const beforeClose = await channelCount();
+  await serialPage.keyboard.press("Escape");
+  await serialPage.locator("#crsf-dialog").waitFor({ state: "hidden" });
+  await serialPage.waitForFunction(count => serialMock.packets().filter(packet => packet[2] === 0x16).length >= count + 5,
+                                   beforeClose);
+  assert.equal(await serialPage.locator("#serial-resume").count(), 0);
+  assert.deepEqual(await serialPage.evaluate(() => [serialMock.opens.length, serialMock.closes]), [2, 1],
+    "The port opened by the simulator remains open throughout");
+  await serialPage.evaluate(() => { serialMock.frames.length = 0; });
   await serialPage.locator("#serial-rate").selectOption("50");
   const beforeHidden = await serialPage.evaluate(() => {
     Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
@@ -1412,7 +1655,7 @@ try {
     delete document.hidden;
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await serialPage.waitForFunction(() => document.querySelector("#serial-status").textContent.includes("1 Frames, 0 Fehler"));
+  await serialPage.waitForFunction(() => document.querySelector("#serial-status").textContent.includes("3 Frames, 0 Fehler"));
   await serialPage.locator('[data-key="5"]').hover();
   await serialPage.mouse.down();
   await serialPage.waitForTimeout(900);
@@ -1424,12 +1667,14 @@ try {
     await serialPage.waitForTimeout(30);
   }
   await serialPage.waitForFunction(() => serialMock.packets().some(frame => frame[2] === 0x28));
+  assert.equal(await serialPage.evaluate(() => serialMock.packets().some(packet => packet[2] === 0x2c)), false,
+    "The native client waits for a fresh device reply instead of caching the Web dialog's reply");
   await serialPage.evaluate(() => {
     const info = [...new TextEncoder().encode("Mock module"), 0, ...new Array(14).fill(0)];
     info[info.length - 2] = 1;
     serialMock.reply(0x29, [0xea, 0xee, ...info]);
   });
-  await serialPage.waitForFunction(() => document.querySelector("#serial-status").textContent.includes("2 Frames, 0 Fehler"));
+  await serialPage.waitForFunction(() => document.querySelector("#serial-status").textContent.includes("4 Frames, 0 Fehler"));
   await serialPage.keyboard.press("Enter");
   await serialPage.waitForFunction(() => serialMock.packets().some(frame => frame[2] === 0x2c));
   await serialPage.evaluate(() => {
@@ -1629,8 +1874,16 @@ try {
   await serialPage.locator("#serial-connect").click();
   await serialPage.waitForFunction(() => !document.querySelector("#serial-disconnect").disabled);
   await serialPage.locator("#gamepad-enable").click();
+  await serialPage.locator("#serial-configure").click();
+  await serialPage.locator("#crsf-dialog").waitFor({ state: "visible" });
+  await serialPage.evaluate(() => { gamepadMock.axes[0] = 0.55; });
+  await serialPage.waitForFunction(() => {
+    const percent = parseFloat(document.querySelector(".channel-value").textContent);
+    return percent < -49 && percent > -51;
+  });
   await serialPage.evaluate(() => window.dispatchEvent(new Event("blur")));
   await serialPage.waitForFunction(() => serialMock.closes === 5 && document.querySelector("#gamepad-disable").disabled);
+  await serialPage.locator("#crsf-dialog").waitFor({ state: "hidden" });
   assert.match(await serialPage.locator("#gamepad-status").textContent(), /Fokus verloren/);
 
   await serialPage.reload();

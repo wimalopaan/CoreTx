@@ -46,7 +46,7 @@ jobs:
       - name: Assemble website
         run: |
           mkdir -p _site/boards/i6
-          cp platform/web/index.html platform/web/simulator.js platform/web/simulator.css platform/web/logo.png _site/
+          cp platform/web/{index.html,simulator.js,simulator.css,logo.png,crsf.html,crsf_config.js,crsf_protocol.js} _site/
           cp boards/i6/i6-uart-pads.html _site/boards/i6/
           for profile in i6 i6x i6s t12 x9e pocket; do
             for suffix in "" -en; do
@@ -155,7 +155,8 @@ jobs:
         working-directory: simulator
         run: |
           python3 -m zipfile -c ../coretx-browser-simulator.zip \
-            index.html simulator.js simulator.css logo.png firmware boards/i6/i6-uart-pads.html \
+            index.html simulator.js simulator.css logo.png crsf.html crsf_config.js crsf_protocol.js \
+            firmware boards/i6/i6-uart-pads.html \
             coretx-i6.js coretx-i6.wasm coretx-i6.json \
             coretx-i6-en.js coretx-i6-en.wasm coretx-i6-en.json \
             coretx-i6x.js coretx-i6x.wasm coretx-i6x.json \

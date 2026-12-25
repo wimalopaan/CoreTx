@@ -1,0 +1,476 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { CrsfClient, ParameterCache, encodeValue, SELECT, STRING, FOLDER, INFO, COMMAND } from "./crsf_protocol.js";
+
+export function mountCrsfConfig(root, language) {
+  const $ = id => root.querySelector(`#crsf-${id}`);
+  const t = (de, en) => language() === "en" ? en : de;
+  let connection;
+  let busy = false;
+  let selected;
+  let cache;
+  const caches = new Map();
+  const rows = new Map();
+  let folder = 0;
+  let settingsMessage;
+
+  function message(id, de, en, error = false) {
+    const value = { de, en, error };
+    if (id === "settings-status") settingsMessage = value;
+    showMessage(id, value);
+  }
+
+  function showMessage(id, value) {
+    const element = $(id);
+    element.textContent = value ? t(value.de, value.en) : "";
+    element.dataset.error = !!value?.error;
+  }
+
+  function clearSettings() {
+    selected = undefined;
+    cache = undefined;
+    folder = 0;
+    settingsMessage = undefined;
+    renderSettings();
+  }
+
+  function address(device) {
+    return `0x${device.address.toString(16).toUpperCase().padStart(2, "0")}`;
+  }
+
+  function controls() {
+    $("close").disabled = busy;
+    $("scan").disabled = !connection || connection.closing || busy;
+    $("reload").disabled = !connection || connection.closing || busy || !selected;
+    $("settings-fields").disabled = !connection || connection.closing || busy;
+    // Avoid rebuilding forms during a background discovery or while applying an edit.
+    for (const button of $("devices").querySelectorAll("button")) button.disabled = busy || !connection || connection.closing;
+  }
+
+  function button(text, action, className = "") {
+    const node = document.createElement("button");
+    node.type = "button";
+    node.className = className;
+    node.textContent = text;
+    node.addEventListener("click", action);
+    return node;
+  }
+
+  function renderDevices() {
+    const list = $("devices");
+    list.replaceChildren();
+    if (!connection?.client.devices.size) {
+      const text = document.createElement("p");
+      text.className = "hint";
+      text.textContent = connection && !connection.closing
+        ? t("Suche nach CRSF-Geräten …", "Looking for CRSF devices …")
+        : t("Zum Suchen einen Port verbinden.", "Connect a port to look for devices.");
+      list.append(text);
+      return;
+    }
+    for (const device of connection.client.devices.values()) {
+      const node = button(device.name || address(device), () => selectDevice(device), "crsf-device");
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = address(device);
+      node.append(badge);
+      node.setAttribute("aria-pressed", String(selected?.address === device.address));
+      node.disabled = busy || connection.closing;
+      list.append(node);
+    }
+  }
+
+  function renderSettings(resetRows = false) {
+    const entries = cache?.entries;
+    if (folder && (entries?.get(folder)?.type !== FOLDER || entries.get(folder).hidden)) folder = 0;
+    const path = [];
+    let entry = folder ? entries.get(folder) : undefined;
+    while (entry?.type === FOLDER && !path.includes(entry)) {
+      path.unshift(entry);
+      entry = entry.parent ? entries.get(entry.parent) : undefined;
+    }
+    $("folder-bar").hidden = !selected;
+    $("parent").hidden = folder === 0;
+    $("folder-path").textContent = selected ? [selected.name || address(selected), ...path.map(item => item.name)].join(" / ") : "";
+    const list = $("parameters");
+    if (resetRows) {
+      list.replaceChildren();
+      rows.clear();
+    }
+    const items = cache?.children(folder).filter(item => !item.hidden) ?? [];
+    const ids = new Set(items.map(item => item.id));
+    for (const [id, row] of rows) {
+      if (!ids.has(id)) {
+        row.node.remove();
+        rows.delete(id);
+      }
+    }
+    let position = list.firstChild;
+    for (const item of items) {
+      const stale = cache.stale(item.id);
+      let row = rows.get(item.id);
+      if (row?.entry !== item || row.stale !== stale) {
+        const node = parameterRow(item, stale);
+        if (row) {
+          if (position === row.node) position = node;
+          row.node.replaceWith(node);
+        }
+        rows.set(item.id, row = { entry: item, stale, node });
+      }
+      if (position !== row.node) list.insertBefore(row.node, position);
+      position = row.node.nextSibling;
+    }
+    while (position) {
+      const next = position.nextSibling;
+      position.remove();
+      position = next;
+    }
+    const pending = cache?.pending.size ?? 0;
+    const failed = cache?.failed.size ?? 0;
+    $("parameter-progress").textContent = pending ?
+      t(`Parameter werden im Hintergrund gelesen (${pending} ausstehend) …`,
+        `Reading parameters in the background (${pending} pending) …`) :
+      failed ? t(`${failed} Parameter konnten nicht gelesen werden.`, `${failed} parameters could not be read.`) :
+      selected && items.length === 0 ? t("Keine sichtbaren Parameter.", "No visible parameters.") : "";
+    $("parameter-progress").dataset.error = !pending && !!failed;
+    if (!selected) {
+      message("settings-status", "Ein Gerät auswählen, um seine Parameter zu lesen.", "Select a device to read its parameters.");
+    } else {
+      showMessage("settings-status", settingsMessage);
+    }
+  }
+
+  function parameterRow(entry, stale) {
+    const row = document.createElement("div");
+    row.className = "crsf-parameter";
+    row.dataset.stale = stale;
+    if (stale) row.title = t("Gespeicherter Wert; Aktualisierung ausstehend oder fehlgeschlagen.",
+      "Cached value; refresh pending or failed.");
+    if (entry.type === FOLDER) {
+      row.append(button(`${entry.name} ›`, () => navigate(entry.id), "crsf-folder-button"));
+      return row;
+    }
+    const label = document.createElement("label");
+    label.textContent = entry.name;
+    row.append(label);
+    if (entry.type === COMMAND) {
+      const run = button(t("Ausführen …", "Run …"), () => runCommand(entry));
+      run.disabled = stale;
+      row.append(run);
+    } else if (entry.width || (entry.type === STRING && entry.limit)) {
+      const form = document.createElement("form");
+      const scale = 10 ** entry.decimals;
+      let input;
+      if (entry.type === SELECT) {
+        input = document.createElement("select");
+        for (let index = entry.min; index <= entry.max; ++index) {
+          if (entry.options[index] || index === entry.value) {
+            const option = new Option(entry.options[index] || "—", index, false, index === entry.value);
+            option.disabled = !entry.options[index];
+            input.add(option);
+          }
+        }
+      } else {
+        input = document.createElement("input");
+        if (entry.type === STRING) {
+          input.type = "text";
+          input.maxLength = entry.limit;
+          input.autocomplete = "off";
+          input.spellcheck = false;
+          input.value = entry.value;
+        } else {
+          input.type = "number";
+          input.required = true;
+          input.min = entry.min / scale;
+          input.max = entry.max / scale;
+          input.step = entry.step / scale;
+          input.value = entry.value / scale;
+        }
+      }
+      input.id = `parameter-${entry.id}`;
+      input.disabled = stale;
+      label.htmlFor = input.id;
+      const save = document.createElement("button");
+      save.type = "submit";
+      save.textContent = t("Anwenden", "Apply");
+      save.disabled = true;
+      const value = () => entry.type === STRING ? input.value :
+        Math.round((entry.type === SELECT ? Number(input.value) : input.valueAsNumber) * scale);
+      input.addEventListener("input", () => { save.disabled = value() === entry.value; });
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        if (value() !== entry.value) applyValue(entry, value());
+      });
+      form.append(input);
+      if (entry.unit) {
+        const unit = document.createElement("span");
+        unit.className = "hint crsf-unit";
+        unit.textContent = entry.unit;
+        unit.id = `${input.id}-unit`;
+        input.setAttribute("aria-describedby", unit.id);
+        form.append(unit);
+      }
+      form.append(save);
+      row.append(form);
+    } else {
+      const text = document.createElement("span");
+      text.textContent = [INFO, STRING].includes(entry.type) ? entry.value : t("Nicht unterstützt", "Not supported");
+      row.append(text);
+    }
+    return row;
+  }
+
+  function navigate(id) {
+    folder = id;
+    renderSettings();
+    prefetch(connection);
+    ($("parent").hidden ? $("reload") : $("parent")).focus();
+  }
+
+  function describeError(error) {
+    if (error.message === "timeout") return ["Keine Antwort vom Gerät.", "No response from the device."];
+    if (error.message === "malformed") return ["Ungültige Antwort vom Gerät.", "Invalid response from the device."];
+    return ["Fehler bei der seriellen Kommunikation.", "Serial communication error."];
+  }
+
+  function run(action) {
+    const link = connection;
+    if (!link || link.closing || busy) return;
+    busy = true;
+    controls();
+    return link.operation = (async () => {
+      try {
+        await link.loading;
+        if (!link.closing) await action(link.client);
+      } catch (error) {
+        if (!link.closing) message("settings-status", ...describeError(error), true);
+      } finally {
+        busy = false;
+        if (!link.closing && selected && link.client.devices.get(selected.address)?.key !== selected.key) {
+          clearSettings();
+          renderDevices();
+          message("settings-status", "Das Gerät hat sich geändert. Bitte erneut auswählen.",
+            "The device changed. Select it again.", true);
+        }
+        controls();
+        prefetch(link);
+      }
+    })();
+  }
+
+  function prefetch(link) {
+    if (!link || link.closing || link.loading || busy || !cache?.pending.size) return;
+    link.loading = (async () => {
+      while (!link.closing && !busy && cache?.pending.size) {
+        const current = cache;
+        await current.loadNext(link.client, folder);
+        if (!link.closing && cache === current) renderSettings();
+      }
+    })().catch(error => {
+      if (!link.closing) message("settings-status", ...describeError(error), true);
+    }).finally(() => {
+      link.loading = null;
+    });
+  }
+
+  function selectDevice(device) {
+    if (busy || !connection || connection.closing || selected === device) return;
+    selected = device;
+    cache = caches.get(device.address);
+    if (cache?.device.key !== device.key) {
+      cache = new ParameterCache(device);
+      caches.set(device.address, cache);
+    } else {
+      cache.device = device;
+    }
+    folder = 0;
+    settingsMessage = undefined;
+    renderDevices();
+    renderSettings(true);
+    prefetch(connection);
+  }
+
+  function applyValue(entry, value) {
+    try { encodeValue(entry, value); }
+    catch {
+      message("settings-status", "Der Wert liegt außerhalb des erlaubten Bereichs, der Schrittweite oder der Byte-Länge.",
+        "The value does not meet the allowed range, increment or byte length.", true);
+      return;
+    }
+    return run(async client => {
+      const device = selected;
+      message("settings-status", `${entry.name}: Änderung wird geprüft …`, `${entry.name}: verifying change …`);
+      let verified = false;
+      try {
+        await client.set(device, entry, value);
+        verified = true;
+      } catch (error) {
+        if (client.controller.signal.aborted) throw error;
+      }
+      cache.refresh(entry.parent);
+      renderSettings();
+      if (!verified) message("settings-status", `${entry.name}: Änderung nicht bestätigt. Angezeigten Gerätewert prüfen.`,
+        `${entry.name}: change not confirmed. Check the displayed device value.`, true);
+      else message("settings-status", `${entry.name}: Änderung bestätigt.`, `${entry.name}: change verified.`);
+    });
+  }
+
+  const dialog = $("command-dialog");
+  let decision;
+  let cancelRequested = false;
+
+  function choose(confirm) {
+    if (decision) {
+      const done = decision;
+      decision = undefined;
+      $("command-confirm").hidden = true;
+      done(confirm);
+    } else if (!confirm) cancelRequested = true;
+  }
+
+  function ask(de, en) {
+    $("command-confirm").textContent = t(de, en);
+    $("command-confirm").hidden = false;
+    $("command-confirm").focus();
+    return new Promise(resolve => { decision = resolve; });
+  }
+
+  async function runCommand(entry) {
+    const device = selected;
+    const link = connection;
+    $("command-title").textContent = entry.name;
+    $("command-status").textContent = t("Gerätebefehl jetzt starten?", "Start the device command now?");
+    $("command-cancel").disabled = false;
+    cancelRequested = false;
+    dialog.showModal();
+    const start = await ask("Starten", "Start");
+    if (!start || connection !== link || link.closing) { dialog.close(); return; }
+    await run(async client => {
+      const step = async state => {
+        $("command-confirm").hidden = true;
+        $("command-status").textContent = t("Warte auf das Gerät …", "Waiting for the device …");
+        return client.command(device, entry.id, state);
+      };
+      try {
+        let status = await step(1);
+        let cancelling = false;
+        let deadline = performance.now() + 60000;
+        while (status.state !== 0) {
+          if (performance.now() >= deadline) throw new Error("timeout");
+          $("command-status").textContent = status.message || t("Befehl läuft …", "Command running …");
+          if (status.state === 3 && !cancelRequested && !cancelling) {
+            if (!status.message) $("command-status").textContent = t("Das Gerät bittet um Bestätigung.", "The device requests confirmation.");
+            const confirmed = await ask("Bestätigen", "Confirm");
+            if (!confirmed) cancelRequested = true;
+            else {
+              deadline = performance.now() + 60000;
+              status = await step(4);
+              continue;
+            }
+          }
+          if (cancelRequested && !cancelling) {
+            cancelling = true;
+            $("command-cancel").disabled = true;
+            status = await step(5);
+          } else {
+            const interval = status.timeout * (device.elrs ? 10 : 100) || 250;
+            await client.pause(Math.min(3000, Math.max(100, interval)));
+            if (cancelRequested && !cancelling) continue;
+            status = await step(6);
+          }
+        }
+        dialog.close();
+        const de = cancelling ? "Abbruch vom Gerät bestätigt." : "Befehl beendet.";
+        const en = cancelling ? "Device acknowledged cancellation." : "Command finished.";
+        message("settings-status", status.message || de, status.message || en);
+      } finally {
+        dialog.close();
+        if (!link.closing) {
+          cache.refresh(entry.parent);
+          renderSettings();
+        }
+      }
+    });
+  }
+
+  async function serviceSerial(link) {
+    if (link.closing || !link.canSend()) return;
+    const now = performance.now();
+    try {
+      if (!busy && !link.loading && now >= link.nextPing) {
+        link.nextPing = now + (link.client.devices.size ? 1000 : 250);
+        const useSync = link.useSync;
+        link.useSync = !useSync;
+        await link.client.ping(useSync);
+      } else {
+        // A steady stream also gives ELRS handset detection and autobaud enough UART edges.
+        await link.client.heartbeat();
+      }
+    } catch {
+      if (!link.closing) link.onError();
+    }
+  }
+
+  function start({ send, canSend, onError }) {
+    const client = new CrsfClient(send, () => {
+      for (const [address, device] of client.devices) {
+        if (caches.has(address) && device.key !== caches.get(address).device.key) caches.delete(address);
+      }
+      if (selected && selected.key !== client.devices.get(selected.address)?.key && !busy) {
+        clearSettings();
+        controls();
+      }
+      renderDevices();
+    });
+    const link = connection = { client, canSend, onError, useSync: true, nextPing: 0 };
+    link.timer = setInterval(() => void serviceSerial(link), 20);
+    renderDevices();
+    renderSettings(true);
+    controls();
+    void serviceSerial(link);
+  }
+
+  async function stop() {
+    const link = connection;
+    if (!link || link.closing) return;
+    link.closing = true;
+    clearInterval(link.timer);
+    link.client.close();
+    choose(false);
+    dialog.close();
+    controls();
+    await Promise.allSettled([link.loading, link.operation]);
+    connection = undefined;
+    clearSettings();
+    renderDevices();
+    controls();
+  }
+
+  $("scan").addEventListener("click", () => {
+    connection.client.devices.clear();
+    caches.clear();
+    clearSettings();
+    renderDevices();
+    controls();
+    connection.nextPing = 0;
+    void serviceSerial(connection);
+  });
+  $("reload").addEventListener("click", () => run(() => {
+    cache.refresh(folder);
+    settingsMessage = undefined;
+    renderSettings();
+  }));
+  $("parent").addEventListener("click", () => navigate(cache?.entries.get(folder)?.parent ?? 0));
+  $("command-confirm").addEventListener("click", () => choose(true));
+  $("command-cancel").addEventListener("click", () => choose(false));
+  dialog.addEventListener("cancel", event => {
+    event.preventDefault();
+    choose(false);
+  });
+  return {
+    start, stop,
+    get busy() { return busy; },
+    receive(bytes) { if (connection && !connection.closing) connection.client.receive(bytes); },
+    resetCache() { caches.clear(); },
+  };
+}
