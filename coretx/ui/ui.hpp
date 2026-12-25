@@ -199,6 +199,13 @@ template <bool SinglePage> class BasicFramebuffer {
     constexpr void rectangle(int x, int y, int width, int height, bool ink = true) noexcept;
     constexpr void invert(int x, int y, int width, int height) noexcept;
     constexpr void text(int x, int y, std::string_view value, bool ink = true) noexcept;
+#if defined(__ARM_ARCH_6M__) && !defined(CORETX_KL16_FLASH_OPTIMIZATIONS)
+    // Share the string_view construction across menu labels on flash-limited STM32F072 builds.
+    [[gnu::noinline, gnu::noclone]]
+    constexpr void text(int x, int y, const char* value, bool ink = true) noexcept {
+        text(x, y, std::string_view{value}, ink);
+    }
+#endif
     constexpr void number(int right, int y, std::int32_t value, bool ink = true) noexcept;
     constexpr void unsigned_number(int right, int y, std::uint32_t value, bool ink = true) noexcept;
     [[nodiscard]] constexpr const auto& bytes() const noexcept { return pixels_; }
