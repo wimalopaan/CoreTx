@@ -223,6 +223,7 @@ to all models. Older firmware cannot read newly written transmitter settings
 
 == Browser simulator and PC connections
 
+* link:SIMULATOR.adoc#web-crsf[Configure CRSF devices on the transmitter LCD or in the Web editor]
 * link:SIMULATOR.adoc#gamepad[Gamepad via USB or Bluetooth]
 * link:SIMULATOR.adoc#elrs-rx-as-tx[ELRS RX-as-TX via USB/serial]
 * link:SIMULATOR.adoc#simulator-inputs[Transmitter modifications and input configuration]

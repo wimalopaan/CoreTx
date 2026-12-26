@@ -275,6 +275,7 @@ nicht lesen; das Modellformat bleibt unverändert.
 
 == Browser-Simulator und PC-Anbindung
 
+* link:SIMULATOR_de.adoc#web-crsf[CRSF-Geräte am Sender-LCD oder im Web-Editor konfigurieren]
 * link:SIMULATOR_de.adoc#gamepad[Gamepad über USB oder Bluetooth]
 * link:SIMULATOR_de.adoc#elrs-rx-as-tx[ELRS RX-as-TX über USB/Serial]
 * link:SIMULATOR_de.adoc#simulator-inputs[Senderumbau und Geberkonfiguration]

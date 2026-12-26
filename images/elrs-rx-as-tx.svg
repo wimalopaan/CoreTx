@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="450" viewBox="0 0 1100 450" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="770" height="400" viewBox="330 0 770 400" role="img" aria-labelledby="title description">
   <title id="title">CoreTX browser simulator with ELRS RX-as-TX</title>
-  <desc id="description">A gamepad or Xbox controller connects to the notebook via USB or Bluetooth. The CoreTX browser simulator uses Web Serial through a USB-UART adapter. Adapter TX connects to module RX, adapter RX to module TX, and both share ground. A dashed line shows optional power from the adapter's 5 V output to the module's 5 V supply input, only if the board supports 5 V and the adapter supplies sufficient current.</desc>
+  <desc id="description">The CoreTX browser simulator uses Web Serial through a USB-UART adapter. Adapter TX connects to module RX, adapter RX to module TX, and both share ground. A dashed line shows optional power from the adapter's 5 V output to the module's 5 V supply input, only if the board supports 5 V and the adapter supplies sufficient current.</desc>
   <defs>
     <marker id="usb-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse">
       <path d="M0 0 L8 4 L0 8 Z" fill="#334155"/>
@@ -15,28 +15,23 @@
       <path d="M0 0 L8 4 L0 8 Z" fill="#b45309"/>
     </marker>
   </defs>
-  <rect width="1100" height="450" rx="16" fill="#ffffff"/>
+  <rect x="330" width="770" height="400" rx="16" fill="#ffffff"/>
   <g font-family="sans-serif" fill="#0f172a">
     <g stroke="#94a3b8" stroke-width="2">
-      <rect x="30" y="25" width="210" height="80" rx="12" fill="#f1f5f9"/>
-      <rect x="330" y="25" width="300" height="80" rx="12" fill="#eff6ff"/>
+      <rect x="360" y="25" width="240" height="80" rx="12" fill="#eff6ff"/>
       <rect x="360" y="180" width="240" height="205" rx="12" fill="#eff6ff"/>
       <rect x="830" y="180" width="240" height="205" rx="12" fill="#f0fdf4"/>
     </g>
     <g text-anchor="middle">
-      <text x="135" y="73" font-size="22" font-weight="bold">Gamepad / Xbox</text>
       <text x="480" y="57" font-size="22" font-weight="bold">Notebook</text>
-      <text x="480" y="85" font-size="17">CoreTX browser simulator</text>
+      <text x="480" y="85" font-size="17">CoreTX Simulator</text>
       <text x="480" y="211" font-size="22" font-weight="bold">USB-UART</text>
       <text x="950" y="211" font-size="22" font-weight="bold">ELRS RX-as-TX</text>
     </g>
     <g stroke="#334155" stroke-width="3" fill="none" marker-start="url(#usb-arrow)" marker-end="url(#usb-arrow)">
-      <path d="M250 65 H320"/>
       <path d="M480 115 V170"/>
     </g>
     <g font-size="17" fill="#334155">
-      <text x="285" y="45" text-anchor="middle" font-size="15">USB /</text>
-      <text x="285" y="97" text-anchor="middle" font-size="15">Bluetooth</text>
       <text x="500" y="149">USB / Web Serial</text>
     </g>
     <g font-size="18" font-weight="bold">
@@ -65,7 +60,5 @@
     </g>
     <text x="715" y="196" text-anchor="middle" font-size="16" fill="#334155">Full-duplex UART</text>
     <text x="715" y="347" text-anchor="middle" font-size="15" fill="#b45309">optional</text>
-    <text x="550" y="414" text-anchor="middle" font-size="16" fill="#475569">Optional 5 V: only for boards with a 5 V input and sufficient adapter current. Avoid backfeeding.</text>
-    <text x="550" y="438" text-anchor="middle" font-size="16" fill="#475569">Match UART logic levels (usually 3.3 V); never apply 5 V to a 3.3 V signal pin.</text>
   </g>
 </svg>
