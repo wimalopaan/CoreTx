@@ -447,6 +447,7 @@ void physical_input_reconfiguration() {
                        diagnostics.six_mask());
     editor.set_switch_names(fw::switch_names);
     Controls controls{};
+    editor.handle(ui::Key::right, model, controls);
     editor.handle(ui::Key::enter, model, controls);
     editor.handle(ui::Key::left, model, controls);
     CHECK(model.inputs[0].source.kind == SourceKind::analog && model.inputs[0].source.index == 5);
@@ -538,12 +539,13 @@ void decoding() {
     editor.set_sources(diagnostics.analog_mask(), diagnostics.switch_mask(),
                        diagnostics.six_mask());
     Controls controls{};
+    editor.handle(ui::Key::right, model, controls);
     editor.handle(ui::Key::enter, model, controls);
     editor.handle(ui::Key::right, model, controls);
     CHECK(model.inputs[0].source.index == 5);
     editor.handle(ui::Key::back, model, controls);
     CHECK(model.inputs[0].source.index == 4);
-    for (unsigned i{0}; i < 8; ++i) {
+    for (unsigned i{0}; i < 7; ++i) {
         editor.handle(ui::Key::right, model, controls);
     }
     editor.handle(ui::Key::enter, model, controls);
@@ -887,6 +889,7 @@ void digital_configuration() {
         editor.open(ui::Page::inputs);
         editor.set_sources(diagnostics.analog_mask(), diagnostics.switch_mask(), 0);
         Controls controls{};
+        editor.handle(ui::Key::right, model, controls);
         editor.handle(ui::Key::enter, model, controls);
         editor.handle(ui::Key::right, model, controls);
         CHECK(model.inputs[0].source.kind ==
@@ -900,6 +903,7 @@ void digital_configuration() {
         model.inputs[0].source = {SourceKind::analog, 3, false};
         editor.open(ui::Page::inputs);
         editor.set_sources(diagnostics.analog_mask(), diagnostics.switch_mask(), 0);
+        editor.handle(ui::Key::right, model, controls);
         editor.handle(ui::Key::enter, model, controls);
         editor.handle(ui::Key::right, model, controls);
         CHECK(model.inputs[0].source.kind == SourceKind::maximum);
@@ -984,6 +988,7 @@ void extended_analog_sources() {
             editor.open(ui::Page::inputs);
             editor.set_sources(diagnostics.analog_mask(), diagnostics.switch_mask(), 0);
             Controls controls{};
+            editor.handle(ui::Key::right, model, controls);
             editor.handle(ui::Key::enter, model, controls);
             editor.handle(ui::Key::right, model, controls);
             if (mode == InputMode::off) {
@@ -1093,6 +1098,7 @@ void bluetooth_analog_sources() {
     editor.open(ui::Page::inputs);
     editor.set_sources(diagnostics.analog_mask(), 0, 0);
     auto controls = diagnostics.prepared().controls;
+    editor.handle(ui::Key::right, model, controls);
     editor.handle(ui::Key::enter, model, controls);
     editor.handle(ui::Key::right, model, controls);
     CHECK((model.inputs[0].source.kind == SourceKind::analog) &&

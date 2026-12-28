@@ -81,11 +81,12 @@ constexpr bool constant_editor() {
     tap(ui, model, controls, 80, 56);
     go(ui, model, controls, Page::inputs);
     press(ui, model, controls, Key::right);
+    press(ui, model, controls, Key::right);
     edit(ui, model, controls, Key::left);
     press(ui, model, controls, Key::menu);
     press(ui, model, controls, Key::down);
     press(ui, model, controls, Key::enter);
-    press(ui, model, controls, Key::right, 6);
+    press(ui, model, controls, Key::left, 2);
     edit(ui, model, controls, Key::right);
     if ((model.inputs.size() != 9) || (model.inputs[0].weight_percent.value() != 99) ||
         (model.inputs[2].destination != 1) || (model.inputs[2].source.index != 0) ||
@@ -113,6 +114,7 @@ template <typename Editor> constexpr bool model_only_editor() {
     auto model = coretx::ui::simulator_model();
     Editor ui{};
     ui.open(Page::inputs);
+    ui.handle(Key::right, model);
     ui.handle(Key::right, model);
     const auto weight = model.inputs[0].weight_percent.value();
     ui.handle(Key::enter, model);
@@ -402,7 +404,7 @@ void inputs() {
     state.analogs[0] = 1024;
     Interface ui{};
     go(ui, model, state, Page::inputs);
-    press(ui, model, state, Key::right);
+    press(ui, model, state, Key::right, 2);
     press(ui, model, state, Key::enter);
     press(ui, model, state, Key::left, 10, true);
     check(coretx::evaluate(model, state).frame.channels[0] == 0,
@@ -435,6 +437,7 @@ void mixers() {
     auto state = coretx::ui::simulator_controls();
     Interface ui{};
     go(ui, model, state, Page::mixes);
+    press(ui, model, state, Key::right);
     edit(ui, model, state, Key::right, 30);
     check((model.mixes[0].source.kind == coretx::SourceKind::input) &&
               (model.mixes[0].source.index == 7),
@@ -540,6 +543,7 @@ void touch_editing() {
     check(state.analogs[1] == 0, "touch reset button");
     state.analogs[0] = 1024;
     tap(ui, model, state, 20, 8);
+    tap(ui, model, state, 80, 8);
     tap(ui, model, state, 80, 8);
     tap(ui, model, state, 110, 20);
     point(ui, model, state, PointerKind::press, 48, 56);
@@ -696,8 +700,8 @@ void line_lifecycle(coretx::Model& model, coretx::FixedVector<Line, Capacity>& l
     check(lines.empty() && shows_notice(ui, model, state, "NO LINE"),
           "duplicating empty list reports an error");
     action(ui, model, state, LineAction::add);
-    check((lines.size() == 1) && (lines[0].weight_percent.value() == 0),
-          "empty list supports adding a zero-weight line");
+    check((lines.size() == 1) && (lines[0].weight_percent.value() == 100),
+          "empty list supports adding a line at full weight");
     check(lines[0].weight_percent.try_set(37), "set valid line weight");
     lines[0].source.inverted = true;
     lines[0].condition = {true, 3, coretx::SwitchPosition::middle, true};
@@ -738,7 +742,7 @@ void line_lifecycle(coretx::Model& model, coretx::FixedVector<Line, Capacity>& l
     }
     check(lines.empty() && (ui.dialog() == Dialog::none), "last line can be deleted");
     action(ui, model, state, LineAction::add);
-    check((lines.size() == 1) && (lines[0].weight_percent.value() == 0) &&
+    check((lines.size() == 1) && (lines[0].weight_percent.value() == 100) &&
               !lines[0].condition.enabled(),
           "adding after deleting all lines starts with clean defaults");
 }
@@ -752,8 +756,9 @@ void line_actions() {
     go(neutral_ui, model, neutral_controls, Page::inputs);
     action(neutral_ui, model, neutral_controls, LineAction::add);
     check((coretx::evaluate(model, neutral_controls).frame.channels[0] == 0) &&
+              (model.inputs[0].weight_percent.value() == 100) &&
               (model.inputs[0].trim == coretx::TrimSource::none),
-          "new zero-weight input does not inject independent stick trim");
+          "new full-weight input does not inject independent stick trim");
     model = {};
     line_lifecycle(model, model.inputs, Page::inputs);
     line_lifecycle(model, model.mixes, Page::mixes);
@@ -767,6 +772,11 @@ void line_actions() {
     auto state = coretx::ui::simulator_controls();
     Interface inputs_ui{};
     go(inputs_ui, model, state, Page::inputs);
+    check(inputs_ui.selected_field() == 7, "input target is the first editor field");
+    press(inputs_ui, model, state, Key::right);
+    check(inputs_ui.selected_field() == 0, "input source follows the target field");
+    press(inputs_ui, model, state, Key::left);
+    check(inputs_ui.selected_field() == 7, "input target wraps before the source field");
     press(inputs_ui, model, state, Key::down);
     action(inputs_ui, model, state, LineAction::move_up);
     check(coretx::evaluate(model, state).frame.inputs[0] == 512,
@@ -791,6 +801,9 @@ void line_actions() {
     model.mixes[2].destination = 1;
     Interface mixes_ui{};
     go(mixes_ui, model, state, Page::mixes);
+    check(mixes_ui.selected_field() == 6, "mixer target is the first editor field");
+    press(mixes_ui, model, state, Key::right);
+    check(mixes_ui.selected_field() == 0, "mixer source follows the target field");
     check(coretx::evaluate(model, state).frame.channels[0] == 256, "ordered Add/Multiply setup");
     press(mixes_ui, model, state, Key::down);
     action(mixes_ui, model, state, LineAction::move_up);
@@ -814,7 +827,8 @@ void target_edits(coretx::Model& model, coretx::FixedVector<Line, Capacity>& lin
     auto state = coretx::ui::simulator_controls();
     Interface ui{};
     go(ui, model, state, page);
-    press(ui, model, state, Key::right, page == Page::inputs ? 7 : 6);
+    check(ui.selected_field() == (page == Page::inputs ? 7 : 6),
+          "target is the first editable field");
     press(ui, model, state, Key::enter);
     for (int i{0}; i < 3; ++i) {
         press(ui, model, state, Key::right);
@@ -1152,7 +1166,6 @@ void tank_mixer() {
     check(reserved.error && (model.mixes[0].destination == 0),
           "manual rows cannot enter reserved tank channels");
     ui.open(Page::mixes);
-    press(ui, model, controls, Key::right, 6);
     press(ui, model, controls, Key::enter);
     press(ui, model, controls, Key::right, 8);
     press(ui, model, controls, Key::enter);
@@ -1176,7 +1189,7 @@ void tank_mixer() {
     check(model.outputs[8].minimum_permille.value() == -990,
           "tank outputs remain normally editable");
     ui.open(Page::inputs);
-    press(ui, model, controls, Key::right);
+    press(ui, model, controls, Key::right, 2);
     edit(ui, model, controls, Key::left);
     check(model.inputs[0].weight_percent.value() == 99, "tank inputs remain normally editable");
     ui.open(Page::tank);

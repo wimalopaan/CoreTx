@@ -1096,7 +1096,11 @@ for (const directory of process.argv.slice(2)) {
   press(5);
   press(5); // Inputs list.
   press(5); // Input fields.
-  assert.equal(module._sim_input_kind(), 3, "Input source exposes a dropdown");
+  assert.equal(module.UTF8ToString(module._sim_input_label()), english ? "Target" : "Ziel",
+    "Input fields start with the target");
+  assert.equal(module._sim_input_kind(), 3, "Input target exposes a dropdown");
+  press(2); // Source.
+  assert.equal(module.UTF8ToString(module._sim_input_label()), english ? "Source" : "Quelle");
   assert.ok(options().some(([, label]) => label === "RH"));
   assert.ok(!options().some(([, label]) => label === "VRC"), "Inactive sources are excluded");
   const sourceToken = module._sim_input_token();
@@ -1116,9 +1120,11 @@ for (const directory of process.argv.slice(2)) {
   assert.equal(submitValue(1), 0);
   step(50);
   assert.equal(scalar(), 1);
-  press(2); // Target.
+  for (let i = 0; i < 3; ++i) press(2); // Target.
+  assert.equal(module.UTF8ToString(module._sim_input_label()), english ? "Target" : "Ziel");
   assert.ok(options().some(([, label]) => label === "I2"));
-  press(2); // Condition.
+  press(1);
+  press(1); // Condition.
   assert.ok(options().some(([, label]) => label === "SA^"));
   assert.ok(options().some(([, label]) => label === "!SA^"));
   assert.equal(submitValue(999999), -1, "Unavailable conditions cannot be injected");

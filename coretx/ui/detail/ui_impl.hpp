@@ -53,6 +53,8 @@ inline constexpr std::array<std::string_view, 4> output_fields{"MIN %", "MAX %",
 inline constexpr std::array<std::string_view, 3> monitor_fields{"INPUT", "MIX", "OUTPUT"};
 inline constexpr std::array<std::string_view, 5> action_names{"ADD", "DUPLICATE", "DELETE",
                                                               "MOVE UP", "MOVE DOWN"};
+inline constexpr std::array<std::uint8_t, 10> input_field_order{7, 0, 1, 2, 3, 4, 5, 6, 8, 9};
+inline constexpr std::array<std::uint8_t, 9> mix_field_order{6, 0, 1, 2, 3, 4, 5, 7, 8};
 
 constexpr int extra_field(const Page& page, const std::uint8_t field) noexcept {
     // 0 target, 1 switch condition.
@@ -227,7 +229,6 @@ constexpr ActionResult edit_lines(FixedVector<Line, Capacity>& lines, const std:
             line = lines[selected];
             insertion = selected + 1;
         } else {
-            line.weight_percent = {};
             if constexpr (std::is_same_v<Line, InputLine>) {
                 line.trim = TrimSource::none;
             }
@@ -306,6 +307,49 @@ constexpr int field_count(const Page& page) noexcept {
         return 0;
     }
     return 0;
+}
+
+constexpr std::uint8_t next_field(const Page& page, const std::uint8_t current,
+                                  const int direction) noexcept {
+    const auto advance = [current, direction](const auto& order) constexpr {
+        for (std::size_t i{0}; i < order.size(); ++i) {
+            if (order[i] == current) {
+                const auto next = (static_cast<int>(i) + direction +
+                                   static_cast<int>(order.size())) %
+                                  static_cast<int>(order.size());
+                return order[static_cast<std::size_t>(next)];
+            }
+        }
+        return current;
+    };
+    if (page == Page::inputs) {
+        return advance(input_field_order);
+    }
+    if (page == Page::mixes) {
+        return advance(mix_field_order);
+    }
+    const auto count = field_count(page);
+    return static_cast<std::uint8_t>((current + direction + count) % count);
+}
+
+constexpr std::uint8_t ordered_field(const Page& page, const std::size_t position) noexcept {
+    if (page == Page::inputs) {
+        return input_field_order[position];
+    }
+    if (page == Page::mixes) {
+        return mix_field_order[position];
+    }
+    return static_cast<std::uint8_t>(position);
+}
+
+constexpr std::size_t field_position(const Page& page, const std::size_t field) noexcept {
+    const auto count = static_cast<std::size_t>(field_count(page));
+    for (std::size_t position{0}; position < count; ++position) {
+        if (ordered_field(page, position) == field) {
+            return position;
+        }
+    }
+    return field;
 }
 
 // Choices: analogs, switches/trim rockers, M11..M48, MAX, then inputs.
@@ -1221,9 +1265,7 @@ constexpr void ModelEditor::handle_key(const Key& key, Model& model, Controls* c
                 adjust_control(*controls, direction, coarse);
             }
         } else {
-            const int fields = detail::field_count(page_);
-            fields_[index] =
-                static_cast<std::uint8_t>((fields_[index] + direction + fields) % fields);
+            fields_[index] = detail::next_field(page_, fields_[index], direction);
             rows_[index] = static_cast<std::uint8_t>(row(model));
         }
     } else if (key == Key::enter) {

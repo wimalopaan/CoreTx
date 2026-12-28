@@ -1385,6 +1385,7 @@ bool safe_power_off() {
             press_key(app, c, Key::ok);
             press_key(app, c, Key::ok);
             press_key(app, c, Key::down);
+            press_key(app, c, Key::down);
             press_key(app, c, Key::ok);
             press_key(app, c, Key::down);
             c.key = Key::none;
@@ -2081,6 +2082,7 @@ template <template <typename> typename BoardPolicy> bool transmitter_menu_models
     press(Key::ok);
     press(Key::ok);
     press(Key::ok);
+    press(Key::down);
     press(Key::down);
     press(Key::ok);
     press(Key::down);

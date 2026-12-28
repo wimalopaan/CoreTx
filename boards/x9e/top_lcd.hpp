@@ -69,7 +69,7 @@ struct TopSegments {
             constexpr std::array limits{110U, 103U, 96U, 89U, 82U, 75U, 68U};
             for (unsigned i = 0; i < limits.size() && magnitude <= limits[i]; ++i) {
                 if (i < 3) b[2 - i] |= 1;
-                else b[3] |= 1U << (i + 1);
+                else b[3] |= static_cast<std::uint8_t>(1U << (i + 1));
             }
         }
         return result;

@@ -2113,6 +2113,7 @@ bool editor_navigation() {
     press(Key::ok);
     press(Key::ok);
     press(Key::down);
+    press(Key::down);
     press(Key::ok);
     press(Key::down);
     if ((store.data().model.inputs[0].weight_percent.value() != 99) ||

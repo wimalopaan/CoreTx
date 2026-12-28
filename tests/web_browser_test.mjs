@@ -782,6 +782,9 @@ try {
   await senderClick(5); // Inputs.
   await senderClick(5); // First input's fields.
   await page.locator("#value-choice").waitFor({ state: "visible" });
+  assert.equal(await page.locator("#text-label").textContent(), "Ziel");
+  await senderClick(2); // Source.
+  await page.waitForFunction(() => document.querySelector("#text-label").textContent === "Quelle");
   assert.ok((await page.locator("#value-choice option").allTextContents()).includes("RH"));
   await senderClick(2); // Weight.
   await page.locator("#value-number").waitFor({ state: "visible" });
@@ -802,7 +805,7 @@ try {
   await page.locator("#text-apply").click();
   await page.waitForFunction(() => !document.querySelector("#value-toggle").hidden &&
     document.querySelector("#value-toggle").checked);
-  await senderClick(2); // Target.
+  for (let i = 0; i < 3; ++i) await senderClick(2); // Target.
   await page.locator("#value-choice").selectOption("1");
   await page.locator("#text-apply").click();
   await page.waitForFunction(() => !document.querySelector("#value-choice").hidden &&
@@ -811,7 +814,7 @@ try {
   await page.locator("#text-apply").click();
   await page.waitForFunction(() => !document.querySelector("#value-choice").hidden &&
     document.querySelector("#value-choice").value === "0");
-  await senderClick(1);
+  for (let i = 0; i < 3; ++i) await senderClick(1); // Invert.
   await page.locator("#value-toggle").uncheck();
   await page.locator("#text-apply").click();
   await page.waitForFunction(() => !document.querySelector("#value-toggle").hidden &&

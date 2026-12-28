@@ -2281,6 +2281,8 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             return;
         }
         const auto selected = details_ ? editor_.selected_field() : editor_.selected_row(model);
+        const auto selected_position =
+            details_ ? coretx::ui::detail::field_position(page, selected) : selected;
         const auto count = details_
                                ? static_cast<std::size_t>(coretx::ui::detail::field_count(page))
                            : page == coretx::ui::Page::inputs ? model.inputs.size()
@@ -2290,31 +2292,34 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             display.text(0, 16, tr::menu_empty);
             return;
         }
-        const auto first =
-            selected >= menu_detail::visible_rows ? selected - menu_detail::visible_rows + 1 : 0;
+        const auto first = selected_position >= menu_detail::visible_rows
+                               ? selected_position - menu_detail::visible_rows + 1
+                               : 0;
         for (std::size_t i{first}; (i < count) && (i < (first + menu_detail::visible_rows)); ++i) {
             const int y =
                 menu_detail::list_y + static_cast<int>(i - first) * menu_detail::row_height;
-            const bool ink = i != selected;
+            const bool ink = i != selected_position;
             if (details_) {
-                const auto label = page == coretx::ui::Page::inputs ? menu_detail::input_fields[i]
+                const auto field = coretx::ui::detail::ordered_field(page, i);
+                const auto label = page == coretx::ui::Page::inputs
+                                       ? menu_detail::input_fields[field]
                                    : page == coretx::ui::Page::mixes
-                                       ? menu_detail::mix_fields[i]
-                                       : menu_detail::output_fields[i];
-                row(display, i, selected, first, label);
-                const int value = editor_.field_value(model, static_cast<std::uint8_t>(i));
-                if ((page == coretx::ui::Page::outputs) && (i < 3)) {
+                                       ? menu_detail::mix_fields[field]
+                                       : menu_detail::output_fields[field];
+                row(display, i, selected_position, first, label);
+                const int value = editor_.field_value(model, field);
+                if ((page == coretx::ui::Page::outputs) && (field < 3)) {
                     menu_detail::percent(display, ui::Framebuffer::width - 1, y, value, ink);
-                } else if ((i == 0) && (page != coretx::ui::Page::outputs)) {
+                } else if ((field == 0) && (page != coretx::ui::Page::outputs)) {
                     const auto source = page == coretx::ui::Page::inputs
                                             ? model.inputs[editor_.selected_row(model)].source
                                             : model.mixes[editor_.selected_row(model)].source;
                     coretx::ui::detail::draw_source(display, 98, y,
                                                     resolve_source(source, analogs, switches), ink,
                                                     &switch_names);
-                } else if ((page == coretx::ui::Page::mixes) && (i == 3)) {
+                } else if ((page == coretx::ui::Page::mixes) && (field == 3)) {
                     display.text(116, y, value == 0 ? "+=" : value == 1 ? "*=" : ":=", ink);
-                } else if ((page == coretx::ui::Page::inputs) && (i == 4)) {
+                } else if ((page == coretx::ui::Page::inputs) && (field == 4)) {
                     if (value < 2) {
                         display.text(104, y, value == 0 ? "AUTO" : tr::radio_off, ink);
                     } else {
@@ -2323,21 +2328,22 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                             {SourceKind::analog, static_cast<std::uint8_t>(value - 2)}, ink,
                             &switch_names);
                     }
-                } else if ((page == coretx::ui::Page::inputs) && (i == 5)) {
+                } else if ((page == coretx::ui::Page::inputs) && (field == 5)) {
                     display.text(110, y, value == 0 ? "+/-" : value == 1 ? "-" : "+", ink);
-                } else if (((page == coretx::ui::Page::outputs) && (i == 3)) ||
-                         ((page == coretx::ui::Page::inputs) && (i == 6)) ||
-                         ((page == coretx::ui::Page::mixes) && ((i == 4) || (i == 5)))) {
+                } else if (((page == coretx::ui::Page::outputs) && (field == 3)) ||
+                           ((page == coretx::ui::Page::inputs) && (field == 6)) ||
+                           ((page == coretx::ui::Page::mixes) &&
+                            ((field == 4) || (field == 5)))) {
                     const std::string_view answer = value == 0 ? tr::menu_no : tr::menu_yes;
                     display.text(ui::Framebuffer::width - static_cast<int>(answer.size()) * 6,
                                  y, answer, ink);
-                } else if ((i ==
+                } else if ((field ==
                             static_cast<std::size_t>(page == coretx::ui::Page::inputs ? 7 : 6)) &&
                            (page != coretx::ui::Page::outputs)) {
                     coretx::ui::detail::indexed_label(display, 104, y,
                                                       page == coretx::ui::Page::inputs ? "I" : "CH",
                                                       static_cast<std::size_t>(value), ink);
-                } else if ((i ==
+                } else if ((field ==
                           static_cast<std::size_t>(page == coretx::ui::Page::inputs ? 8 : 7)) &&
                          (page != coretx::ui::Page::outputs)) {
                     if (value == 0) {
@@ -2347,9 +2353,9 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                                                ink);
                     }
                 } else if (((page == coretx::ui::Page::inputs) &&
-                            (i == coretx::ui::detail::input_curve_field)) ||
+                            (field == coretx::ui::detail::input_curve_field)) ||
                            ((page == coretx::ui::Page::mixes) &&
-                            (i == coretx::ui::detail::mix_curve_field))) {
+                            (field == coretx::ui::detail::mix_curve_field))) {
                     if (value == 0) {
                         display.text(110, y, tr::radio_off, ink);
                     } else {
@@ -2359,7 +2365,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 } else {
                     display.number(ui::Framebuffer::width - 1, y, value, ink);
                 }
-                if (editor_.editing() && (i == selected)) {
+                if (editor_.editing() && (field == selected)) {
                     display.small_text(88, y + 2, "*", ink);
                 }
             } else {

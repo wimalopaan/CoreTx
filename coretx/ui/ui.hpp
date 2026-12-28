@@ -378,7 +378,7 @@ class ModelEditor {
     Page page_{Page::controls};
     std::array<std::uint8_t, page_count> rows_{};
     std::array<std::uint8_t, page_count> first_rows_{};
-    std::array<std::uint8_t, page_count> fields_{0, 0, 0, 0, 2, 1};
+    std::array<std::uint8_t, page_count> fields_{0, 7, 6, 0, 2, 1};
     std::uint8_t curve_slot_{};
     [[no_unique_address]]
     std::conditional_t<firmware::features::tankmix, TankMixer, firmware::DisabledFeature>
