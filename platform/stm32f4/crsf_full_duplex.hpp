@@ -175,8 +175,9 @@ class CrsfFullDuplex {
     }
 
     static Error service(const TimestampUs now, const crsf::Channels& channels, const bool valid,
-                         const TimestampUs sampled_at, multiswitch::Pages* const pages) noexcept {
-        return service_impl(now, channels, valid, sampled_at, pages,
+                         const TimestampUs sampled_at, multiswitch::Pages* const pages,
+                         std::optional<bool> arm_switch = std::nullopt) noexcept {
+        return service_impl(now, channels, valid, sampled_at, pages, arm_switch,
                             [](auto& p, TimestampUs at) { return p.due(at); },
                             [](auto& p, std::size_t i) { return p.frame(i); },
                             [](auto& p, std::size_t i, TimestampUs at) { p.sent(i, at); });
@@ -185,8 +186,9 @@ class CrsfFullDuplex {
     template <typename Pages>
     static Error service_dual(const TimestampUs now, const crsf::Channels& channels,
                               const bool valid, const TimestampUs sampled_at,
-                              Pages* const pages, const std::size_t link) noexcept {
-        return service_impl(now, channels, valid, sampled_at, pages,
+                              Pages* const pages, const std::size_t link,
+                              std::optional<bool> arm_switch = std::nullopt) noexcept {
+        return service_impl(now, channels, valid, sampled_at, pages, arm_switch,
                             [link](auto& p, TimestampUs at) { return p.due(link, at); },
                             [link](auto& p, std::size_t i) { return p.frame(link, i); },
                             [link](auto& p, std::size_t i, TimestampUs at) {
@@ -266,6 +268,7 @@ class CrsfFullDuplex {
     template <typename Pages, typename Due, typename Frame, typename Sent>
     static Error service_impl(TimestampUs now, const crsf::Channels& channels, const bool valid,
                               const TimestampUs sampled_at, Pages* const pages,
+                              std::optional<bool> arm_switch,
                               Due due, Frame frame, Sent sent) noexcept {
         if (error_ != Error::none) {
             return error_;
@@ -304,9 +307,10 @@ class CrsfFullDuplex {
             return error_;
         }
         if (link_.channels_due(now, baud().period_us)) {
-            if (fresh(now, sampled_at, crsf::ChannelsFrame{}.size())) {
-                link_.prepare_channels(channels);
-                if (send(now, crsf::ChannelsFrame{}.size())) {
+            const auto size = crsf::channels_frame_size(arm_switch);
+            if (fresh(now, sampled_at, size)) {
+                link_.prepare_channels(channels, arm_switch);
+                if (send(now, size)) {
                     link_.channels_sent(now);
                 }
             }

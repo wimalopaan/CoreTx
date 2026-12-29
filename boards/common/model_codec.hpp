@@ -20,11 +20,11 @@ static_assert((34 + 2 + (max_input_lines * coretx::storage::detail::packed_model
                     ? (logical_switch_count * 41U) / 8U : logical_switch_count * 7) +
                (multiswitch_page_count * 45) + 1 +
                (multiswitch_page_count * multiswitch_function_count *
-                (native_telemetry_layout ? 22U : 24U)) / 8U +
+                22U) / 8U +
                trim_count + 1 + curve_count * 8 + (max_mix_lines + 7) / 8 + 5 + features::x9e +
                (max_mix_lines + 3) / 4 + (features::x9e ? 4 : 0) +
                (native_telemetry_layout ? 3 * telemetry::dashboard_pin_capacity : 0) +
-               features::x9e) <=
+               features::x9e + 2) <=
               (record_size - 4));
 using Record = std::array<std::uint8_t, record_size>;
 using Name = std::array<char, 12>;
@@ -179,22 +179,42 @@ constexpr bool transfer_output_names(Archive& archive, ModelType& model) noexcep
 
 template <bool Previous = false, bool WithoutSwitchLabels = false,
           std::uint8_t Version = Previous ? previous_format_version
-              : WithoutSwitchLabels ? receiver_output_format : format_version>
+              : WithoutSwitchLabels ? receiver_output_format : format_version,
+          bool OriginalI6 = false>
 constexpr bool encode_native(const Data& data, const std::size_t index, const bool present,
                              const std::uint32_t generation, Record& record) noexcept {
     static_assert(!WithoutSwitchLabels || (features::i6_switch_labels && !Previous));
     constexpr auto version = Version;
-    constexpr bool telemetry_layout = !Previous && native_telemetry_layout;
+    constexpr bool telemetry_layout = !OriginalI6 && !Previous && native_telemetry_layout;
+    constexpr auto arming_format = OriginalI6 ? original_i6_arming_format : elrs_arming_format;
+    constexpr bool packed_controls_layout = telemetry_layout || version >= arming_format;
     constexpr bool store_receiver_output = receiver_output_layout &&
-        (Previous ? version == original_i6_receiver_output_format : version >= receiver_output_format);
+        (OriginalI6 ? version >= original_i6_receiver_output_format
+                    : Previous ? version == original_i6_receiver_output_format
+                               : version >= receiver_output_format);
+    if constexpr (OriginalI6) {
+        if constexpr (wide_layout) return false;
+        if (data.model.has_switch_label_settings() || coretx::has_output_names(data.model) ||
+            data.model.output_dashboard_enabled()) return false;
+        if (version != original_i6_legacy_format && version != original_i6_receiver_output_format &&
+            version != original_i6_arming_format) return false;
+    }
+    if (version < arming_format &&
+        uses_dashboard_switch(data.model)) return false;
     bool sbus = data.radio.receiver_output == afhds2a::ReceiverOutput::sbus;
     if ((index >= count) || !valid_data(data, data.radio.transmitter)) {
         return false;
     }
+    if constexpr (Previous || WithoutSwitchLabels) {
+        if (data.model.has_switch_label_settings()) return false;
+    }
+    if (data.model.has_switch_label_settings() &&
+        switch_labels_format(version) <= pre_switch_labels_format) return false;
     if (!store_receiver_output && sbus) {
         return false;
     }
-    if (version < elrs_bind_format && data.model.elrs_bind_dashboard) return false;
+    if ((OriginalI6 || features::minimal_sender_ui || version < elrs_bind_format) &&
+        data.model.elrs_bind_dashboard) return false;
     if constexpr (features::x9e && version <= elrs_bind_format) {
         if (data.model.top_rssi_source() != 0) return false;
     }
@@ -238,8 +258,8 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
         !coretx::storage::detail::transfer_dashboard_options(
             out, data.model, true, true, telemetry_layout,
             features::output_names && version >= output_names_format ? &has_output_names : nullptr,
-            version >= elrs_bind_format) ||
-        !(telemetry_layout
+            !OriginalI6 && !features::minimal_sender_ui && version >= elrs_bind_format) ||
+        !(packed_controls_layout
               ? coretx::storage::detail::transfer_native_multiswitch_controls(out, data.model)
               : coretx::storage::detail::transfer_multiswitch_controls(out, data.model)) ||
         !models::transfer_curves(out, data.model, true) ||
@@ -262,9 +282,14 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
             }
         }
         if (has_output_names && !transfer_output_names(out, data.model)) return false;
-        if constexpr (!WithoutSwitchLabels) {
-            if (!coretx::storage::detail::transfer_switch_labels(out, data.model, !Previous, !Previous)) return false;
-        }
+    }
+    if (!coretx::storage::detail::transfer_elrs_arming(
+            out, data.model, version >= arming_format)) return false;
+    if constexpr (telemetry_layout && !WithoutSwitchLabels) {
+        const auto label_format = switch_labels_format(version);
+        if (!coretx::storage::detail::transfer_switch_labels(
+                out, data.model, label_format > pre_switch_labels_format,
+                label_format > pre_switch_labels_format + 1)) return false;
     }
     coretx::storage::detail::Writer crc{std::span{record}.last(4)};
     crc.word(coretx::storage::crc32(std::span{record}.first(record_size - 4)));
@@ -305,7 +330,8 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
         return 2;
     }
     if constexpr (OriginalI6) {
-        if (version != original_i6_legacy_format && version != original_i6_receiver_output_format) {
+        if (version != original_i6_legacy_format && version != original_i6_receiver_output_format &&
+            version != original_i6_arming_format) {
             return 3;
         }
     } else if constexpr (LegacyT12) {
@@ -314,9 +340,13 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
             return 3;
         }
     } else if constexpr (Historical) {
-        if ((version > format_version) || (version < coretx::storage::oldest_format_version)) {
+        const bool sibling_flysky_format = receiver_output_layout && !features::minimal_sender_ui &&
+            version == flysky_labeled_elrs_arming_format;
+        if (((version > format_version) && !sibling_flysky_format) ||
+            (version < coretx::storage::oldest_format_version)) {
             return 3;
         }
+        if (version > pre_elrs_arming_format && version < elrs_arming_format) return 3;
     } else if (version != format_version) {
         return 3;
     }
@@ -381,11 +411,13 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     data.model.rx_voltage_instance = rx_voltage ? name_end : 0;
     if constexpr (features::output_names) data.model.clear_output_names();
     const bool telemetry_layout = native_telemetry_layout && source_format >= telemetry_format_version;
-    const bool packed_controls = telemetry_layout &&
-                                 (features::x9e || source_format >= pre_switch_labels_format);
+    const bool packed_controls = (telemetry_layout &&
+                                 (features::x9e || source_format >= pre_switch_labels_format)) ||
+                                (OriginalI6 ? version >= original_i6_arming_format
+                                            : source_format >= elrs_arming_format);
     bool sbus{};
     const bool has_receiver_output = receiver_output_layout &&
-        (OriginalI6 ? version == original_i6_receiver_output_format : source_format >= receiver_output_format);
+        (OriginalI6 ? version >= original_i6_receiver_output_format : source_format >= receiver_output_format);
     if (!coretx::storage::detail::transfer_model_counts(in, data.model, has_receiver_output ? &sbus : nullptr)) {
         return 2;
     }
@@ -405,7 +437,7 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
             rx_voltage, telemetry_layout,
             features::output_names && source_format >= output_names_format
                 ? &has_output_names : nullptr,
-            source_format >= elrs_bind_format) ||
+            !features::minimal_sender_ui && source_format >= elrs_bind_format) ||
         !(packed_controls
               ? coretx::storage::detail::transfer_native_multiswitch_controls(in, data.model, source_format)
               : coretx::storage::detail::transfer_multiswitch_controls(in, data.model, source_format)) ||
@@ -446,6 +478,17 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     }
     data.radio.receiver_output = sbus ? afhds2a::ReceiverOutput::sbus : afhds2a::ReceiverOutput::ibus;
     if (has_output_names && !transfer_output_names(in, data.model)) return 2;
+    if (!coretx::storage::detail::transfer_elrs_arming(
+            in, data.model, OriginalI6 ? version >= original_i6_arming_format
+                                      : source_format >= elrs_arming_format)) return 2;
+    if constexpr (OriginalI6) {
+        auto& condition = data.model.elrs_arming.condition;
+        const auto index = condition.index();
+        if (index != dashboard_switch_index && index >= legacy_physical_switch_count &&
+            (index < legacy_physical_switch_count + trim_count ||
+             index >= legacy_physical_switch_count + trim_count + legacy_logical_switch_count)) return 2;
+        condition.set_index(coretx::storage::detail::decode_switch_index(index, source_format));
+    }
     const auto label_format = switch_labels_format(source_format);
     if (!coretx::storage::detail::transfer_switch_labels(
             in, data.model, label_format > pre_switch_labels_format,
@@ -454,6 +497,9 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
                      record.end() - 4, [](auto b) { return b == 0xFF; })) {
         return 2;
     }
+    const bool dashboard_format = version >=
+        (OriginalI6 ? original_i6_arming_format : elrs_arming_format);
+    if (!dashboard_format && uses_dashboard_switch(data.model)) return 2;
     if (coretx::validate(data.model).code == ErrorCode::tank_unavailable) {
         return 4;
     }

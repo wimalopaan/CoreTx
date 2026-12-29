@@ -143,12 +143,17 @@ void independent_links() {
     CHECK((Io::regs[USART1_BASE + usart_cr1] & USART_CR1_OVER8) == 0);
     Io::time = 300'000;
     const TimestampUs sent{Io::time};
-    CHECK(Bay::service(sent, channels, true, sent, nullptr) == CrsfError::none);
-    CHECK(Internal::service(sent, channels, true, sent, nullptr) == CrsfError::none);
+    CHECK(Bay::service(sent, channels, true, sent, nullptr, false) == CrsfError::none);
+    CHECK(Internal::service(sent, channels, true, sent, nullptr, true) == CrsfError::none);
     CHECK((Io::regs[int_tx + dma_cr] & (DMA_SxCR_CHSEL | DMA_SxCR_DIR | DMA_SxCR_EN)) ==
           (DMA_SxCR_CHSEL_2 | DMA_SxCR_DIR_0 | DMA_SxCR_EN));
-    CHECK(Io::regs[int_tx + dma_ndtr] == crsf::ChannelsFrame{}.size());
-    CHECK(Io::regs[ext_tx + dma_ndtr] == crsf::ChannelsFrame{}.size());
+    for (const auto& [stream, armed] : {std::pair{int_tx, true}, std::pair{ext_tx, false}}) {
+        const auto packet = crsf::encode(channels, armed);
+        const auto* data = reinterpret_cast<const std::uint8_t*>(
+            Io::regs[stream + offsetof(DMA_Stream_TypeDef, M0AR)]);
+        CHECK(Io::regs[stream + dma_ndtr] == packet.size);
+        CHECK(std::equal(packet.bytes().begin(), packet.bytes().end(), data));
+    }
     CHECK((Io::regs[USART1_BASE + usart_cr3] & (USART_CR3_DMAR | USART_CR3_DMAT)) ==
           (USART_CR3_DMAR | USART_CR3_DMAT));
     CHECK((Io::regs[USART1_BASE + usart_cr1] & USART_CR1_RE) != 0);
@@ -285,7 +290,7 @@ void output_names_round_trip() {
     data.model.set_output_dashboard_enabled(true);
     data.model.elrs_bind_dashboard = true;
     CHECK(models::encode(data, 0, true, 2, after));
-    CHECK(after[4] == 22);
+    CHECK(after[4] == models::format_version);
     models::Data read{models::empty_model};
     models::Info info{};
     CHECK(models::decode(after, 0, transmitter, read, info) == 1);

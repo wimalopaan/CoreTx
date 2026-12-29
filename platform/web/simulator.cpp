@@ -388,6 +388,7 @@ template <int Link> struct ExternalLink {
     static void power_off() {
         active_ = valid_ = false;
         pages_ = nullptr;
+        arm_switch_ = std::nullopt;
         disconnect();
         bound_ = nullptr;
     }
@@ -409,11 +410,13 @@ template <int Link> struct ExternalLink {
     }
     static fw::CrsfError service(TimestampUs now, const coretx::crsf::Channels& channels,
                                  bool valid, TimestampUs sampled_at,
-                                 coretx::multiswitch::Pages* pages = nullptr) {
+                                 coretx::multiswitch::Pages* pages = nullptr,
+                                 std::optional<bool> arm_switch = std::nullopt) {
         channels_ = channels;
         valid_ = valid;
         sampled_at_ = sampled_at;
         pages_ = pages;
+        arm_switch_ = arm_switch;
         Frames receiver{};
         telemetry_.service(now, receiver);
         if constexpr (multi) {
@@ -430,10 +433,10 @@ template <int Link> struct ExternalLink {
             return 0;
         }
         if (channels_due) {
-            const auto frame = coretx::crsf::encode(channels_);
-            std::copy(frame.begin(), frame.end(), io.serial.begin());
+            const auto frame = coretx::crsf::encode(channels_, arm_switch_);
+            std::ranges::copy(frame.bytes(), io.serial.begin());
             ++frames_;
-            return static_cast<int>(frame.size());
+            return static_cast<int>(frame.size);
         }
         if (!io.web_crsf_config) {
             if (const auto size = fw::elrs_bind_transport.prepare_frame(&config(), io.serial)) {
@@ -486,6 +489,7 @@ template <int Link> struct ExternalLink {
     [[maybe_unused]] inline static std::size_t baud_{fw::crsf_default_baudrate_index};
     inline static coretx::crsf::Channels channels_{};
     inline static coretx::multiswitch::Pages* pages_{};
+    inline static std::optional<bool> arm_switch_{};
     inline static TimestampUs sampled_at_{};
     [[maybe_unused]] inline static std::uint32_t frames_{};
     inline static bool active_{}, valid_{}, last_multiswitch_{};
@@ -522,6 +526,8 @@ struct Board {
                            fw::PhysicalInput<std::conditional_t<fw::features::x9e, X9eKeys,
                            std::conditional_t<fw::features::t12, T12Keys,
                            std::conditional_t<fw::virtual_i6, I6Keys, Keys>>>>>;
+    // The browser's module configuration dialog must not leave the dashboard switch engaged.
+    static bool module_configuration_open() noexcept { return io.web_crsf_config; }
     static constexpr coretx::InputSetup input_defaults() {
         if constexpr (fw::features::x9e) {
             return coretx::x9e_input_defaults();
@@ -1067,7 +1073,10 @@ int sim_crsf_connect(int baudrate) {
     }
     io.serial_baud = static_cast<std::uint32_t>(baudrate);
     io.web_crsf_config = false;
-    serial_module([]<typename Module> { Module::disconnect(); });
+    serial_module([]<typename Module> {
+        Module::disconnect();
+        Module::telemetry().reset_counters();
+    });
     live_bind_text.fill('\0');
     fw::elrs_bind_transport = {};
     live_bind_slot = -1;
@@ -1381,6 +1390,11 @@ int sim_model_slot() { return io.started ? static_cast<int>(app.models().active(
 int sim_model_export() {
     return io.started && app.export_active_model(app.models().active(), io.model_transfer) ? 0 : -1;
 }
+bool sim_default_elrs_arming(const coretx::Model& model) {
+    const auto& arming = model.elrs_arming;
+    return !arming.switch_mode && !arming.condition.enabled() && arming.condition.index() == 0 &&
+           arming.condition.position() == coretx::SwitchPosition::up && !arming.condition.inverted();
+}
 EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6_standard(const int allow_label_loss,
                                                        const int target_version) {
     return [&]<bool Labels = fw::features::i6_switch_labels> {
@@ -1398,12 +1412,15 @@ EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6_standard(const int allow_label_los
                 return -1;
             }
             const auto target = target_version == 0 ? models::pre_switch_labels_format : target_version;
+            if (target < models::flysky_elrs_arming_format &&
+                !sim_default_elrs_arming(data.model)) return -6;
             if (target < models::receiver_output_format &&
                 data.radio.receiver_output == coretx::afhds2a::ReceiverOutput::sbus) return -4;
             if (target < models::elrs_bind_format && data.model.elrs_bind_dashboard) return -5;
             if (target == models::pre_switch_labels_format || target == models::receiver_output_format ||
                 target == models::flysky_elrs_bind_format) {
                 if (!allow_label_loss && data.model.has_switch_label_settings()) return -2;
+                if constexpr (Labels) data.model.switch_labels = {};
                 if (target == models::pre_switch_labels_format) {
                     return models::encode_native<false, Labels, models::pre_switch_labels_format>(
                         data, slot, true, info.generation, record) ? 0 : -1;
@@ -1418,6 +1435,16 @@ EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6_standard(const int allow_label_los
             if constexpr (Labels) {
                 if (target == models::pre_elrs_bind_format) {
                     return models::encode_native<false, false, models::pre_elrs_bind_format>(
+                        data, slot, true, info.generation, record) ? 0 : -1;
+                }
+                if (target == models::flysky_elrs_bind_format + 1) {
+                    return models::encode_native<false, false, models::flysky_elrs_bind_format + 1>(
+                        data, slot, true, info.generation, record) ? 0 : -1;
+                }
+                if (target == models::flysky_elrs_arming_format) {
+                    if (!allow_label_loss && data.model.has_switch_label_settings()) return -2;
+                    data.model.switch_labels = {};
+                    return models::encode_native<false, Labels, models::flysky_elrs_arming_format>(
                         data, slot, true, info.generation, record) ? 0 : -1;
                 }
             }
@@ -1473,6 +1500,12 @@ EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6(const int to_sender, const int tar
         if (to_sender) {
             if (data.model.elrs_bind_dashboard) return -5;
             const auto target = target_version == 0 ? models::original_i6_legacy_format : target_version;
+            if (target != models::original_i6_arming_format &&
+                !sim_default_elrs_arming(data.model)) return -6;
+            if (target == models::original_i6_arming_format &&
+                data.model.elrs_arming.condition.index() != coretx::dashboard_switch_index &&
+                data.model.elrs_arming.condition.index() >=
+                    coretx::switch_count + coretx::legacy_logical_switch_count) return -6;
             if (target == models::original_i6_legacy_format &&
                 data.radio.receiver_output == coretx::afhds2a::ReceiverOutput::sbus) {
                 return -4;
@@ -1484,10 +1517,15 @@ EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6(const int to_sender, const int tar
                 return -3;
             }
             if (target == models::original_i6_legacy_format) {
-                return fw::models::encode_native<true>(data, slot, true, info.generation, record) ? 0 : -1;
+                return fw::models::encode_native<true, false, models::original_i6_legacy_format, true>(
+                    data, slot, true, info.generation, record) ? 0 : -1;
             }
             if (target == models::original_i6_receiver_output_format) {
-                return fw::models::encode_native<true, false, models::original_i6_receiver_output_format>(
+                return fw::models::encode_native<true, false, models::original_i6_receiver_output_format, true>(
+                    data, slot, true, info.generation, record) ? 0 : -1;
+            }
+            if (target == models::original_i6_arming_format) {
+                return fw::models::encode_native<true, false, models::original_i6_arming_format, true>(
                     data, slot, true, info.generation, record) ? 0 : -1;
             }
             return -1;

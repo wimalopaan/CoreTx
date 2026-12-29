@@ -104,7 +104,8 @@ constexpr bool valid_source(const Source& source, const bool allow_input) noexce
     case SourceKind::input:
         return allow_input && (source.index < input_count);
     case SourceKind::switch_position:
-        return (source.index < switch_count) || multiswitch_index(source.index);
+        return (source.index < switch_count) || multiswitch_index(source.index) ||
+               source.index == dashboard_switch_index;
     case SourceKind::maximum:
         return source.index == 0;
     }
@@ -113,7 +114,7 @@ constexpr bool valid_source(const Source& source, const bool allow_input) noexce
 
 constexpr bool valid_condition(const Condition& condition) noexcept {
     return (((condition.index() < switch_count) && valid_switch_position(condition.position())) ||
-            ((condition.index() < condition_count) &&
+            (((condition.index() < condition_count) || condition.index() == dashboard_switch_index) &&
              ((condition.position() == SwitchPosition::up) ||
               (condition.position() == SwitchPosition::down))));
 }
@@ -138,6 +139,10 @@ constexpr bool matches(const Condition& condition, const Controls& controls,
                        const LogicalFrame& logical) noexcept {
     if (!condition.enabled()) {
         return true;
+    }
+    if (condition.index() == dashboard_switch_index) {
+        return (controls.dashboard_active == (condition.position() == SwitchPosition::down)) !=
+               condition.inverted();
     }
     if (multiswitch_index(condition.index())) {
         if (!multiswitch_available(condition.index(), controls)) {
@@ -172,7 +177,7 @@ constexpr bool valid_logical_operand(const Model& model, const std::uint8_t inde
     if ((position != SwitchPosition::up) && (position != SwitchPosition::down)) {
         return false;
     }
-    if (multiswitch_index(index)) {
+    if (multiswitch_index(index) || index == dashboard_switch_index) {
         return true;
     }
     return logical_index(index) &&
@@ -243,8 +248,10 @@ constexpr Status validate_logical(const Model& model) noexcept {
         const auto& line = model.logical_switches[i];
         const auto operands =
             boolean_function(line.function) ? condition_count : analog_count + switch_count;
-        if ((line.function > LogicalFunction::srff) || (line.a >= operands) ||
-            (line.b >= operands) || !valid_switch_position(line.position_a) ||
+        if ((line.function > LogicalFunction::srff) ||
+            (line.a >= operands && !(boolean_function(line.function) && line.a == dashboard_switch_index)) ||
+            (line.b >= operands && !(boolean_function(line.function) && line.b == dashboard_switch_index)) ||
+            !valid_switch_position(line.position_a) ||
             !valid_switch_position(line.position_b) ||
             !in_range(line.threshold, -resolution, resolution)) {
             return {ErrorCode::logical_settings, Stage::model, i};
@@ -316,7 +323,8 @@ constexpr LogicalFrame evaluate_logical(const Model& model, const Controls& cont
         if (boolean_function(line.function)) {
             const auto available = [&](const std::uint8_t index,
                                        const SwitchPosition position) constexpr {
-                return index < switch_count
+                return index == dashboard_switch_index ? true
+                       : index < switch_count
                            ? physical_condition_available(index, position, controls)
                        : multiswitch_index(index)
                            ? multiswitch_available(index, controls)
@@ -414,7 +422,9 @@ constexpr std::int32_t source_value(const Source& stored, const Controls& contro
         value = frame.inputs[source.index];
         break;
     case SourceKind::switch_position:
-        if (multiswitch_index(source.index)) {
+        if (source.index == dashboard_switch_index) {
+            value = controls.dashboard_active ? resolution : -resolution;
+        } else if (multiswitch_index(source.index)) {
             value = !multiswitch_available(source.index, controls) ? 0
                     : multiswitch_active(source.index, controls)   ? resolution
                                                                    : -resolution;
@@ -597,6 +607,12 @@ constexpr Status validate(const Model& model) noexcept {
                 (model.logical_switches[condition.index() - switch_count].function !=
                  LogicalFunction::disabled));
     };
+    const auto& arming = model.elrs_arming.condition;
+    if (!valid_condition(arming) ||
+        !(arming.index() < physical_switch_count || logical_index(arming.index()) ||
+          arming.index() == dashboard_switch_index)) {
+        return {ErrorCode::condition, Stage::model, 0};
+    }
     std::array<std::uint16_t, multiswitch_page_count * multiswitch_function_count> destinations{};
     std::size_t destination_count{};
     for (std::size_t page_index{0}; page_index < model.multiswitch.size(); ++page_index) {

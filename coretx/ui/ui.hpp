@@ -37,10 +37,11 @@ struct SwitchChoices {
     std::uint32_t middle{};
     std::uint32_t multiswitch{};
     LogicalMask logical{};
+    bool dashboard{};
 };
 
 [[nodiscard]] constexpr bool binary_condition(const std::size_t index) noexcept {
-    return logical_index(index) || multiswitch_index(index);
+    return logical_index(index) || multiswitch_index(index) || index == dashboard_switch_index;
 }
 
 // L and M are active in position down; position up is shown as the negation.
@@ -55,8 +56,8 @@ struct SwitchChoices {
     }
     const auto position =
         binary_condition(condition.index()) ? SwitchPosition::down : condition.position();
-    const int choice =
-        int{condition.index()} * condition_positions + static_cast<int>(position) + 2;
+    const auto index = condition.index() == dashboard_switch_index ? condition_count : condition.index();
+    const int choice = static_cast<int>(index) * condition_positions + static_cast<int>(position) + 2;
     return condition_negated(condition) ? -choice : choice;
 }
 
@@ -65,7 +66,8 @@ struct SwitchChoices {
         return {};
     }
     const int code = (choice < 0 ? -choice : choice) - 1;
-    return {true, static_cast<std::uint8_t>(code / condition_positions),
+    const auto index = code / condition_positions;
+    return {true, static_cast<std::uint8_t>(index == condition_count ? dashboard_switch_index : index),
             static_cast<SwitchPosition>(code % condition_positions - 1), choice < 0};
 }
 
@@ -74,6 +76,9 @@ struct SwitchChoices {
     const auto index = condition.index();
     const auto position = condition.position();
     const bool binary = (position == SwitchPosition::up) || (position == SwitchPosition::down);
+    if (index == dashboard_switch_index) {
+        return choices.dashboard && position == SwitchPosition::down;
+    }
     if (index < switch_count) {
         if ((choices.switches & (1U << index)) == 0) {
             return false;
@@ -126,7 +131,11 @@ using ConditionLabelBuffer = std::array<char, 1 + condition_switch_name_max_char
     if (condition_negated(condition)) {
         buffer[size++] = '!';
     }
-    if (logical_index(condition.index())) {
+    if (condition.index() == dashboard_switch_index) {
+        buffer[size++] = 'D';
+        buffer[size++] = 'S';
+        buffer[size++] = 'H';
+    } else if (logical_index(condition.index())) {
         buffer[size++] = 'V';
         const auto number = condition.index() - switch_count + 1;
         if (number >= 10) {

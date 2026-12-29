@@ -1,8 +1,8 @@
 = CoreTX-Modell-Templates
 
 Templates sind vollstaendige Modellkonfigurationen im lesbaren ASCII-JSON-Format
-mit der Endung `.coretx.json`. Es gibt keine Teilimporte und keine stillen
-Standardwerte fuer fehlende Abschnitte. Am einfachsten entsteht ein Template
+mit der Endung `.coretx.json`. Es gibt keine Teilimporte; nur das unten
+beschriebene ELRS-Arming-Feld darf bei aelteren Templates fehlen. Am einfachsten entsteht ein Template
 ueber *Modell-Editor -> Komplette Modell-Templates -> Template exportieren*.
 `grundmodell.coretx.json` ist ein komplettes Vierkanal-Beispiel fuer i6X und i6S.
 `leeres-modell.coretx.json` ist fuer beide Profile ein Startpunkt ohne Input- und
@@ -68,7 +68,9 @@ bei abgeklemmten Motoren pruefen.
 
 Jede Datei benoetigt alle folgenden Wurzelfelder. Unbekannte Felder werden als
 Fehler gemeldet. Die Formatversion ist unabhaengig von Firmware- und
-EEPROM-Version.
+EEPROM-Version. Fuer das T12-Profil gilt Formatversion `2` mit dessen groesseren
+Listen- und Schaltergrenzen; Templates der Versionen `1` und `2` sind nicht
+zwischen diesen Profilen austauschbar.
 
 [cols="1,3",options="header"]
 |===
@@ -86,12 +88,31 @@ EEPROM-Version.
 |`multiswitch` |4 vollstaendige Seiten mit jeweils 8 Tasten sowie Tonschalter
 |`trims` |4 Trimmschritte und 4 Trimmschalter-Zustaende
 |`tank` |Vollstaendige Kettenmischer-Parameter, auch bei deaktiviertem Modul
+|`elrs_arming` |Optional bei aelteren Dateien; vollstaendige ELRS-Arming-Einstellungen
 |===
 
 Alle Zeilen und Unterobjekte muessen die im Beispiel gezeigten Felder enthalten.
 Inputzeilen werden nach Inputziel gruppiert. Leere Listen sind nur fuer Inputs
 und manuelle Mischer erlaubt. Deaktivierte logische Schalter und Module bleiben
 mit ihren Einstellungen enthalten.
+
+`elrs_arming` enthaelt `switch_mode` (Boolean) und `condition` (eine Bedingung
+wie unten beschrieben), beispielsweise:
+
+[source,json]
+----
+"elrs_arming": {
+  "switch_mode": true,
+  "condition": {"enabled": true, "switch": "SA", "position": "down", "inverted": false}
+}
+----
+
+Fehlt das Objekt, wird unabhaengig vom bisherigen Modell CH5-Modus mit
+deaktivierter Standardbedingung gesetzt. Ist es vorhanden, sind alle Felder
+Pflicht; auch deaktivierte Bedingungen bleiben vollstaendig erhalten. Der Export
+enthaelt das Objekt immer. Aeltere Simulatoren koennen das neue Feld als
+unbekannt ablehnen; es wird nicht ohne Warnung verworfen. Die native
+Web-Transportversion ist unabhaengig vom JSON- und EEPROM-Format.
 
 Dateien duerfen maximal 256 KiB gross sein. Nicht-ASCII-Zeichen in Metadaten
 werden als JSON-Escape geschrieben, zum Beispiel `\u00e4`; der Export erledigt

@@ -334,6 +334,21 @@ bool check_two_and_three_link_dashboard() {
         !same_region(fresh, expected, 0, 212, 7, 19)) {
         return false;
     }
+    for (const auto& [indicator, suffix] : {
+             std::pair{fw::ArmingIndicator::armed, "ARM"},
+             std::pair{fw::ArmingIndicator::disarmed, "DISARM"},
+             std::pair{fw::ArmingIndicator::unknown, "---"}}) {
+        Display actual{}, wanted = expected;
+        actual.compact();
+        fw::render_overview_header(actual, pool, fw::RadioOutput::external, sampled_at, model_name,
+                                   coretx::RxVoltageSource::automatic, 0, 3, auxiliary, 0b111U,
+                                   indicator);
+        wanted.text(0, fw::OverviewLayout::model_overflow_y, coretx::ui::tr::output_channels);
+        wanted.text(static_cast<int>(std::string_view{coretx::ui::tr::output_channels}.size() + 1) *
+                        fw::OverviewLayout::character_width,
+                    fw::OverviewLayout::model_overflow_y, suffix);
+        if (!same_region(actual, wanted, 0, 212, 7, 19)) return false;
+    }
     const auto two_links = render(sampled_at, 0b011U);
     const Display empty{};
     Display expected_two{};
@@ -794,7 +809,8 @@ template <unsigned Index> struct FakeDualRf {
     inline static coretx::crsf::Channels last_channels{};
     static fw::CrsfError service(coretx::TimestampUs now, const coretx::crsf::Channels& channels,
                                  bool valid, coretx::TimestampUs,
-                                 coretx::multiswitch::Pages* pages) noexcept {
+                                 coretx::multiswitch::Pages* pages,
+                                 std::optional<bool> = std::nullopt) noexcept {
         ++services;
         if (error() != fw::CrsfError::none) return error();
         if (!valid) return fw::CrsfError::none;
@@ -1392,6 +1408,7 @@ bool check_triple_rf_application(const bool third_only) {
     model.model.crsf_channel_blocks()[1] = true;
     model.model.crsf_channel_blocks()[2] = third_only;
     model.model.outputs[16].subtrim_permille = SubtrimPermille::constant<250>();
+    model.model.outputs[20].subtrim_permille = SubtrimPermille::constant<250>();
     fw::models::Record record{};
     if (!fw::models::encode(model, 0, true, 0, record)) return false;
     std::ranges::copy(record, EepromImage::bytes.begin() + fw::models::base);
@@ -1431,6 +1448,22 @@ bool check_triple_rf_application(const bool third_only) {
         Third::baud != 2 || (!third_only && Second::baud != 3) ||
         !third || !third->valid || third->value != 33 || channels.front() == channels[16] ||
         !std::ranges::equal(Third::last_channels, channels.subspan(third_only ? 16 : 0, 16))) return false;
+    for (unsigned i = 0; i < 30; ++i) step();
+    const auto heading_is = [&](const std::string_view suffix) {
+        coretx::ui::Framebuffer expected{};
+        expected.compact();
+        expected.text(0, fw::OverviewLayout::model_overflow_y, coretx::ui::tr::output_channels);
+        expected.text(static_cast<int>(std::string_view{coretx::ui::tr::output_channels}.size() + 1) *
+                          fw::OverviewLayout::character_width,
+                      fw::OverviewLayout::model_overflow_y, suffix);
+        const auto& actual = TripleRfBoard::Display::presented;
+        for (int y = fw::OverviewLayout::model_overflow_y;
+             y < fw::OverviewLayout::model_overflow_y + fw::OverviewLayout::character_height; ++y)
+            for (int x = 0; x < 64; ++x)
+                if (actual.pixel_at(x, y) != expected.pixel_at(x, y)) return false;
+        return true;
+    };
+    if (!heading_is(third_only ? "ARM" : "---")) return false;
     if (!third_only) {
         const auto* first = app.telemetry().find(first_lq);
         const auto* second = app.telemetry().find(second_lq);
@@ -1785,6 +1818,7 @@ bool check_full_model() {
         !std::ranges::equal(decoded.model.crsf_channel_blocks(), std::array{false, true, false}) ||
         decoded.model.telemetry_dashboard != data.model.telemetry_dashboard ||
         decoded.model.multiswitch.back().controls.back().bytes != button.bytes) {
+        std::fputs("X9E native model mismatch\n", stderr);
         return false;
     }
     namespace storage = coretx::storage;
@@ -1797,13 +1831,15 @@ bool check_full_model() {
         !expansion_sources(restored.model) ||
         restored.model.multiswitch.back().controls.back() != button ||
         !std::ranges::equal(restored.model.crsf_channel_blocks(), std::array{false, true, false})) {
+        std::fputs("X9E portable model mismatch\n", stderr);
         return false;
     }
     const auto length = static_cast<std::size_t>(snapshot[6] | (std::uint16_t{snapshot[7]} << 8));
-    snapshot[storage::header_size + length - 1] |= 0x80;
+    snapshot[storage::header_size + length - 2] |= 0x80;
     storage::detail::Writer checksum{std::span{snapshot}.subspan(storage::detail::checksum_offset, 4)};
     checksum.word(storage::detail::record_crc(snapshot));
     if (storage::decode(snapshot, restored).status.code != storage::Error::field) {
+        std::fputs("X9E portable corruption not rejected\n", stderr);
         return false;
     }
     coretx::LogicalState state{};
@@ -1864,6 +1900,12 @@ bool check_switch_labels() {
         fw::switch_label_pages(data.model, diagnostics) != 1) {
         return false;
     }
+    auto arming_model = data.model;
+    arming_model.elrs_arming.switch_mode = true;
+    arming_model.elrs_arming.condition = {true, 1, up};
+    const fw::SwitchLabelUsage arming_usage{arming_model, diagnostics};
+    if (!arming_usage.editable(coretx::SwitchLabels::key(1, up)) ||
+        arming_usage.suffix(arming_model, 1, up, suffix) != "/ARM") return false;
     models::Record native{};
     models::Data decoded{models::empty_model};
     models::Info info{};
@@ -1872,10 +1914,8 @@ bool check_switch_labels() {
     setup.calibration.fill({0, 2048, 4095});
     storage::Record portable{};
     storage::State restored{};
-    if (!models::encode(data, 0, true, 1, native)) return false;
-    native[4] = models::format_version - 1;
-    storage::detail::Writer crc{std::span{native}.last(4)};
-    crc.word(storage::crc32(std::span{native}.first(native.size() - 4)));
+    if (!models::encode_native<false, false, models::pre_elrs_arming_format>(
+            data, 0, true, 1, native)) return false;
     if (models::decode(native, 0, transmitter, decoded, info) != 3 ||
         models::decode<true>(native, 0, transmitter, decoded, info) != 1 ||
         decoded.model.switch_label_settings().text != labels.text ||
@@ -2540,8 +2580,12 @@ int main(int argc, char** argv) {
         std::fputs("X9E default stick-to-channel assignment failed\n", stderr);
         return 1;
     }
-    if (!check_full_model() || !check_switch_labels()) {
+    if (!check_full_model()) {
         std::fputs("X9E expanded model round trip failed\n", stderr);
+        return 1;
+    }
+    if (!check_switch_labels()) {
+        std::fputs("X9E switch label round trip failed\n", stderr);
         return 1;
     }
     if (!check_output_names_and_paths()) {

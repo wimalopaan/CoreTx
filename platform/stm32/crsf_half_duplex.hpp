@@ -81,7 +81,8 @@ class CrsfHalfDuplex {
     }
 
     static Error service(TimestampUs now, const crsf::Channels& channels, const bool valid,
-                         const TimestampUs sampled_at, multiswitch::Pages* const pages) noexcept {
+                         const TimestampUs sampled_at, multiswitch::Pages* const pages,
+                         std::optional<bool> arm_switch = std::nullopt) noexcept {
         if (error_ != Error::none) {
             return error_;
         }
@@ -129,12 +130,13 @@ class CrsfHalfDuplex {
         }
         const auto period = baud().period_us;
         if (link_.channels_due(now, period)) {
+            const auto size = crsf::channels_frame_size(arm_switch);
             if (now - received_at_ < rx_quiet ||
-                !fresh(now, sampled_at, crsf::ChannelsFrame{}.size())) {
+                !fresh(now, sampled_at, size)) {
                 return error_;
             }
-            link_.prepare_channels(channels);
-            if (send(now, crsf::ChannelsFrame{}.size())) {
+            link_.prepare_channels(channels, arm_switch);
+            if (send(now, size)) {
                 link_.channels_sent(now);
             }
         } else if (link_.since_channels(now) >= DurationUs{1'000}) {

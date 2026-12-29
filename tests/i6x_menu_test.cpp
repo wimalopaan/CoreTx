@@ -92,7 +92,9 @@ bool legacy_curve_record(const md::Data& data, const std::uint8_t version, md::R
                          const std::size_t index = 7, const bool present = true) {
     namespace codec = coretx::storage::detail;
     if (version >= md::pre_switch_labels_format) {
-        if (!md::encode(data, index, present, 0xFFFFFFFF, record)) return false;
+        constexpr std::uint8_t old_version = fw::features::i6_switch_labels ? 24 : 23;
+        if (!md::encode_native<false, false, old_version>(
+                data, index, present, 0xFFFFFFFF, record)) return false;
         record[4] = version; // This fixture has neither labels nor an output-mode bit.
         codec::Writer crc{std::span{record}.last(4)};
         crc.word(coretx::storage::crc32(std::span{record}.first(md::record_size - 4)));
@@ -572,8 +574,9 @@ bool usb_upload() {
 }
 
 bool readable_old_formats_require_conversion() {
+    constexpr std::uint8_t last_legacy_version = fw::features::i6_switch_labels ? 24 : 23;
     for (std::uint8_t version{coretx::storage::oldest_format_version};
-         version < md::format_version; ++version) {
+         version <= last_legacy_version; ++version) {
         for (const unsigned variant : {0U, 1U, 2U, 3U}) {
             struct Scenario {};
             using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
@@ -1312,9 +1315,14 @@ bool dashboard_and_logical_menu_persistence() {
     press(Key::ok);
     press(Key::down);
     press(Key::ok);
-    for (std::size_t i{0}; i < coretx::switch_count; ++i) {
+    auto choice = coretx::ui::detail::condition_choice(
+        {true, 0, coretx::SwitchPosition::down});
+    const auto choices = fw::menu_detail::switch_choices(diagnostics);
+    do {
         press(Key::up);
-    }
+        choice = coretx::ui::detail::step_condition(choice, 1, choices,
+                                                    coretx::condition_count + 1);
+    } while (coretx::ui::detail::select_condition(choice).index() != coretx::switch_count);
     press(Key::ok_long);
     if ((menu.screen() != fw::MenuScreen::logical_editor) ||
         (store.data().model.logical_switches[0].a != 0) || store.busy()) {
@@ -2513,6 +2521,72 @@ bool tank_module_disabled() {
     Store reboot{};
     return !boot(reboot) && !reboot.editable() && !reboot.save() && (Test::context.bytes == before);
 }
+bool elrs_arming_menu() {
+    if constexpr (!fw::features::crsf) return true;
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, Memory>;
+    using Store = fw::ModelStorage<Test::Board>;
+    Test::reset();
+    Store store{};
+    if (!boot(store)) return false;
+    fw::Diagnostics diagnostics{};
+    diagnostics.use_model(store.data().model);
+    fw::Menu menu{};
+    menu.open();
+    const auto press = [&](const Key key, const RadioOutput output = RadioOutput::off) {
+        return menu.handle(key, store, diagnostics, output);
+    };
+    (void)press(Key::down);
+    (void)press(Key::ok);
+    for (std::size_t i{}; i < fw::menu_detail::rf_row; ++i) (void)press(Key::down);
+    (void)press(Key::ok);
+    const auto row = fw::menu_detail::arming_mode_row(
+        fw::menu_detail::bind_available(store.data().radio.output));
+    for (std::size_t i{}; i < row; ++i) (void)press(Key::down);
+    (void)press(Key::ok, RadioOutput::external);
+    if (menu.editing() || store.data().model.elrs_arming.switch_mode) return false;
+    (void)press(Key::ok);
+    (void)press(Key::up);
+    (void)press(Key::cancel);
+    if (store.data().model.elrs_arming.switch_mode) return false;
+    (void)press(Key::ok);
+    (void)press(Key::up);
+    (void)press(Key::ok);
+    if (!settle(store) || !store.data().model.elrs_arming.switch_mode ||
+        store.data().model.elrs_arming.condition.enabled()) return false;
+    (void)press(Key::down);
+    (void)press(Key::ok);
+    (void)press(Key::up);
+    (void)press(Key::ok);
+    if (!settle(store) || !store.data().model.elrs_arming.condition.enabled()) return false;
+    auto choice = fw::menu_detail::condition_choice(store.data().model.elrs_arming.condition);
+    const auto dashboard = fw::menu_detail::condition_choice(
+        {true, coretx::dashboard_switch_index, coretx::SwitchPosition::down});
+    (void)press(Key::ok);
+    for (int i = 0; choice != dashboard && i < 1000; ++i) {
+        const auto next = fw::menu_detail::change_condition(choice, 1, diagnostics, true);
+        if (next == choice) return false;
+        (void)press(Key::up);
+        choice = next;
+    }
+    if (choice != dashboard) return false;
+    (void)press(Key::ok);
+    if (!settle(store) || store.data().model.elrs_arming.condition.index() !=
+                              coretx::dashboard_switch_index) return false;
+    (void)press(Key::ok);
+    for (int i = 0; choice != -dashboard && i < 1000; ++i) {
+        const auto next = fw::menu_detail::change_condition(choice, -1, diagnostics, true);
+        if (next == choice) return false;
+        (void)press(Key::down);
+        choice = next;
+    }
+    if (choice != -dashboard) return false;
+    (void)press(Key::ok);
+    if (!settle(store) || !store.data().model.elrs_arming.condition.inverted()) return false;
+    Store reboot{};
+    return boot(reboot) && reboot.data().model.elrs_arming.switch_mode &&
+           fw::menu_detail::condition_choice(reboot.data().model.elrs_arming.condition) == choice;
+}
 } // namespace
 
 int main() {
@@ -2540,6 +2614,7 @@ int main() {
     check(dashboard_feature_gates(), "dashboard pages and model menus follow feature options");
     check(trim_menu_persistence(), "trim modes, cancellation and values persist per model");
     check(rf_ui_interlocks(), "optional RF UI interlocks");
+    check(elrs_arming_menu(), "ELRS arming menu, RF lock and persistence");
     check(multiswitch_menu_persistence(), "MultiSwitch edits, cancellation, reboot, copy/new");
     check(multiswitch_condition_choices(), "combined switch choices use available switch levels");
     check(dashboard_and_logical_menu_persistence(),

@@ -82,9 +82,11 @@ template <typename Client, Client* ExternalClient = nullptr> struct CrsfLink {
         telemetry.reset_stream();
         configuration().reset_stream();
     }
-    constexpr void prepare_channels(const crsf::Channels& channels) noexcept {
-        const auto packet = crsf::encode(channels);
-        std::ranges::copy(packet, frame.begin());
+    constexpr std::size_t prepare_channels(const crsf::Channels& channels,
+                                           std::optional<bool> arm_switch = std::nullopt) noexcept {
+        const auto packet = crsf::encode(channels, arm_switch);
+        std::ranges::copy(packet.bytes(), frame.begin());
+        return packet.size;
     }
     [[nodiscard]] constexpr bool channels_due(TimestampUs now, DurationUs period) const noexcept {
         return !sent_ || since_channels(now) >= period;

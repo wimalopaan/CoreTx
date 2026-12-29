@@ -51,8 +51,9 @@ inline constexpr std::string_view characters =
 inline void draw_spinner(coretx::ui::Framebuffer& display, const TimestampUs now,
                          const int right, const bool ink) noexcept {
     constexpr std::string_view frames = "|/-\\";
+    const auto index = (now.count() / 200'000U) % frames.size();
     display.text(right - display.character_width(), header_y,
-                 frames.substr((now.count() / 200'000U) % frames.size(), 1), ink);
+                 {frames.data() + index, 1}, ink);
 }
 inline void draw_discovery_full(coretx::ui::Framebuffer& display, const bool ink) noexcept {
     constexpr std::string_view notice{tr::crsf_discovery_full};

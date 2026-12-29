@@ -105,6 +105,9 @@ inline constexpr bool rf_settings = features::a7105 || features::crsf;
 [[nodiscard]] constexpr bool bind_available(const RadioOutput configured_output) noexcept {
     return features::a7105 && configured_output == RadioOutput::internal;
 }
+[[nodiscard]] constexpr std::size_t arming_mode_row(const bool show_bind) noexcept {
+    return 1U + 2U * features::a7105 + show_bind;
+}
 inline constexpr std::size_t inputs_row = 0;
 inline constexpr std::size_t trim_row = inputs_row + 1;
 inline constexpr std::size_t curves_row = trim_row + 1;
@@ -208,7 +211,7 @@ constexpr coretx::ui::detail::SwitchChoices
 switch_choices(const Diagnostics& diagnostics, const std::uint32_t multiswitch = 0) noexcept {
     coretx::ui::detail::SwitchChoices choices{
         condition_switch_mask(diagnostics.analog_mask(), diagnostics.switch_mask()),
-        diagnostics.six_mask(), 0, multiswitch, 0};
+        diagnostics.six_mask(), 0, multiswitch, 0, true};
     for (std::size_t i{0}; i < switch_count; ++i) {
         if ((i >= physical_switch_count) || diagnostics.three_position(i)) {
             choices.middle |= 1U << i;
@@ -224,9 +227,10 @@ switch_choices(const Diagnostics& diagnostics, const std::uint32_t multiswitch =
 
 // MultiSwitch button conditions are limited to physical and logical switches.
 constexpr int change_condition(const int choice, const int direction,
-                               const Diagnostics& diagnostics) noexcept {
+                               const Diagnostics& diagnostics, const bool dashboard = false) noexcept {
     return coretx::ui::detail::step_condition(choice, direction, switch_choices(diagnostics),
-                                              switch_count + logical_switch_count);
+                                              dashboard ? condition_count + 1
+                                                        : switch_count + logical_switch_count);
 }
 } // namespace menu_detail
 
@@ -949,6 +953,51 @@ template <typename CrsfModules = std::tuple<>> class Menu {
             return {};
         }
         const bool show_rf_bind = menu_detail::bind_available(store.data().radio.output);
+        const auto arming_row = menu_detail::arming_mode_row(show_rf_bind);
+        if (features::crsf && screen_ == MenuScreen::rf &&
+            (selected_ == arming_row || selected_ == arming_row + 1)) {
+            if (output != RadioOutput::off) {
+                editing_ = false;
+                notice_ = coretx::ui::tr::menu_rf_off;
+                return {};
+            }
+            if (!store.editable() || store.busy()) {
+                editing_ = false;
+                notice_ = store.message();
+                return {};
+            }
+            const bool mode = selected_ == arming_row;
+            if (!editing_) {
+                if (key == Key::ok) {
+                    draft_value_ = mode ? model.elrs_arming.switch_mode
+                                        : menu_detail::condition_choice(model.elrs_arming.condition);
+                    editing_ = true;
+                } else {
+                    move_selection(key, row_count(show_rf_bind));
+                }
+            } else if (key == Key::up || key == Key::down) {
+                draft_value_ = mode ? 1 - draft_value_
+                    : menu_detail::change_condition(draft_value_, key == Key::up ? 1 : -1,
+                                                    diagnostics, true);
+            } else if (key == Key::ok) {
+                const auto old = model.elrs_arming;
+                if (mode) {
+                    model.elrs_arming.switch_mode = draft_value_ != 0;
+                } else {
+                    model.elrs_arming.condition = menu_detail::select_condition(draft_value_);
+                }
+                if (!store.save()) {
+                    model.elrs_arming = old;
+                    notice_ = store.message();
+                } else {
+                    editing_ = false;
+                    if (model.elrs_arming.switch_mode && !model.elrs_arming.condition.enabled()) {
+                        notice_ = coretx::ui::tr::elrs_arm_switch_missing;
+                    }
+                }
+            }
+            return {};
+        }
         const bool auxiliary_row = screen_ == MenuScreen::radio && auxiliary_crsf_row(selected_);
         if (auxiliary_row && output != RadioOutput::off && (editing_ || key == Key::ok)) {
             notice_ = coretx::ui::tr::menu_rf_off;
@@ -1639,7 +1688,10 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                            (screen_ == MenuScreen::model_review)) {
                     label = i == 0 ? tr::menu_no : tr::menu_yes;
                 } else if (menu_detail::rf_settings && screen_ == MenuScreen::rf) {
-                    label = i == 0 ? tr::radio_output : i == 1 ? tr::menu_format
+                    const auto arming_row = menu_detail::arming_mode_row(show_rf_bind);
+                    label = features::crsf && i == arming_row ? tr::menu_elrs_arm_mode
+                         : features::crsf && i == arming_row + 1 ? tr::menu_elrs_arm_switch
+                         : i == 0 ? tr::radio_output : i == 1 ? tr::menu_format
                          : i == 2 && show_rf_bind ? tr::menu_bind : tr::menu_receiver_output;
                 }
                 if (screen_ == MenuScreen::initialize_models) {
@@ -1791,11 +1843,29 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 }
                 if (menu_detail::rf_settings && screen_ == MenuScreen::rf) {
                     const auto field = i;
+                    const auto arming_row = menu_detail::arming_mode_row(show_rf_bind);
                     const int value = editing_ && (selected_ == i) ? draft_value_
+                                      : features::crsf && field == arming_row
+                                          ? static_cast<int>(store.data().model.elrs_arming.switch_mode)
+                                      : features::crsf && field == arming_row + 1
+                                          ? menu_detail::condition_choice(store.data().model.elrs_arming.condition)
                                       : field == 0 ? static_cast<int>(store.data().radio.output)
                                       : field == 1 ? static_cast<int>(store.data().radio.channel_mode)
                                                    : static_cast<int>(store.data().radio.receiver_output);
-                    if (field == 0) {
+                    if (features::crsf && field == arming_row) {
+                        const std::string_view text = value ? tr::elrs_arm_switch : "CH5";
+                        display.text(ui::Framebuffer::width - static_cast<int>(text.size()) * 6,
+                                     y, text, ink);
+                    } else if (features::crsf && field == arming_row + 1) {
+                        if (value == 0) {
+                            const bool missing = store.data().model.elrs_arming.switch_mode;
+                            display.text(ui::Framebuffer::width - (missing ? 18 : 12), y,
+                                         missing ? "--!" : "--", ink);
+                        } else {
+                            menu_detail::condition(display, 98, y,
+                                                   menu_detail::select_condition(value), ink);
+                        }
+                    } else if (field == 0) {
                         const std::string_view backend =
                             value == 0   ? tr::radio_off
                             : value == 1 ? (output == RadioOutput::off ? "AFHDS2A OFF" : "AFHDS2A")
@@ -2033,7 +2103,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                 // Boolean operands are one choice of switch, position and negation, e.g. "!SA^".
                 const auto choice = coretx::ui::detail::step_condition(
                     menu_detail::condition_choice({true, index, position, inverted}), direction,
-                    choices, condition_count);
+                    choices, condition_count + 1);
                 if (choice != 0) {
                     const auto condition = menu_detail::select_condition(choice);
                     index = condition.index();
@@ -2148,7 +2218,7 @@ template <typename CrsfModules = std::tuple<>> class Menu {
                : screen_ == MenuScreen::logical_switches   ? logical_switch_count
                : screen_ == MenuScreen::logical_editor ? menu_detail::logical_fields.size()
                : screen_ == MenuScreen::rf
-                   ? 1U + 2U * features::a7105 + show_rf_bind
+                   ? menu_detail::arming_mode_row(show_rf_bind) + 2U * features::crsf
                : screen_ == MenuScreen::model_actions ? (can_initialize_ ? 6U : 5U)
                                                       : 2;
     }
@@ -2447,12 +2517,13 @@ class MinimalMenu {
   public:
     [[nodiscard]] constexpr bool visible() const noexcept { return screen_ != MenuScreen::dashboard; }
     [[nodiscard]] constexpr MenuScreen screen() const noexcept { return screen_; }
-    [[nodiscard]] constexpr bool pending_model_edit() const noexcept { return false; }
-    [[nodiscard]] constexpr bool editing() const noexcept { return false; }
+    [[nodiscard]] constexpr bool pending_model_edit() const noexcept { return editing_; }
+    [[nodiscard]] constexpr bool editing() const noexcept { return editing_; }
 
     constexpr void open() noexcept {
         screen_ = MenuScreen::root;
         selected_ = 0;
+        editing_ = false;
         notice_ = nullptr;
     }
     constexpr void offer_input_recovery(const bool available) noexcept {
@@ -2465,12 +2536,52 @@ class MinimalMenu {
     }
 
     template <typename Store>
-    constexpr MenuCommand handle(const Key key, Store& store, Diagnostics&,
+    constexpr MenuCommand handle(const Key key, Store& store, Diagnostics& diagnostics,
                                  const RadioOutput output, bool review_required = false) noexcept {
         namespace tr = coretx::ui::tr;
         const RootRows rows{store.data(), review_required};
         if (key == Key::cancel_long || (key == Key::cancel && screen_ == MenuScreen::root)) {
             screen_ = MenuScreen::dashboard;
+            editing_ = false;
+        } else if (screen_ == MenuScreen::rf) {
+            if (key == Key::cancel) {
+                if (editing_) {
+                    editing_ = false;
+                } else {
+                    open();
+                    selected_ = rows.arming;
+                }
+            } else if (output != RadioOutput::off) {
+                editing_ = false;
+                notice_ = tr::menu_rf_off;
+            } else if (!store.editable() || store.busy()) {
+                notice_ = store.message();
+            } else if (!editing_) {
+                if (key == Key::up) selected_ = 0;
+                else if (key == Key::down) selected_ = 1;
+                else if (key == Key::ok) {
+                    draft_value_ = selected_ == 0 ? store.data().model.elrs_arming.switch_mode
+                        : menu_detail::condition_choice(store.data().model.elrs_arming.condition);
+                    editing_ = true;
+                }
+            } else if (key == Key::up || key == Key::down) {
+                draft_value_ = selected_ == 0 ? 1 - draft_value_
+                    : menu_detail::change_condition(draft_value_, key == Key::up ? 1 : -1,
+                                                    diagnostics, true);
+            } else if (key == Key::ok) {
+                auto& arming = store.data().model.elrs_arming;
+                const auto old = arming;
+                if (selected_ == 0) arming.switch_mode = draft_value_ != 0;
+                else arming.condition = menu_detail::select_condition(draft_value_);
+                if (!store.save()) {
+                    arming = old;
+                    notice_ = store.message();
+                } else {
+                    editing_ = false;
+                    notice_ = arming.switch_mode && !arming.condition.enabled()
+                        ? tr::elrs_arm_switch_missing : nullptr;
+                }
+            }
         } else if (key == Key::cancel && screen_ == MenuScreen::models) {
             open();
         } else if (visible()) {
@@ -2490,6 +2601,11 @@ class MinimalMenu {
                     return MenuCommand::bind;
                 } else if (rows.show_crsf && !listing && selected_ == rows.crsf) {
                     return MenuCommand::crsf_config;
+                } else if (rows.show_crsf && !listing && selected_ == rows.arming &&
+                           output == RadioOutput::off && store.editable() && !store.busy()) {
+                    screen_ = MenuScreen::rf;
+                    selected_ = 0;
+                    notice_ = nullptr;
                 } else if (output != RadioOutput::off) {
                     notice_ = tr::menu_rf_off;
                 } else if (store.busy()) {
@@ -2527,7 +2643,29 @@ class MinimalMenu {
         using namespace menu_detail;
         display.clear();
         display.compact(false);
-        if (screen_ == MenuScreen::models) {
+        if (screen_ == MenuScreen::rf) {
+            display.text(0, 0, tr::menu_elrs_arm_mode);
+            const auto& arming = store.data().model.elrs_arming;
+            for (std::size_t i{}; i < 2; ++i) {
+                row(display, i, selected_, 0,
+                    i == 0 ? tr::menu_elrs_arm_mode : tr::menu_elrs_arm_switch);
+                const int y = list_y + static_cast<int>(i) * row_height;
+                const bool ink = i != selected_;
+                const auto value = editing_ && selected_ == i ? draft_value_
+                    : i == 0 ? static_cast<int>(arming.switch_mode)
+                             : condition_choice(arming.condition);
+                if (i == 0) {
+                    const std::string_view text = value ? tr::elrs_arm_switch : "CH5";
+                    display.text(ui::Framebuffer::width - static_cast<int>(text.size()) * 6,
+                                 y, text, ink);
+                } else if (value == 0) {
+                    display.text(ui::Framebuffer::width - (arming.switch_mode ? 18 : 12), y,
+                                 arming.switch_mode ? "--!" : "--", ink);
+                } else {
+                    condition(display, 98, y, select_condition(value), ink);
+                }
+            }
+        } else if (screen_ == MenuScreen::models) {
             display.text(0, 0, tr::menu_models);
             if (store.catalog_loaded()) {
                 const auto first = selected_ >= visible_rows ? selected_ - visible_rows + 1 : 0;
@@ -2560,6 +2698,9 @@ class MinimalMenu {
                     store.data().radio.receiver_output == afhds2a::ReceiverOutput::sbus
                         ? "RX: S.BUS" : "RX: i-BUS");
             }
+            if (rows.show_crsf) {
+                row(display, rows.arming, selected, first, tr::menu_elrs_arm_mode);
+            }
             if (recover_inputs_) {
                 row(display, rows.input_recovery, selected, first, tr::inputs_reset);
             }
@@ -2584,16 +2725,18 @@ class MinimalMenu {
               show_crsf{serial_crsf && model.radio.output == RadioOutput::external},
               rf{(features::i6_uart_transfer ? 2U : 1U) + show_review},
               bind{rf + serial_rf}, crsf{bind + show_bind},
-              receiver_output{crsf + show_crsf},
-              input_recovery{receiver_output + receiver_output_editor} {}
+              receiver_output{crsf + show_crsf}, arming{receiver_output + receiver_output_editor},
+              input_recovery{arming + show_crsf} {}
 
         bool show_review, show_bind, show_crsf;
-        std::size_t rf, bind, crsf, receiver_output, input_recovery;
+        std::size_t rf, bind, crsf, receiver_output, arming, input_recovery;
     };
     MenuScreen screen_{};
     std::size_t selected_{};
     const char* notice_{};
     bool recover_inputs_{};
+    bool editing_{};
+    int draft_value_{};
 };
 
 } // namespace coretx::firmware

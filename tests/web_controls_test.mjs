@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 // The deployed JS is a browser ES module; no repository-wide Node package mode is needed.
 const source = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
 const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs, inputRawValue,
-  modelCRC32, encodeUSBFrame, ModelSerial, receiveUSBModel, sendUSBModel,
+  modelCRC32, encodeUSBFrame, ModelSerial, receiveUSBModel, sendUSBModel, prepareI6ModelUpload,
   readTransmitterInfo, validateX9eModelRecord, upgradeSdModelFile, Stm32Dfu, releaseFirmwareEntry,
   gamepadAnalog, defaultGamepadSettings, validateGamepadSettings, GamepadInput,
   parseModelTemplate, encodeModelTemplate, decodeModelTemplate, stringifyModelTemplate, validateTemplateCatalog, translate } =
@@ -117,6 +117,104 @@ test("templates reject partial models, unknown fields, invalid types and incompa
   assert.throws(() => parseModelTemplate("{"));
   assert.throws(() => parseModelTemplate(" ".repeat(256 * 1024 + 1)));
   assert.throws(() => parseModelTemplate('{"name":"\u00e4"}'), /ASCII/);
+});
+
+test("ELRS arming templates preserve all condition fields and default legacy documents", () => {
+  for (const profile of ["i6x", "i6s", "t12"]) {
+    const model = structuredClone(template);
+    if (profile === "t12") {
+      model.version = 2;
+      model.logical_switches = Array.from({ length: 64 }, (_, i) =>
+        structuredClone(template.logical_switches[i % 8]));
+    }
+    const defaults = { switch_mode: false,
+      condition: { enabled: false, switch: "SA", position: "up", inverted: false } };
+    const legacy = encodeModelTemplate(model, profile);
+    assert.deepEqual(decodeModelTemplate(legacy, profile).elrs_arming, defaults);
+    const oldTransport = Int32Array.from([...legacy.slice(0, -5)].map((value, i) =>
+      i === 0 ? (profile === "t12" ? 2 : 1) : value));
+    assert.deepEqual(decodeModelTemplate(oldTransport, profile).elrs_arming, defaults);
+
+    model.elrs_arming = { switch_mode: true,
+      condition: { enabled: true, switch: profile === "t12" ? "L64" : "L8",
+        position: "down", inverted: true } };
+    if (profile === "t12") model.outputs[0].name = "Motor";
+    const words = encodeModelTemplate(model, profile);
+    const decoded = decodeModelTemplate(words, profile);
+    assert.deepEqual(decoded.elrs_arming, model.elrs_arming);
+    assert.deepEqual(encodeModelTemplate(decoded, profile), words);
+    if (profile === "t12") {
+      const oldWithExtension = [...words];
+      oldWithExtension.splice(oldWithExtension.length - 97 - 5, 5);
+      oldWithExtension[0] = 2;
+      const oldDecoded = decodeModelTemplate(Int32Array.from(oldWithExtension), profile);
+      assert.deepEqual(oldDecoded.elrs_arming, defaults);
+      assert.equal(oldDecoded.outputs[0].name, "Motor");
+    }
+    model.elrs_arming.switch_mode = false;
+    model.elrs_arming.condition.enabled = false;
+    assert.deepEqual(decodeModelTemplate(encodeModelTemplate(model, profile), profile).elrs_arming,
+      model.elrs_arming);
+    assert.throws(() => decodeModelTemplate(words.slice(0, -1), profile));
+    const badVersion = words.slice();
+    badVersion[0] = profile === "t12" ? 3 : 2;
+    assert.throws(() => decodeModelTemplate(badVersion, profile));
+    for (const mutate of [
+      a => { a.switch_mode = 1; },
+      a => { delete a.condition.inverted; },
+      a => { a.condition.extra = true; },
+      a => { a.condition.switch = "unknown"; },
+      a => { a.condition.position = "invalid"; },
+      a => { a.extra = true; },
+    ]) {
+      const bad = structuredClone(model);
+      mutate(bad.elrs_arming);
+      assert.throws(() => encodeModelTemplate(bad, profile));
+    }
+  }
+  const incompatible = structuredClone(template);
+  incompatible.elrs_arming = { switch_mode: true,
+    condition: { enabled: true, switch: "VRC", position: "down", inverted: false } };
+  assert.doesNotThrow(() => encodeModelTemplate(incompatible, "i6x"));
+  assert.throws(() => encodeModelTemplate(incompatible, "i6s"), /Unbekannte Auswahl/);
+});
+
+test("i6X upload accepts current target formats and never hides arming conversion failure", async () => {
+  const target = new Uint8Array(768);
+  const fields = new DataView(target.buffer);
+  fields.setUint32(0, 0x314c444d, true);
+  target[4] = 26;
+  fields.setUint32(764, modelCRC32(target.subarray(0, 764)), true);
+  const link = () => {
+    let offset = 0;
+    const header = new DataView(new ArrayBuffer(6));
+    header.setUint16(0, target.length, true);
+    header.setUint32(2, modelCRC32(target), true);
+    return {
+      async write() {},
+      async expect() { return new Uint8Array(header.buffer); },
+      async frame() {
+        if (offset === target.length) return { type: 0x83, payload: new Uint8Array() };
+        const payload = Uint8Array.of(offset & 255, offset >> 8, ...target.subarray(offset, offset + 32));
+        offset += 32;
+        return { type: 0x82, payload };
+      },
+    };
+  };
+  const source = target.slice();
+  source[4] = 27;
+  const calls = [];
+  const module = { HEAPU8: new Uint8Array(768), _sim_model_buffer: () => 0,
+    _sim_model_convert_i6_standard: (allow, version) => {
+      calls.push([allow, version]);
+      return allow ? -6 : -2;
+    } };
+  await assert.rejects(prepareI6ModelUpload(link(), 0, source, module, () => true), /ELRS-Arming/);
+  assert.deepEqual(calls, [[0, 26], [1, 26]]);
+  assert.deepEqual(module.HEAPU8, source);
+  target[4] = 25;
+  fields.setUint32(764, modelCRC32(target.subarray(0, 764)), true);
+  await assert.rejects(prepareI6ModelUpload(link(), 0, source, module, () => true), /Sender-Modellformat/);
 });
 
 test("GitHub template catalog only accepts unique local JSON filenames and known format", async () => {
@@ -244,19 +342,23 @@ test("X9E file transfer requires X9E firmware and a supported native record", as
   const bytes = new Uint8Array(1792);
   const fields = new DataView(bytes.buffer);
   fields.setUint32(0, 0x314c444d, true);
-  bytes[4] = 17;
   const seal = () => fields.setUint32(bytes.length - 4, modelCRC32(bytes.subarray(0, -4)), true);
+  for (const version of [21, 29, 30, 32]) {
+    bytes[4] = version;
+    seal();
+    assert.throws(() => validateX9eModelRecord(bytes), /Format 22 bis 28 oder 31/);
+  }
+  for (const version of [22, 23, 24, 25, 26, 27, 28, 31]) {
+    bytes[4] = version;
+    seal();
+    validateX9eModelRecord(bytes);
+  }
+  assert.throws(() => validateX9eModelRecord(bytes.subarray(0, -1)), /Modellgroesse/);
+  fields.setUint32(0, 0, true);
   seal();
-  assert.throws(() => validateX9eModelRecord(bytes), /Format 22/);
-  bytes[4] = 22;
+  assert.throws(() => validateX9eModelRecord(bytes), /Format 22 bis 28 oder 31/);
+  fields.setUint32(0, 0x314c444d, true);
   seal();
-  validateX9eModelRecord(bytes);
-  bytes[4] = 23;
-  seal();
-  validateX9eModelRecord(bytes);
-  bytes[4] = 24;
-  seal();
-  validateX9eModelRecord(bytes);
   bytes[100] = 1;
   assert.throws(() => validateX9eModelRecord(bytes), /CRC/);
 });

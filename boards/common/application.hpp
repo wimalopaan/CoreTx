@@ -7,6 +7,7 @@
 #include "boards/common/crsf_ui.hpp"
 #include "boards/common/dashboard.hpp"
 #include "boards/common/driver_types.hpp"
+#include "boards/common/elrs_arming.hpp"
 #if CORETX_ELRS_BIND_MANAGER
 #include "boards/common/elrs_bind_dashboard.hpp"
 #endif
@@ -258,6 +259,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             recovery_ = Recovery::none;
         }
         diagnostics_.allow_logical_commit(!menu_.pending_model_edit());
+        diagnostics_.observe_dashboard(dashboard_switch_active());
 
         // Loading input settings can restart the ADC with a newer initialization timestamp.
         now = Board::now_us();
@@ -270,6 +272,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             }
         }
         service_keys(now);
+        diagnostics_.observe_dashboard(dashboard_switch_active());
 #if CORETX_ELRS_BIND_MANAGER
         if constexpr (has_external_rf) {
             if (elrs_bind_page() && !shutting_down() && !model_transfer_active()) {
@@ -1090,7 +1093,17 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                         });
                 }
                 const auto& model = diagnostics_.model();
-                const auto& channels = diagnostics_.evaluation().frame.channels;
+                const auto& frame = diagnostics_.evaluation().frame;
+                const auto& channels = frame.channels;
+                const auto arming_now = Board::now_us();
+                if ((arming_now - arming_updated_at_) >= DurationUs{10'000}) {
+                    elrs_arming_.reset();
+                }
+                arming_updated_at_ = arming_now;
+                const auto arming = elrs_arming_.update(
+                    model.elrs_arming, diagnostics_.prepared().controls, frame.logical,
+                    state_ == ApplicationState::running && diagnostics_.output_valid() &&
+                        (arming_now - sampled_at_) < DurationUs{10'000});
                 const auto channel_block = [&](const std::size_t link) {
                     const auto blocks = model.crsf_channel_blocks();
                     const bool upper = link < blocks.size() && blocks[link];
@@ -1115,7 +1128,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                             } else {
                                 return nullptr;
                             }
-                        }());
+                        }(), arming);
                     if constexpr (minimal_ui) {
                         if (error != CrsfError::none) {
                             select_output(RadioOutput::off, Board::now_us());
@@ -1150,7 +1163,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                                     } else {
                                         return nullptr;
                                     }
-                                }());
+                                }(), arming);
                             const auto selection = model.rx_voltage(Index);
                             publish_telemetry(
                                 Module::telemetry(), telemetry_, Board::now_us(), selection.source,
@@ -1416,6 +1429,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         return !input_menu_.visible() && (diagnostics_.phase() == CalibrationPhase::idle);
     }
+    [[nodiscard]] constexpr bool dashboard_switch_active() const noexcept {
+        if constexpr (requires { Board::module_configuration_open(); }) {
+            if (Board::module_configuration_open()) return false;
+        }
+        return state_ == ApplicationState::running && recovery_ == Recovery::none &&
+               !shutting_down() && !model_transfer_active() && dashboard_touch();
+    }
     [[nodiscard]] constexpr bool crsf_dashboard_page() const noexcept {
         if constexpr (has_crsf_ui) {
             return diagnostics_.model().crsf_dashboard && !menu_.visible() &&
@@ -1599,6 +1619,9 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     }
 
     constexpr void select_output(const RadioOutput output, const TimestampUs now) noexcept {
+        if constexpr (has_external_rf) {
+            elrs_arming_.reset();
+        }
         if constexpr (requires { Watchdog::forget_rf(); }) {
             Watchdog::forget_rf();
         }
@@ -2513,6 +2536,13 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                 return message;
             }
         }
+        if constexpr (has_external_rf) {
+            const auto& arming = diagnostics_.model().elrs_arming;
+            if (!radio_message_ && output_ == RadioOutput::external && arming.switch_mode &&
+                !arming.condition.enabled()) {
+                return coretx::ui::tr::elrs_arm_switch_missing;
+            }
+        }
         return radio_message_ ? radio_message_
                : (!minimal_ui || has_internal_rf || has_external_rf) && model_review_required() &&
                          diagnostics_.phase() == CalibrationPhase::idle
@@ -2893,10 +2923,55 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
             framebuffer_.small_text(0, 58, notice);
         }
     }
+    [[nodiscard]] constexpr ArmingIndicator arming_indicator(const TimestampUs now) const noexcept {
+        if constexpr (!has_external_rf) {
+            return ArmingIndicator::hidden;
+        } else {
+            if (settings_.output == RadioOutput::internal) return ArmingIndicator::hidden;
+            if (settings_.output != RadioOutput::external || output_ != RadioOutput::external ||
+                state_ != ApplicationState::running ||
+                !diagnostics_.output_valid() || shutting_down() ||
+                (now - sampled_at_) >= DurationUs{10'000} ||
+                (now - arming_updated_at_) >= DurationUs{10'000}) {
+                return ArmingIndicator::unknown;
+            }
+            const auto& model = diagnostics_.model();
+            const auto& channels = diagnostics_.evaluation().frame.channels;
+            const auto blocks = model.crsf_channel_blocks();
+            std::optional<bool> result{};
+            bool invalid{};
+            const auto add_link = [&](const std::size_t link, const CrsfError error) {
+                if (error != CrsfError::none) {
+                    invalid = true;
+                    return;
+                }
+                const auto offset = link < blocks.size() && blocks[link] ? crsf::CRSF_NUM_CHANNELS : 0U;
+                const bool armed = model.elrs_arming.switch_mode
+                                       ? elrs_arming_.armed()
+                                       : crsf::channel_arm_command(channels[offset + 4]);
+                if (result && *result != armed) invalid = true;
+                result = armed;
+            };
+            if (!has_second_external_rf || diagnostics_.input_setup().external_module) {
+                add_link(0, ExternalRFModule::error());
+            }
+            if constexpr (has_second_external_rf) {
+                for_each_auxiliary_crsf(
+                    [&]<typename Module, std::size_t Index, auto, auto Enabled, auto>() {
+                        if (diagnostics_.input_setup().*Enabled) add_link(Index, Module::error());
+                    });
+            }
+            return invalid || !result ? ArmingIndicator::unknown
+                 : *result             ? ArmingIndicator::armed
+                                       : ArmingIndicator::disarmed;
+        }
+    }
+
     constexpr void render_overview_page(const std::string_view model_name) noexcept {
         if (!dashboard_draw_.draw_overview(diagnostics_, framebuffer_, telemetry_, output_,
                                            storage_.models.active(), model_name, crsf_count,
-                                           [] { return Board::now_us(); })) {
+                                           [] { return Board::now_us(); },
+                                           arming_indicator(Board::now_us()))) {
             return;
         }
         if (storage_.input.message()) {
@@ -2928,7 +3003,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                           : storage_.calibration.label(diagnostics_.calibrated()),
              Watchdog::resets(), storage_.input.message(), Board::name, Watchdog::last_fault()},
             telemetry_, output_, input_.message(), Board::now_us(), model.name, model.error,
-            crsf_count);
+            crsf_count, arming_indicator(Board::now_us()));
         if (!diagnostics_.on_system_page() && storage_.input.message()) {
             draw_notice(storage_.input.message());
         } else if ((!minimal_ui || has_internal_rf || has_external_rf) &&
@@ -3006,6 +3081,10 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     [[no_unique_address]]
     std::conditional_t<has_compact_crsf, CompactCrsfMenu, DisabledFeature> compact_crsf_{};
     RadioSettings settings_{};
+    [[no_unique_address]]
+    std::conditional_t<has_external_rf, ElrsArmingState, DisabledFeature> elrs_arming_{};
+    [[no_unique_address]]
+    std::conditional_t<has_external_rf, TimestampUs, DisabledFeature> arming_updated_at_{};
     [[no_unique_address]]
     std::conditional_t<has_bluetooth, BluetoothControl<Bluetooth>, DisabledFeature> bluetooth_{};
     TelemetryPool telemetry_{};

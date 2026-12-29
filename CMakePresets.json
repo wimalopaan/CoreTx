@@ -24,14 +24,15 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "MinSizeRel",
         "CORETX_STM32F072": "ON",
-        "CORETX_BOARD": "I6X"
+        "CORETX_BOARD": "I6X",
+        "CORETX_LTO": "ON"
       }
     },
     {
       "name": "i6s",
       "inherits": "i6x",
       "binaryDir": "${sourceDir}/build-i6s",
-      "cacheVariables": { "CORETX_BOARD": "I6S" }
+      "cacheVariables": { "CORETX_BOARD": "I6S", "CORETX_LTO": "ON" }
     },
     {
       "name": "i6x-raw-serial",
@@ -39,14 +40,15 @@
       "binaryDir": "${sourceDir}/build-i6x-raw-serial",
       "cacheVariables": {
         "CORETX_USB": "OFF",
-        "CORETX_RAW_SERIAL": "ON"
+        "CORETX_RAW_SERIAL": "ON",
+        "CORETX_LTO": "OFF"
       }
     },
     {
       "name": "i6s-raw-serial",
       "inherits": "i6x-raw-serial",
       "binaryDir": "${sourceDir}/build-i6s-raw-serial",
-      "cacheVariables": { "CORETX_BOARD": "I6S" }
+      "cacheVariables": { "CORETX_BOARD": "I6S", "CORETX_LTO": "ON" }
     },
     {
       "name": "web-sim",

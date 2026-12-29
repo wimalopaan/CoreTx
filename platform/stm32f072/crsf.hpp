@@ -149,7 +149,8 @@ class CrsfState : CrsfRegisters<Assignment> {
     }
     constexpr CrsfError service(const TimestampUs now, const coretx::crsf::Channels& channels,
                                 const bool valid, const TimestampUs sampled_at,
-                                coretx::multiswitch::Pages* const multiswitch = nullptr) noexcept {
+                                coretx::multiswitch::Pages* const multiswitch = nullptr,
+                                std::optional<bool> arm_switch = std::nullopt) noexcept {
         constexpr auto interval = crsf_uart::receive_error_window;
         if (const auto elapsed = now - error_window_started_; elapsed >= interval) {
             // After a service gap, publish only the latest completed window.
@@ -179,7 +180,7 @@ class CrsfState : CrsfRegisters<Assignment> {
                 powered_ = true;
             }
         }
-        if ((transmit(now, channels, sampled_at, multiswitch) != CrsfError::none) || !ready_) {
+        if ((transmit(now, channels, sampled_at, multiswitch, arm_switch) != CrsfError::none) || !ready_) {
             return error_;
         }
         return receive(now, rx_error);
@@ -224,7 +225,8 @@ class CrsfState : CrsfRegisters<Assignment> {
     }
     constexpr CrsfError transmit(const TimestampUs now, const coretx::crsf::Channels& channels,
                                  const TimestampUs sampled_at,
-                                 coretx::multiswitch::Pages* const multiswitch) noexcept {
+                                 coretx::multiswitch::Pages* const multiswitch,
+                                 std::optional<bool> arm_switch) noexcept {
         if (busy_) {
             const auto remaining = Io::read(Tx::cndtr);
             if (remaining > transmit_size_) {
@@ -258,7 +260,11 @@ class CrsfState : CrsfRegisters<Assignment> {
         bool bind{};
 #endif
         if (!configuration_frame_) {
-            prepare_channels(now, channels);
+            if ((now - sampled_at) + CrsfLink<Client>::wire_time(
+                    crsf::channels_frame_size(arm_switch), actual_baudrate()) >= freshness_us) {
+                return error_;
+            }
+            prepare_channels(now, channels, arm_switch);
         } else {
             const auto preparation_started = Io::now_us();
             if constexpr (features::multiswitch) {
@@ -316,8 +322,12 @@ class CrsfState : CrsfRegisters<Assignment> {
                 if ((elapsed + preparation) < period) {
                     return error_;
                 }
+                if (((now + preparation) - sampled_at) + CrsfLink<Client>::wire_time(
+                        crsf::channels_frame_size(arm_switch), actual_baudrate()) >= freshness_us) {
+                    return error_;
+                }
                 configuration_frame_ = false;
-                prepare_channels(now + preparation, channels);
+                prepare_channels(now + preparation, channels, arm_switch);
             }
         }
         Io::write(Rx::ifcr, Tx::clear);
@@ -342,9 +352,9 @@ class CrsfState : CrsfRegisters<Assignment> {
         return error_;
     }
     constexpr void prepare_channels(const TimestampUs now,
-                                    const coretx::crsf::Channels& channels) noexcept {
-        link_.prepare_channels(channels);
-        transmit_size_ = static_cast<std::uint8_t>(crsf::ChannelsFrame{}.size());
+                                    const coretx::crsf::Channels& channels,
+                                    std::optional<bool> arm_switch) noexcept {
+        transmit_size_ = static_cast<std::uint8_t>(link_.prepare_channels(channels, arm_switch));
         link_.channels_sent(now);
     }
     constexpr CrsfError discard_receive() noexcept {
@@ -530,8 +540,9 @@ template <typename Io, typename Assignment, typename Client> class Crsf {
     [[nodiscard]] static CrsfError
     service(const TimestampUs now, const coretx::crsf::Channels& channels, const bool valid,
             const TimestampUs sampled_at,
-            coretx::multiswitch::Pages* const multiswitch = nullptr) noexcept {
-        return state().service(now, channels, valid, sampled_at, multiswitch);
+            coretx::multiswitch::Pages* const multiswitch = nullptr,
+            std::optional<bool> arm_switch = std::nullopt) noexcept {
+        return state().service(now, channels, valid, sampled_at, multiswitch, arm_switch);
     }
     [[nodiscard]] static CrsfError error() noexcept { return state().error(); }
     [[nodiscard]] static bool busy() noexcept { return state().busy(); }

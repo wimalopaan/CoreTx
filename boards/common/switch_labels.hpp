@@ -17,7 +17,7 @@ inline constexpr std::size_t switch_labels_per_page = switch_label_rows * (featu
 
 class SwitchLabelUsage {
     using Positions = std::uint16_t;
-    enum class KernelUse : std::uint8_t { input, channel, logical };
+    enum class KernelUse : std::uint8_t { input, channel, logical, arming };
 
   public:
     using Suffix = std::array<char, 6>;
@@ -97,7 +97,7 @@ class SwitchLabelUsage {
         }
         if (!(used_[input] & bit(position))) return;
         static_assert(input_count <= 64 && channel_count <= 64 && logical_switch_count <= 64);
-        std::array<std::uint64_t, 3> seen{};
+        std::array<std::uint64_t, 4> seen{};
         visit_kernel(model, [&](const KernelUse kind, const std::size_t index,
                                  const std::size_t source, const Positions positions) {
             if (source != input || !(positions & bit(position))) return;
@@ -105,6 +105,10 @@ class SwitchLabelUsage {
             const auto mask = std::uint64_t{1} << index;
             if (indices & mask) return;
             indices |= mask;
+            if (kind == KernelUse::arming) {
+                visitor("ARM");
+                return;
+            }
             const auto number = index + 1;
             const std::string_view prefix = kind == KernelUse::input ? "I"
                                           : kind == KernelUse::channel ? "CH" : "V";
@@ -178,6 +182,9 @@ class SwitchLabelUsage {
         };
         lines(model.inputs, KernelUse::input, input_count);
         lines(model.mixes, KernelUse::channel, channel_count);
+        if (model.elrs_arming.switch_mode) {
+            condition(KernelUse::arming, 0, model.elrs_arming.condition);
+        }
         for (std::size_t i{}; i < model.logical_switches.size(); ++i) {
             const auto& line = model.logical_switches[i];
             if (line.function == LogicalFunction::disabled) continue;

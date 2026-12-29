@@ -354,7 +354,7 @@ constexpr std::size_t field_position(const Page& page, const std::size_t field) 
 
 // Choices: analogs, switches/trim rockers, M11..M48, MAX, then inputs.
 inline constexpr int source_switch_choices =
-    static_cast<int>(switch_count + multiswitch_switch_count);
+    static_cast<int>(switch_count + multiswitch_switch_count + 1);
 inline constexpr int source_choices = static_cast<int>(analog_count) + source_switch_choices + 1;
 
 constexpr int source_choice(const Source& source, const bool allow_inputs) noexcept {
@@ -363,7 +363,9 @@ constexpr int source_choice(const Source& source, const bool allow_inputs) noexc
         return source.index;
     case SourceKind::switch_position:
         return static_cast<int>(analog_count) +
-               (multiswitch_index(source.index)
+               (source.index == dashboard_switch_index
+                    ? source_switch_choices - 1
+                : multiswitch_index(source.index)
                     ? source.index - static_cast<int>(logical_switch_count)
                     : source.index);
     case SourceKind::maximum:
@@ -380,6 +382,9 @@ constexpr Source select_source(int choice, const bool inverted) noexcept {
     }
     choice -= static_cast<int>(analog_count);
     if (choice < source_switch_choices) {
+        if (choice == source_switch_choices - 1) {
+            return {SourceKind::switch_position, dashboard_switch_index, inverted};
+        }
         if (choice >= static_cast<int>(switch_count)) {
             choice += static_cast<int>(logical_switch_count);
         }
@@ -420,7 +425,9 @@ constexpr void draw_source(Framebuffer& display, const int x, const int y, const
         indexed_label(display, x, y, "I", source.index, ink);
         break;
     case SourceKind::switch_position: {
-        if (logical_index(source.index)) {
+        if (source.index == dashboard_switch_index) {
+            display.text(x, y, "DSH", ink);
+        } else if (logical_index(source.index)) {
             indexed_label(display, x, y, "L", source.index - switch_count, ink);
         } else if (multiswitch_index(source.index)) {
             const auto index = source.index - multiswitch_switch_base;
@@ -965,7 +972,8 @@ constexpr bool ModelEditor::source_available(const Source& source,
     const auto choices = switch_choices(model);
     return source.kind == SourceKind::analog ? (analog_sources_ & (1U << source.index)) != 0
            : source.kind == SourceKind::switch_position
-               ? (source.index < switch_count ? (switch_sources_ & (1U << source.index)) != 0
+               ? (source.index == dashboard_switch_index ? true
+                  : source.index < switch_count ? (switch_sources_ & (1U << source.index)) != 0
                   : multiswitch_index(source.index)
                       ? (choices.multiswitch & (1U << (source.index - multiswitch_switch_base))) !=
                             0
@@ -979,7 +987,7 @@ constexpr void ModelEditor::change(Model& model, const int direction, const bool
     if (detail::extra_field(page_, field) == 1) {
         const auto current = value(model);
         const auto next =
-            detail::step_condition(current, direction, switch_choices(model), condition_count);
+            detail::step_condition(current, direction, switch_choices(model), condition_count + 1);
         if (next != current) {
             set_value(model, next);
         }
@@ -1023,7 +1031,7 @@ constexpr void ModelEditor::change(Model& model, const int direction, const bool
 
 constexpr detail::SwitchChoices ModelEditor::switch_choices(const Model& model) const noexcept {
     detail::SwitchChoices choices{switch_sources_, six_position_sources_, three_position_sources_,
-                                  multiswitch_sources_, 0};
+                                  multiswitch_sources_, 0, true};
     const auto virtual_switches = condition_switch_mask(analog_sources_, 0) & ~switch_sources_;
     choices.switches |= virtual_switches;
     choices.middle |= virtual_switches;

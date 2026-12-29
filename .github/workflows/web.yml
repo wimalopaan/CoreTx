@@ -42,6 +42,8 @@ jobs:
       - name: Test WebAssembly and controls
         run: |
           node --test tests/web_controls_test.mjs
+          node tests/web_template_wasm_test.mjs build-web-i6x build-web-i6s build-web-t12
+          node tests/web_i6_conversion_wasm_test.mjs build-web-i6 build-web-i6x build-web-i6s
           node tests/web_wasm_test.mjs build-web-i6 build-web-i6-en build-web-i6x build-web-i6s build-web-i6x-en build-web-i6s-en build-web-t12 build-web-t12-en build-web-x9e build-web-x9e-en build-web-pocket build-web-pocket-en
       - name: Assemble website
         run: |

@@ -46,8 +46,9 @@ struct OverviewLayout {
         coretx::ui::Framebuffer::width / static_cast<int>(overview_channel_count);
     static constexpr int bar_width = channel_spacing / 2;
     static constexpr int bar_left = (channel_spacing - bar_width) / 2;
-    static constexpr int bar_top = features::x9e ? model_overflow_y + character_height + 1
-                                                : channel_heading_y + character_height + 3;
+    static constexpr int bar_top = (features::x9e || features::pocket)
+                                       ? model_overflow_y + character_height + 1
+                                       : channel_heading_y + character_height + 3;
     static constexpr int bar_height = channel_heading_y + character_height + 3 + 28 - bar_top -
                                       (positional_switches ? character_height : 0);
     static constexpr int border_width = 1;
@@ -71,6 +72,20 @@ struct OverviewLayout {
         coretx::ui::Framebuffer::width / static_cast<int>(legacy_logical_switch_count);
     static constexpr int message_y = 24;
 };
+
+enum class ArmingIndicator : std::uint8_t { hidden, unknown, disarmed, armed };
+
+constexpr void render_channel_heading(coretx::ui::Framebuffer& display, const int y,
+                                      const ArmingIndicator arming) noexcept {
+    display.text(0, y, coretx::ui::tr::output_channels);
+    if (arming != ArmingIndicator::hidden) {
+        constexpr auto x = (std::string_view{coretx::ui::tr::output_channels}.size() + 1) *
+                           OverviewLayout::character_width;
+        display.text(static_cast<int>(x), y, arming == ArmingIndicator::armed ? "ARM"
+                                               : arming == ArmingIndicator::disarmed ? "DISARM"
+                                                                                   : "---");
+    }
+}
 
 static_assert((OverviewLayout::channel_label_y + OverviewLayout::character_height) <=
               OverviewLayout::switches_y);
@@ -419,7 +434,8 @@ constexpr void render_overview_header(coretx::ui::Framebuffer& display,
                                       const std::uint8_t rx_instance = 0,
                                       const std::size_t crsf_links = 1,
                                       const std::span<const RxVoltageSelection> auxiliary = {},
-                                      const unsigned enabled_links = 0xFFU) noexcept {
+                                      const unsigned enabled_links = 0xFFU,
+                                      const ArmingIndicator arming = ArmingIndicator::hidden) noexcept {
     using Layout = OverviewLayout;
     const auto links = std::min(crsf_links, telemetry::crsf_link_limit);
     if (output == RadioOutput::external && (features::x9e || links > 1)) {
@@ -500,6 +516,9 @@ constexpr void render_overview_header(coretx::ui::Framebuffer& display,
         } else {
             display.text(Layout::left, Layout::channel_heading_y, "CH");
         }
+        if (arming != ArmingIndicator::hidden) {
+            render_channel_heading(display, Layout::model_overflow_y, arming);
+        }
         display.text(name_x, name_y, name);
         return;
     }
@@ -547,7 +566,9 @@ constexpr void render_overview_header(coretx::ui::Framebuffer& display,
         display.number(Layout::right, Layout::voltage_y, signal->value);
     }
     if constexpr (!features::x9e) {
-        display.text(Layout::left, Layout::channel_heading_y, coretx::ui::tr::output_channels);
+        render_channel_heading(display, Layout::channel_heading_y, arming);
+    } else if (arming != ArmingIndicator::hidden) {
+        render_channel_heading(display, Layout::model_overflow_y, arming);
     }
     const auto name = model_name.substr(0, Layout::model_name_characters);
     display.text(coretx::ui::Framebuffer::width -
@@ -562,7 +583,8 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
                                const char* const model_error,
                                const OverviewSection section = OverviewSection::all,
                                const std::size_t selected_slot = 0,
-                               const std::size_t crsf_links = 1) noexcept {
+                               const std::size_t crsf_links = 1,
+                               const ArmingIndicator arming = ArmingIndicator::hidden) noexcept {
     using Layout = OverviewLayout;
     display.compact();
     if ((section == OverviewSection::all) || (section == OverviewSection::header)) {
@@ -576,7 +598,7 @@ constexpr void render_overview(const Diagnostics& state, coretx::ui::Framebuffer
 #endif
         render_overview_header(display, pool, output, now, model_name, state.model().rx_voltage_source,
                                state.model().rx_voltage_instance, crsf_links,
-                               state.model().auxiliary_rx_voltage(), enabled_links);
+                               state.model().auxiliary_rx_voltage(), enabled_links, arming);
     }
     if ((section == OverviewSection::all) || (section == OverviewSection::channel)) {
         if (model_error) {
@@ -685,7 +707,8 @@ class DashboardDrawProgress {
         const Diagnostics& diagnostics, coretx::ui::Framebuffer& display,
         const telemetry::FixedPool<Capacity>& telemetry, const RadioOutput output,
         const std::size_t active_model, const std::string_view model_name,
-        const std::size_t crsf_links, Clock now) noexcept {
+        const std::size_t crsf_links, Clock now,
+        const ArmingIndicator arming = ArmingIndicator::hidden) noexcept {
         if (in_progress() && model_ != active_model) {
             reset();
         }
@@ -693,7 +716,7 @@ class DashboardDrawProgress {
         if (!in_progress()) {
             display.clear();
             render_overview(diagnostics, display, telemetry, output, now(), model_name, nullptr,
-                            OverviewSection::header, 0, crsf_links);
+                            OverviewSection::header, 0, crsf_links, arming);
             phase_ = 1;
             return false;
         }
@@ -754,7 +777,8 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
                                 const char* const input_error = nullptr, const TimestampUs now = {},
                                 const std::string_view model_name = "DIAG",
                                 const char* const model_error = nullptr,
-                                const std::size_t crsf_links = 1) noexcept {
+                                const std::size_t crsf_links = 1,
+                                const ArmingIndicator arming = ArmingIndicator::hidden) noexcept {
     using Layout = CalibrationLayout;
     display.clear();
     if constexpr (!features::minimal_sender_ui) {
@@ -853,7 +877,7 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
         display.compact();
         render_overview_header(display, telemetry, output, now, model_name,
                                state.model().rx_voltage_source, state.model().rx_voltage_instance,
-                               crsf_links);
+                               crsf_links, {}, 0xFFU, arming);
         if (system.watchdog_resets != 0) {
             display.text(68, Overview::model_y, "W");
         }
@@ -915,7 +939,7 @@ constexpr void render_dashboard(const Diagnostics& state, const char* const adc_
         display.compact(false);
     } else {
         render_overview(state, display, telemetry, output, now, model_name, model_error,
-                        OverviewSection::all, 0, crsf_links);
+                        OverviewSection::all, 0, crsf_links, arming);
     }
 }
 

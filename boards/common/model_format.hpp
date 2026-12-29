@@ -22,6 +22,9 @@ inline constexpr std::uint8_t legacy_format_version =
 inline constexpr bool receiver_output_layout = !wide_layout && !features::pocket;
 inline constexpr std::uint8_t original_i6_legacy_format = 16;
 inline constexpr std::uint8_t original_i6_receiver_output_format = 17;
+inline constexpr std::uint8_t original_i6_arming_format = 25;
+inline constexpr std::uint8_t flysky_elrs_arming_format = 26;
+inline constexpr std::uint8_t flysky_labeled_elrs_arming_format = 27;
 inline constexpr std::uint8_t receiver_output_format =
     features::minimal_sender_ui ? original_i6_receiver_output_format : 21;
 inline constexpr std::uint8_t output_names_format = legacy_format_version + features::output_names;
@@ -30,13 +33,22 @@ inline constexpr std::uint8_t pre_elrs_bind_format = receiver_output_layout
 inline constexpr std::uint8_t flysky_elrs_bind_format = 23;
 inline constexpr std::uint8_t elrs_bind_format = receiver_output_layout
     ? flysky_elrs_bind_format : output_names_format + 1;
-inline constexpr std::uint8_t format_version =
+inline constexpr std::uint8_t pre_elrs_arming_format =
     features::minimal_sender_ui ? pre_elrs_bind_format
                                 : elrs_bind_format + (receiver_output_layout && features::i6_switch_labels)
                                       + features::x9e;
+inline constexpr std::uint8_t elrs_arming_format = features::minimal_sender_ui ? 25
+    : features::x9e ? 31 : features::t12 ? 30 : features::pocket ? 28
+    : flysky_elrs_arming_format;
+inline constexpr std::uint8_t format_version =
+    elrs_arming_format + (!features::minimal_sender_ui && features::i6_switch_labels);
 
 [[nodiscard]] constexpr auto switch_labels_format(std::uint8_t version) noexcept {
     if constexpr (receiver_output_layout) {
+        if (version >= elrs_arming_format) {
+            return version == flysky_labeled_elrs_arming_format
+                ? legacy_format_version : pre_switch_labels_format;
+        }
         if (version >= receiver_output_format) {
             const bool labeled = version == receiver_output_format + 1 ||
                                  version == flysky_elrs_bind_format + 1;

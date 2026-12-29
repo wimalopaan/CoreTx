@@ -114,10 +114,11 @@ Error codes: `1` unavailable/inactive slot, `2` PUT, `3` DATA, `4` COMMIT,
 == Model storage recovery and converter
 
 Before enabling RF, the main firmware checks the model directory and both banks
-of all eight model slots. Standard i6X/i6S firmware requires format 23 (24 with
-switch labels); the original FS-i6 requires format 17. This includes inactive
+of all eight model slots. Standard i6X/i6S firmware requires format 26 (27 with
+switch labels); the original FS-i6 requires format 25. This includes inactive
 slots and older journal banks.
-The separate converter can read formats 6 through the current format of its target.
+The separate converter reads the released historical formats from version 6
+onward and the current format of its target; unassigned version gaps are rejected.
 Any different format version, unrecoverable model data, a missing required module or an
 unfinished conversion/reset blocks normal operation and all model writes.
 The LCD shows the reason and, when available, the stored/required versions:
@@ -153,7 +154,7 @@ with matching HEX/ELF/resource-report files. These are not operating firmware.
 * Back up the *external EEPROM*, not only internal flash.
 * Flash the converter matching the transmitter through link:INSTALLING.adoc#dfu-update[ROM DFU].
 * Start normally (hold both front power buttons for 3 s on i6S). Inspect source
-  versions, target format 23 (24 for the label build) and model count. Release the controls, then confirm
+  versions, target format 26 (27 for the label build) and model count. Release the controls, then confirm
   with OK (i6X) or the left rear button (i6S); Cancel/right rear cancels.
 * Keep power stable until conversion and read-back verification finish.
 * Switch off, enter ROM DFU again and flash the matching normal firmware.
@@ -183,6 +184,39 @@ Both firmware workflows build and publish the converter BIN/HEX alongside every
 release; the i6X workflow also runs migration/recovery tests with the main tank module OFF.
 
 == Upgrading SD model storage
+
+=== C++ ELRS arming field contract
+
+`Model::elrs_arming` contains `bool switch_mode{}` and `Condition condition{}`.
+The default is CH5 mode, with a disabled, non-inverted condition at index 0,
+position up. Physical switches, configured logical switches and the virtual Dashboard
+switch are supported;
+trim rockers, MultiSwitch states, invalid indices/positions and enabled references
+to disabled logical functions are rejected. An unselected disabled condition
+remains valid in switch mode.
+
+Current C++ versions (native / portable snapshot): FS-i6 25/21, i6X/i6S 26/22,
+i6X/i6S with labels 27/23, T12 30/27, Pocket 28/24, X9E 31/28.
+New versions are unique across profiles and above historical versions sharing
+the record size. Unassigned gaps are rejected, not treated as historical layouts.
+Historical decoding resets arming to defaults even in reused models;
+downconversion rejects every non-default arming value, including remembered
+selections while switch mode is off.
+
+Dashboard has fixed condition/source index 126 in every profile. Packed line
+formats reserve source code 127 (223 on expanded X9E) and condition codes
+510/511 for up/down. Older formats reject Dashboard references on import and
+export; MultiSwitch button conditions cannot represent this switch.
+
+Two explicit bytes precede the optional sparse switch-label tail:
+switch mode in bit 0, condition enabled in bit 1, inverted in bit 2,
+`position + 1` in bits 3–6 (0–8), followed by the index. Bit 7 is reserved.
+Disabled selections are preserved. FS-i6 format 25 also uses the existing
+22-bit rather than 24-bit MultiSwitch encoding, retaining record sizes and
+EEPROM addresses. Historical label and X9E layout boundaries are unchanged.
+Web/JS import and export require separate alignment with these C++ versions.
+
+=== Web conversion of previous formats
 
 To upgrade SD storage (X9E 23–27 to 28, T12 19–22 to 23, Pocket 18–21 to 22),
 back up `CORETX.DAT` and use the Web simulator's expert

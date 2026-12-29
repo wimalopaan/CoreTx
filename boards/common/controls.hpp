@@ -429,6 +429,12 @@ class Diagnostics {
         multiswitch_available_ = available;
         refresh(true);
     }
+    constexpr void observe_dashboard(const bool active) noexcept {
+        if (dashboard_active_ != active) {
+            dashboard_active_ = active;
+            refresh(true);
+        }
+    }
     constexpr void observe_bluetooth(const BluetoothAnalogs& values) noexcept {
         if constexpr (features::bluetooth) {
             if (!std::equal(values.begin(), values.end(), bluetooth_analogs_.begin())) {
@@ -809,6 +815,7 @@ class Diagnostics {
         controls.trims = model_->trims;
         controls.multiswitch = multiswitch_;
         controls.multiswitch_available = multiswitch_available_;
+        controls.dashboard_active = dashboard_active_;
         if constexpr (input_profile.trim_buttons) {
             controls.active_switches |= std::uint32_t{model_->trim_switches}
                                         << physical_switch_count;
@@ -853,6 +860,7 @@ class Diagnostics {
     LogicalState logical_state_{};
     std::uint32_t multiswitch_{};
     std::uint32_t multiswitch_available_{};
+    bool dashboard_active_{};
     bool logical_commit_enabled_{true};
     bool model_suspended_{};
     std::array<SwitchPosition, physical_switch_count> candidate_{};

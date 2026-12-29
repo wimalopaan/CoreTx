@@ -428,6 +428,18 @@ constexpr bool protocol_frames() {
     if (coretx::crsf::encode(channels) != expected) {
         return false;
     }
+    const auto legacy = coretx::crsf::encode(channels, std::nullopt);
+    if (!std::ranges::equal(legacy.bytes(), expected)) {
+        return false;
+    }
+    for (const bool armed : {false, true}) {
+        const auto packet = coretx::crsf::encode(channels, armed);
+        if (packet.size != 27 || packet.buffer[1] != 25 || packet.buffer[25] != armed ||
+            packet.buffer[26] != (armed ? 0x99 : 0x4c) ||
+            !std::equal(expected.begin() + 2, expected.end() - 1, packet.buffer.begin() + 2)) {
+            return false;
+        }
+    }
     constexpr std::array<std::int16_t, 8> inputs{-32768, -1536, -1024, -1, 0, 1, 1024, 32767};
     constexpr std::array<std::uint16_t, 8> values{0, 0, 173, 992, 992, 992, 1811, 1984};
     for (std::size_t test{0}; test < inputs.size(); ++test) {
@@ -445,6 +457,48 @@ constexpr bool protocol_frames() {
         }
     }
     return true;
+}
+
+bool extended_channel_transmission() {
+    struct ExtendedScenario {};
+    using Test = coretx::test::RegisterFixture<ExtendedScenario, Registers>;
+    using Driver = hw::Crsf<Test::Io, chip::Hardware, coretx::firmware::CrsfClient>;
+    Test::reset_registers();
+    auto& io = Test::registers;
+    coretx::crsf::Channels channels{};
+    Driver::initialize(coretx::TimestampUs{0});
+    for (unsigned i = 0; i < 3; ++i) {
+        const auto now = coretx::TimestampUs{i * 4'000U};
+        const std::optional<bool> arm = i == 0 ? std::nullopt : std::optional<bool>{i == 2};
+        const auto packet = coretx::crsf::encode(channels, arm);
+        if (Driver::service(now, channels, true, now, nullptr, arm) != hw::CrsfError::none ||
+            io.cell(reg::tx_cndtr) != packet.size ||
+            !std::equal(packet.bytes().begin(), packet.bytes().end(), io.transmit)) {
+            return false;
+        }
+        io.finish_dma();
+        io.finish_wire();
+    }
+    return true;
+}
+
+bool extended_channel_freshness() {
+    struct FreshnessScenario {};
+    using Test = coretx::test::RegisterFixture<FreshnessScenario, Registers>;
+    using Driver = hw::Crsf<Test::Io, chip::Hardware, coretx::firmware::CrsfClient>;
+    Test::reset_registers();
+    auto& io = Test::registers;
+    Driver::initialize(coretx::TimestampUs{0});
+    const coretx::crsf::Channels channels{};
+    const auto baud = Driver::actual_baudrate();
+    const auto standard_us = hw::CrsfLink<coretx::firmware::CrsfClient>::wire_time(26, baud).count();
+    const auto now = coretx::TimestampUs{10'000U - standard_us - 1U};
+    if (Driver::service(now, channels, true, coretx::TimestampUs{0}, nullptr, true) !=
+            hw::CrsfError::none || io.transfers != 0) {
+        return false;
+    }
+    return Driver::service(now, channels, true, coretx::TimestampUs{0}, nullptr) ==
+               hw::CrsfError::none && io.transfers == 1;
 }
 
 bool wiring_and_baudrates() {
@@ -1181,7 +1235,8 @@ static_assert(crsf_rendering());
 int main() {
     if (!telemetry_protocol() || !telemetry_resynchronization() || !dma_reception() ||
         !dma_receive_recovery() || !telemetry_rendering() || !protocol_frames() ||
-        !wiring_and_baudrates() || !cooperative_transmission() || !configuration_arbitration() ||
+        !wiring_and_baudrates() || !extended_channel_transmission() || !extended_channel_freshness() ||
+        !cooperative_transmission() || !configuration_arbitration() ||
         !multiswitch_arbitration() || !transmission_faults() || !receive_error_rate() ||
         !pipeline_gating() || !crsf_rendering() || !consecutive_maximum_frames() ||
         !lazy_state_lifecycle() || !power_polarity()) {

@@ -12,6 +12,7 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <type_traits>
 
@@ -25,6 +26,9 @@ inline constexpr std::uint32_t crc_top_bit = 1U << (byte_bits - 1);
 inline constexpr std::int32_t channel_scale_numerator = 4;
 inline constexpr std::int32_t channel_scale_denominator = 5;
 inline constexpr std::uint8_t maximum_link_quality = 100;
+[[nodiscard]] constexpr bool channel_arm_command(const std::int16_t channel) noexcept {
+    return (std::int32_t{channel} * channel_scale_numerator) / channel_scale_denominator > 0;
+}
 namespace link_statistics {
 inline constexpr std::size_t uplink_rssi_1 = CRSF_PAYLOAD_OFFSET;
 inline constexpr std::size_t uplink_rssi_2 = uplink_rssi_1 + 1;
@@ -34,6 +38,11 @@ inline constexpr std::size_t uplink_snr = uplink_link_quality + 1;
 
 using Channels = std::array<std::int16_t, CRSF_NUM_CHANNELS>;
 using ChannelsFrame = std::array<std::uint8_t, CRSF_RC_CHANNELS_PAYLOAD_SIZE + CRSF_MIN_PACKET_LEN>;
+using ExtendedChannelsFrame = std::array<std::uint8_t, ChannelsFrame{}.size() + 1>;
+
+[[nodiscard]] constexpr std::size_t channels_frame_size(std::optional<bool> arm_switch) noexcept {
+    return ChannelsFrame{}.size() + (arm_switch.has_value() ? 1U : 0U);
+}
 
 [[nodiscard]] constexpr std::uint8_t crc8_byte(const std::uint8_t previous,
                                                const std::uint8_t byte) noexcept {
@@ -76,6 +85,31 @@ using ChannelsFrame = std::array<std::uint8_t, CRSF_RC_CHANNELS_PAYLOAD_SIZE + C
     frame.back() = crc8(std::span{frame}.subspan(
         CRSF_TELEMETRY_TYPE_INDEX, frame.size() - CRSF_TELEMETRY_TYPE_INDEX - CRSF_FRAME_CRC_SIZE));
     return frame;
+}
+
+struct ChannelsPacket {
+    ExtendedChannelsFrame buffer{};
+    std::size_t size{};
+
+    [[nodiscard]] constexpr std::span<const std::uint8_t> bytes() const noexcept {
+        return std::span{buffer}.first(size);
+    }
+};
+
+[[nodiscard]] constexpr ChannelsPacket encode(const Channels& channels,
+                                              std::optional<bool> arm_switch) noexcept {
+    ChannelsPacket packet{};
+    const auto standard = encode(channels);
+    std::ranges::copy(standard, packet.buffer.begin());
+    packet.size = channels_frame_size(arm_switch);
+    if (arm_switch.has_value()) {
+        ++packet.buffer[CRSF_TELEMETRY_LENGTH_INDEX];
+        packet.buffer[standard.size() - 1] = *arm_switch ? 1 : 0;
+        packet.buffer[packet.size - 1] = crc8(packet.bytes().subspan(
+            CRSF_TELEMETRY_TYPE_INDEX,
+            packet.size - CRSF_TELEMETRY_TYPE_INDEX - CRSF_FRAME_CRC_SIZE));
+    }
+    return packet;
 }
 
 struct LinkStatistics {
@@ -172,6 +206,10 @@ class Telemetry {
     constexpr void reset_stream() noexcept {
         head_ = 0;
         size_ = 0;
+    }
+
+    constexpr void reset_counters() noexcept {
+        frames_ = crc_errors_ = framing_errors_ = 0;
     }
 
     constexpr void invalidate() noexcept {

@@ -9,9 +9,10 @@ namespace fw = coretx::firmware;
 namespace md = fw::models;
 constexpr coretx::afhds2a::TxId tx{0x12345678};
 constexpr auto fixture_versions =
-    std::to_array<std::uint8_t>({6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18});
+    std::to_array<std::uint8_t>({6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+                               19, 20, 21, 22, 23});
 static_assert(fixture_versions.front() == coretx::storage::oldest_format_version);
-static_assert(fixture_versions.back() == md::pre_switch_labels_format,
+static_assert(fixture_versions.back() == md::pre_elrs_arming_format,
               "Add an independent prior-current format fixture before raising the target");
 static_assert(
     [] {
@@ -128,6 +129,10 @@ md::Record fixture(std::uint8_t version, std::uint8_t slot = 0, std::uint32_t ge
     return r;
 }
 void fixture_lines(const md::Data& data, const std::uint8_t source_version) {
+    CHECK(!data.model.elrs_arming.switch_mode && !data.model.elrs_arming.condition.enabled());
+    CHECK(data.model.elrs_arming.condition.index() == 0 &&
+          data.model.elrs_arming.condition.position() == coretx::SwitchPosition::up &&
+          !data.model.elrs_arming.condition.inverted());
     CHECK(data.model.inputs.size() == 1 && data.model.mixes.size() == 1);
     const auto& input = data.model.inputs[0];
     CHECK(input.destination == 0 && input.source.kind == coretx::SourceKind::analog);
@@ -164,6 +169,7 @@ void prior_current_receiver_format() {
     record[34] |= 0x80; // Receiver output was already encoded in the input count.
     seal(record);
     md::Data data{md::empty_model};
+    data.model.elrs_arming = {true, {true, 3, coretx::SwitchPosition::down, true}};
     md::Info info{};
     CHECK(md::decode(record, 0, tx, data, info) == 3);
     CHECK(md::decode<true>(record, 0, tx, data, info) == 1);

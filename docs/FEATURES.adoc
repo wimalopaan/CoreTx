@@ -37,6 +37,36 @@ and module configuration. The FlySky senders use either internal AFHDS 2A or
 external CRSF. See the link:INSTALLING.adoc#stm32f407[X9E and Pocket guide] for
 radios with multiple CRSF links.
 
+With RF off, *Model setup → RF setup → ELRS arming* selects *CH5* (default) or
+*Switch*. On the original FS-i6, open *ELRS arming* in the main menu when the
+model uses CRSF. Select a physical or logical switch and its active position
+under *Arm switch*. An unassigned or unavailable switch is disarmed. After
+starting RF or losing valid input, physical and logical switches must first be
+observed inactive before they can arm. All enabled CRSF links use the same model
+setting.
+
+On the overview, *Channels ARM* or *Channels DISARM* shows the command sent to
+the CRSF module, not a flight-controller confirmation. *Channels ---* means the
+command is unavailable, for example with RF off, invalid inputs or conflicting
+commands on multiple enabled links. Active non-CRSF RF modes show only *Channels*.
+
+Optionally select the virtual *Dashboard* switch (`DSH` on the transmitter): its `down` position is active
+while a dashboard is displayed, and `up` in menus, the browser-based module
+configurator, setup and calibration. Select it directly as the arm switch in
+switch mode, or as the source of a mixer line
+on channel 5 in CH5 mode. Leaving the dashboard disarms and returning arms
+automatically. It also arms automatically when RF is enabled on the dashboard
+or valid inputs are restored. This optional behavior does not change the startup
+interlock for other switches.
+
+Switch mode requires an ExpressLRS 4.x transmitter module; other CRSF modules
+or older ELRS versions may ignore the extension. In Hybrid/Wide ELRS modes,
+channel 5 is still used for the arming state; full-resolution modes can use it
+proportionally. ELRS module arming is not a substitute for configuring a flight
+controller's own arm switch. Depending on its configuration, automatic arming
+can also arm the flight controller immediately. Test arming, disarming and
+failsafe with motor power disconnected.
+
 On the FS-i6X and FS-i6S with AFHDS 2A, select *RX output* in the model RF menu
 on the radio or in the simulator. On the original FS-i6, change the receiver
 output only in the Web simulator (simulated main menu or UART live model editor).

@@ -443,6 +443,35 @@ int main() {
                 "Serial CRC errors remain visible");
         require(sim_crsf_connect(0) == 0 && sim_crsf_transmit(1) == 0,
                 "Disconnect immediately stops channel transmission");
+        require(sim_crsf_received_frames() == 0 && sim_crsf_receive_errors() == 0,
+                "Disconnect resets serial frame and error counters");
+        require(sim_crsf_connect(115'200) == 0 && sim_crsf_received_frames() == 0 &&
+                    sim_crsf_receive_errors() == 0,
+                "A new serial session starts with zero counters");
+        link.back() ^= 1;
+        std::copy(link.begin(), link.end(), sim_crsf_buffer());
+        require(sim_crsf_receive(static_cast<int>(link.size())) == 0 &&
+                    sim_crsf_received_frames() == 1 && sim_crsf_receive_errors() == 0,
+                "Serial counters count only frames from the new session");
+
+        data.model.elrs_arming = {true, coretx::Condition{true, 0, coretx::SwitchPosition::down}};
+        require(fw::models::encode(data, 0, true, 501, record), "Encode switch arming model");
+        std::copy(record.begin(), record.end(), memory.begin() + fw::models::base);
+        sim_init();
+        sim_set_switch(0, 0);
+        settle();
+        require(sim_crsf_connect(115'200) == 0, "Reconnect Web Serial for switch arming");
+        for (const auto& [position, armed] : {std::pair{0, false}, std::pair{2, true},
+                                              std::pair{0, false}}) {
+            sim_set_switch(0, position);
+            sim_step(100);
+            std::copy_n(sim_channels(), values.size(), values.begin());
+            const auto packet = coretx::crsf::encode(values, armed);
+            const auto sent = sim_crsf_transmit(1);
+            require(sent == static_cast<int>(packet.size) &&
+                        std::equal(packet.bytes().begin(), packet.bytes().end(), sim_crsf_buffer()),
+                    "Web Serial sends the current ELRS switch status and CRC");
+        }
     }
 
     // Unknown model versions must enter the real recovery dialog without touching the image.

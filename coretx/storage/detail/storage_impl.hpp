@@ -157,7 +157,7 @@ static_assert((binary_condition_code + (condition_count - switch_count) * 2) <=
               (1U << condition_code_bits));
 static_assert(static_cast<int>(SwitchPosition::pos6) + 2 == switch_positions);
 static_assert(wire_multiswitch_base + multiswitch_switch_count <=
-              ((1U << source_code_bits) - switch_code));
+              ((1U << source_code_bits) - switch_code - 1));
 inline constexpr unsigned input_destination_bits = 3;
 inline constexpr unsigned output_destination_bits = 4;
 inline constexpr unsigned side_bits = 2;
@@ -176,6 +176,7 @@ inline constexpr std::size_t logical_bytes =
 
 constexpr std::uint8_t encode_switch_index(const std::uint8_t index,
                                             const std::uint16_t format) noexcept {
+    if (index == dashboard_switch_index) return index;
     if (old_x9e_controls(format) && index >= legacy_physical_switch_count) {
         return index < physical_switch_count ? std::uint8_t{255}
             : static_cast<std::uint8_t>(index - physical_switch_count + legacy_physical_switch_count);
@@ -185,6 +186,7 @@ constexpr std::uint8_t encode_switch_index(const std::uint8_t index,
 
 constexpr std::uint8_t decode_switch_index(const std::uint8_t index,
                                             const std::uint16_t format) noexcept {
+    if (index == dashboard_switch_index) return index;
     if (!old_x9e_controls(format)) return index;
     if (index >= 10 && index < legacy_physical_switch_count) {
         return std::numeric_limits<std::uint8_t>::max();
@@ -208,7 +210,7 @@ inline constexpr std::size_t maximum_base_payload =
     multiswitch_page_count * 51 + 1 +
     multiswitch_page_count * multiswitch_function_count * sizeof(MultiSwitchControl) + trim_count +
     1 + curve_count * 8 + max_input_lines + max_mix_lines + 5 + firmware::features::x9e +
-    (max_mix_lines + 3) / 4 + 1 + 3 * telemetry::dashboard_pin_capacity + firmware::features::x9e;
+    (max_mix_lines + 3) / 4 + 1 + 3 * telemetry::dashboard_pin_capacity + firmware::features::x9e + 2;
 static_assert(header_size + maximum_base_payload <= slot_size);
 inline constexpr std::size_t maximum_payload = firmware::features::switch_labels
     ? std::min(slot_size - header_size,
@@ -309,6 +311,15 @@ constexpr std::uint8_t source_code(const Source& source,
                                    const std::uint16_t version = format_version) noexcept {
     namespace bits = packed_model;
     const auto format = CurrentOnly ? format_version : version;
+    if (source.kind == SourceKind::switch_position && source.index == dashboard_switch_index) {
+#ifdef CORETX_LEGACY_RADIO
+        return 127;
+#else
+        return expanded_model(format) ? static_cast<std::uint8_t>(source_switch_code(format) +
+                                                                  dashboard_switch_index)
+                                      : 127;
+#endif
+    }
 #ifndef CORETX_LEGACY_RADIO
     const auto switch_code = source_switch_code(format);
 #endif
@@ -365,6 +376,15 @@ constexpr void decode_source(const std::uint8_t code, Source& source,
                              const std::uint16_t version = format_version) noexcept {
     namespace bits = packed_model;
     const auto format = CurrentOnly ? format_version : version;
+#ifdef CORETX_LEGACY_RADIO
+    if (code == 127) {
+#else
+    if (code == (expanded_model(format) ? source_switch_code(format) + dashboard_switch_index : 127)) {
+#endif
+        source.kind = SourceKind::switch_position;
+        source.index = dashboard_switch_index;
+        return;
+    }
     std::uint8_t base{};
     if (code < source_input_code(format)) {
         source.kind = SourceKind::analog;
@@ -403,6 +423,11 @@ constexpr void decode_source(const std::uint8_t code, Source& source,
 constexpr std::uint16_t condition_code(const Condition& condition,
                                         const std::uint16_t format = format_version) noexcept {
     namespace bits = packed_model;
+    if (condition.index() == dashboard_switch_index) {
+        return condition.position() == SwitchPosition::up ? 510
+             : condition.position() == SwitchPosition::down ? 511
+             : 1U << bits::condition_code_bits;
+    }
     const auto physical = old_x9e_controls(format) ? bits::legacy_switch_count : switch_count;
     auto index = encode_switch_index(condition.index(), format);
 #ifndef CORETX_LEGACY_RADIO
@@ -431,6 +456,11 @@ constexpr std::uint16_t condition_code(const Condition& condition,
 constexpr void decode_condition(const std::uint16_t code, Condition& condition,
                                 const std::uint16_t format = format_version) noexcept {
     namespace bits = packed_model;
+    if (code >= 510) {
+        condition.set_index(dashboard_switch_index);
+        condition.set_position(code == 510 ? SwitchPosition::up : SwitchPosition::down);
+        return;
+    }
     const auto physical = old_x9e_controls(format) ? bits::legacy_switch_count : switch_count;
     const auto binary_base = physical * bits::switch_positions;
     if (code < binary_base) {
@@ -448,6 +478,7 @@ constexpr void decode_condition(const std::uint16_t code, Condition& condition,
 }
 
 constexpr void expand_legacy_condition_index(std::uint8_t& index) noexcept {
+    if (index == dashboard_switch_index) return;
 #ifdef CORETX_LEGACY_RADIO
     if constexpr (firmware::features::t12) {
 #else
@@ -474,27 +505,28 @@ constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
     const bool expanded = expanded_model(format);
 #endif
     const bool separate_input_curves = firmware::features::x9e && compact_inputs;
-    const auto common = [&](auto& fields, auto& line, const unsigned destination_bits) constexpr {
-        fields.field(destination_bits, line.destination);
+    const auto common = [&](auto& fields, auto& destination, auto& source, auto& condition,
+                            const unsigned destination_bits) constexpr {
+        fields.field(destination_bits, destination);
         if (CurrentOnly || multiswitch_switches) {
-            auto code = source_code<CurrentOnly>(line.source, source_format);
+            auto code = source_code<CurrentOnly>(source, source_format);
 #ifdef CORETX_LEGACY_RADIO
             fields.field(bits::source_code_bits, code);
 #else
             fields.field(bits::source_code_bits + expanded, code);
 #endif
             if constexpr (!std::is_const_v<ModelType>) {
-                decode_source<CurrentOnly>(code, line.source, source_format);
+                decode_source<CurrentOnly>(code, source, source_format);
             }
         } else {
-            fields.field(bits::source_kind_bits, line.source.kind);
-            fields.field(bits::source_index_bits, line.source.index);
+            fields.field(bits::source_kind_bits, source.kind);
+            fields.field(bits::source_index_bits, source.index);
         }
-        fields.field(bits::flag_bits, line.source.inverted);
+        fields.field(bits::flag_bits, source.inverted);
         // The separate kind/index fields in formats 6..10 can encode analog
         // indices 16..31, but those were never valid sources in those formats.
-        if ((line.source.kind == SourceKind::analog) &&
-            (line.source.index >=
+        if ((source.kind == SourceKind::analog) &&
+            (source.index >=
              source_input_code(CurrentOnly ? format_version : source_format))) {
             if constexpr (std::is_same_v<Archive, Reader>) {
                 archive.reject(archive.position);
@@ -502,21 +534,23 @@ constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
                 archive.good = false;
             }
         }
-        auto enabled = line.condition.enabled();
+        auto enabled = condition.enabled();
         fields.field(bits::flag_bits, enabled);
         if (CurrentOnly || multiswitch_switches) {
-            auto code = condition_code(line.condition, source_format);
+            auto code = condition_code(condition, source_format);
             fields.field(bits::condition_code_bits, code);
             if constexpr (!std::is_const_v<ModelType>) {
-                decode_condition(code, line.condition, source_format);
-                auto index = line.condition.index();
+                decode_condition(code, condition, source_format);
+                auto index = condition.index();
 #ifdef CORETX_LEGACY_RADIO
                 if (!CurrentOnly && source_format < 16) {
 #else
                 if (!CurrentOnly && (source_format < 16 ||
                                      (firmware::features::x9e && !expanded))) {
 #endif
-                    if (index >= bits::wire_multiswitch_base) {
+                    if (index == dashboard_switch_index) {
+                        // Fixed virtual index is independent of historical control layouts.
+                    } else if (index >= bits::wire_multiswitch_base) {
                         expand_legacy_condition_index(index);
                     } else {
                         index = decode_switch_index(index, source_format);
@@ -524,39 +558,39 @@ constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
                 } else {
                     index = decode_switch_index(index, source_format);
                 }
-                line.condition.set_index(index);
+                condition.set_index(index);
             }
         } else {
-            auto index = line.condition.index();
+            auto index = condition.index();
             fields.field(bits::condition_index_bits, index);
             auto position =
-                static_cast<std::uint8_t>(static_cast<int>(line.condition.position()) + 1);
+                static_cast<std::uint8_t>(static_cast<int>(condition.position()) + 1);
             fields.field(bits::position_bits, position);
             if constexpr (!std::is_const_v<ModelType>) {
-                line.condition.set_index(index);
-                line.condition.set_position(
+                condition.set_index(index);
+                condition.set_position(
                     static_cast<SwitchPosition>(static_cast<int>(position) - 1));
             }
         }
-        auto inverted = line.condition.inverted();
+        auto inverted = condition.inverted();
         fields.field(bits::flag_bits, inverted);
         if constexpr (!std::is_const_v<ModelType>) {
-            line.condition.set_enabled(enabled);
-            line.condition.set_inverted(inverted);
+            condition.set_enabled(enabled);
+            condition.set_inverted(inverted);
             if (!CurrentOnly && !multiswitch_switches && old_x9e_controls(source_format)) {
-                line.condition.set_index(decode_switch_index(line.condition.index(), source_format));
-                if (line.source.kind == SourceKind::switch_position) {
-                    line.source.index = decode_switch_index(line.source.index, source_format);
+                condition.set_index(decode_switch_index(condition.index(), source_format));
+                if (source.kind == SourceKind::switch_position) {
+                    source.index = decode_switch_index(source.index, source_format);
                 }
             }
             // Older formats had no M switches; their indices stay invalid.
             if (!CurrentOnly && !multiswitch_switches) {
-                if (line.condition.index() >= multiswitch_switch_base) {
-                    line.condition.set_index(std::numeric_limits<std::uint8_t>::max());
+                if (condition.index() >= multiswitch_switch_base) {
+                    condition.set_index(std::numeric_limits<std::uint8_t>::max());
                 }
-                if ((line.source.kind == SourceKind::switch_position) &&
-                    (line.source.index >= multiswitch_switch_base)) {
-                    line.source.index = std::numeric_limits<std::uint8_t>::max();
+                if ((source.kind == SourceKind::switch_position) &&
+                    (source.index >= multiswitch_switch_base)) {
+                    source.index = std::numeric_limits<std::uint8_t>::max();
                 }
             }
         }
@@ -564,11 +598,12 @@ constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
     for (auto& line : model.inputs) {
 #ifdef CORETX_LEGACY_RADIO
         PackedFields fields{archive, bits::input_bytes};
-        common(fields, line, bits::input_destination_bits);
+        common(fields, line.destination, line.source, line.condition, bits::input_destination_bits);
 #else
         PackedFields fields{archive, expanded && !separate_input_curves
                                          ? bits::native_input_bytes : bits::input_bytes};
-        common(fields, line, expanded ? 6U : bits::input_destination_bits);
+        common(fields, line.destination, line.source, line.condition,
+               expanded ? 6U : bits::input_destination_bits);
 #endif
         fields.field(bits::side_bits, line.side);
         fields.field(bits::trim_bits, line.trim);
@@ -598,9 +633,10 @@ constexpr bool transfer_model_lines(Archive& archive, ModelType& model,
     for (auto& line : model.mixes) {
         PackedFields fields{archive, bits::mix_bytes};
 #ifdef CORETX_LEGACY_RADIO
-        common(fields, line, bits::output_destination_bits);
+        common(fields, line.destination, line.source, line.condition, bits::output_destination_bits);
 #else
-        common(fields, line, bits::output_destination_bits + expanded);
+        common(fields, line.destination, line.source, line.condition,
+               bits::output_destination_bits + expanded);
 #endif
         fields.field(bits::multiplex_bits, line.multiplex);
         fields.field(bits::flag_bits, line.carry_trim);
@@ -1355,12 +1391,51 @@ constexpr bool transfer_switch_labels(Archive& archive, Snapshot& model,
     return archive.good;
 }
 
+// Two explicit wire bytes preserve even a disabled selection, independently of Condition's ABI.
+template <typename Archive, typename ModelType>
+constexpr bool transfer_elrs_arming(Archive& archive, ModelType& model,
+                                     const bool enabled = true) noexcept {
+    auto& arming = model.elrs_arming;
+    if (!enabled) {
+        if constexpr (std::is_const_v<ModelType>) {
+            return !arming.switch_mode && !arming.condition.enabled() &&
+                   arming.condition.index() == 0 &&
+                   arming.condition.position() == SwitchPosition::up &&
+                   !arming.condition.inverted();
+        } else {
+            arming = {};
+            return archive.good;
+        }
+    }
+    if constexpr (std::is_const_v<ModelType>) {
+        archive.field(static_cast<std::uint8_t>(
+            (arming.switch_mode ? 1U : 0U) | (arming.condition.enabled() ? 2U : 0U) |
+            (arming.condition.inverted() ? 4U : 0U) |
+            (static_cast<unsigned>(static_cast<int>(arming.condition.position()) + 1) << 3)));
+        archive.field(arming.condition.index());
+    } else {
+        const auto flags = archive.byte();
+        const auto index = archive.byte();
+        if ((flags & 0x80U) != 0 || (flags >> 3) > 8U) {
+            archive.reject(archive.position - 2);
+            return false;
+        }
+        arming.switch_mode = (flags & 1U) != 0;
+        arming.condition = Condition{(flags & 2U) != 0, index,
+            static_cast<SwitchPosition>(static_cast<int>(flags >> 3) - 1), (flags & 4U) != 0};
+    }
+    return archive.good;
+}
+
 template <typename Archive, typename Snapshot>
 constexpr bool transfer(Archive& archive, Snapshot& state, const bool sound_options = true,
                         const bool curve_options = true, const bool tank_options = true,
                         const bool third_motor = true, const bool multiswitch_switches = true,
                         const bool multiswitch_layouts = true,
                         const std::uint16_t source_format = format_version) noexcept {
+    if constexpr (std::is_const_v<std::remove_reference_t<decltype((state.model))>>) {
+        if (source_format < elrs_arming_format && uses_dashboard_switch(state.model)) return false;
+    }
     if (!transfer_model_counts(archive, state.model)) {
         return false;
     }
@@ -1389,6 +1464,7 @@ constexpr bool transfer(Archive& archive, Snapshot& state, const bool sound_opti
                                         source_format >= telemetry_format_version, true,
                                         source_format == telemetry_format_version) &&
            transfer_crsf_channel_blocks(archive, state.model, source_format >= 21) &&
+           transfer_elrs_arming(archive, state.model, source_format >= elrs_arming_format) &&
            transfer_switch_labels(archive, state.model, source_format >= switch_labels_format,
                                   source_format > switch_labels_format);
 }
@@ -1448,6 +1524,14 @@ template <typename Snapshot>
     if (version < oldest_format_version) {
         return {{Error::obsolete, 4}, 0};
     }
+#if defined(__arm__) || defined(__thumb__)
+    if (version != format_version) {
+        return {{Error::version, 4}, 0};
+    }
+#endif
+    if (version > pre_elrs_arming_format && version < elrs_arming_format) {
+        return {{Error::version, 4}, 0};
+    }
     if ((length > maximum_payload) ||
         !std::all_of(record.begin() + header_size + length, record.end(),
                      [](const auto value) { return value == 0xFF; })) {
@@ -1460,6 +1544,9 @@ template <typename Snapshot>
     }
     if (payload.position != length) {
         return {{Error::length, 6}, 0};
+    }
+    if (version < elrs_arming_format && uses_dashboard_switch(state.model)) {
+        return {{Error::model, 4}, 0};
     }
     return {validate(state.model, state.setup), generation};
 }

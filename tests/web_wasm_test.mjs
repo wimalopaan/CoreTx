@@ -94,7 +94,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(snapshot().sections[2].rows[last].name, "Motor");
     assert.equal(snapshot().outputDashboard, true);
     assert.equal(module._sim_model_export(), 0);
-    assert.equal(module.HEAPU8[module._sim_model_buffer() + 4], { x9e: 28, t12: 23, pocket: 22 }[profile]);
+    assert.equal(module.HEAPU8[module._sim_model_buffer() + 4], { x9e: 31, t12: 30, pocket: 28 }[profile]);
     if (profile === "t12") {
       const size = module._sim_template_export();
       assert.ok(size > 0);
@@ -153,7 +153,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(json(module._sim_editor_snapshot()).sections[0].rows[0].fields[1].value, 75);
     assert.equal(module._sim_model_export(), 0);
     const record = module._sim_model_buffer();
-    assert.equal(module.HEAPU8[record + 4], 17);
+    assert.equal(module.HEAPU8[record + 4], 25);
     assert.equal(module._sim_model_convert_i6(1, 16), 0);
     const legacy = module.HEAPU8.slice(record, record + metadata.recordSize);
     module.HEAPU8.set(legacy, address + 2304);
@@ -191,7 +191,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_model_export(), 0);
     assert.ok(module.HEAPU8[record + 34] & 0x80, "The compact Web menu stores S.BUS");
     assert.equal(module._sim_model_convert_i6(1, 16), -4, "Older FS-i6 firmware cannot store S.BUS");
-    console.log("i6: compact LCD, optional SWD switches and native model format 17 passed");
+    console.log("i6: compact LCD, optional SWD switches and native model format 25 passed");
     continue;
   }
   if (profile === "x9e") {
@@ -247,8 +247,9 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_model_export(), 0);
     const base = module._sim_model_buffer();
     const record = module.HEAPU8.slice(base, base + metadata.recordSize);
-    assert.equal(record[4], 28);
-    assert.equal(record.findLast((value, index) => index < record.length - 4 && value !== 255), 2,
+    assert.equal(record[4], 31);
+    const armingEnd = record.findLastIndex((value, index) => index < record.length - 4 && value !== 255);
+    assert.equal(record.subarray(0, armingEnd - 1).findLast(value => value !== 255), 2,
       "Only M2 uses the upper channel block");
     module.HEAPU8.set(record, base);
     assert.equal(module._sim_model_import(), 0);
@@ -423,6 +424,8 @@ for (const directory of process.argv.slice(2)) {
     Object.assign(model.logical_switches[63], { function: "greater", a: "RH", threshold_percent: -20 });
     Object.assign(model.logical_switches[0], { function: "and", a: "L64", b: "L64",
       position_a: "down", position_b: "down" });
+    model.elrs_arming = { switch_mode: true,
+      condition: { enabled: true, switch: "L64", position: "down", inverted: true } };
     assert.throws(() => encodeModelTemplate(model, "i6x"), /Format|version/i);
     assert.throws(() => encodeModelTemplate(basicTemplate, profile), /Format|version/i);
     const encoded = encodeModelTemplate(model, profile);
@@ -447,13 +450,19 @@ for (const directory of process.argv.slice(2)) {
     module.HEAPU8.set(record, base);
     module.HEAPU8[base + metadata.recordSize - 1] ^= 1;
     assert.equal(module._sim_model_import(), -1, "Corrupt native model rejected");
-    assert.equal(record[4], 23);
-    record[4] = 19; // Without labels the previous native payload is identical.
+    assert.equal(record[4], 30);
+    const armingEnd = record.findLastIndex((value, index) => index < record.length - 4 && value !== 255);
+    record.fill(255, armingEnd - 1, armingEnd + 1);
+    record[4] = 19; // The historical model has no ELRS arming extension.
     new DataView(record.buffer).setUint32(record.length - 4, modelCRC32(record.subarray(0, -4)), true);
     module.HEAPU8.set(record, base);
     assert.equal(module._sim_model_import(), 0, "Previous T12 model format accepted");
     step(50);
-    assert.deepEqual(words(), encoded);
+    const legacyModel = decodeModelTemplate(words(), profile);
+    assert.deepEqual(legacyModel.elrs_arming, { switch_mode: false,
+      condition: { enabled: false, switch: "SA", position: "up", inverted: false } });
+    legacyModel.elrs_arming = model.elrs_arming;
+    assert.deepEqual(encodeModelTemplate(legacyModel, profile), encoded);
     assert.equal(snapshot().switchLabels.enabled, 0);
     continue;
   }
@@ -597,7 +606,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_editor_apply(editorState().token), 0);
     step(50);
     assert.equal(module._sim_model_export(), 0);
-    assert.equal(module.HEAPU8[transfer + 4], 24);
+    assert.equal(module.HEAPU8[transfer + 4], 27);
     assert.equal(module._sim_model_convert_i6(1), -3, "Cannot silently drop the labels");
     const labeled = module.HEAPU8.slice(transfer, transfer + recordSize);
     const linkFor = record => {
@@ -904,6 +913,8 @@ for (const directory of process.argv.slice(2)) {
     { enabled: true, switch: "L1", position: "down", inverted: false };
   changedTemplate.multiswitch.pages[0].buttons[0].label = "LIGHT";
   changedTemplate.trims.steps[0] = 30;
+  changedTemplate.elrs_arming = { switch_mode: true,
+    condition: { enabled: true, switch: "SA", position: "down", inverted: true } };
   const changedWords = encodeModelTemplate(changedTemplate, profile);
   assert.equal(loadWords(changedWords), 0, module.UTF8ToString(module._sim_editor_error()));
   step(50);
@@ -944,6 +955,12 @@ for (const directory of process.argv.slice(2)) {
   step(50);
   assert.deepEqual(templateWords(), changedWords, "Whole-model template survives native journal storage and restart");
   assert.equal(decodeModelTemplate(templateWords(), profile).outputs[0].minimum_permille, -995);
+  const legacyWords = encodeModelTemplate(basicTemplate, profile).slice(0, -5);
+  legacyWords[0] = 1;
+  assert.equal(loadWords(legacyWords), 0, module.UTF8ToString(module._sim_editor_error()));
+  assert.deepEqual(decodeModelTemplate(templateWords(), profile).elrs_arming,
+    { switch_mode: false, condition: { enabled: false, switch: "SA", position: "up", inverted: false } },
+    "Legacy transport resets a previously configured arming condition");
   reset();
   const tankTemplate = structuredClone(basicTemplate);
   tankTemplate.tank.enabled = true;
@@ -1078,6 +1095,30 @@ for (const directory of process.argv.slice(2)) {
   assert.equal(module._sim_editor_apply(editorState().token), -1);
   assert.equal(module._sim_editor_discard(editorState().token), 0);
   assert.equal(module._sim_editor_begin(), -1, "RF must be off to begin");
+  reset();
+  press(5, true);
+  press(2);
+  press(5); // Model setup.
+  for (let i = 0; i < rfRow; ++i) press(2);
+  press(5); // RF setup.
+  const configuredOutput = scalar();
+  const hasInternalRf = /^CORETX_A7105:BOOL=ON$/m.test(cache);
+  const armingRow = 1 + 2 * Number(hasInternalRf) + Number(hasInternalRf && configuredOutput === 1);
+  for (let i = 0; i < armingRow; ++i) press(2);
+  assert.equal(module.UTF8ToString(module._sim_input_label()), "ELRS-Arming");
+  assert.equal(scalar(), 0, "Existing models default to channel-5 arming");
+  assert.equal(submitValue(1), -1, "Switch arming without a switch is stored but warned about");
+  assert.equal(module.UTF8ToString(module._sim_text_error()),
+    english ? "Arm switch missing!" : "Arm-Schalter fehlt!");
+  step(50);
+  assert.equal(scalar(), 1);
+  press(2); // Arm switch.
+  assert.equal(module.UTF8ToString(module._sim_input_label()), "Arm-Schalter");
+  const armSource = options().find(([, label]) => label === "SA^");
+  assert.ok(armSource, "Physical arm switches are available");
+  assert.equal(submitValue(armSource[0]), 0);
+  step(50);
+  assert.equal(scalar(), armSource[0]);
   reset();
   assert.equal(module._sim_editor_begin(), 0);
   press(5, true);
@@ -1276,7 +1317,7 @@ for (const directory of process.argv.slice(2)) {
   step(200);
   assert.equal(module._sim_status() & 7, 7,
     `Old EEPROM converts in the simulator: ${module.UTF8ToString(module._sim_error())}`);
-  assert.equal(module.HEAPU8[record + recordSize + 4], i6SwitchLabels ? 24 : 23,
+  assert.equal(module.HEAPU8[record + recordSize + 4], i6SwitchLabels ? 27 : 26,
     "Converted model uses the current native format");
   assert.equal(module._sim_model_review(), 1, "Converted models require explicit review");
   console.log(`${profile}: WASM application, controls, LCD and native EEPROM passed`);

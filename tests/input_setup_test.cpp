@@ -892,10 +892,11 @@ void digital_configuration() {
         editor.handle(ui::Key::right, model, controls);
         editor.handle(ui::Key::enter, model, controls);
         editor.handle(ui::Key::right, model, controls);
-        CHECK(model.inputs[0].source.kind ==
-              (features::extended_inputs ? SourceKind::switch_position : SourceKind::maximum));
+        CHECK(model.inputs[0].source.kind == SourceKind::switch_position);
         if constexpr (features::extended_inputs) {
             CHECK(model.inputs[0].source.index == auxiliary_count + i);
+        } else {
+            CHECK(model.inputs[0].source.index == dashboard_switch_index);
         }
         setup.set_digital_mode(i, DigitalInputMode::off);
         CHECK(diagnostics.set_input_setup(setup));
@@ -905,6 +906,9 @@ void digital_configuration() {
         editor.set_sources(diagnostics.analog_mask(), diagnostics.switch_mask(), 0);
         editor.handle(ui::Key::right, model, controls);
         editor.handle(ui::Key::enter, model, controls);
+        editor.handle(ui::Key::right, model, controls);
+        CHECK(model.inputs[0].source.kind == SourceKind::switch_position);
+        CHECK(model.inputs[0].source.index == dashboard_switch_index);
         editor.handle(ui::Key::right, model, controls);
         CHECK(model.inputs[0].source.kind == SourceKind::maximum);
     }
@@ -992,6 +996,9 @@ void extended_analog_sources() {
             editor.handle(ui::Key::enter, model, controls);
             editor.handle(ui::Key::right, model, controls);
             if (mode == InputMode::off) {
+                CHECK(model.inputs[0].source.kind == SourceKind::switch_position);
+                CHECK(model.inputs[0].source.index == dashboard_switch_index);
+                editor.handle(ui::Key::right, model, controls);
                 CHECK(model.inputs[0].source.kind == SourceKind::maximum);
             } else if (mode == InputMode::pot) {
                 CHECK(model.inputs[0].source.kind == SourceKind::analog);

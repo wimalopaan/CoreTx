@@ -17,6 +17,9 @@ inline std::string source_name(const Source& source, const SwitchNames* names) {
     case SourceKind::maximum:
         return "MAX";
     case SourceKind::switch_position:
+        if (source.index == dashboard_switch_index) {
+            return "Dashboard";
+        }
         if (logical_index(source.index)) {
             return "L" + std::to_string(source.index - switch_count + 1);
         }
@@ -104,7 +107,7 @@ inline ValueInput ModelEditor::value_input(const Model& model, const bool includ
     result.kind = InputKind::choice;
     const auto extra = detail::extra_field(page_, field);
     if (extra == 1) {
-        detail::condition_options(result, switch_choices(model), condition_count, switch_names_);
+        detail::condition_options(result, switch_choices(model), condition_count + 1, switch_names_);
     } else if (line_page() && field == 0) {
         const auto stored =
             resolve_source(detail::select_source(static_cast<int>(result.value), false),

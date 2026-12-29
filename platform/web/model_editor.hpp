@@ -917,6 +917,7 @@ class ModelEditor {
                 return (diagnostics.analog_mask() & (1U << source.index)) != 0;
             }
             if (source.kind == SourceKind::switch_position) {
+                if (source.index == dashboard_switch_index) return true;
                 if (source.index < switch_count) {
                     return (diagnostics.switch_mask() & (1U << source.index)) != 0;
                 }
@@ -1111,7 +1112,7 @@ class ModelEditor {
                 auto choices = editor_detail::model_switch_choices(diagnostics, model);
                 choices.logical &=
                     static_cast<LogicalMask>(~logical_bit(static_cast<std::size_t>(row)));
-                ui::detail::condition_options(field, choices, condition_count,
+                ui::detail::condition_options(field, choices, condition_count + 1,
                                               &firmware::switch_names, false);
             } else if (column == 1) {
                 ui::detail::comparison_options(field, index, inverted, diagnostics.analog_mask(),

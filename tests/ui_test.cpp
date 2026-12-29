@@ -427,6 +427,9 @@ void inputs() {
     check(model.inputs[0].source.kind == coretx::SourceKind::maximum,
           "input source selector excludes virtual inputs");
     edit(ui, model, state, Key::left);
+    check(model.inputs[0].source.index == coretx::dashboard_switch_index,
+          "input dashboard source selection");
+    edit(ui, model, state, Key::left);
     check((model.inputs[0].source.kind == coretx::SourceKind::switch_position) &&
               (model.inputs[0].source.index == (coretx::switch_count - 1)),
           "input switch source selection");
@@ -442,8 +445,12 @@ void mixers() {
     check((model.mixes[0].source.kind == coretx::SourceKind::input) &&
               (model.mixes[0].source.index == 7),
           "mixer source reaches last virtual input");
+    edit(ui, model, state, Key::left, static_cast<int>(coretx::input_count + 1));
+    check(model.mixes[0].source.kind == coretx::SourceKind::switch_position &&
+              model.mixes[0].source.index == coretx::dashboard_switch_index,
+          "mixer dashboard source selection");
     edit(ui, model, state, Key::left,
-         static_cast<int>(coretx::analog_count + coretx::switch_count + coretx::input_count));
+         static_cast<int>(coretx::analog_count + coretx::switch_count));
     check((model.mixes[0].source.kind == coretx::SourceKind::analog) &&
               (model.mixes[0].source.index == 0),
           "mixer source lower bound");

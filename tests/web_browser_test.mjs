@@ -241,14 +241,16 @@ async function testCrsfConfig(browser) {
     await receiver.click();
     await page.getByRole("button", { name: "Receiver folder ›" }).click();
     await page.getByText("1.2.3", { exact: true }).waitFor();
-    const cachedRequests = await page.evaluate(() => window.crsfRequests.length);
+    const cachedRequests = await page.evaluate(() =>
+      window.crsfRequests.filter(([target]) => target === 0xec).length);
     await page.getByRole("button", { name: /Mock ELRS/ }).click();
     await page.getByRole("button", { name: "Other ›" }).click();
     await page.getByText("Cached separately", { exact: true }).waitFor();
     await page.getByRole("button", { name: /Mock RX/ }).click();
     await page.getByRole("button", { name: "Receiver folder ›" }).click();
     await page.getByText("1.2.3", { exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => window.crsfRequests.length), cachedRequests,
+    assert.equal(await page.evaluate(() =>
+      window.crsfRequests.filter(([target]) => target === 0xec).length), cachedRequests,
       "Returning to a known device and folder uses its cached parameters");
     await page.evaluate(() => window.crsfAnnounceAccessories());
     for (const [address, role] of [
@@ -278,6 +280,126 @@ async function testCrsfConfig(browser) {
   }
 }
 
+// The dashboard switch drives CH1, so the WASM channel outputs and CRSF frames expose its state.
+async function testDashboardSwitchDialog(browser) {
+  const context = await browser.newContext({ acceptDownloads: true });
+  const errors = [];
+  await context.addInitScript(() => {
+    localStorage.setItem("coretx.simulator.language", "en");
+    const mock = window.serialMock = { channel: null, closes: 0 };
+    const port = {
+      async open() {
+        this.readable = new ReadableStream();
+        this.writable = new WritableStream({ write(bytes) {
+          for (let offset = 0; offset < bytes.length; offset += bytes[offset + 1] + 2) {
+            if (bytes[offset + 2] === 0x16) mock.channel = bytes[offset + 3] | (bytes[offset + 4] & 7) << 8;
+          }
+        } });
+      },
+      async close() { mock.closes++; },
+    };
+    const serial = new EventTarget();
+    serial.requestPort = async () => port;
+    Object.defineProperty(navigator, "serial", { value: serial });
+    mock.unplug = () => {
+      const event = new Event("disconnect");
+      Object.defineProperty(event, "port", { value: port });
+      serial.dispatchEvent(event);
+    };
+  });
+  const page = await context.newPage();
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("dialog", dialog => dialog.accept());
+  const output = percent => page.waitForFunction(expected =>
+    document.querySelector(".channel-value").textContent === expected, percent);
+  // CRSF CH1: 992 is center; the switch positions are far to either side.
+  const transmitted = on => page.waitForFunction(expected =>
+    serialMock.channel !== null && (expected ? serialMock.channel > 1700 : serialMock.channel < 300), on);
+  const dialog = page.locator("#crsf-dialog");
+  const connect = async () => {
+    await page.locator("#serial-connect").click();
+    await page.waitForFunction(() => !document.querySelector("#serial-configure").disabled);
+  };
+  const open = async () => {
+    await page.locator("#serial-configure").click();
+    await dialog.waitFor({ state: "visible" });
+    await output("-100%");
+  };
+  const closed = async () => {
+    await dialog.waitFor({ state: "hidden" });
+    await output("+100%");
+  };
+  try {
+    await page.goto(url);
+    await page.locator("#model-view").selectOption("both");
+    await page.locator("#model-edit").click();
+    await page.locator("#model-field-0-0-0").selectOption({ label: "Dashboard" });
+    await page.locator("#model-apply").click();
+    await output("+100%");
+    await page.locator("#model-view").selectOption("sender");
+
+    await page.locator("#expert-mode").check();
+    await page.waitForTimeout(1500); // Let the simulated EEPROM writes finish.
+    const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#download").click()]);
+    const eeprom = await readFile(await download.path());
+    for (const address of [2304, 2304 + 768]) {
+      if (eeprom.toString("ascii", address, address + 4) !== "MDL1") continue;
+      eeprom[address + 20] = 2; // External radio output.
+      let crc = 0xffffffff;
+      for (const byte of eeprom.subarray(address, address + 764)) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+      }
+      eeprom.writeUInt32LE((crc ^ 0xffffffff) >>> 0, address + 764);
+    }
+    // Imports are only staged, so this is repeated after a reload.
+    const importExternal = async () => {
+      await page.locator("#expert-mode").check();
+      await page.locator("#import-file").setInputFiles({
+        name: "dashboard.bin", mimeType: "application/octet-stream", buffer: eeprom,
+      });
+      await page.locator("#external-devices").check();
+      await output("+100%");
+    };
+    await importExternal();
+    await connect();
+    await transmitted(true);
+
+    for (const close of [
+      () => page.locator("#crsf-close").click(),
+      () => page.keyboard.press("Escape"),
+      () => dialog.evaluate(element => element.close()),
+    ]) {
+      await open();
+      await transmitted(false);
+      await close();
+      await closed();
+      await transmitted(true);
+      await page.waitForFunction(() => !document.querySelector("#serial-configure").disabled);
+    }
+    await open();
+    await page.evaluate(() => serialMock.unplug());
+    await closed();
+    await connect();
+    await open();
+    await page.evaluate(() => document.querySelector("#serial-disconnect").click());
+    await closed();
+    assert.deepEqual(errors, []);
+
+    // A configuration view that cannot be loaded must not keep the switch released.
+    await page.reload();
+    await page.route("**/crsf_config.js*", route => route.abort());
+    await importExternal();
+    await connect();
+    await page.locator("#serial-configure").click();
+    await page.locator("#notice").filter({ hasText: "Could not open CRSF configuration" }).waitFor();
+    await closed();
+    await transmitted(true);
+  } finally {
+    await context.close();
+  }
+}
+
 let browser;
 try {
   browser = await chromium.launch({
@@ -285,6 +407,7 @@ try {
     args: ["--no-sandbox"],
   });
   await testCrsfConfig(browser);
+  await testDashboardSwitchDialog(browser);
   const context = await browser.newContext({ acceptDownloads: true });
   const page = await context.newPage();
   const errors = [];
@@ -1308,7 +1431,7 @@ try {
   ]);
   const i6Model = await readFile(await i6Download.path());
   assert.equal(i6Model.length, 768);
-  assert.equal(i6Model[4], 17);
+  assert.equal(i6Model[4], 25);
   i6.on("dialog", dialog => dialog.accept());
   const setI6File = buffer => i6.locator("#t12-model-input").setInputFiles({
     name: "model.bin", mimeType: "application/octet-stream", buffer,
@@ -1316,7 +1439,7 @@ try {
   const i6xModel = Buffer.from(i6Model);
   i6xModel[4] = 18;
   await setI6File(i6xModel);
-  await i6.locator("#notice").filter({ hasText: "erwartet Modellformat 16 oder 17" }).waitFor();
+  await i6.locator("#notice").filter({ hasText: "erwartet Modellformat 16, 17 oder 25" }).waitFor();
   await setI6File(i6Model);
   await i6.locator("#notice").filter({ hasText: "Modell aus Datei im Simulator gespeichert" }).waitFor();
   await i6.locator("#model-view").selectOption("both");
@@ -1380,7 +1503,7 @@ try {
   assert.equal(t12EEPROM.length, 32768);
   const t12Model = await getDownload("#t12-model-export");
   assert.equal(t12Model.length, 1792);
-  assert.equal(t12Model[4], 23);
+  assert.equal(t12Model[4], 30);
   const importFile = (selector, buffer) => t12.locator(selector).setInputFiles({
     name: "model.bin", mimeType: "application/octet-stream", buffer,
   });
@@ -1468,7 +1591,7 @@ try {
   ]);
   const x9eModel = await readFile(await x9eDownload.path());
   assert.equal(x9eModel.length, 1792);
-  assert.equal(x9eModel[4], 28);
+  assert.equal(x9eModel[4], 31);
   await x9e.locator("#t12-model-input").setInputFiles({
     name: "x9e.bin", mimeType: "application/octet-stream", buffer: x9eModel,
   });
@@ -1584,14 +1707,14 @@ try {
       }
       return packets;
     });
-    mock.reply = (type, payload) => {
+    mock.reply = (type, payload, corrupt = false) => {
       const frame = [0xea, payload.length + 2, type, ...payload];
       let crc = 0;
       for (const byte of frame.slice(2)) {
         crc ^= byte;
         for (let bit = 0; bit < 8; bit++) crc = ((crc << 1) ^ ((crc & 128) ? 0xd5 : 0)) & 255;
       }
-      frame.push(crc);
+      frame.push(crc ^ (corrupt ? 1 : 0));
       mock.input.enqueue(new Uint8Array(frame.slice(0, 5)));
       mock.input.enqueue(new Uint8Array(frame.slice(5)));
     };
@@ -1833,6 +1956,8 @@ try {
   await serialPage.waitForFunction(() => serialMock.packets().some(frame => frame[2] === 0x32 && frame[3] === 0xee));
   assert.equal(await serialPage.evaluate(() => serialMock.packets().filter(frame => frame[2] === 0x7c).length), 4,
     "Cancelling after the receiver write prevents the follow-up transmitter write");
+  await serialPage.evaluate(() => serialMock.reply(0x14, [40, 42, 99, 5, 0, 0, 0, 0, 0, 0], true));
+  await serialPage.waitForFunction(() => /[1-9]\d* Fehler/.test(document.querySelector("#serial-status").textContent));
   await serialPage.locator("#serial-disconnect").click();
   await serialPage.waitForFunction(() => serialMock.closes === 2);
   await serialPage.locator("#text-help").waitFor({ state: "hidden" });
@@ -1841,6 +1966,7 @@ try {
   assert.equal(await serialPage.evaluate(() => serialMock.frames.length), stopped);
   await serialPage.locator("#serial-connect").click();
   await serialPage.waitForFunction(() => !document.querySelector("#serial-disconnect").disabled);
+  await serialPage.waitForFunction(() => document.querySelector("#serial-status").textContent.includes("0 Frames, 0 Fehler"));
   await serialPage.locator("#profile").selectOption("i6s");
   await serialPage.waitForFunction(() => serialMock.closes === 3 &&
     document.querySelector("#profile").value === "i6s" && !document.querySelector("#serial-connect").disabled);
@@ -2010,7 +2136,7 @@ try {
       mock.input.enqueue(bytes.subarray(0, 3));
       mock.input.enqueue(bytes.subarray(3));
     };
-    mock.model[4] = 18; // Standard i6X; the simulator's unlabeled payload is the same.
+    mock.model[4] = 26; // Standard i6X; the simulator's unlabeled payload is the same.
     const crc = crc32(mock.model.slice(0, -4));
     for (let i = 0; i < 4; ++i) mock.model[mock.model.length - 4 + i] = (crc >>> (8 * i)) & 255;
     const calibration = () => respond(0x88, [(mock.calWritable ? 5 : 1) | mock.swdSwitchFlags,
@@ -2128,7 +2254,7 @@ try {
   assert.equal(await usbPage.evaluate(() => usbMock.closes), 1);
   assert.equal(await usbPage.evaluate(() => usbMock.signals.every(signal => signal.dataTerminalReady)), true);
   assert.equal(await usbPage.evaluate(() => usbMock.commands.filter(command => command === 4).length), 24);
-  assert.equal(await usbPage.evaluate(() => usbMock.model[4]), 18);
+  assert.equal(await usbPage.evaluate(() => usbMock.model[4]), 26);
   await usbPage.locator("#usb-advanced summary").click();
   await usbPage.locator("#usb-raw").check();
   await usbPage.locator("#usb-read-model").click();

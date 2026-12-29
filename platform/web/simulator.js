@@ -860,17 +860,19 @@ function senderModelFormat(record, versions) {
 }
 
 export async function prepareI6ModelUpload(link, slot, source, module, confirmLabelLoss) {
-  const target = senderModelFormat(await receiveUSBModel(link, slot), [18, 20, 21, 22, 23, 24]);
+  const target = senderModelFormat(await receiveUSBModel(link, slot), [18, 20, 21, 22, 23, 24, 26, 27]);
   if (target === source[4]) return source;
   const address = module._sim_model_buffer();
   try {
     module.HEAPU8.set(source, address);
     let result = module._sim_model_convert_i6_standard(0, target);
-    if (result === -4) throw new Error(t("S.BUS-Modelle koennen nicht an diese aeltere Firmware uebertragen werden."));
     if (result === -2) {
       if (!confirmLabelLoss()) return null;
       result = module._sim_model_convert_i6_standard(1, target);
     }
+    if (result === -4) throw new Error(t("S.BUS-Modelle koennen nicht an diese aeltere Firmware uebertragen werden."));
+    if (result === -5) throw new Error(t("ELRS-Bind-Dashboard kann nicht an diese aeltere Firmware uebertragen werden."));
+    if (result === -6) throw new Error(t("ELRS-Arming-Einstellungen sind mit dem Zielmodellformat nicht kompatibel."));
     if (result !== 0) throw new Error(t("Sender-Modellformat passt nicht zum Web-Simulator."));
     return module.HEAPU8.slice(address, address + source.length);
   } finally {
@@ -882,8 +884,9 @@ export function validateX9eModelRecord(bytes) {
   if (bytes.length !== X9E_MODEL_RECORD_SIZE)
     throw new Error(t("Ungueltige Modellgroesse"));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== 0x314c444d || bytes[4] < 22 || bytes[4] > 28)
-    throw new Error(t("Keine gueltige X9E-Modelldatei (Format 22 bis 28)."));
+  if (view.getUint32(0, true) !== 0x314c444d ||
+      !((bytes[4] >= 22 && bytes[4] <= 28) || bytes[4] === 31))
+    throw new Error(t("Keine gueltige X9E-Modelldatei (Format 22 bis 28 oder 31)."));
   if (modelCRC32(bytes.subarray(0, -4)) !== view.getUint32(bytes.length - 4, true))
     throw new Error(t("Transfermodell unvollstaendig oder CRC falsch"));
 }
@@ -1053,6 +1056,7 @@ function templateCodec(native, document, profile) {
   const reading = native !== null;
   const t12 = profile === "t12";
   const version = t12 ? 2 : 1;
+  const transportVersion = t12 ? 4 : 3;
   const analogs = t12 ? TEMPLATE_ANALOGS.map((name, i) => i === 4 ? "S1" : i === 5 ? "S2" : name)
     : TEMPLATE_ANALOGS;
   const switches = TEMPLATE_SWITCHES[profile];
@@ -1060,6 +1064,7 @@ function templateCodec(native, document, profile) {
   const logicalCount = t12 ? 64 : 8;
   const conditions = [...switches, ...templateNames("L", logicalCount),
     ...Array.from({ length: 32 }, (_, i) => `M${Math.floor(i / 8) + 1}${i % 8 + 1}`)];
+  const dashboardSwitchIndex = 126;
   const analogSources = [...analogs, ...switches.map(name => `switch:${name}`)];
   const result = [];
   let position = 0;
@@ -1098,6 +1103,15 @@ function templateCodec(native, document, profile) {
   };
   const flag = (parent, key) => field(parent, key, 0, 1, boolean);
   const choice = (parent, key, names) => field(parent, key, 0, names.length - 1, enumeration(names));
+  const conditionChoice = (parent, key) => field(parent, key, 0, dashboardSwitchIndex, {
+    decode: index => {
+      if (index === dashboardSwitchIndex) return "Dashboard";
+      if (index >= conditions.length) throw new Error(t("Unbekannte Schalterauswahl."));
+      return conditions[index];
+    },
+    encode: (value, path) => value === "Dashboard"
+      ? dashboardSwitchIndex : enumeration(conditions).encode(value, path),
+  });
   const masks = count => ({
     decode: mask => Array.from({ length: count }, (_, i) => Boolean(mask & (1 << i))),
     encode: (value, path) => templateArray(value, count, path)
@@ -1121,7 +1135,7 @@ function templateCodec(native, document, profile) {
   const condition = (parent, key) => {
     const value = object(parent, key, ["enabled", "switch", "position", "inverted"]);
     flag(value, "enabled");
-    choice(value, "switch", conditions);
+    conditionChoice(value, "switch");
     field(value, "position", -1, 7, {
       decode: index => TEMPLATE_POSITIONS[index + 1],
       encode: (name, path) => enumeration(TEMPLATE_POSITIONS).encode(name, path) - 1,
@@ -1131,20 +1145,22 @@ function templateCodec(native, document, profile) {
   const source = parent => {
     const value = object(parent, "source", ["kind", "name", "inverted"]);
     const kind = choice(value, "kind", ["analog", "input", "switch", "maximum"]);
-    choice(value, "name", kind === 0 ? analogs : kind === 1 ? templateNames("I", 8)
-      : kind === 2 ? conditions : ["MAX"]);
+    if (kind === 2) conditionChoice(value, "name");
+    else choice(value, "name", kind === 0 ? analogs : kind === 1 ? templateNames("I", 8) : ["MAX"]);
     flag(value, "inverted");
   };
   const rootKeys = ["format", "version", "name", "description", "inputs", "mixers", "outputs",
     "logical_switches", "curves", "dashboard", "multiswitch", "trims", "tank"];
-  if (!reading) templateObject(document, rootKeys);
+  if (!reading) templateObject(document, rootKeys, ["elrs_arming"]);
   if (document.format !== "coretx-template" || document.version !== version)
     throw new Error(t("Unbekanntes Template-Format oder nicht unterstuetzte Formatversion."));
   for (const [key, maximum] of [["name", 80], ["description", 2048]]) {
     if (typeof document[key] !== "string" || document[key].length > maximum || (key === "name" && !document[key].trim()))
       throw new Error(t`${key}: Gueltigen Text mit hoechstens ${maximum} Zeichen angeben.`);
   }
-  word(version, version, version, "transport.version");
+  const nativeVersion = word(transportVersion, version, transportVersion, "transport.version");
+  if (nativeVersion !== version && nativeVersion !== transportVersion)
+    throw new Error(t("Unbekanntes Template-Format oder nicht unterstuetzte Formatversion."));
   for (const [section, maximum] of [["inputs", t12 ? 64 : 16], ["mixers", t12 ? 64 : 24]]) {
     if (!reading && (!Array.isArray(document[section]) || document[section].length > maximum))
       throw new Error(t`${section}: Hoechstens ${maximum} Zeilen erlaubt.`);
@@ -1191,9 +1207,11 @@ function templateCodec(native, document, profile) {
       const names = fn >= 7 ? conditions : analogSources;
       const unused = fn === 0 || (fn < 7 && key === "b");
       field(line, key, 0, 255, {
-        decode: value => names[value] ?? (unused ? `raw:${value}` : undefined),
+        decode: value => fn >= 7 && value === dashboardSwitchIndex ? "Dashboard"
+          : names[value] ?? (unused ? `raw:${value}` : undefined),
         encode: (value, path) => unused && typeof value === "string" && /^raw:\d+$/.test(value)
-          ? Number(value.slice(4)) : enumeration(names).encode(value, path),
+          ? Number(value.slice(4)) : fn >= 7 && value === "Dashboard"
+            ? dashboardSwitchIndex : enumeration(names).encode(value, path),
       });
     }
     for (const key of ["position_a", "position_b"])
@@ -1253,6 +1271,17 @@ function templateCodec(native, document, profile) {
   flag(tank, "third_motor");
   choice(tank, "third_channel", templateNames("CH", 16));
   choice(tank, "third_curve", ["none", ...templateNames("C", 4)]);
+  if (nativeVersion === transportVersion) {
+    const arming = reading ? (document.elrs_arming = {}) :
+      Object.hasOwn(document, "elrs_arming")
+        ? templateObject(document.elrs_arming, ["switch_mode", "condition"], [], "elrs_arming")
+        : { switch_mode: false, condition: { enabled: false, switch: conditions[0], position: "up", inverted: false } };
+    flag(arming, "switch_mode");
+    condition(arming, "condition");
+  } else if (reading) {
+    document.elrs_arming = { switch_mode: false,
+      condition: { enabled: false, switch: conditions[0], position: "up", inverted: false } };
+  }
   if (t12 && (reading ? position < native.length :
     Object.hasOwn(dashboard, "outputs") || document.outputs.some(line => line.name))) {
     const enabled = word(reading ? 0 : boolean.encode(dashboard.outputs ?? false, "dashboard.outputs"),
@@ -1666,7 +1695,7 @@ const ENGLISH = {
   "FS-i6-Modell importieren (.bin)": "Import FS-i6 model (.bin)",
   "Aktives FS-i6-Modell durch die Datei ersetzen? Vorher das EEPROM sichern.": "Replace the active FS-i6 model with this file? Back up the EEPROM first.",
   "FS-i6-Modell aus Datei gespeichert; HF bleibt aus.": "FS-i6 model saved from file; RF stays off.",
-  "Der originale FS-i6 erwartet Modellformat 16 oder 17. i6X-/i6S-Dateien sind nicht direkt kompatibel.": "The original FS-i6 requires model format 16 or 17. i6X/i6S files are not directly compatible.",
+  "Der originale FS-i6 erwartet Modellformat 16, 17 oder 25. i6X-/i6S-Dateien sind nicht direkt kompatibel.": "The original FS-i6 requires model format 16, 17 or 25. i6X/i6S files are not directly compatible.",
   "Aktives T12-Modell exportieren": "Export active T12 model",
   "T12-Modell importieren (.bin)": "Import T12 model (.bin)",
   "CRSF-Modul konnte nicht ausgewaehlt werden.": "Could not select CRSF module.",
@@ -1808,7 +1837,7 @@ const ENGLISH = {
   "Ausgangsseite": "Outputs dashboard",
   "Ausgangsname": "Output name",
   "Ausgangsname: bis zu 6 Buchstaben, Ziffern, Leerzeichen, - oder _.": "Output name: up to 6 letters, digits, spaces, - or _.",
-  "Keine gueltige X9E-Modelldatei (Format 22 bis 28).": "Not a valid X9E model file (format 22 to 28).",
+  "Keine gueltige X9E-Modelldatei (Format 22 bis 28 oder 31).": "Not a valid X9E model file (format 22 to 28 or 31).",
   "Eine alte Modellkonvertierung ist noch offen.": "A previous model conversion is still pending.",
   "Ungueltiger oder nicht unterstuetzter Modellspeicher {0}.": "Invalid or unsupported model slot {0}.",
   "Keine gueltige CoreTX-SD-Datei.": "Not a valid CoreTX SD file.",
@@ -1821,6 +1850,8 @@ const ENGLISH = {
   "Sender-Modellformat konnte nicht erkannt werden.": "Could not detect the transmitter model format.",
   "Sender-Modellformat passt nicht zum Web-Simulator.": "The transmitter model format does not match the Web simulator.",
   "S.BUS-Modelle koennen nicht an diese aeltere Firmware uebertragen werden.": "S.BUS models cannot be transferred to this older firmware.",
+  "ELRS-Bind-Dashboard kann nicht an diese aeltere Firmware uebertragen werden.": "The ELRS bind dashboard cannot be transferred to this older firmware.",
+  "ELRS-Arming-Einstellungen sind mit dem Zielmodellformat nicht kompatibel.": "ELRS arming settings are incompatible with the target model format.",
   "Ohne Schalterbelegung an den Sender uebertragen? Die Schalterbelegung im Simulator bleibt erhalten.": "Send the model without switch labels? Switch labels in the simulator will be kept.",
   "Modelltransfer abgebrochen.": "Model transfer canceled.",
   "FS-i6-Modellformat konnte nicht konvertiert werden.": "Unable to convert the FS-i6 model format.",
@@ -5374,8 +5405,8 @@ function startBrowser() {
     updateEnabled();
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (profile === "i6" && ![16, 17].includes(bytes[4]))
-        throw new Error(t("Der originale FS-i6 erwartet Modellformat 16 oder 17. i6X-/i6S-Dateien sind nicht direkt kompatibel."));
+      if (profile === "i6" && ![16, 17, 25].includes(bytes[4]))
+        throw new Error(t("Der originale FS-i6 erwartet Modellformat 16, 17 oder 25. i6X-/i6S-Dateien sind nicht direkt kompatibel."));
       module.HEAPU8.set(bytes, module._sim_model_buffer());
       if (module._sim_model_import() !== 0)
         throw new Error(t("Modelldatei ungueltig oder Simulator nicht bereit."));
@@ -5397,6 +5428,10 @@ function startBrowser() {
       throw new Error(t("Die FS-i6 unterstuetzt keine Telemetrie-Seite oder Sensorfavoriten."));
     if (result === -3)
       throw new Error(t("Die originale FS-i6 unterstuetzt keine Schalterbeschriftungen."));
+    if (result === -5)
+      throw new Error(t("ELRS-Bind-Dashboard kann nicht an diese aeltere Firmware uebertragen werden."));
+    if (result === -6)
+      throw new Error(t("ELRS-Arming-Einstellungen sind mit dem Zielmodellformat nicht kompatibel."));
     if (result !== 0)
       throw new Error(t("FS-i6-Modellformat konnte nicht konvertiert werden."));
   }
@@ -5542,7 +5577,7 @@ function startBrowser() {
         usbStatus(t("Modell gelesen. Im Simulator oeffnen oder als .bin sichern."));
       } else {
         if (!file && transport === "i6-uart") {
-          const format = senderModelFormat(await receiveUSBModel(link, slot, size), [16, 17]);
+          const format = senderModelFormat(await receiveUSBModel(link, slot, size), [16, 17, 25]);
           const start = module._sim_model_buffer();
           module.HEAPU8.set(upload, start);
           convertI6Model(true, format);
@@ -5874,7 +5909,7 @@ function startBrowser() {
       session.slot = slot;
       session.canSave = writable === 1;
       const record = await receiveUSBModel(link, slot, modelRecordSize(uart ? profile : session.board));
-      session.modelFormat = senderModelFormat(record, uart ? [16, 17] : [session.modelFormat]);
+      session.modelFormat = senderModelFormat(record, uart ? [16, 17, 25] : [session.modelFormat]);
       module.HEAPU8.set(record, module._sim_model_buffer());
       if (uart) convertI6Model(false);
       if (module._sim_editor_live_begin() !== 0)
@@ -6178,6 +6213,10 @@ function startBrowser() {
     if (event.target !== crsfDialog) return;
     event.preventDefault();
     if (!crsfView?.busy) void endCrsfConfig(serialLink);
+  });
+  // Browsers may close a modal dialog without a cancelable event, e.g. on repeated Escape.
+  crsfDialog.addEventListener("close", event => {
+    if (event.target === crsfDialog && !crsfDialog.open) void endCrsfConfig(serialLink);
   });
   elements["serial-rate"].addEventListener("change", () => {
     packetClock = new CrsfPacketClock(Number(elements["serial-rate"].value));

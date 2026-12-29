@@ -211,7 +211,7 @@ template <typename Store>
                     {true, index, selected_ == 1 ? line.position_a : line.position_b, inverted});
                 auto available = menu_detail::switch_choices(diagnostics);
                 available.logical &= static_cast<std::uint8_t>(~(1U << logical_slot_));
-                ui::detail::condition_options(field, available, condition_count, &switch_names,
+                ui::detail::condition_options(field, available, condition_count + 1, &switch_names,
                                               false);
             } else if (selected_ == 1) {
                 ui::detail::comparison_options(field, index, inverted, diagnostics.analog_mask(),
@@ -322,12 +322,24 @@ template <typename Store>
         }
     } else if (screen_ == MenuScreen::rf) {
         const auto index = selected_;
-        if ((index == 2 && menu_detail::bind_available(store.data().radio.output)) ||
+        const auto arming_row = menu_detail::arming_mode_row(
+            menu_detail::bind_available(store.data().radio.output));
+        if ((features::crsf && index >= arming_row && output != RadioOutput::off) ||
+            (index == 2 && menu_detail::bind_available(store.data().radio.output)) ||
             (output != RadioOutput::off && index != 0 && (features::secure_ui || index >= 2))) {
             return {};
         }
         field.kind = ui::InputKind::choice;
-        if (index == 0) {
+        if (features::crsf && index == arming_row) {
+            field.label = tr::menu_elrs_arm_mode;
+            choices(std::array<std::string_view, 2>{"CH5", tr::elrs_arm_switch});
+            field.value = model.elrs_arming.switch_mode;
+        } else if (features::crsf && index == arming_row + 1) {
+            field.label = tr::menu_elrs_arm_switch;
+            field.value = menu_detail::condition_choice(model.elrs_arming.condition);
+            ui::detail::condition_options(field, menu_detail::switch_choices(diagnostics),
+                                          condition_count + 1, &switch_names, true);
+        } else if (index == 0) {
             field.label = tr::radio_output;
             field.value = static_cast<int>(store.data().radio.output);
             field.options.push_back({0, std::string{tr::radio_off}});

@@ -245,7 +245,10 @@ void uart0_sends_fresh_crsf_frames_and_receives_during_tx() {
     CHECK(service(19000, true, 19000) == CrsfError::none && Tx::state() == dma::done);
     CHECK(!Module::telemetry().fresh(TimestampUs{19000}));
     FakeIo::values[status] = idle;
-    CHECK(service(19000, true, 19000) == CrsfError::none && Tx::state() == frame.size());
+    const auto extended = crsf::encode(channels, true);
+    CHECK(Module::service(TimestampUs{19000}, channels, true, TimestampUs{19000}, nullptr, true) ==
+          CrsfError::none && Tx::state() == extended.size);
+    CHECK(std::ranges::equal(extended.bytes(), std::span{tx, extended.size}));
     CHECK(service(35000, true, 35000) == CrsfError::timeout);
     CHECK(!powered());
     CHECK(FakeIo::values[dma::mux] == 0 && FakeIo::values[dma::mux + 1] == 0);
@@ -786,11 +789,13 @@ void minimal_menu_uses_uart_for_configuration_and_offers_recovery() {
         std::size_t active_slot{1};
         bool busy() const { return false; }
         bool editable() const { return true; }
+        auto& data() { return model; }
         const auto& data() const { return model; }
         const auto& entries() const { return catalog; }
         bool catalog_loaded() const { return ready; }
         std::size_t active() const { return active_slot; }
         const char* message() const { return coretx::ui::tr::models_loading; }
+        bool save() { return true; }
         bool select(const std::size_t slot) {
             active_slot = slot;
             return true;
@@ -856,7 +861,7 @@ void minimal_menu_uses_uart_for_configuration_and_offers_recovery() {
             press(Key::down);
             CHECK(press(Key::ok, output) == last);
             press(Key::down);
-            CHECK(press(Key::ok, output) == last);
+            CHECK(press(Key::ok, output) == (crsf ? MenuCommand::none : last));
         }
     }
     menu.offer_input_recovery(true);
@@ -864,6 +869,30 @@ void minimal_menu_uses_uart_for_configuration_and_offers_recovery() {
     CHECK(press(Key::ok) == MenuCommand::input_setup);
     press(Key::cancel_long);
     CHECK(!menu.visible());
+    if constexpr (fw::features::crsf) {
+        store.model.radio.output = fw::RadioOutput::external;
+        menu.offer_input_recovery(false);
+        menu.open();
+        constexpr auto arm_row = 4U + (fw::features::a7105 && fw::features::web_input_help);
+        for (std::size_t i{}; i < arm_row; ++i) press(Key::down);
+        press(Key::ok);
+        CHECK(menu.screen() == fw::MenuScreen::rf);
+        press(Key::ok);
+        press(Key::up);
+        press(Key::cancel);
+        CHECK(!store.model.model.elrs_arming.switch_mode);
+        press(Key::ok);
+        press(Key::up);
+        press(Key::ok);
+        CHECK(store.model.model.elrs_arming.switch_mode);
+        press(Key::down);
+        press(Key::ok);
+        press(Key::up);
+        press(Key::ok);
+        CHECK(store.model.model.elrs_arming.condition.enabled());
+        press(Key::cancel);
+        CHECK(menu.screen() == fw::MenuScreen::root);
+    }
 }
 
 void watchdog_only_recovers_a_single_reset_with_rf_active() {

@@ -238,7 +238,7 @@ constexpr bool roundtrip() {
     store::Record record{};
     if (!store::encode(original, 0x12345678, record) || (record[0] != 'R') || (record[1] != 'C') ||
         (record[2] != 'C') || (record[3] != 'S') || (record[4] != store::format_version) ||
-        (record[5] != 0) || (record[6] != 106) || (record[7] != 3) || (record[8] != 0x78) ||
+        (record[5] != 0) || (record[6] != 108) || (record[7] != 3) || (record[8] != 0x78) ||
         (record[9] != 0x56) || (record[10] != 0x34) || (record[11] != 0x12) || (record[20] != 1) ||
         (record[22] != 0xFF) || (record[23] != 0xFF) || (record[66] != 7) || (record[67] != 1)) {
         return false;
@@ -322,7 +322,7 @@ constexpr bool malformed_dense_fields() {
     };
     constexpr std::array mutations{Mutation{82, 7, 51, 1, 1, store::Error::field},
                                    Mutation{82, 7, 27, 8, 201, store::Error::field},
-                                   Mutation{82, 7, 12, 9, 511, store::Error::model},
+                                   Mutation{82, 7, 12, 9, 509, store::Error::model},
                                    // First unused condition code after M48 down.
                                    Mutation{82, 7, 12, 9, 260, store::Error::model},
                                    Mutation{194, 6, 46, 1, 1, store::Error::field},
@@ -694,7 +694,7 @@ constexpr bool tank_storage() {
     }
     const auto length = static_cast<std::size_t>(record[6] | (std::uint16_t{record[7]} << 8));
     constexpr auto telemetry_bytes = 1 + 3 * coretx::telemetry::dashboard_pin_capacity;
-    const auto extension = store::header_size + length - 11 - telemetry_bytes;
+    const auto extension = store::header_size + length - 11 - telemetry_bytes - 2;
     // Reject reserved config bits, altered ownership and truncated extension.
     for (const unsigned mutation : {0U, 1U, 2U}) {
         auto damaged = record;
@@ -771,7 +771,7 @@ constexpr bool tank_storage() {
         return false;
     }
     const auto short_length = static_cast<std::size_t>(record[6] | (std::uint16_t{record[7]} << 8));
-    record[store::header_size + short_length - telemetry_bytes - 1] |= 0x80;
+    record[store::header_size + short_length - telemetry_bytes - 3] |= 0x80;
     reseal(record);
     return store::decode(record, restored).status.code == store::Error::field;
 }
@@ -799,7 +799,7 @@ constexpr bool tank_unavailable_storage() {
     const auto length = static_cast<std::size_t>(record[6] | (std::uint16_t{record[7]} << 8));
     constexpr auto telemetry_bytes = 1 + 3 * coretx::telemetry::DashboardSettings{}.pins.size();
     const auto extension =
-        store::header_size + length - telemetry_bytes - 5 - (state.model.mixes.size() + 3) / 4;
+        store::header_size + length - telemetry_bytes - 7 - (state.model.mixes.size() + 3) / 4;
     record[extension] |= 1;
     reseal(record);
     const auto unsupported = store::decode(record, restored);
@@ -869,7 +869,8 @@ void source_formats() {
                                   : code < maximum_base ? input_base
                                   : code < 64           ? maximum_base
                                                         : 64;
-            CHECK(source.kind == kind && source.index == code - base);
+            CHECK(source.kind == kind && source.index ==
+                  (code == 127 ? coretx::dashboard_switch_index : code - base));
             CHECK(store::detail::source_code(source, version) == code);
         }
         const coretx::Source overflow{SourceKind::analog, static_cast<std::uint8_t>(input_base),
@@ -891,6 +892,7 @@ void source_formats() {
               restored.model.mixes[0].source.inverted);
     }
     for (std::uint16_t version{6}; version < store::format_version; ++version) {
+        if (version > store::pre_elrs_arming_format) continue;
         auto state = fixture();
         auto& logical = state.model.logical_switches[0];
         logical.function = coretx::LogicalFunction::greater;

@@ -87,6 +87,7 @@ struct Context {
     coretx::crsf::Telemetry telemetry{};
     coretx::firmware::CrsfClient crsf_config{};
     coretx::crsf::Channels tx_channels{};
+    std::optional<bool> tx_arming{};
     std::array<std::uint8_t, 4> multiswitch_states{};
     coretx::afhds2a::ChannelMode internal_mode{};
     std::array<std::uint8_t, 16384> eeprom{};
@@ -445,11 +446,13 @@ template <typename Test> struct ExternalRFModule {
     }
     static CrsfError service(coretx::TimestampUs now, const coretx::crsf::Channels& channels,
                              bool valid, coretx::TimestampUs sampled_at,
-                             coretx::multiswitch::Pages* const pages = nullptr) {
+                             coretx::multiswitch::Pages* const pages = nullptr,
+                             std::optional<bool> arming = std::nullopt) {
         auto& c = Test::context;
         ++c.tx_calls;
         c.tx_valid = valid;
         c.tx_channels = channels;
+        c.tx_arming = arming;
         c.crsf_config.service(now);
         c.sampled_at = sampled_at.count();
         if (pages) {
@@ -4837,6 +4840,184 @@ bool usb_model_session() {
     return !app.preview && UsbTestLink::output.substr(live_timeout_start) == timeout_reply;
 }
 
+bool elrs_arming_interlock() {
+    fw::ElrsArmingState state{};
+    coretx::ElrsArming settings{};
+    coretx::Controls controls{};
+    coretx::LogicalFrame logical{};
+    if (state.update(settings, controls, logical, true).has_value()) return false;
+    settings.switch_mode = true;
+    if (state.update(settings, controls, logical, true) != false) return false;
+    settings.condition = {true, 0, coretx::SwitchPosition::down};
+    controls.switches[0] = coretx::SwitchPosition::down;
+    if (state.update(settings, controls, logical, true) != false) return false;
+    controls.switches[0] = coretx::SwitchPosition::up;
+    if (state.update(settings, controls, logical, true) != false) return false;
+    controls.switches[0] = coretx::SwitchPosition::down;
+    if (state.update(settings, controls, logical, true) != true) return false;
+    controls.active_switches = 0;
+    controls.active_analogs = 0;
+    if (state.update(settings, controls, logical, true) != false) return false;
+    controls.active_switches = 1;
+    if (state.update(settings, controls, logical, true) != false) return false;
+    controls.switches[0] = coretx::SwitchPosition::up;
+    if (state.update(settings, controls, logical, true) != false) return false;
+    controls.switches[0] = coretx::SwitchPosition::down;
+    if (state.update(settings, controls, logical, true) != true) return false;
+    if (state.update(settings, controls, logical, false) != false) return false;
+    if (state.update(settings, controls, logical, true) != false) return false;
+    controls.active_switches = 0;
+    if (state.update(settings, controls, logical, true) != false) return false;
+    settings.condition = {true, static_cast<std::uint8_t>(coretx::switch_count),
+                          coretx::SwitchPosition::down};
+    logical.active = coretx::logical_bit(0);
+    if (state.update(settings, controls, logical, true) != false) return false;
+    logical.available = coretx::logical_bit(0);
+    if (state.update(settings, controls, logical, true) != false) return false;
+    logical.active = 0;
+    if (state.update(settings, controls, logical, true) != false) return false;
+    logical.active = coretx::logical_bit(0);
+    if (state.update(settings, controls, logical, true) != true) return false;
+    if (!state.armed()) return false;
+    state.reset();
+    return !state.armed() && state.update(settings, controls, logical, true) == false;
+}
+
+template <typename Test, typename App>
+bool arming_heading(App& app, Context& c, const std::string_view suffix) {
+    c.key = Key::none;
+    for (unsigned i{}; i < 40; ++i) (void)step(app, c, c.now + 1000U);
+    coretx::ui::Framebuffer expected{};
+    expected.compact();
+    expected.text(0, fw::OverviewLayout::channel_heading_y, coretx::ui::tr::output_channels);
+    if (!suffix.empty()) {
+        const auto x = (std::string_view{coretx::ui::tr::output_channels}.size() + 1) *
+                       fw::OverviewLayout::character_width;
+        expected.text(static_cast<int>(x), fw::OverviewLayout::channel_heading_y, suffix);
+    }
+    const auto& actual = Display<Test>::frame;
+    for (int y = fw::OverviewLayout::channel_heading_y;
+         y < fw::OverviewLayout::channel_heading_y + fw::OverviewLayout::character_height; ++y) {
+        for (int x{}; x < 64; ++x) {
+            if (actual.pixel_at(x, y) != expected.pixel_at(x, y)) return false;
+        }
+    }
+    return true;
+}
+
+bool elrs_arming_application() {
+    if constexpr (!fw::features::crsf) return true;
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
+    Test::reset();
+    auto& c = Test::context;
+    c.probe_state = fw::StorageProbeState::found;
+    c.eeprom.fill(0xFF);
+    c.adc_event = fw::ScanEvent::complete;
+    c.samples.fill(2048);
+    coretx::ControlSetup calibration{};
+    calibration.calibration.fill({0, 2048, 4095});
+    calibration.mapping[0].reversed = calibration.mapping[1].reversed = true;
+    const auto calibration_record = fw::calibration_storage::encode(calibration, 0);
+    std::copy(calibration_record.begin(), calibration_record.end(),
+              c.eeprom.begin() + fw::calibration_storage::base_address);
+    fw::models::Data data{};
+    data.radio.transmitter = {0x12345678};
+    data.model.logical_switches[0].function = coretx::LogicalFunction::greater;
+    data.model.logical_switches[0].a = 0;
+    data.model.elrs_arming.switch_mode = true;
+    data.model.elrs_arming.condition = {
+        true, static_cast<std::uint8_t>(coretx::switch_count), coretx::SwitchPosition::down};
+    fw::models::Record record{};
+    if (!fw::models::encode(data, 0, true, 0, record)) return false;
+    std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::models::base);
+    fw::Application<typename Test::Board> app{};
+    (void)app.initialize();
+    c.samples[0] = 0;
+    settle_menu(app, c);
+    const auto active = [&] {
+        return (app.diagnostics().evaluation().frame.logical.active & coretx::logical_bit(0)) != 0;
+    };
+    if (!active()) {
+        c.samples[0] = 4095;
+        settle_menu(app, c);
+    }
+    if (!active()) return false;
+    set_output(app, c, fw::RadioOutput::external);
+    if (!c.tx_valid || c.tx_arming != false || !arming_heading<Test>(app, c, "DISARM")) return false;
+    c.samples[0] = c.samples[0] == 0 ? 4095 : 0;
+    settle_menu(app, c);
+    if (active() || c.tx_arming != false) return false;
+    c.samples[0] = c.samples[0] == 0 ? 4095 : 0;
+    settle_menu(app, c);
+    if (!active() || c.tx_arming != true || !arming_heading<Test>(app, c, "ARM")) return false;
+    (void)step(app, c, c.now + 20'000U);
+    if (c.tx_arming != false) return false;
+    set_output(app, c, fw::RadioOutput::off);
+    set_output(app, c, fw::RadioOutput::external);
+    return c.tx_valid && c.tx_arming == false;
+}
+
+template <bool SwitchMode> bool dashboard_arming_application() {
+    if constexpr (!fw::features::crsf) return true;
+    struct Scenario {};
+    using Test = coretx::test::FakeApplication<Scenario, Context, SenderBoard>;
+    Test::reset();
+    auto& c = Test::context;
+    c.probe_state = fw::StorageProbeState::found;
+    c.eeprom.fill(0xFF);
+    c.adc_event = fw::ScanEvent::complete;
+    c.samples.fill(2048);
+    coretx::ControlSetup calibration{};
+    calibration.calibration.fill({0, 2048, 4095});
+    calibration.mapping[0].reversed = calibration.mapping[1].reversed = true;
+    const auto calibration_record = fw::calibration_storage::encode(calibration, 0);
+    std::copy(calibration_record.begin(), calibration_record.end(),
+              c.eeprom.begin() + fw::calibration_storage::base_address);
+    fw::models::Data data{};
+    data.radio.transmitter = {0x12345678};
+    data.model.mixes.resize<1>();
+    data.model.mixes[0].destination = 4;
+    data.model.mixes[0].source = {coretx::SourceKind::switch_position,
+                                  coretx::dashboard_switch_index, false};
+    data.model.elrs_arming.switch_mode = SwitchMode;
+    if constexpr (SwitchMode) {
+        data.model.elrs_arming.condition = {
+            true, coretx::dashboard_switch_index, coretx::SwitchPosition::down};
+    }
+    fw::models::Record record{};
+    if (!fw::models::encode(data, 0, true, 0, record)) return false;
+    std::copy(record.begin(), record.end(), c.eeprom.begin() + fw::models::base);
+    fw::Application<typename Test::Board> app{};
+    (void)app.initialize();
+    set_output(app, c, fw::RadioOutput::external);
+    const auto expected_arming = [](const bool active) -> std::optional<bool> {
+        if constexpr (SwitchMode) return active;
+        return std::nullopt;
+    };
+    if (!c.tx_valid || c.tx_channels[4] <= 0 || c.tx_arming != expected_arming(true) ||
+        !arming_heading<Test>(app, c, "ARM")) return false;
+    press_key(app, c, Key::ok_long);
+    if (!app.menu().visible() || c.tx_channels[4] >= 0 ||
+        c.tx_arming != expected_arming(false)) return false;
+    press_key(app, c, Key::cancel_long);
+    if (app.menu().visible() || c.tx_channels[4] <= 0 ||
+        c.tx_arming != expected_arming(true) || !arming_heading<Test>(app, c, "ARM")) return false;
+    c.adc_event = fw::ScanEvent::pending;
+    if (!arming_heading<Test>(app, c, "---")) return false;
+    c.adc_event = fw::ScanEvent::failed;
+    (void)step(app, c, c.now + 1U);
+    if (c.tx_valid || (SwitchMode && c.tx_arming != false)) return false;
+    c.adc_event = fw::ScanEvent::complete;
+    (void)step(app, c, c.now + 1U);
+    if (!c.tx_valid || c.tx_channels[4] <= 0 || c.tx_arming != expected_arming(true) ||
+        !arming_heading<Test>(app, c, "ARM")) return false;
+    set_output(app, c, fw::RadioOutput::off);
+    if (!arming_heading<Test>(app, c, "---")) return false;
+    set_output(app, c, fw::RadioOutput::internal);
+    return arming_heading<Test>(app, c, "");
+}
+
 } // namespace
 
 int main() {
@@ -4847,6 +5028,14 @@ int main() {
         passed = false;                                                                            \
     }
     RUN(touch_lifecycle());
+    RUN(!coretx::crsf::channel_arm_command(-1));
+    RUN(!coretx::crsf::channel_arm_command(0));
+    RUN(!coretx::crsf::channel_arm_command(1));
+    RUN(coretx::crsf::channel_arm_command(2));
+    RUN(elrs_arming_interlock());
+    RUN(elrs_arming_application());
+    RUN(dashboard_arming_application<false>());
+    RUN(dashboard_arming_application<true>());
     RUN(i6s_startup_calibration());
     RUN(i6s_first_calibration_reboot());
     RUN(usb_idle_touch_menu());

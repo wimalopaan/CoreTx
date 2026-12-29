@@ -77,7 +77,8 @@ template <typename Io, Pin Power> struct CrsfUart0 {
 
     static firmware_error service(const TimestampUs now, const crsf::Channels& channels,
                                   const bool valid, const TimestampUs sampled_at,
-                                  coretx::multiswitch::Pages* const pages) noexcept {
+                                  coretx::multiswitch::Pages* const pages,
+                                  std::optional<bool> arm_switch = std::nullopt) noexcept {
         if (!enabled_) {
             return firmware_error::not_initialized;
         }
@@ -112,14 +113,14 @@ template <typename Io, Pin Power> struct CrsfUart0 {
             return firmware_error::none;
         }
         if (elapsed >= period()) {
-            if (!fresh(now, sampled_at, crsf::ChannelsFrame{}.size())) {
+            if (!fresh(now, sampled_at, crsf::channels_frame_size(arm_switch))) {
                 return firmware_error::none;
             }
-            const auto frame = crsf::encode(channels);
-            std::ranges::copy(frame, packet_.begin());
+            const auto frame = crsf::encode(channels, arm_switch);
+            std::ranges::copy(frame.bytes(), packet_.begin());
             last_frame_ = now;
             sent_channels_ = true;
-            transmit(now, frame.size());
+            transmit(now, frame.size);
         } else if (sent_channels_) {
             transmit_aux(now, sampled_at, pages);
         }

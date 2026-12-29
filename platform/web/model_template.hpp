@@ -44,7 +44,7 @@ template <bool Reading> struct Archive {
         auto position = value.position();
         auto inverted = value.inverted();
         flag(enabled);
-        field(index, 0, static_cast<int>(condition_count) - 1);
+        field(index, 0, dashboard_switch_index);
         field(position, -1, 7);
         flag(inverted);
         if constexpr (Reading) {
@@ -53,7 +53,7 @@ template <bool Reading> struct Archive {
     }
     void source(Source& value) {
         field(value.kind, 0, 3);
-        field(value.index, 0, static_cast<int>(condition_count) - 1);
+        field(value.index, 0, dashboard_switch_index);
         flag(value.inverted);
     }
     template <typename Lines> void lines(Lines& lines, const std::size_t limit) {
@@ -86,9 +86,11 @@ template <bool Reading> struct Archive {
 };
 
 template <bool Reading> bool transfer(Archive<Reading>& archive, Model& model, TankMixer& tank) {
-    constexpr int transport_version = firmware::features::t12 ? 2 : 1;
+    constexpr int legacy_version = firmware::features::t12 ? 2 : 1;
+    constexpr int transport_version = firmware::features::t12 ? 4 : 3;
     int version{transport_version};
-    archive.field(version, transport_version, transport_version);
+    archive.field(version, legacy_version, transport_version);
+    if (version != legacy_version && version != transport_version) return false;
     archive.lines(model.inputs, max_input_lines);
     archive.lines(model.mixes, max_mix_lines);
     for (auto& output : model.outputs) {
@@ -161,6 +163,12 @@ template <bool Reading> bool transfer(Archive<Reading>& archive, Model& model, T
     archive.flag(tank.third_motor);
     archive.field(tank.third_channel, 0, 15);
     archive.field(tank.third_curve, 0, 4);
+    if (version == transport_version) {
+        archive.flag(model.elrs_arming.switch_mode);
+        archive.condition(model.elrs_arming.condition);
+    } else if constexpr (Reading) {
+        model.elrs_arming = {};
+    }
     if constexpr (firmware::features::t12) {
         const bool extension = Reading ? archive.position < archive.values.size()
             : model.output_dashboard_enabled() || has_output_names(model);

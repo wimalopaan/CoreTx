@@ -33,9 +33,9 @@ The linker enforces 128 KiB flash, 16 KiB SRAM and a reserved 2 KiB stack;
 optional features must still fit these limits.
 The source firmware version is set in `coretx/version.hpp`.
 
-Experimental global LTO can be enabled with `cmake --preset i6x -DCORETX_LTO=ON`
-or the `i6s` preset; then build as above. It defaults to `OFF`; use
-`-DCORETX_LTO=OFF` to disable it again.
+The `i6x`, `i6s` and `i6s-raw-serial` presets enable experimental global LTO
+to fit the firmware in flash. `i6x-raw-serial` retains the default `OFF`;
+enable it there with `-DCORETX_LTO=ON`, or override it with `-DCORETX_LTO=OFF`.
 This optimizes firmware across translation units; TinyUSB already uses LTO
 independently. With global LTO, resource reports use the actual link-time stack
 frames rather than stale compile-time reports. Inlining can increase individual
@@ -142,7 +142,7 @@ The following are project options and their defaults when not overridden by a pr
 |KL16 firmware; `CORETX_BOARD` defaults to `I6`.
 |`CORETX_STM32F072` |`OFF`
 |Bare-metal ARM firmware; enabled by the board presets, requires the ARM GCC toolchain.
-|`CORETX_LTO` |`OFF`
+|`CORETX_LTO` |`OFF` (`ON` in the `i6x`, `i6s` and `i6s-raw-serial` presets)
 |Experimental global firmware LTO, including the maintenance image.
  Stack reports use link-time frames; hardware validation is required.
 |`CORETX_USB` |`ON` for STM32, otherwise `OFF`

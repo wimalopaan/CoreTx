@@ -118,10 +118,11 @@ Fehlercodes: `1` nicht bereit/Slot nicht aktiv, `2` PUT, `3` DATA, `4` COMMIT,
 
 Vor der HF-Freigabe prüft die Hauptfirmware das Modellverzeichnis und beide Bänke
 aller acht Modellplätze. Die Hauptfirmware verlangt in jedem gültigen Modelldatensatz
-bei der i6X und i6S Format 23 (24 mit Schalterbelegung), bei der originalen FS-i6
-Format 17.
+bei der i6X und i6S Format 26 (27 mit Schalterbelegung), bei der originalen FS-i6
+Format 25.
 Das gilt auch für inaktive Plätze und ältere Journalbänke. Der separate Konverter
-kann Modellformate ab 6 bis zum aktuellen Format des Zielsenders lesen.
+kann die veröffentlichten historischen Modellformate ab Version 6 sowie das
+aktuelle Format des Zielsenders lesen; unvergebene Versionslücken werden abgewiesen.
 Jede abweichende Formatversion, nicht wiederherstellbare Modelldaten, ein fehlendes
 benötigtes Modul oder eine unvollständige Konvertierung/Initialisierung sperren
 Normalbetrieb und Modell-Schreibzugriffe. Das LCD zeigt den Grund und, soweit
@@ -160,7 +161,7 @@ Diese Abbilder sind keine Betriebsfirmware.
 * Das *externe EEPROM* sichern, nicht nur den internen Flash.
 * Den zum Sender passenden Konverter über link:INSTALLING_de.adoc#dfu-update[ROM-DFU] flashen.
 * Normal einschalten (i6S: beide vorderen Tasten 3 s halten). Quellversionen,
-  Zielformat 23 (24 für den Build mit Schalterbelegung) und Modellanzahl prüfen.
+  Zielformat 26 (27 für den Build mit Schalterbelegung) und Modellanzahl prüfen.
   Tasten zunächst loslassen, dann mit OK
   (i6X) beziehungsweise der linken Rücktaste (i6S) bestätigen; Zurück/rechte
   Rücktaste bricht ab.
@@ -196,6 +197,43 @@ Release; der i6X-Workflow prüft Migration und Wiederherstellung mit abgeschalte
 Kettenmischer der Hauptfirmware.
 
 == SD-Modellspeicher konvertieren
+
+=== C++-Feldvertrag für ELRS-Arming
+
+`Model::elrs_arming` ist ein `ElrsArming` mit `bool switch_mode{}`
+und `Condition condition{}`. Standard ist CH5 (`switch_mode == false`),
+Condition deaktiviert, Index 0, Position oben, nicht invertiert.
+Zulässig sind physische oder konfigurierte logische Schalter und der virtuelle
+Dashboard-Schalter; Trimtaster,
+MultiSwitch-Zustände, ungültige Indizes/Positionen und aktiv referenzierte,
+deaktivierte logische Funktionen werden abgewiesen. Eine deaktivierte,
+noch nicht ausgewählte Condition bleibt auch im Schaltermodus gültig.
+
+Die aktuelle C++-Version (nativ / portabler Snapshot) ist FS-i6 25/21,
+i6X/i6S 26/22, i6X/i6S mit Labels 27/23, T12 30/27, Pocket 28/24,
+X9E 31/28. Die neuen Versionen sind profilübergreifend eindeutig und liegen
+oberhalb historischer Versionen gleicher Recordgröße. Unvergebene Lücken
+werden abgewiesen, nicht als historische Layouts interpretiert.
+Historische Datensätze erhalten Standard-Armingwerte, auch beim Dekodieren
+in ein bereits verwendetes Modell. Herunterkonvertieren mit abweichenden
+Armingwerten schlägt fehl, auch bei deaktiviertem Schaltermodus.
+
+Dashboard hat profilübergreifend den festen Condition-/Source-Index 126.
+Kompakte Zeilenformate reservieren Source-Code 127 (223 bei erweitertem X9E)
+und die Condition-Codes 510/511 für oben/unten. Ältere Formate weisen
+Dashboard-Referenzen beim Import und Export ab; MultiSwitch-Tastenbedingungen
+können diesen Schalter nicht darstellen.
+
+Arming belegt zwei explizite Bytes vor dem optionalen Label-Ende:
+Flags mit Schaltermodus in Bit 0, aktiviert in Bit 1, invertiert in Bit 2,
+`Position + 1` in Bit 3–6 (0–8), danach der Index. Bit 7 ist reserviert.
+Auch die deaktivierte Schalterauswahl bleibt verlustfrei erhalten.
+FS-i6 Format 25 verwendet zusätzlich die vorhandene 22-Bit-MultiSwitch-Kodierung
+statt 24 Bit; Recordgröße und EEPROM-Adressen bleiben unverändert.
+Historische Label- und X9E-Layoutgrenzen bleiben erhalten.
+Web-/JS-Import und -Export müssen separat an diese C++-Versionen angepasst werden.
+
+=== Web-Konvertierung bisheriger Formate
 
 Für ältere SD-Speicher (X9E 23–27 auf 28, T12 19–22 auf 23, Pocket 18–21 auf 22)
 zuerst `CORETX.DAT` sichern, dann im Web-Simulator unter *Modelle & EEPROM*

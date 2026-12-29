@@ -40,6 +40,40 @@ Telemetrie und Modulkonfiguration. Die FlySky-Sender nutzen entweder internes
 AFHDS 2A oder externes CRSF. Mehrere CRSF-Links beschreibt die
 link:INSTALLING_de.adoc#stm32f407[Anleitung für X9E und Pocket].
 
+Bei ausgeschalteter HF wählt *Modell-Einst. → Funk-Setup → ELRS-Arming* zwischen
+*CH5* (Voreinstellung) und *Schalter*. Bei der originalen FS-i6 erscheint
+*ELRS-Arming* im Hauptmenü, wenn das Modell CRSF verwendet. Unter *Arm-Schalter*
+einen physischen oder logischen Schalter samt aktiver Position wählen. Ohne
+Zuweisung oder bei nicht verfügbarer Quelle bleibt das Modul disarmed. Physische
+und logische Schalter müssen nach HF-Start oder Verlust gültiger Eingaben zuerst
+inaktiv sein, bevor sie armen. Alle aktiven CRSF-Links verwenden dieselbe
+Modelleinstellung.
+
+Auf der Übersicht zeigt *Kanaele ARM* beziehungsweise *Kanaele DISARM* den
+an das CRSF-Modul gesendeten Befehl, keine Bestätigung des Flight Controllers.
+*Kanaele ---* bedeutet, dass der Befehl nicht verfügbar ist, etwa bei
+ausgeschalteter HF, ungültigen Eingaben oder unterschiedlichen Befehlen auf
+mehreren aktiven Links. Bei anderen aktiven Funkarten steht dort nur *Kanaele*.
+
+Optional kann der virtuelle Schalter *Dashboard* (`DSH` am Sender) gewählt werden: Seine Position
+`unten` ist aktiv, während das Dashboard angezeigt wird, `oben` in Menüs, im
+browserbasierten Modulkonfigurator sowie während Setup oder Kalibrierung.
+Im Schaltermodus direkt als Arm-Schalter wählen;
+im CH5-Modus als Quelle einer Mischerzeile auf Kanal 5 legen. Beim Verlassen des
+Dashboards wird damit disarmed, bei der Rückkehr automatisch wieder gearmt. Auch
+beim Einschalten der HF auf dem Dashboard oder nach Wiederherstellung gültiger
+Eingaben wird automatisch gearmt. Diese Automatik ist optional und ersetzt die
+Startverriegelung der anderen Schalter nicht.
+
+Der Schaltermodus setzt ein ExpressLRS-4.x-Sendemodul voraus; andere CRSF-Module
+oder ältere ELRS-Versionen ignorieren die Erweiterung möglicherweise. Bei
+Hybrid/Wide verwendet ELRS Kanal 5 weiterhin für den Arming-Zustand, in
+Full-Resolution-Modi kann er proportional genutzt werden. Das Modul-Arming
+ersetzt nicht die separate Arming-Konfiguration eines Flight Controllers.
+Je nach Konfiguration kann der Flight Controller durch die Automatik ebenfalls
+unmittelbar armen. Arming, Disarming und Failsafe ohne angeschlossenen
+Motorstrom prüfen.
+
 Bei FS-i6X und FS-i6S mit AFHDS 2A steht *RX-Ausgang* im HF-Menü des Modells,
 am Sender und im Simulator. Bei der originalen FS-i6 lässt sich der Empfängerausgang
 nur im Web-Simulator ändern (simuliertes Hauptmenü oder UART-Live-Modelleditor).

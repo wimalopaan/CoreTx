@@ -55,6 +55,9 @@ using LogicalMask = std::conditional_t<logical_switch_count == 64, std::uint64_t
 inline constexpr std::size_t multiswitch_switch_count = 32;
 inline constexpr std::size_t multiswitch_switch_base = switch_count + logical_switch_count;
 inline constexpr std::size_t condition_count = multiswitch_switch_base + multiswitch_switch_count;
+// Stable across hardware profiles and outside all physical, logical and MultiSwitch ranges.
+inline constexpr std::uint8_t dashboard_switch_index = 126;
+static_assert(condition_count <= dashboard_switch_index);
 inline constexpr std::size_t curve_count = 4;
 
 [[nodiscard]] constexpr bool logical_index(const std::size_t index) noexcept {
@@ -215,6 +218,11 @@ class Condition {
 };
 
 static_assert(sizeof(Condition) == 2);
+
+struct ElrsArming {
+    bool switch_mode{};
+    Condition condition{};
+};
 
 enum class LogicalFunction : std::uint8_t {
     disabled,
@@ -522,6 +530,7 @@ struct Model {
     std::array<MultiSwitchPage, multiswitch_page_count> multiswitch{};
     bool crsf_dashboard : 1 {};
     bool elrs_bind_dashboard : 1 {};
+    ElrsArming elrs_arming{};
     telemetry::DashboardSettings telemetry_dashboard{};
     [[no_unique_address]] std::conditional_t<firmware::features::switch_labels, SwitchLabels,
                                              firmware::DisabledFeature> switch_labels{};
@@ -615,6 +624,22 @@ struct Model {
     }
 };
 
+[[nodiscard]] constexpr bool uses_dashboard_switch(const Model& model) noexcept {
+    if (model.elrs_arming.condition.index() == dashboard_switch_index) return true;
+    for (const auto& line : model.inputs) {
+        if ((line.source.kind == SourceKind::switch_position && line.source.index == dashboard_switch_index) ||
+            line.condition.index() == dashboard_switch_index) return true;
+    }
+    for (const auto& line : model.mixes) {
+        if ((line.source.kind == SourceKind::switch_position && line.source.index == dashboard_switch_index) ||
+            line.condition.index() == dashboard_switch_index) return true;
+    }
+    for (const auto& line : model.logical_switches) {
+        if (line.a == dashboard_switch_index || line.b == dashboard_switch_index) return true;
+    }
+    return false;
+}
+
 struct Controls {
     // Already calibrated and mapped to logical stick order, nominal +/-1024.
     std::array<std::int16_t, analog_count> analogs{};
@@ -626,6 +651,7 @@ struct Controls {
     // Bit 8 * page + button; unavailable MultiSwitch states never match.
     std::uint32_t multiswitch{};
     std::uint32_t multiswitch_available{};
+    bool dashboard_active{};
 };
 
 struct Frame {
