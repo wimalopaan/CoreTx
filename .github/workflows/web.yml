@@ -168,7 +168,9 @@ jobs:
             coretx-t12.js coretx-t12.wasm coretx-t12.json \
             coretx-t12-en.js coretx-t12-en.wasm coretx-t12-en.json \
             coretx-x9e.js coretx-x9e.wasm coretx-x9e.json \
-            coretx-x9e-en.js coretx-x9e-en.wasm coretx-x9e-en.json
+            coretx-x9e-en.js coretx-x9e-en.wasm coretx-x9e-en.json \
+            coretx-pocket.js coretx-pocket.wasm coretx-pocket.json \
+            coretx-pocket-en.js coretx-pocket-en.wasm coretx-pocket-en.json
       - name: Publish with firmware release
         env:
           GH_TOKEN: ${{ github.token }}
