@@ -408,6 +408,7 @@ export function mountCrsfConfig(root, language) {
     const link = connection;
     $("command-title").textContent = entry.name;
     $("command-status").textContent = t("Gerätebefehl jetzt starten?", "Start the device command now?");
+    $("command-cancel").hidden = false;
     $("command-cancel").disabled = false;
     cancelRequested = false;
     dialog.showModal();
@@ -447,10 +448,14 @@ export function mountCrsfConfig(root, language) {
             status = await step(6);
           }
         }
-        dialog.close();
         const de = cancelling ? "Abbruch vom Gerät bestätigt." : "Befehl beendet.";
         const en = cancelling ? "Device acknowledged cancellation." : "Command finished.";
         message("settings-status", status.message || de, status.message || en);
+        if (status.message && !link.closing) {
+          $("command-status").textContent = status.message;
+          $("command-cancel").hidden = true;
+          await ask("Schließen", "Close");
+        }
       } finally {
         dialog.close();
         if (!link.closing) {

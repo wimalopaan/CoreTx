@@ -133,7 +133,7 @@ async function testCrsfConfig(browser) {
               entry(origin, target, id, 1, value.slice(0, 10));
             }
             if (id === 3 && arg === 6) entry(origin, target, id, 0, command(3, "Put receiver in bind mode?").slice(10));
-            if (id === 3 && arg === 4) entry(origin, target, id, 0, command(0, "Finished"));
+            if (id === 3 && arg === 4) entry(origin, target, id, 0, command(0, window.crsfCommandMessage || "Finished"));
             if (id === 3 && arg === 5) entry(origin, target, id, 0, command(0, "Cancelled"));
           }
         } });
@@ -221,13 +221,18 @@ async function testCrsfConfig(browser) {
     await page.getByRole("button", { name: "Start", exact: true }).click();
     await page.getByText("Put receiver in bind mode?").waitFor();
     assert.deepEqual(await page.evaluate(() => window.crsfWrites), [[2, 2], [2, 0], [3, 1], [3, 6]]);
+    await page.evaluate(() => { window.crsfCommandMessage = "Invalid I2C pins"; });
     await page.getByRole("button", { name: "Confirm", exact: true }).click();
-    await page.getByText("Finished", { exact: true }).waitFor();
+    await page.waitForFunction(() => document.querySelector("#crsf-command-status").textContent === "Invalid I2C pins");
+    assert.ok(await page.locator("#crsf-command-dialog").isVisible(), "Device response remains visible in the command dialog");
+    await page.locator("#crsf-command-dialog").getByRole("button", { name: "Close", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector("#crsf-settings-status").textContent === "Invalid I2C pins");
     await page.getByRole("button", { name: "Run …" }).click();
     await page.getByRole("button", { name: "Start", exact: true }).click();
     await page.getByText("Put receiver in bind mode?").waitFor();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    await page.getByText("Cancelled", { exact: true }).waitFor();
+    await page.waitForFunction(() => document.querySelector("#crsf-command-status").textContent === "Cancelled");
+    await page.locator("#crsf-command-dialog").getByRole("button", { name: "Close", exact: true }).click();
     assert.deepEqual(await page.evaluate(() => window.crsfWrites),
       [[2, 2], [2, 0], [3, 1], [3, 6], [3, 4], [3, 1], [3, 6], [3, 5]]);
 
