@@ -65,7 +65,7 @@ for (const [directory, profile] of [[process.argv[3], "i6x"], [process.argv[4], 
     assert.equal(i6._sim_model_import(), 0, `Original FS-i6 imports format ${version}`);
     for (let i = 0; i < 50; ++i) i6._sim_step(100);
     assert.equal(i6._sim_model_export(), 0);
-    assert.equal(i6.HEAPU8[i6._sim_model_buffer() + 4], 25);
+    assert.equal(i6.HEAPU8[i6._sim_model_buffer() + 4], 28);
     assert.equal(module._sim_model_convert_i6(0, 0), 0);
     assert.deepEqual(record(), factory);
   }
@@ -75,6 +75,25 @@ for (const [directory, profile] of [[process.argv[3], "i6x"], [process.argv[4], 
   loadTemplate(document);
   assert.equal(module._sim_model_export(), 0);
   const configured = record();
+  setRecord(configured);
+  assert.equal(module._sim_model_convert_i6(1, 28), 0);
+  assert.equal(record()[4], 28);
+  assert.equal(module._sim_model_convert_i6(0, 0), 0);
+  assert.deepEqual(record(), configured, "Format 28 preserves ELRS arming");
+  setRecord(configured);
+  assert.equal(module._sim_model_convert_i6(1, 25), 0);
+  const legacy = record();
+  const pinsOffset = legacy.findLastIndex((value, index) => index < 764 && value !== 255) + 1;
+  setRecord(configured);
+  assert.equal(module._sim_model_convert_i6(1, 28), 0);
+  const withPins = record();
+  assert.deepEqual(withPins.subarray(pinsOffset, pinsOffset + 12), new Uint8Array(12));
+  withPins.set([0, 1, 0x40, 1, 1, 0x40], pinsOffset);
+  new DataView(withPins.buffer).setUint32(764, modelCRC32(withPins.subarray(0, 764)), true);
+  setRecord(withPins);
+  assert.equal(module._sim_model_convert_i6(0, 0), 0);
+  assert.equal(module._sim_model_convert_i6(1, 28), 0);
+  assert.deepEqual(record(), withPins, "Format 28 preserves separate sensor instances");
   for (const version of [16, 17]) {
     setRecord(configured);
     assert.equal(module._sim_model_convert_i6(1, version), -6);

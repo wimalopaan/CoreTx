@@ -127,9 +127,17 @@ class TelemetryDashboard {
         if constexpr (!features::crsf_sensor_catalog) {
             catalog = nullptr;
         }
-        constexpr int columns = telemetry::dashboard_columns;
-        constexpr int column_width = coretx::ui::Framebuffer::width / columns;
         const auto entries = pool.entries();
+        const auto columns = [&]() -> std::size_t {
+            if constexpr (telemetry::dashboard_columns > 1) {
+                if (std::ranges::any_of(settings.pins, telemetry::is_afhds_sensor) ||
+                    std::ranges::any_of(entries, [](const auto& entry) {
+                        return telemetry::is_afhds_sensor(telemetry::sensor_id(entry.key));
+                    })) return 1;
+            }
+            return telemetry::dashboard_columns;
+        }();
+        const int column_width = coretx::ui::Framebuffer::width / static_cast<int>(columns);
         const auto count = size(settings, entries, catalog);
         const auto pins = pin_count(settings);
         display.clear();
@@ -140,7 +148,7 @@ class TelemetryDashboard {
             return;
         }
         display.text(0, 0, tr::telemetry_page_title);
-        if (catalog ? catalog->full() : pool.full()) {
+        if (pool.full() || (catalog && catalog->full())) {
             const std::string_view full{tr::telemetry_page_full};
             display.text(coretx::ui::Framebuffer::width - display.character_width() *
                              static_cast<int>(full.size()), 0, full);
@@ -234,12 +242,23 @@ class TelemetryDashboard {
                                  telemetry::SensorId id) noexcept {
         return std::find(settings.pins.begin(), settings.pins.end(), id) != settings.pins.end();
     }
+    static constexpr bool listed(const telemetry::Entry& entry,
+                                 std::span<const telemetry::Entry> entries) noexcept {
+        if (entry.key.source != telemetry::Source::afhds2a ||
+            entry.key.quantity != telemetry::Quantity::receiver_voltage ||
+            entry.key.afhds_type != telemetry::afhds_no_type) return true;
+        return std::none_of(entries.begin(), entries.end(), [&](const auto& other) {
+            return other.key.source == telemetry::Source::afhds2a &&
+                   other.key.afhds_type == 0x00 && other.key.instance == entry.key.instance;
+        });
+    }
     static constexpr std::size_t size(const telemetry::DashboardSettings& settings,
                                       std::span<const telemetry::Entry> entries,
                                       const crsf::SensorCatalog* catalog) noexcept {
         auto count = pin_count(settings);
         for (const auto& entry : entries) {
-            count += (!catalog || entry.key.source < telemetry::Source::crsf) &&
+            count += listed(entry, entries) &&
+                     (!catalog || entry.key.source < telemetry::Source::crsf) &&
                      !pinned(settings, telemetry::sensor_id(entry.key));
         }
         if (catalog) {
@@ -260,7 +279,7 @@ class TelemetryDashboard {
         index -= pins;
         for (const auto& entry : entries) {
             const auto id = telemetry::sensor_id(entry.key);
-            if ((!catalog || entry.key.source < telemetry::Source::crsf) &&
+            if (listed(entry, entries) && (!catalog || entry.key.source < telemetry::Source::crsf) &&
                 !pinned(settings, id) && index-- == 0) {
                 return id;
             }
@@ -322,6 +341,22 @@ class TelemetryDashboard {
     static constexpr void render_label(coretx::ui::Framebuffer& display, telemetry::SensorId id,
                                        int x, int y, bool ink) noexcept {
         using enum telemetry::Quantity;
+        if (telemetry::is_afhds_sensor(id)) {
+            display.text(x, y, "AF", ink);
+            constexpr static char labels[][7] = {
+                "Volt", "Temp", "RPM", "ExtV", "Cell", "Amp", "?", "?",
+                "Head", "VSpd", "COG", "Sats", "AccX", "AccY", "AccZ",
+                "Roll", "Pitch", "Yaw", "VSpd", "GSpd", "Dist", "Arm", "Mode",
+                "Lat", "Lon", "GPSAlt", "Alt", "Alt", "SNR", "Noise", "RSSI", "?"
+            };
+            const auto type = telemetry::afhds_sensor_type(id);
+            const auto index = type <= 0x16 ? type : type >= 0x80 && type <= 0x83 ? type - 0x80 + 23 :
+                               type >= 0xF9 && type <= 0xFC ? type - 0xF9 + 27 : 31;
+            const std::string_view label{labels[index]};
+            display.text(x + 20, y, label, ink);
+            display.unsigned_number(x + 54, y, static_cast<std::uint8_t>(id), ink);
+            return;
+        }
         const auto source = telemetry::sensor_source(id);
         if (source == static_cast<unsigned>(telemetry::Source::afhds2a)) {
             display.text(x, y, "AF", ink);
@@ -365,6 +400,61 @@ class TelemetryDashboard {
         using enum telemetry::Unit;
         if (!entry || !entry->fresh(now)) {
             display.text(right - 8, y, "--", ink);
+            return;
+        }
+        if (entry->key.source == telemetry::Source::afhds2a &&
+            entry->key.afhds_type != telemetry::afhds_no_type) {
+            std::string_view suffix{};
+            unsigned decimals{};
+            const auto type = entry->key.afhds_type;
+            if (type == 0x00 || type == 0x03 || type == 0x04) {
+                suffix = "V";
+                decimals = 3;
+            } else if (type == 0x05) {
+                suffix = "A";
+                decimals = 3;
+            } else if (type == 0x01) {
+                suffix = "C";
+                decimals = 1;
+            } else if (type == 0x02) {
+                suffix = "rpm";
+            } else if (type == 0x80 || type == 0x81) {
+                decimals = 7;
+            } else if (type == 0x08 || type == 0x0A ||
+                       (type >= 0x0F && type <= 0x11)) {
+                suffix = "deg";
+                decimals = 2;
+            } else if (type == 0x09 || type == 0x12 || type == 0x13) {
+                suffix = "m/s";
+                decimals = 2;
+            } else if (type >= 0x0C && type <= 0x0E) {
+                suffix = "m/s2";
+                decimals = 2;
+            } else if (type == 0x14 || type == 0x82 || type == 0x83 || type == 0xF9) {
+                suffix = "m";
+                decimals = 2;
+            } else if (type >= 0xFA && type <= 0xFC) {
+                suffix = "dB";
+            }
+            right -= 4 * static_cast<int>(suffix.size());
+            display.text(right, y, suffix, ink);
+            auto magnitude = entry->value < 0 ? 0U - static_cast<std::uint32_t>(entry->value)
+                                               : static_cast<std::uint32_t>(entry->value);
+            for (unsigned i{}; i < decimals; ++i) {
+                display.unsigned_number(right, y, magnitude % 10, ink);
+                right -= 4;
+                magnitude /= 10;
+            }
+            if (decimals) {
+                display.text(right - 4, y, ".", ink);
+                right -= 4;
+            }
+            display.unsigned_number(right, y, magnitude, ink);
+            if (entry->value < 0) {
+                int digits = 1;
+                for (auto number = magnitude; number >= 10; number /= 10) ++digits;
+                display.text(right - 4 * digits - 4, y, "-", ink);
+            }
             return;
         }
         const auto unit = telemetry::unit(entry->key.quantity);

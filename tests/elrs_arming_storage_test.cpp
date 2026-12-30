@@ -22,6 +22,56 @@ void check(bool value, int line) {
 }
 #define CHECK(...) check(static_cast<bool>((__VA_ARGS__)), __LINE__)
 
+void i6_telemetry_favorites() {
+    if constexpr (coretx::firmware::features::minimal_sender_ui) {
+        namespace tm = coretx::telemetry;
+        md::Data data{md::empty_model}, restored{md::empty_model};
+        data.radio.transmitter = tx;
+        data.model.elrs_arming = {true, {true, 3, coretx::SwitchPosition::down, true}};
+        md::Record old{}, current{};
+        md::Info info{};
+        CHECK(md::encode_native<false, false, md::original_i6_arming_format>(
+            data, 0, true, 1, old));
+        CHECK(md::decode(old, 0, tx, restored, info) == 3);
+        CHECK(md::decode<true>(old, 0, tx, restored, info) == 1);
+        CHECK(restored.model.elrs_arming.switch_mode);
+        auto& dashboard = restored.model.telemetry_dashboard;
+        dashboard.enabled = true;
+        dashboard.pins[0] = tm::sensor_id({tm::Source::afhds2a, tm::Quantity::temperature, 0, 1});
+        dashboard.pins[1] = tm::sensor_id({tm::Source::afhds2a, tm::Quantity::temperature, 1, 1});
+        const auto expected = dashboard;
+        CHECK(md::encode(restored, 0, true, 2, current));
+        CHECK(current[4] == md::original_i6_telemetry_format);
+        CHECK(md::decode(current, 0, tx, data, info) == 1);
+        CHECK(data.model.telemetry_dashboard == expected);
+        CHECK(data.model.elrs_arming.switch_mode);
+        CHECK(md::decode<true>(old, 0, tx, data, info) == 1);
+        CHECK(data.model.telemetry_dashboard == tm::DashboardSettings{});
+    } else if constexpr (md::receiver_output_layout) {
+        namespace tm = coretx::telemetry;
+        md::Data data{md::empty_model}, restored{md::empty_model};
+        data.radio.transmitter = tx;
+        data.model.elrs_arming = {true, {true, 3, coretx::SwitchPosition::down, true}};
+        auto& dashboard = data.model.telemetry_dashboard;
+        dashboard.enabled = true;
+        for (std::uint8_t i{}; i < tm::legacy_dashboard_pin_capacity; ++i) {
+            dashboard.pins[i] = tm::sensor_id(
+                {tm::Source::afhds2a, tm::Quantity::temperature, i, 1});
+        }
+        md::Record record{};
+        md::Info info{};
+        CHECK(md::encode_native<true, false, md::original_i6_telemetry_format, true>(
+            data, 0, true, 1, record));
+        CHECK(md::decode<true, false, true>(record, 0, tx, restored, info) == 1);
+        CHECK(restored.model.telemetry_dashboard == dashboard);
+        CHECK(restored.model.elrs_arming.switch_mode);
+        dashboard.pins[tm::legacy_dashboard_pin_capacity] = tm::sensor_id(
+            {tm::Source::afhds2a, tm::Quantity::temperature, 4, 1});
+        CHECK(!md::encode_native<true, false, md::original_i6_telemetry_format, true>(
+            data, 0, true, 1, record));
+    }
+}
+
 bool same(const coretx::ElrsArming& a, const coretx::ElrsArming& b) {
     return a.switch_mode == b.switch_mode &&
            a.condition.enabled() == b.condition.enabled() &&
@@ -98,7 +148,8 @@ void roundtrips() {
         CHECK(md::decode<false, false, true>(old, 0, tx, restored, info) == 1);
         CHECK(same(data.model.elrs_arming, restored.model.elrs_arming));
         if constexpr (coretx::firmware::features::minimal_sender_ui) {
-            CHECK(md::decode(old, 0, tx, restored, info) == 1);
+            CHECK(md::decode(old, 0, tx, restored, info) == 3);
+            CHECK(md::decode<true>(old, 0, tx, restored, info) == 1);
         } else {
             CHECK(md::decode(old, 0, tx, restored, info) == 3);
             CHECK(md::decode<true>(old, 0, tx, restored, info) == 3);
@@ -387,6 +438,7 @@ void labels() {
 } // namespace
 
 int main() {
+    i6_telemetry_favorites();
     roundtrips();
     invalid_conditions();
     wire_validation();

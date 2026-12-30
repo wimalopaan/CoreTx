@@ -2,6 +2,7 @@
 #include "boards/common/telemetry_adapters.hpp"
 #include "boards/common/dashboard.hpp"
 #include "boards/common/telemetry_dashboard.hpp"
+#include "coretx/storage/storage.hpp"
 #include "tests/renderers/telemetry.hpp"
 
 #include <cstdio>
@@ -156,6 +157,144 @@ constexpr bool decoder_adapters() {
     }
     afhds.start_bind(TimestampUs{2'000'501});
     return !afhds.telemetry().received;
+}
+
+constexpr bool afhds_sensor_instances() {
+    coretx::afhds2a::Session session{};
+    if (!session.initialize({0x12345678}, {0xCAFEBABE})) return false;
+    coretx::afhds2a::Received packet{};
+    packet.fill(0xFF);
+    const auto header = coretx::afhds2a::header(0xAA, {0x12345678}, {0xCAFEBABE});
+    std::copy_n(header.begin(), 9, packet.begin());
+    const std::array<std::uint8_t, 16> sensors{
+        0x01, 0, 0x9A, 0x01, // 1.0 C
+        0x01, 1, 0x86, 0x01, // -1.0 C
+        0x03, 1, 0xB0, 0x04, // 12.00 V
+        0x05, 0, 0xFA, 0x00  // 2.50 A
+    };
+    std::copy(sensors.begin(), sensors.end(), packet.begin() + 9);
+    if (!session.receive(packet, TimestampUs{100})) return false;
+    tm::Pool pool{};
+    fw::publish_telemetry(session, pool);
+    const tm::Key first{tm::Source::afhds2a, tm::Quantity::temperature, 0, 0x01};
+    const tm::Key second{tm::Source::afhds2a, tm::Quantity::temperature, 1, 0x01};
+    const tm::Key voltage{tm::Source::afhds2a, tm::Quantity::flight_battery_voltage, 1, 0x03};
+    const tm::Key amps{tm::Source::afhds2a, tm::Quantity::current, 0, 0x05};
+    if (!pool.find(first) || pool.find(first)->value != 10 ||
+        !pool.find(second) || pool.find(second)->value != -10 ||
+        !pool.find(voltage) || pool.find(voltage)->value != 12000 ||
+        !pool.find(amps) || pool.find(amps)->value != 2500 ||
+        tm::sensor_id(first) == tm::sensor_id(second) ||
+        !tm::is_afhds_sensor(tm::sensor_id(first))) return false;
+    packet.fill(0xFF);
+    packet[0] = 0xAC;
+    std::copy_n(header.begin() + 1, 8, packet.begin() + 1);
+    const std::array<std::uint8_t, 17> gps{
+        0xFD, 2, 14, 3, 10,
+        0xEB, 0x32, 0xA4, 0xF8, // -12.3456789 degrees
+        0xD2, 0x38, 0xFB, 0x0D, // 23.4567890 degrees
+        0xC7, 0xCF, 0xFF, 0xFF  // -123.45 m
+    };
+    std::copy(gps.begin(), gps.end(), packet.begin() + 9);
+    if (!session.receive(packet, TimestampUs{200})) return false;
+    fw::publish_telemetry(session, pool);
+    const tm::Key latitude{tm::Source::afhds2a, tm::Quantity::rpm, 2, 0x80};
+    const tm::Key longitude{tm::Source::afhds2a, tm::Quantity::rpm, 2, 0x81};
+    const tm::Key altitude{tm::Source::afhds2a, tm::Quantity::rpm, 2, 0x82};
+    const tm::Key sats{tm::Source::afhds2a, tm::Quantity::rpm, 2, 0x0B};
+    if (!pool.find(latitude) || pool.find(latitude)->value != -123456789 ||
+        !pool.find(longitude) || pool.find(longitude)->value != 234567890 ||
+        !pool.find(altitude) || pool.find(altitude)->value != -12345 ||
+        !pool.find(sats) || pool.find(sats)->value != 10) return false;
+    coretx::telemetry::DashboardSettings settings{true, {tm::sensor_id(first),
+                                                         tm::sensor_id(second),
+                                                         tm::sensor_id(voltage)}};
+    if (!coretx::storage::detail::valid_telemetry_dashboard(settings)) return false;
+    settings.pins[0] |= 0x01000000U;
+    if (coretx::storage::detail::valid_telemetry_dashboard(settings)) return false;
+    pool.service(TimestampUs{2'000'100});
+    fw::publish_telemetry(session, pool);
+    return !pool.find(first)->valid;
+}
+
+constexpr bool afhds_sensor_pool_lifecycle() {
+    coretx::afhds2a::Session session{};
+    if (!session.initialize({0x12345678}, {0xCAFEBABE})) return false;
+    coretx::afhds2a::Received packet{};
+    packet.fill(0xFF);
+    const auto header = coretx::afhds2a::header(0xAA, {0x12345678}, {0xCAFEBABE});
+    std::copy_n(header.begin(), 9, packet.begin());
+    packet[9] = 0x02;
+    packet[11] = 42;
+    packet[12] = 0;
+    for (std::uint8_t instance{}; instance < 16; ++instance) {
+        packet[10] = instance;
+        if (!session.receive(packet, TimestampUs{instance}) || session.sensors_full()) return false;
+    }
+    if (session.sensors().size() != 16) return false;
+    packet[10] = 16;
+    if (!session.receive(packet, TimestampUs{20}) || !session.sensors_full() ||
+        session.sensors().size() != 16) return false;
+    packet[10] = 3;
+    packet[11] = 77;
+    if (!session.receive(packet, TimestampUs{21}) || session.sensors()[3].value != 77 ||
+        session.sensors()[3].updated_at != TimestampUs{21}) return false;
+    session.start_bind(TimestampUs{22});
+    if (!session.sensors().empty() || session.sensors_full()) return false;
+    session.cancel_bind();
+    return session.receive(packet, TimestampUs{23}) && session.sensors().size() == 1 &&
+           session.sensors()[0].instance == 3 && session.sensors()[0].value == 77 &&
+           session.sensors()[0].updated_at == TimestampUs{23};
+}
+
+constexpr bool afhds_combined_sensors_and_display() {
+    coretx::afhds2a::Session session{};
+    if (!session.initialize({0x12345678}, {0xCAFEBABE})) return false;
+    coretx::afhds2a::Received packet{};
+    packet.fill(0xFF);
+    const auto header = coretx::afhds2a::header(0xAC, {0x12345678}, {0xCAFEBABE});
+    std::copy_n(header.begin(), 9, packet.begin());
+    const std::array<std::uint8_t, 28> sensors{
+        0xF0, 1, 10, 0xB0, 0x04, 0xA4, 0x01, 0xFA, 0x00, 0, 0, 0, 0,
+        0xEF, 1, 12, 0x9C, 0xFF, 0, 0, 0, 0, 0xCE, 0xFF, 0, 0, 0, 0
+    };
+    std::copy(sensors.begin(), sensors.end(), packet.begin() + 9);
+    if (!session.receive(packet, TimestampUs{100})) return false;
+    tm::Pool pool{};
+    fw::publish_telemetry(session, pool);
+    const tm::Key voltage{tm::Source::afhds2a, tm::Quantity::flight_battery_voltage, 1, 0x03};
+    const tm::Key acceleration{tm::Source::afhds2a, tm::Quantity::rpm, 1, 0x0C};
+    const tm::Key roll{tm::Source::afhds2a, tm::Quantity::rpm, 1, 0x0F};
+    if (!pool.find(voltage) || pool.find(voltage)->value != 12000 ||
+        !pool.find(acceleration) || pool.find(acceleration)->value != -100 ||
+        !pool.find(roll) || pool.find(roll)->value != -50) return false;
+
+    tm::Pool display_pool{};
+    const tm::Key temperature{tm::Source::afhds2a, tm::Quantity::temperature, 1, 0x01};
+    display_pool.publish(temperature, -10, TimestampUs{100});
+    fw::TelemetryDashboard page{};
+    coretx::ui::Framebuffer display{}, expected{};
+    page.render(display, {}, display_pool, TimestampUs{100});
+    expected.compact();
+    expected.text(24, 10, "Temp");
+    expected.unsigned_number(58, 10, 1);
+    expected.text(105, 10, "-1.0C");
+    for (int y{10}; y < 16; ++y) {
+        for (int x{24}; x < 125; ++x) {
+            if (display.pixel_at(x, y) != expected.pixel_at(x, y)) return false;
+        }
+    }
+    display_pool.service(TimestampUs{2'000'100});
+    page.render(display, {}, display_pool, TimestampUs{2'000'100});
+    expected.clear();
+    expected.compact();
+    expected.text(117, 10, "--");
+    for (int y{10}; y < 16; ++y) {
+        for (int x{100}; x < 125; ++x) {
+            if (display.pixel_at(x, y) != expected.pixel_at(x, y)) return false;
+        }
+    }
+    return true;
 }
 
 #if defined(CORETX_MULTI_CRSF) && CORETX_MULTI_CRSF
@@ -747,6 +886,9 @@ static_assert(selected_crsf_voltage() == 0);
 static_assert(sources_and_capacity());
 static_assert(independent_freshness());
 static_assert(decoder_adapters());
+static_assert(afhds_sensor_instances());
+static_assert(afhds_sensor_pool_lifecycle());
+static_assert(afhds_combined_sensors_and_display());
 static_assert(formatting_and_pages());
 static_assert(unknown_quantity_is_explicit());
 } // namespace
@@ -759,6 +901,8 @@ int main() {
     }
 #endif
     if (!sources_and_capacity() || !independent_freshness() || !decoder_adapters() ||
+        !afhds_sensor_instances() || !afhds_sensor_pool_lifecycle() ||
+        !afhds_combined_sensors_and_display() ||
         !formatting_and_pages() || !unknown_quantity_is_explicit() || !receiver_voltage() ||
         !crsf_battery_voltage() || selected_crsf_voltage() != 0) {
         std::fputs("Unified telemetry tests failed\n", stderr);

@@ -337,7 +337,8 @@ class Diagnostics {
     [[nodiscard]] constexpr std::size_t bad_axis() const noexcept { return bad_axis_; }
     [[nodiscard]] constexpr std::size_t page() const noexcept { return page_; }
     [[nodiscard]] constexpr bool telemetry_page_enabled() const noexcept {
-        return features::telemetry_dashboard && model_->telemetry_dashboard.enabled;
+        return features::telemetry_dashboard &&
+               (features::minimal_sender_ui || model_->telemetry_dashboard.enabled);
     }
     [[nodiscard]] constexpr bool on_telemetry_page() const noexcept {
         return telemetry_page_enabled() && page_ == telemetry_page;

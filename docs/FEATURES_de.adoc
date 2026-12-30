@@ -85,7 +85,8 @@ einen kompatiblen Empfänger voraus.
 == Telemetrie-Seite
 
 Die Telemetrie-Seite lässt sich unter *Modell-Einst.* einschalten und ist
-standardmäßig aus. Sie liegt zwischen Übersicht und System; auf der X9E
+standardmäßig aus. Auf der originalen FS-i6 mit internem AFHDS 2A ist sie
+immer verfügbar. Sie liegt zwischen Übersicht und System; auf der X9E
 ist sie zweispaltig. Erkannte Sensoren
 erscheinen in Erkennungsreihenfolge. Bis zu sechs Favoriten auf einspaltigen
 Displays bzw. zwölf auf der X9E stehen oben und werden
@@ -95,7 +96,18 @@ Sendern erst OK drücken, um die Liste zu betreten. OK heftet den markierten Sen
 an oder ab. Auf einem Favoriten OK halten, dann mit Hoch/Runter verschieben.
 Zurück beendet das Verschieben; auf anderen Sendern verlässt es danach die Liste.
 Fehlende oder veraltete Werte erscheinen als `--`, nicht als Null.
-AFHDS2A zeigt Empfängerspannung und Fehlerrate. CRSF fasst die nativen Mess- und
+AFHDS 2A unterscheidet Sensoren nach Typ und Instanz und zeigt, sofern vom
+Empfänger geliefert, Spannung, Temperatur, Drehzahl, Strom, Richtung, Steig-
+und Bodengeschwindigkeit, Satellitenzahl, Beschleunigung, Lage, Entfernung,
+Arm- und Flugmoduswerte, GPS-Koordinaten und Höhe sowie SNR, Rauschen und RSSI.
+Die Empfängerfehlerrate wird ebenfalls angezeigt. Der Decoder verwaltet bis zu
+16 verschiedene AFHDS-Messwerte pro Sitzung und meldet eine volle Liste.
+Uneindeutige Sensortypen und Druck werden nicht dekodiert. Ein RSSI-Eintrag an
+erster Stelle eines `0xAA`-Pakets ist nicht von einer Einstellungsanforderung
+des Empfängers unterscheidbar und wird dort nicht dekodiert. Die Kompatibilität
+mit echten Sensoren wurde noch nicht an Hardware geprüft. Der Simulator besitzt
+keinen internen AFHDS-Empfänger und erzeugt keine künstlichen Messwerte.
+CRSF fasst die nativen Mess- und
 Statusframes nach Link, Typ und Quell-ID zusammen. MENU (X9E) oder Zurück lang
 öffnet die Details,
 etwa Einzelzellen, weitere Spannungen, Temperaturen, GPS- oder Achsenwerte.
@@ -105,9 +117,11 @@ Spannungsgruppen mit IDs ab `0x80` sind keine Akkuzellen. Eingebettete Protokoll
 werden nicht ausgewertet. `CORETX_CRSF_FULL_SENSOR_CATALOG` wählt den
 vollständigen Katalog beim Bauen. Bei der FS-i6S mit USB ist er standardmäßig
 aus; für USB und den vollständigen Katalog kann AFHDS 2A abgeschaltet werden.
-Die originale FS-i6 behält die bisherige Übersicht. Der Web-Simulator übersetzt ihre UART-Modelle
-beim Transfer und Live-Editieren; Modelle mit aktivierter Telemetrie-Seite oder
-Favoriten werden beim Senden an die FS-i6 abgewiesen.
+Die originale FS-i6 speichert bis zu vier Favoriten pro Modell. Ihr Modellformat
+28 erfordert zur Migration älterer Modelle die passende separate
+Konverterfirmware; zuvor das EEPROM sichern. Der Web-Simulator übersetzt
+UART-Modelle beim Transfer und Live-Editieren und lehnt Konvertierungen ab,
+bei denen Einstellungen oder Favoriten verloren gingen.
 
 [[elrs-bind-manager]]
 == ELRS Bind-Phrase-Manager

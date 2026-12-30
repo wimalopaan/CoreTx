@@ -109,4 +109,21 @@ constexpr void publish_telemetry(const afhds2a::ReceiverTelemetry& reading,
     }
 }
 
+template <std::size_t Capacity>
+constexpr void publish_telemetry(const afhds2a::Session& session,
+                                 telemetry::FixedPool<Capacity>& pool) noexcept {
+    publish_telemetry(session.telemetry(), pool);
+    for (const auto& sensor : session.sensors()) {
+        using enum telemetry::Quantity;
+        const auto quantity = sensor.type == 0x00
+                                  ? (sensor.instance == 0 ? receiver_voltage : flight_battery_voltage)
+                              : sensor.type == 0x01 ? temperature
+                              : sensor.type == 0x03 ? flight_battery_voltage
+                              : sensor.type == 0x05 ? current : rpm;
+        pool.publish({telemetry::Source::afhds2a, quantity, sensor.instance, sensor.type},
+                     sensor.value, sensor.updated_at);
+    }
+    if (session.sensors_full()) pool.mark_full();
+}
+
 } // namespace coretx::firmware

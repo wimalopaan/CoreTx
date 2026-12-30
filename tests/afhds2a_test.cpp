@@ -201,6 +201,37 @@ constexpr bool paired_receiver_lqi() {
            (lqi(session.prepare(channels).packet) == 1750);
 }
 
+constexpr bool telemetry_sensor_frames() {
+    protocol::Session session{};
+    if (!session.initialize({0x12345678}, {0xCAFEBABE})) return false;
+    protocol::Received packet{};
+    packet.fill(0xFF);
+    const auto header = protocol::header(0xAC, {0x12345678}, {0xCAFEBABE});
+    std::copy_n(header.begin(), 9, packet.begin());
+    // Unknown variable-size values must not disturb following known sensors.
+    const std::array<std::uint8_t, 16> sensors{
+        0x80, 3, 4, 1, 2, 3, 4, 0x00, 2, 2, 0xF4, 0x01, 0xFE, 0, 1, 25};
+    std::copy(sensors.begin(), sensors.end(), packet.begin() + 9);
+    if (!session.receive(packet, coretx::TimestampUs{100})) return false;
+    const auto reading = session.telemetry();
+    if (!reading.voltage.received || reading.voltage.centivolts != 500 ||
+        reading.voltage.instance != 2 || !reading.received || reading.error_percent != 25)
+        return false;
+
+    packet.fill(0xFF);
+    std::copy_n(header.begin(), 9, packet.begin());
+    packet[9] = 0x01;
+    packet[10] = 0;
+    packet[11] = 27; // Extends past the 28-byte payload.
+    packet[12] = 0xFE;
+    packet[13] = 0;
+    packet[14] = 1;
+    packet[15] = 50;
+    return session.receive(packet, coretx::TimestampUs{200}) &&
+           session.telemetry().error_percent == 25 &&
+           session.telemetry().updated_at == coretx::TimestampUs{100};
+}
+
 struct Hardware {
     fw::A7105Info info{fw::A7105State::ready, fw::A7105Error::none};
     std::array<std::uint8_t, 64> registers{};
@@ -775,11 +806,13 @@ static_assert([] {
 }());
 static_assert(extended_channel_packets());
 static_assert(paired_receiver_lqi());
+static_assert(telemetry_sensor_frames());
 } // namespace
 
 int main() {
     if (!packets_and_binding() || !standard_channel_packets() || !extended_channel_packets() ||
-        !paired_receiver_lqi() || !polling_bind_survives_missed_slot() ||
+        !paired_receiver_lqi() || !telemetry_sensor_frames() ||
+        !polling_bind_survives_missed_slot() ||
         !polling_bind_confirmation_uses_next_slot() || !polling_data_waits_for_next_slot() ||
         !cooperative_radio() || !cooperative_radio(fw::a7105::mode_fec_fail) ||
         !crc_failed_bind_is_ignored() ||

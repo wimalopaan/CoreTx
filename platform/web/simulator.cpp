@@ -1501,8 +1501,10 @@ EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6(const int to_sender, const int tar
             if (data.model.elrs_bind_dashboard) return -5;
             const auto target = target_version == 0 ? models::original_i6_legacy_format : target_version;
             if (target != models::original_i6_arming_format &&
+                target != models::original_i6_telemetry_format &&
                 !sim_default_elrs_arming(data.model)) return -6;
-            if (target == models::original_i6_arming_format &&
+            if ((target == models::original_i6_arming_format ||
+                 target == models::original_i6_telemetry_format) &&
                 data.model.elrs_arming.condition.index() != coretx::dashboard_switch_index &&
                 data.model.elrs_arming.condition.index() >=
                     coretx::switch_count + coretx::legacy_logical_switch_count) return -6;
@@ -1510,7 +1512,8 @@ EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6(const int to_sender, const int tar
                 data.radio.receiver_output == coretx::afhds2a::ReceiverOutput::sbus) {
                 return -4;
             }
-            if (data.model.telemetry_dashboard != coretx::telemetry::DashboardSettings{}) {
+            if (target != models::original_i6_telemetry_format &&
+                data.model.telemetry_dashboard != coretx::telemetry::DashboardSettings{}) {
                 return -2;
             }
             if (data.model.has_switch_label_settings()) {
@@ -1526,6 +1529,13 @@ EMSCRIPTEN_KEEPALIVE int sim_model_convert_i6(const int to_sender, const int tar
             }
             if (target == models::original_i6_arming_format) {
                 return fw::models::encode_native<true, false, models::original_i6_arming_format, true>(
+                    data, slot, true, info.generation, record) ? 0 : -1;
+            }
+            if (target == models::original_i6_telemetry_format) {
+                if (std::ranges::any_of(std::span{data.model.telemetry_dashboard.pins}.subspan(
+                        coretx::telemetry::legacy_dashboard_pin_capacity),
+                        [](const auto pin) { return pin != 0; })) return -2;
+                return fw::models::encode_native<true, false, models::original_i6_telemetry_format, true>(
                     data, slot, true, info.generation, record) ? 0 : -1;
             }
             return -1;

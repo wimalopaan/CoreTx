@@ -115,14 +115,16 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
     inline static constexpr bool has_internal_rf = !std::is_void_v<InternalRFModule>;
     inline static constexpr bool has_external_rf = !std::is_void_v<ExternalRFModule>;
     inline static constexpr bool minimal_ui = features::minimal_sender_ui && !Input::touch;
-    inline static constexpr bool has_telemetry_dashboard = features::telemetry_dashboard && !minimal_ui;
+    inline static constexpr bool has_telemetry_dashboard =
+        features::telemetry_dashboard && (has_internal_rf || has_external_rf);
     inline static constexpr bool has_crsf_sensors =
         has_telemetry_dashboard && has_external_rf && features::crsf_sensor_catalog;
     static_assert(!has_crsf_sensors || crsf_count <= telemetry::crsf_field_link_limit);
     using TelemetryPool = telemetry::FixedPool<(has_internal_rf || has_external_rf)
                                                    ? (has_second_external_rf
                                                           ? std::min(crsf_count * 24, std::size_t{255}) :
-                                                      minimal_ui ? 6 : has_external_rf ? 24
+                                                      minimal_ui ? (has_internal_rf ? 20 : 6)
+                                                                 : has_external_rf ? 24
                                                                                        : telemetry::Pool::capacity)
                                                    : 1>;
     inline static constexpr bool has_crsf_ui = has_external_rf && !minimal_ui;
@@ -1070,7 +1072,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
                     save_radio();
                 }
                 if (output_ == RadioOutput::internal) {
-                    publish_telemetry(internal_.telemetry(), telemetry_);
+                    publish_telemetry(internal_.session(), telemetry_);
                 }
             }
         }
@@ -1922,7 +1924,7 @@ template <typename Board, typename Input = PhysicalInput<typename Board::Keys>> 
         }
         if constexpr (!minimal_ui) {
             handle_calibration(key, now);
-        } else if constexpr (has_multiswitch) {
+        } else if constexpr (has_multiswitch || has_telemetry_dashboard) {
             if (key == Key::up || key == Key::down) {
                 diagnostics_.handle(key);
             }

@@ -153,7 +153,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(json(module._sim_editor_snapshot()).sections[0].rows[0].fields[1].value, 75);
     assert.equal(module._sim_model_export(), 0);
     const record = module._sim_model_buffer();
-    assert.equal(module.HEAPU8[record + 4], 25);
+    assert.equal(module.HEAPU8[record + 4], 28);
     assert.equal(module._sim_model_convert_i6(1, 16), 0);
     const legacy = module.HEAPU8.slice(record, record + metadata.recordSize);
     module.HEAPU8.set(legacy, address + 2304);
@@ -191,7 +191,7 @@ for (const directory of process.argv.slice(2)) {
     assert.equal(module._sim_model_export(), 0);
     assert.ok(module.HEAPU8[record + 34] & 0x80, "The compact Web menu stores S.BUS");
     assert.equal(module._sim_model_convert_i6(1, 16), -4, "Older FS-i6 firmware cannot store S.BUS");
-    console.log("i6: compact LCD, optional SWD switches and native model format 25 passed");
+    console.log("i6: compact LCD, optional SWD switches and native model format 28 passed");
     continue;
   }
   if (profile === "x9e") {

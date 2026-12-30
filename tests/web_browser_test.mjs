@@ -1431,7 +1431,7 @@ try {
   ]);
   const i6Model = await readFile(await i6Download.path());
   assert.equal(i6Model.length, 768);
-  assert.equal(i6Model[4], 25);
+  assert.equal(i6Model[4], 28);
   i6.on("dialog", dialog => dialog.accept());
   const setI6File = buffer => i6.locator("#t12-model-input").setInputFiles({
     name: "model.bin", mimeType: "application/octet-stream", buffer,
@@ -1439,7 +1439,7 @@ try {
   const i6xModel = Buffer.from(i6Model);
   i6xModel[4] = 18;
   await setI6File(i6xModel);
-  await i6.locator("#notice").filter({ hasText: "erwartet Modellformat 16, 17 oder 25" }).waitFor();
+  await i6.locator("#notice").filter({ hasText: "erwartet Modellformat 16, 17, 25 oder 28" }).waitFor();
   await setI6File(i6Model);
   await i6.locator("#notice").filter({ hasText: "Modell aus Datei im Simulator gespeichert" }).waitFor();
   await i6.locator("#model-view").selectOption("both");

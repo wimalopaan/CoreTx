@@ -65,10 +65,13 @@ enum class Unit : std::uint8_t {
     unknown
 };
 
+inline constexpr std::uint8_t afhds_no_type = 0xFF; // AFHDS telemetry terminator.
+
 struct Key {
     Source source{};
     Quantity quantity{};
     std::uint8_t instance{};
+    std::uint8_t afhds_type{afhds_no_type};
     constexpr bool operator==(const Key&) const noexcept = default;
 };
 
@@ -76,6 +79,13 @@ struct Key {
 using SensorId = std::uint32_t;
 inline constexpr SensorId crsf_group_bit = 0x800000;
 inline constexpr SensorId crsf_field_tag = 0xC00000;
+inline constexpr SensorId afhds_sensor_tag = 0x400000;
+[[nodiscard]] constexpr bool is_afhds_sensor(const SensorId id) noexcept {
+    return (id & 0xFFFF0000U) == afhds_sensor_tag;
+}
+[[nodiscard]] constexpr std::uint8_t afhds_sensor_type(const SensorId id) noexcept {
+    return static_cast<std::uint8_t>(id >> 8);
+}
 inline constexpr std::size_t crsf_field_link_limit = 8;
 [[nodiscard]] constexpr SensorId crsf_group_id(std::uint8_t link, std::uint8_t type,
                                                 std::uint8_t instance) noexcept {
@@ -111,6 +121,9 @@ inline constexpr std::size_t crsf_field_link_limit = 8;
     return pin & 31U;
 }
 [[nodiscard]] constexpr SensorId sensor_id(const Key key) noexcept {
+    if (key.source == Source::afhds2a && key.afhds_type != afhds_no_type) {
+        return afhds_sensor_tag | (static_cast<SensorId>(key.afhds_type) << 8) | key.instance;
+    }
     return 1 + ((static_cast<SensorId>(key.source) << 12) |
                 (static_cast<SensorId>(key.quantity) << 8) | key.instance);
 }
@@ -256,6 +269,7 @@ template <std::size_t Capacity> class FixedPool {
         return nullptr;
     }
     [[nodiscard]] constexpr bool full() const noexcept { return full_; }
+    constexpr void mark_full() noexcept { full_ = true; }
 
   private:
     [[nodiscard]] constexpr std::span<Entry> mutable_entries() noexcept {

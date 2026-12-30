@@ -76,7 +76,8 @@ Switch RF off first. i-BUS is the default; S.BUS requires a compatible receiver.
 [[telemetry]]
 == Telemetry page
 
-Enable the telemetry page per model in model setup; it is off by default. It appears
+Enable the telemetry page per model in model setup; it is off by default. On the
+original FS-i6 with internal AFHDS 2A, it is always available. It appears
 between Overview and System, with two columns on the X9E. Sensors appear in
 discovery order, after the favorites saved in the native model (up to six on
 single-column displays and twelve on the X9E). On the
@@ -84,7 +85,17 @@ X9E, Up/Down selects directly, arrows indicate more rows, and PAGE switches
 dashboards. On other radios, press OK to enter the list first. Press OK to
 pin/unpin the selected entry. Hold OK on a favorite and use Up/Down to move it.
 Back exits move mode or, on other radios, the list. Missing or stale values show
-`--`, not zero. AFHDS2A shows receiver voltage and error rate. CRSF groups native
+`--`, not zero. AFHDS 2A identifies sensors by type and instance and displays
+voltage, temperature, RPM, current, heading, vertical and ground speed,
+satellites, acceleration, attitude, distance, arming and flight-mode values,
+GPS coordinates and altitude, SNR, noise and RSSI when supplied by the receiver.
+It also displays receiver error rate. The decoder accepts up to 16 distinct
+AFHDS readings per session; a full list is indicated on the page. Ambiguous
+sensor types and pressure are not decoded. An RSSI entry in the first position
+of an `0xAA` packet cannot be distinguished from a receiver settings request
+and is not decoded there. Actual sensor compatibility has not
+been verified on hardware. The simulator has no internal AFHDS receiver and
+does not generate artificial readings. CRSF groups native
 measurements and status by link, frame type and source ID. Press MENU on the X9E
 or hold Back for details,
 such as individual cells, further voltages, temperatures, GPS data or axes.
@@ -93,9 +104,10 @@ Voltage groups with IDs `0x80` or above are not battery cells. Encapsulated
 protocols are not decoded. `CORETX_CRSF_FULL_SENSOR_CATALOG` selects the full
 catalog at build time. It defaults to off on the USB-enabled FS-i6S; for USB
 and the full catalog on that radio, build with AFHDS 2A disabled.
-The original FS-i6 keeps its existing overview. The web simulator
-converts its UART models for transfer and live editing without silently
-dropping the page setting or favorites.
+The original FS-i6 stores up to four favorites per model. Its model format 28
+requires the matching separate converter firmware to migrate older models;
+back up the EEPROM first. The web simulator converts UART models for transfer
+and live editing, rejecting conversions that would discard settings or favorites.
 
 [[multiswitch]]
 == MultiSwitch

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <span>
 
 namespace coretx::afhds2a {
@@ -40,8 +41,6 @@ inline constexpr std::uint8_t rx_error_sensor = 0xFE;
 inline constexpr std::uint8_t maximum_rx_error_percent = 100;
 inline constexpr std::uint16_t lqi_maximum_us = 2000;
 inline constexpr std::uint16_t lqi_us_per_percent = 10;
-inline constexpr std::size_t telemetry_sensor_bytes = 4;
-inline constexpr std::size_t telemetry_value_offset = 2;
 inline constexpr std::size_t channels_offset = 9;
 inline constexpr std::size_t channel_slot_bytes = sizeof(std::uint16_t);
 inline constexpr unsigned channel_extension_bits = 4;
@@ -104,6 +103,13 @@ using Packet = std::array<std::uint8_t, tx_size>;
 using Received = std::array<std::uint8_t, rx_size>;
 using Hops = std::array<std::uint8_t, hop_count>;
 using Channels = std::array<std::int16_t, extended_channels>;
+
+struct Sensor {
+    std::int32_t value{};
+    TimestampUs updated_at{};
+    std::uint8_t type{};
+    std::uint8_t instance{};
+};
 
 enum class ChannelMode : std::uint8_t { standard14, extended16 };
 enum class ReceiverOutput : std::uint8_t { ibus, sbus };
@@ -275,6 +281,26 @@ struct ReceiverTelemetry {
     bool received{};
     Voltage voltage{};
 };
+
+template <typename Callback>
+constexpr void for_each_telemetry_sensor(const std::span<const std::uint8_t> payload,
+                                         const bool variable_length,
+                                         Callback&& callback) noexcept {
+    std::size_t offset{};
+    while (offset < payload.size() && payload[offset] != unused_byte) {
+        const auto header = variable_length ? 3U : 2U;
+        if (payload.size() - offset < header) {
+            return;
+        }
+        const auto size = variable_length ? static_cast<std::size_t>(payload[offset + 2]) : 2U;
+        if (size == 0 || size > payload.size() - offset - header) {
+            return;
+        }
+        callback(payload[offset], payload[offset + 1], payload.subspan(offset + header, size));
+        offset += header + size;
+    }
+}
+
 class Session {
   public:
     [[nodiscard]] constexpr bool initialize(const TxId tx, const RxId rx,
@@ -319,6 +345,8 @@ class Session {
         received_ = false;
         rx_error_received_ = false;
         rx_voltage_.received = false;
+        sensor_count_ = 0;
+        sensors_full_ = false;
     }
     [[nodiscard]] constexpr bool bind_expired(const TimestampUs now) const noexcept {
         return binding_ && ((now - bind_started_) >= bind_timeout);
@@ -400,26 +428,25 @@ class Session {
             (packet[offset::request] == failsafe_request)) {
             next_ = PacketKind::failsafe;
         }
-        if ((packet[offset::type] == settings_type) &&
-            (packet[offset::request] != settings_request) &&
-            (packet[offset::request] != failsafe_request)) {
-            for (std::size_t i{offset::payload}; (i + telemetry_sensor_bytes) <= packet.size();
-                 i += telemetry_sensor_bytes) {
-                if (packet[i] == unused_byte) {
-                    break;
-                }
-                if (packet[i] == rx_voltage_sensor) {
+        if ((packet[offset::type] == telemetry_type) ||
+            ((packet[offset::request] != settings_request) &&
+             (packet[offset::request] != failsafe_request))) {
+            for_each_telemetry_sensor(packet.subspan(offset::payload),
+                packet[offset::type] == telemetry_type,
+                [&](const std::uint8_t type, const std::uint8_t instance,
+                    const std::span<const std::uint8_t> value) {
+                update_sensor(type, instance, value, now);
+                if (type == rx_voltage_sensor && value.size() == 2) {
                     const auto centivolts = static_cast<std::uint16_t>(
-                        std::uint32_t{packet[i + telemetry_value_offset]} |
-                        (std::uint32_t{packet[i + telemetry_value_offset + 1]} << 8));
-                    rx_voltage_ = {now, centivolts, packet[i + 1], true};
-                } else if ((packet[i] == rx_error_sensor) &&
-                           (packet[i + telemetry_value_offset] <= maximum_rx_error_percent)) {
-                    rx_error_percent_ = packet[i + telemetry_value_offset];
+                        std::uint32_t{value[0]} | (std::uint32_t{value[1]} << 8));
+                    rx_voltage_ = {now, centivolts, instance, true};
+                } else if ((type == rx_error_sensor) && !value.empty() &&
+                           (value[0] <= maximum_rx_error_percent)) {
+                    rx_error_percent_ = value[0];
                     rx_error_updated_at_ = now;
                     rx_error_received_ = true;
                 }
-            }
+            });
         }
         return true;
     }
@@ -433,6 +460,10 @@ class Session {
     [[nodiscard]] constexpr ReceiverTelemetry telemetry() const noexcept {
         return {rx_error_updated_at_, rx_error_percent_, rx_error_received_, rx_voltage_};
     }
+    [[nodiscard]] constexpr std::span<const Sensor> sensors() const noexcept {
+        return std::span{sensors_}.first(sensor_count_);
+    }
+    [[nodiscard]] constexpr bool sensors_full() const noexcept { return sensors_full_; }
     [[nodiscard]] constexpr bool take_receiver_changed() noexcept {
         const auto changed = receiver_changed_;
         receiver_changed_ = false;
@@ -440,6 +471,81 @@ class Session {
     }
 
   private:
+    constexpr void update_sensor(const std::uint8_t type, const std::uint8_t instance,
+                                 const std::span<const std::uint8_t> value,
+                                 const TimestampUs now) noexcept {
+        if (type == 0xF0 && value.size() >= 10) {
+            for (std::uint8_t i{}; i < 5; ++i) {
+                update_sensor(static_cast<std::uint8_t>(0x03U + i), instance,
+                              value.subspan(static_cast<std::size_t>(i) * 2, 2), now);
+            }
+            return;
+        }
+        if (type == 0xEF && value.size() >= 12) {
+            for (std::uint8_t i{}; i < 6; ++i) {
+                update_sensor(static_cast<std::uint8_t>(0x0CU + i), instance,
+                              value.subspan(static_cast<std::size_t>(i) * 2, 2), now);
+            }
+            return;
+        }
+        if (type == 0xFD && value.size() >= 14) {
+            const std::array<std::uint8_t, 2> satellites{value[1], 0};
+            update_sensor(0x0B, instance, satellites, now);
+            for (std::uint8_t i{}; i < 3; ++i) {
+                update_sensor(static_cast<std::uint8_t>(0x80U + i), instance,
+                              value.subspan(2 + static_cast<std::size_t>(i) * 4, 4), now);
+            }
+            return;
+        }
+        std::int32_t scaled{};
+        if (type >= 0x80 && type <= 0x83) {
+            if (value.size() != 4) return;
+            const auto bits = std::uint32_t{value[0]} | (std::uint32_t{value[1]} << 8) |
+                              (std::uint32_t{value[2]} << 16) | (std::uint32_t{value[3]} << 24);
+            scaled = std::bit_cast<std::int32_t>(bits);
+        } else {
+            if (value.size() != 2) return;
+            const auto raw = static_cast<std::uint16_t>(std::uint16_t{value[0]} |
+                                                        (std::uint16_t{value[1]} << 8));
+            scaled = raw;
+            switch (type) {
+            case 0x00:
+                scaled *= 10;
+                break;
+            case 0x01: scaled -= 400; break;
+            case 0x02: break;
+            case 0x03: scaled *= 10; break;
+            case 0x04: scaled *= 10; break;
+            case 0x05: scaled *= 10; break;
+            case 0x08: scaled *= 100; break;
+            case 0x09:
+            case 0x0C: case 0x0D: case 0x0E:
+            case 0x0F: case 0x10: case 0x11: case 0x12:
+                scaled = std::bit_cast<std::int16_t>(raw);
+                break;
+            case 0x0A: case 0x13: case 0x15: case 0x16: break;
+            case 0x0B: scaled = (raw & 0xFFU) != 0 ? raw & 0xFFU : raw >> 8; break;
+            case 0x14: scaled *= 100; break;
+            case 0xF9: scaled = std::bit_cast<std::int16_t>(raw) * 100; break;
+            case 0xFA: break;
+            case 0xFB: case 0xFC: scaled = 135 - scaled; break;
+            default: return;
+            }
+        }
+        for (auto& sensor : std::span{sensors_}.first(sensor_count_)) {
+            if (sensor.type == type && sensor.instance == instance) {
+                sensor.value = scaled;
+                sensor.updated_at = now;
+                return;
+            }
+        }
+        if (sensor_count_ == sensors_.size()) {
+            sensors_full_ = true;
+            return;
+        }
+        sensors_[sensor_count_++] = {scaled, now, type, instance};
+    }
+
     TxId tx_{};
     RxId receiver_{};
     RxId previous_receiver_{};
@@ -448,6 +554,7 @@ class Session {
     TimestampUs received_at_{};
     TimestampUs rx_error_updated_at_{};
     ReceiverTelemetry::Voltage rx_voltage_{};
+    std::array<Sensor, 16> sensors_{};
     std::uint32_t attempts_{};
     std::uint32_t sent_{};
     std::uint8_t hop_{};
@@ -457,6 +564,8 @@ class Session {
     ChannelMode channel_mode_{};
     ReceiverOutput receiver_output_{};
     std::uint8_t rx_error_percent_{maximum_rx_error_percent};
+    std::uint8_t sensor_count_{};
+    bool sensors_full_{};
     bool binding_{};
     bool receiver_changed_{};
     bool received_{};

@@ -1695,7 +1695,7 @@ const ENGLISH = {
   "FS-i6-Modell importieren (.bin)": "Import FS-i6 model (.bin)",
   "Aktives FS-i6-Modell durch die Datei ersetzen? Vorher das EEPROM sichern.": "Replace the active FS-i6 model with this file? Back up the EEPROM first.",
   "FS-i6-Modell aus Datei gespeichert; HF bleibt aus.": "FS-i6 model saved from file; RF stays off.",
-  "Der originale FS-i6 erwartet Modellformat 16, 17 oder 25. i6X-/i6S-Dateien sind nicht direkt kompatibel.": "The original FS-i6 requires model format 16, 17 or 25. i6X/i6S files are not directly compatible.",
+  "Der originale FS-i6 erwartet Modellformat 16, 17, 25 oder 28. i6X-/i6S-Dateien sind nicht direkt kompatibel.": "The original FS-i6 requires model format 16, 17, 25 or 28. i6X/i6S files are not directly compatible.",
   "Aktives T12-Modell exportieren": "Export active T12 model",
   "T12-Modell importieren (.bin)": "Import T12 model (.bin)",
   "CRSF-Modul konnte nicht ausgewaehlt werden.": "Could not select CRSF module.",
@@ -4480,7 +4480,7 @@ function startBrowser() {
       $("i6-live-afhds-mode").value = String(state.afhdsMode);
       const receiverOutput = $("i6-live-receiver-output");
       receiverOutput.value = String(state.receiverOutput);
-      receiverOutput.disabled = liveI6?.modelFormat !== 17;
+      receiverOutput.disabled = ![17, 25, 28].includes(liveI6?.modelFormat);
     }
     elements["model-review-status"].textContent = !state.loaded ? t("Modell noch nicht bereit.")
       : state.reviewRequired
@@ -5405,8 +5405,8 @@ function startBrowser() {
     updateEnabled();
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (profile === "i6" && ![16, 17, 25].includes(bytes[4]))
-        throw new Error(t("Der originale FS-i6 erwartet Modellformat 16, 17 oder 25. i6X-/i6S-Dateien sind nicht direkt kompatibel."));
+      if (profile === "i6" && ![16, 17, 25, 28].includes(bytes[4]))
+        throw new Error(t("Der originale FS-i6 erwartet Modellformat 16, 17, 25 oder 28. i6X-/i6S-Dateien sind nicht direkt kompatibel."));
       module.HEAPU8.set(bytes, module._sim_model_buffer());
       if (module._sim_model_import() !== 0)
         throw new Error(t("Modelldatei ungueltig oder Simulator nicht bereit."));
@@ -5577,7 +5577,7 @@ function startBrowser() {
         usbStatus(t("Modell gelesen. Im Simulator oeffnen oder als .bin sichern."));
       } else {
         if (!file && transport === "i6-uart") {
-          const format = senderModelFormat(await receiveUSBModel(link, slot, size), [16, 17, 25]);
+          const format = senderModelFormat(await receiveUSBModel(link, slot, size), [16, 17, 25, 28]);
           const start = module._sim_model_buffer();
           module.HEAPU8.set(upload, start);
           convertI6Model(true, format);
@@ -5909,7 +5909,7 @@ function startBrowser() {
       session.slot = slot;
       session.canSave = writable === 1;
       const record = await receiveUSBModel(link, slot, modelRecordSize(uart ? profile : session.board));
-      session.modelFormat = senderModelFormat(record, uart ? [16, 17, 25] : [session.modelFormat]);
+      session.modelFormat = senderModelFormat(record, uart ? [16, 17, 25, 28] : [session.modelFormat]);
       module.HEAPU8.set(record, module._sim_model_buffer());
       if (uart) convertI6Model(false);
       if (module._sim_editor_live_begin() !== 0)

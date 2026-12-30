@@ -1160,7 +1160,8 @@ void minimal_dashboard_navigates_to_saved_multiswitch_pages() {
     }
     CHECK(sender.models().editable());
     CHECK(sender.diagnostics().output_valid());
-    CHECK(sender.diagnostics().dashboard_pages() == 2);
+    CHECK(sender.diagnostics().dashboard_pages() ==
+          2 + static_cast<std::size_t>(fw::features::telemetry_dashboard));
     const auto press = [&](std::uint8_t mask) {
         for (auto held : {mask, std::uint8_t{0}}) {
             FakeIo::matrix[2] = held;
@@ -1181,16 +1182,25 @@ void minimal_dashboard_navigates_to_saved_multiswitch_pages() {
         }
     };
     CHECK(sender.diagnostics().page() == 0);
-    press(1); // Down from the overview opens the first configured page (slot 2).
-    CHECK(sender.diagnostics().page() == 1);
+    press(1);
+    if constexpr (fw::features::telemetry_dashboard) {
+        CHECK(sender.diagnostics().on_telemetry_page());
+        press(1);
+    }
+    const auto multiswitch_page = 1 + static_cast<std::size_t>(fw::features::telemetry_dashboard);
+    CHECK(sender.diagnostics().page() == multiswitch_page);
     check_tiles(std::nullopt);
     press(4); // OK selects a MultiSwitch button.
     check_tiles(0);
     press(2); // Up moves the selection, not the dashboard.
-    CHECK(sender.diagnostics().page() == 1);
+    CHECK(sender.diagnostics().page() == multiswitch_page);
     check_tiles(3);
     press(8); // Back exits button selection.
-    press(2); // Up now goes back to the overview.
+    press(2);
+    if constexpr (fw::features::telemetry_dashboard) {
+        CHECK(sender.diagnostics().on_telemetry_page());
+        press(2);
+    }
     CHECK(sender.diagnostics().page() == 0);
 }
 #endif

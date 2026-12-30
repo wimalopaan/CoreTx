@@ -23,6 +23,7 @@ inline constexpr bool receiver_output_layout = !wide_layout && !features::pocket
 inline constexpr std::uint8_t original_i6_legacy_format = 16;
 inline constexpr std::uint8_t original_i6_receiver_output_format = 17;
 inline constexpr std::uint8_t original_i6_arming_format = 25;
+inline constexpr std::uint8_t original_i6_telemetry_format = 28;
 inline constexpr std::uint8_t flysky_elrs_arming_format = 26;
 inline constexpr std::uint8_t flysky_labeled_elrs_arming_format = 27;
 inline constexpr std::uint8_t receiver_output_format =
@@ -41,7 +42,8 @@ inline constexpr std::uint8_t elrs_arming_format = features::minimal_sender_ui ?
     : features::x9e ? 31 : features::t12 ? 30 : features::pocket ? 28
     : flysky_elrs_arming_format;
 inline constexpr std::uint8_t format_version =
-    elrs_arming_format + (!features::minimal_sender_ui && features::i6_switch_labels);
+    features::minimal_sender_ui ? original_i6_telemetry_format
+    : elrs_arming_format + features::i6_switch_labels;
 
 [[nodiscard]] constexpr auto switch_labels_format(std::uint8_t version) noexcept {
     if constexpr (receiver_output_layout) {

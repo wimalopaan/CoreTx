@@ -186,6 +186,8 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
     static_assert(!WithoutSwitchLabels || (features::i6_switch_labels && !Previous));
     constexpr auto version = Version;
     constexpr bool telemetry_layout = !OriginalI6 && !Previous && native_telemetry_layout;
+    constexpr bool i6_telemetry_layout = (OriginalI6 || features::minimal_sender_ui) &&
+                                          version >= original_i6_telemetry_format;
     constexpr auto arming_format = OriginalI6 ? original_i6_arming_format : elrs_arming_format;
     constexpr bool packed_controls_layout = telemetry_layout || version >= arming_format;
     constexpr bool store_receiver_output = receiver_output_layout &&
@@ -196,8 +198,13 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
         if constexpr (wide_layout) return false;
         if (data.model.has_switch_label_settings() || coretx::has_output_names(data.model) ||
             data.model.output_dashboard_enabled()) return false;
+        if (i6_telemetry_layout &&
+            std::ranges::any_of(std::span{data.model.telemetry_dashboard.pins}.subspan(
+                                    telemetry::legacy_dashboard_pin_capacity),
+                                [](const auto pin) { return pin != 0; })) return false;
         if (version != original_i6_legacy_format && version != original_i6_receiver_output_format &&
-            version != original_i6_arming_format) return false;
+            version != original_i6_arming_format && version != original_i6_telemetry_format)
+            return false;
     }
     if (version < arming_format &&
         uses_dashboard_switch(data.model)) return false;
@@ -219,7 +226,8 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
         if (data.model.top_rssi_source() != 0) return false;
     }
     if constexpr (Previous) {
-        if (data.model.telemetry_dashboard != telemetry::DashboardSettings{} ||
+        if ((!i6_telemetry_layout &&
+             data.model.telemetry_dashboard != telemetry::DashboardSettings{}) ||
             std::ranges::any_of(data.model.crsf_channel_blocks(), std::identity{})) {
             return false;
         }
@@ -256,7 +264,7 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
             out, data.model, version, telemetry_layout) ||
         !coretx::storage::detail::transfer_multiswitch(out, data.model, true, true) ||
         !coretx::storage::detail::transfer_dashboard_options(
-            out, data.model, true, true, telemetry_layout,
+            out, data.model, true, true, telemetry_layout || i6_telemetry_layout,
             features::output_names && version >= output_names_format ? &has_output_names : nullptr,
             !OriginalI6 && !features::minimal_sender_ui && version >= elrs_bind_format) ||
         !(packed_controls_layout
@@ -285,6 +293,10 @@ constexpr bool encode_native(const Data& data, const std::size_t index, const bo
     }
     if (!coretx::storage::detail::transfer_elrs_arming(
             out, data.model, version >= arming_format)) return false;
+    if constexpr (i6_telemetry_layout) {
+        if (!coretx::storage::detail::transfer_telemetry_dashboard(
+                out, data.model.telemetry_dashboard, true, false, true)) return false;
+    }
     if constexpr (telemetry_layout && !WithoutSwitchLabels) {
         const auto label_format = switch_labels_format(version);
         if (!coretx::storage::detail::transfer_switch_labels(
@@ -331,7 +343,7 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     }
     if constexpr (OriginalI6) {
         if (version != original_i6_legacy_format && version != original_i6_receiver_output_format &&
-            version != original_i6_arming_format) {
+            version != original_i6_arming_format && version != original_i6_telemetry_format) {
             return 3;
         }
     } else if constexpr (LegacyT12) {
@@ -346,6 +358,8 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
             (version < coretx::storage::oldest_format_version)) {
             return 3;
         }
+        if (features::minimal_sender_ui && version > original_i6_arming_format &&
+            version < original_i6_telemetry_format) return 3;
         if (version > pre_elrs_arming_format && version < elrs_arming_format) return 3;
     } else if (version != format_version) {
         return 3;
@@ -408,9 +422,12 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     }
     data.name.back() = 0;
     bool has_output_names{};
+    if constexpr (OriginalI6) data.model.telemetry_dashboard = {};
     data.model.rx_voltage_instance = rx_voltage ? name_end : 0;
     if constexpr (features::output_names) data.model.clear_output_names();
     const bool telemetry_layout = native_telemetry_layout && source_format >= telemetry_format_version;
+    const bool i6_telemetry_layout = (OriginalI6 || features::minimal_sender_ui) &&
+                                      version >= original_i6_telemetry_format;
     const bool packed_controls = (telemetry_layout &&
                                  (features::x9e || source_format >= pre_switch_labels_format)) ||
                                 (OriginalI6 ? version >= original_i6_arming_format
@@ -434,7 +451,7 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
         !coretx::storage::detail::transfer_multiswitch(in, data.model, source_format >= 8,
                                                        source_format >= 12) ||
         !coretx::storage::detail::transfer_dashboard_options(in, data.model, source_format >= 7,
-            rx_voltage, telemetry_layout,
+            rx_voltage, telemetry_layout || i6_telemetry_layout,
             features::output_names && source_format >= output_names_format
                 ? &has_output_names : nullptr,
             !features::minimal_sender_ui && source_format >= elrs_bind_format) ||
@@ -462,7 +479,7 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
             }
         }
     }
-    if constexpr (native_telemetry_layout) {
+    if constexpr (native_telemetry_layout && !OriginalI6) {
         if (!coretx::storage::detail::transfer_telemetry_dashboard(
                 in, data.model.telemetry_dashboard, telemetry_layout, false,
                 source_format == telemetry_format_version)) {
@@ -481,6 +498,11 @@ constexpr int decode(const std::conditional_t<LegacyT12, std::array<std::uint8_t
     if (!coretx::storage::detail::transfer_elrs_arming(
             in, data.model, OriginalI6 ? version >= original_i6_arming_format
                                       : source_format >= elrs_arming_format)) return 2;
+    if (i6_telemetry_layout && !coretx::storage::detail::transfer_telemetry_dashboard(
+            in, data.model.telemetry_dashboard, true, false, true)) return 2;
+    if constexpr (features::minimal_sender_ui) {
+        if (!i6_telemetry_layout) data.model.telemetry_dashboard = {};
+    }
     if constexpr (OriginalI6) {
         auto& condition = data.model.elrs_arming.condition;
         const auto index = condition.index();

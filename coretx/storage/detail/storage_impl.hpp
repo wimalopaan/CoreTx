@@ -1224,7 +1224,9 @@ valid_telemetry_dashboard(const telemetry::DashboardSettings& settings) noexcept
             ended = true;
             continue;
         }
-        const bool known = telemetry::is_crsf_field(pin)
+        const bool known = telemetry::is_afhds_sensor(pin)
+            ? true
+            : telemetry::is_crsf_field(pin)
             ? (pin >> 24) == 0 && telemetry::group_type(telemetry::crsf_field_group(pin)) != 0
             : telemetry::is_crsf_group(pin)
             ? (pin & 0xFFC00000U) == telemetry::crsf_group_bit &&
