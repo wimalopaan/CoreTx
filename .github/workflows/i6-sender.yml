@@ -24,11 +24,27 @@ jobs:
           pacman -Syu --noconfirm --needed \
             arm-none-eabi-gcc arm-none-eabi-newlib gcc cmake git ninja python
       - uses: actions/checkout@v7
-      - name: Build and verify German and English dual-RF firmware with SE/SF
+      - name: Build and verify single-RF firmware with SE/SF
         run: |
-          cmake --preset i6 -DCORETX_A7105=ON -DCORETX_I6_SWD_SWITCHES=ON
-          cmake --build --preset i6 --parallel 2
-          ctest --test-dir build-i6 --output-on-failure
+          mkdir -p i6-artifacts
+          for rf in afhds crsf; do
+            a7105=OFF
+            crsf=OFF
+            if [[ "$rf" = afhds ]]; then a7105=ON; else crsf=ON; fi
+            directory="build-i6-$rf"
+            cmake --preset i6 -B "$directory" -DCORETX_A7105="$a7105" \
+              -DCORETX_CRSF="$crsf" -DCORETX_I6_SWD_SWITCHES=ON
+            cmake --build "$directory" --parallel 2
+            ctest --test-dir "$directory" --output-on-failure
+            for image in de en converter; do
+              for extension in elf bin hex map; do
+                cp "$directory/coretx-i6-$image.$extension" \
+                  "i6-artifacts/coretx-i6-$rf-$image.$extension"
+              done
+              cp "$directory/coretx-i6-$image-resource-report.txt" \
+                "i6-artifacts/coretx-i6-$rf-$image-resource-report.txt"
+            done
+          done
       - name: Check the sender hardware interface and native calculations
         run: |
           cmake -S . -B build-i6-core-host -G Ninja -DCORETX_MODUL_TANKMIX=OFF
@@ -39,11 +55,6 @@ jobs:
             -R '^(coretx|coretx_controls|coretx_pipeline|coretx_i6_sender)$' --output-on-failure
       - uses: actions/upload-artifact@v7
         with:
-          name: coretx-i6-de-en-swd-switches
-          path: |
-            build-i6/coretx-i6-*.elf
-            build-i6/coretx-i6-*.bin
-            build-i6/coretx-i6-*.hex
-            build-i6/coretx-i6-*.map
-            build-i6/coretx-i6-*-resource-report.txt
+          name: coretx-i6-single-rf-swd-switches
+          path: i6-artifacts/
           if-no-files-found: error

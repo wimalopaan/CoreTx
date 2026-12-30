@@ -164,7 +164,7 @@ jobs:
       - name: Download FS-i6 firmware
         uses: actions/download-artifact@v8
         with:
-          name: coretx-i6-de-en-swd-switches
+          name: coretx-i6-single-rf-swd-switches
           path: firmware
       - name: Attach FS-i6 BIN and HEX images
         env:
@@ -172,11 +172,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          for language in de en; do
-            for extension in bin hex; do
-              test -s "firmware/coretx-i6-$language.$extension"
+          for rf in afhds crsf; do
+            for image in de en converter; do
+              for extension in bin hex; do
+                test -s "firmware/coretx-i6-$rf-$image.$extension"
+              done
             done
           done
-          test -s firmware/coretx-i6-converter.bin
-          test -s firmware/coretx-i6-converter.hex
-          gh release upload "$RELEASE_TAG" firmware/coretx-i6-{de,en,converter}.{bin,hex} --clobber
+          gh release upload "$RELEASE_TAG" firmware/coretx-i6-{afhds,crsf}-{de,en,converter}.{bin,hex} --clobber

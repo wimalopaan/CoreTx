@@ -300,6 +300,11 @@ Artifact names and filenames are board-specific;
 rerunning one board's workflow does not remove the other board's assets.
 Build locally when no matching release image exists.
 
+FS-i6 releases provide separate `coretx-i6-afhds-*` and `coretx-i6-crsf-*`
+images, each with its matching converter. They support SE/SF on the SWD pins;
+disconnect both switches when using SWD. The AFHDS build has no CRSF support,
+and the CRSF build has no internal AFHDS support.
+
 Version-tagged releases publish application `.bin`, `.hex` and `.elf` files
 for SWD on X9E, Pocket and T12. They also publish `coretx-<board>-edgetx-sd.bin`
 for *Write Firmware* in the installed EdgeTX bootloader, not for SWD.

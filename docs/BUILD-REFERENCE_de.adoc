@@ -302,6 +302,11 @@ Artefaktnamen und Dateinamen sind boardspezifisch; ein erneuter Workflow-Lauf
 eines Boards entfernt nicht die Dateien des anderen Boards.
 Lokal bauen, solange kein passendes Release-Abbild vorliegt.
 
+Für die FS-i6 enthalten Releases getrennte `coretx-i6-afhds-*`- und
+`coretx-i6-crsf-*`-Abbilder mit jeweils passendem Konverter. Beide unterstützen
+SE/SF an den SWD-Pins; beim Einsatz von SWD beide Schalter trennen. Der
+AFHDS-Build enthält kein CRSF, der CRSF-Build kein internes AFHDS.
+
 Versionsreleases enthalten für X9E, Pocket und T12 die Anwendungsdateien
 `.bin`, `.hex` und `.elf` für SWD. Für *Write Firmware* im vorhandenen
 EdgeTX-Bootloader enthalten sie zusätzlich `coretx-<Board>-edgetx-sd.bin`.
