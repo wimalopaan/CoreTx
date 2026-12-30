@@ -300,6 +300,10 @@
           </select>
         </label>
         <button id="serial-connect" type="button" data-en="Select port / connect" disabled>Port waehlen / verbinden</button>
+        <label for="websocket-url"><span data-en="Receiver WebSocket">Empfaenger-WebSocket</span>
+          <input id="websocket-url" type="url" value="wss://10.0.0.1/crsf">
+        </label>
+        <button id="websocket-connect" type="button" data-en="Connect via Wi-Fi" disabled>Ueber WLAN verbinden</button>
         <button id="serial-disconnect" type="button" data-en="Disconnect" disabled>Trennen</button>
         <button id="serial-configure" type="button" aria-haspopup="dialog" data-en="Configure module …" disabled>Modul konfigurieren …</button>
       </div>

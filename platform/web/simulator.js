@@ -240,6 +240,58 @@ export class SerialLink {
   }
 }
 
+export class WebSocketLink {
+  constructor(socket, receive, onError) {
+    this.socket = socket;
+    this.receive = receive;
+    this.onError = onError;
+    this.busy = false;
+    this.closing = false;
+    this.sent = 0;
+    this.received = 0;
+    socket.binaryType = "arraybuffer";
+    socket.addEventListener("message", event => {
+      if (this.closing) return;
+      try {
+        if (!(event.data instanceof ArrayBuffer)) throw new Error(t("Ungueltige WebSocket-Daten."));
+        const bytes = new Uint8Array(event.data);
+        this.received += bytes.length;
+        this.receive(bytes);
+      } catch (error) {
+        this.onError(error);
+      }
+    });
+    socket.addEventListener("close", () => {
+      if (!this.closing) this.onError(new Error(t("WebSocket-Verbindung getrennt.")));
+    });
+    socket.addEventListener("error", () => {
+      if (!this.closing) this.onError(new Error(t("WebSocket-Fehler.")));
+    });
+  }
+
+  write(bytes) {
+    if (this.closing || this.busy) return false;
+    if (this.socket.readyState !== WebSocket.OPEN || this.socket.bufferedAmount > 0) {
+      this.onError(new Error(t("WebSocket nicht verfuegbar oder ueberlastet.")));
+      return false;
+    }
+    try {
+      this.socket.send(bytes);
+      this.sent += bytes.length;
+      this.writing = Promise.resolve();
+      return true;
+    } catch (error) {
+      this.onError(error);
+      return false;
+    }
+  }
+
+  async close() {
+    this.closing = true;
+    this.socket.close();
+  }
+}
+
 export const MODEL_RECORD_SIZE = 768;
 export const T12_MODEL_RECORD_SIZE = 1792;
 const X9E_MODEL_RECORD_SIZE = 1792;
@@ -1620,6 +1672,18 @@ const ENGLISH = {
   "Fokus verloren. Gamepad bewusst erneut aktivieren.": "Focus lost. Explicitly activate the gamepad again.",
   "Gamepad deaktiviert: {0}": "Gamepad disabled: {0}",
   "Web Serial nicht verfuegbar. Chromium ueber HTTPS oder localhost verwenden.": "Web Serial unavailable. Use Chromium over HTTPS or localhost.",
+  "Web Serial nicht verfuegbar; WebSocket kann verwendet werden.": "Web Serial unavailable; WebSocket can be used.",
+  "Eine WSS-Adresse ist erforderlich.": "A WSS address is required.",
+  "WebSocket-Verbindung fehlgeschlagen.": "WebSocket connection failed.",
+  "WebSocket-Verbindung geschlossen.": "WebSocket connection closed.",
+  "Der Simulator ist nicht sichtbar oder fokussiert.": "The simulator is not visible or focused.",
+  "Ungueltige WebSocket-Daten.": "Invalid WebSocket data.",
+  "WebSocket-Verbindung getrennt.": "WebSocket disconnected.",
+  "WebSocket-Fehler.": "WebSocket error.",
+  "WebSocket nicht verfuegbar oder ueberlastet.": "WebSocket unavailable or congested.",
+  "WebSocket-Verbindung hat zu lange gedauert.": "WebSocket connection timed out.",
+  "WebSocket getrennt: Fokus verloren.": "WebSocket disconnected: focus lost.",
+  "WebSocket getrennt: Tab verborgen.": "WebSocket disconnected: tab hidden.",
   "Port wird geoeffnet ...": "Opening port ...",
   "Port wird geschlossen ...": "Closing port ...",
   "Verbunden / TX {0} Bytes / RX {1} Bytes ": "Connected / TX {0} bytes / RX {1} bytes ",
@@ -1950,6 +2014,9 @@ const ENGLISH_VALUES = new Set(Object.values(ENGLISH));
 if (typeof document !== "undefined") startBrowser();
 
 function startBrowser() {
+  const crsfConfigURL = new URL("./crsf_config.js", import.meta.url);
+  crsfConfigURL.search = new URL(import.meta.url).search;
+  const crsfConfigModule = import(crsfConfigURL).then(module => ({ module }), error => ({ error }));
   let languageWarning = "";
   try {
     const saved = localStorage.getItem(LANGUAGE_KEY);
@@ -1980,6 +2047,7 @@ function startBrowser() {
     "storage-warning", "fatal", "download", "import-file", "commit-import", "restore",
     "reset", "save-detail", "usb-transport", "usb-slot", "usb-read-model", "usb-write-model", "usb-model-status",
     "serial-baud", "serial-rate", "serial-connect", "serial-disconnect", "serial-status",
+    "websocket-url", "websocket-connect",
     "gamepad-device", "gamepad-enable", "gamepad-disable", "gamepad-config",
     "gamepad-deadzone", "gamepad-defaults", "gamepad-axes", "gamepad-buttons",
     "gamepad-status", "gamepad-preview",
@@ -2331,15 +2399,15 @@ function startBrowser() {
   }
 
   function serialStatus() {
-    elements["serial-status"].textContent = !serialSupported
-      ? t("Web Serial nicht verfuegbar. Chromium ueber HTTPS oder localhost verwenden.")
-      : serialOpening ? t("Port wird geoeffnet ...")
+    elements["serial-status"].textContent = serialOpening ? t("Port wird geoeffnet ...")
       : serialClosing ? t("Port wird geschlossen ...")
       : serialLink ? t`Verbunden / TX ${serialLink.sent} Bytes / RX ${serialLink.received} Bytes ` +
         t`(${module._sim_crsf_received_frames()} Frames, ${module._sim_crsf_receive_errors()} Fehler). ` +
         (serialLink.configuration ? `${t("CRSF-Konfiguration aktiv.")} ` : "") +
         (module._sim_output() === 2 ? t("Externes Modul aktiv.") : t("Kanalausgabe aus: externes Modul im Sender waehlen."))
-      : serialMessage || t("Nicht verbunden.");
+      : serialMessage || (!serialSupported
+        ? t("Web Serial nicht verfuegbar; WebSocket kann verwendet werden.")
+        : t("Nicht verbunden."));
   }
 
   async function stopSerial(message = "") {
@@ -2427,8 +2495,11 @@ function startBrowser() {
             length += queued.bytes.length;
           }
           if (length) {
-            link.write(bytes.subarray(0, length));
-            if (queued) link.writing.then(queued.resolve, queued.reject);
+            if (link.write(bytes.subarray(0, length))) {
+              if (queued) link.writing.then(queued.resolve, queued.reject);
+            } else if (queued) {
+              queued.reject(new Error("CRSF transport unavailable"));
+            }
           }
         }
       } catch (error) {
@@ -2487,6 +2558,52 @@ function startBrowser() {
     }
   }
 
+  async function connectWebSocket() {
+    if (serialOpening || serialClosing || serialLink || usbConnection || !initialized || failed) return;
+    serialOpening = true;
+    serialMessage = "";
+    const generation = ++serialGeneration;
+    let socket;
+    updateEnabled();
+    try {
+      const url = new URL(elements["websocket-url"].value);
+      if (url.protocol !== "wss:") throw new Error(t("Eine WSS-Adresse ist erforderlich."));
+      socket = new WebSocket(url.href);
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(t("WebSocket-Verbindung hat zu lange gedauert."))), 10000);
+        const finish = callback => value => { clearTimeout(timer); callback(value); };
+        socket.addEventListener("open", finish(resolve), { once: true });
+        socket.addEventListener("error", finish(() => reject(new Error(t("WebSocket-Verbindung fehlgeschlagen.")))), { once: true });
+        socket.addEventListener("close", finish(() => reject(new Error(t("WebSocket-Verbindung geschlossen.")))), { once: true });
+      });
+      if (generation !== serialGeneration) {
+        socket.close();
+        return;
+      }
+      if (document.hidden || !document.hasFocus())
+        throw new Error(t("Der Simulator ist nicht sichtbar oder fokussiert."));
+      if (profile === "x9e" && module._sim_crsf_select(Number($("serial-link").value)) !== 0)
+        throw new Error(t("CRSF-Modul konnte nicht ausgewaehlt werden."));
+      if (module._sim_crsf_connect(Number(elements["serial-baud"].value)) !== 0)
+        throw new Error(t("Ungueltige CRSF-Baudrate."));
+      serialLink = new WebSocketLink(socket, receiveSerial, serialFailure);
+      socket = null;
+      liveBindMessage = "";
+      elements["serial-rate"].value = "50";
+      packetClock = new CrsfPacketClock(Number(elements["serial-rate"].value));
+      lastFrame = null;
+      startSerialClock();
+    } catch (error) {
+      socket?.close();
+      await stopSerial();
+      serialMessage = t`Verbindung fehlgeschlagen: ${error.message}`;
+      notice(serialMessage, true);
+    } finally {
+      serialOpening = false;
+      updateEnabled();
+    }
+  }
+
   async function openCrsfConfig() {
     const link = serialLink;
     if (!link || $("serial-configure").disabled) return;
@@ -2497,11 +2614,10 @@ function startBrowser() {
     const current = () => serialLink === link && link.configuration === configuration && !configuration.closed;
     try {
       if (!crsfView) {
-        const url = new URL("./crsf_config.js", import.meta.url);
-        url.search = new URL(import.meta.url).search;
-        const { mountCrsfConfig } = await import(url);
+        const { module: configModule, error } = await crsfConfigModule;
+        if (error) throw error;
         if (!current()) return;
-        crsfView = mountCrsfConfig(crsfDialog, () => interfaceLanguage);
+        crsfView = configModule.mountCrsfConfig(crsfDialog, () => interfaceLanguage);
       }
       if (!current()) return;
       crsfDialog.showModal();
@@ -2604,6 +2720,8 @@ function startBrowser() {
     elements.profile.disabled = changing || serialTransition || usbBusy;
     elements.language.disabled = changing || serialTransition || usbBusy || templateBusy;
     elements["serial-connect"].disabled = !serialSupported || !active || serialTransition || Boolean(serialLink || usbConnection);
+    elements["websocket-connect"].disabled = !active || serialTransition || Boolean(serialLink || usbConnection);
+    elements["websocket-url"].disabled = serialTransition || Boolean(serialLink) || usbBusy;
     elements["serial-disconnect"].disabled = !serialLink;
     $("serial-configure").disabled = !active || !serialLink || !!serialLink.configuration ||
       (module._sim_live_bind_status(2) & 15) === 1;
@@ -2735,7 +2853,7 @@ function startBrowser() {
 
   function updateLiveBind(active) {
     const panel = $("live-bind");
-    panel.hidden = !serialSupported || profile === "i6";
+    panel.hidden = (!serialSupported && !(serialLink instanceof WebSocketLink)) || profile === "i6";
     const ready = active && serialLink ? module._sim_live_bind_ready() : 0;
     const operation = initialized && !failed ? module._sim_live_bind_status(2) & 15 : 0;
     const busy = operation === 1;
@@ -6206,6 +6324,7 @@ function startBrowser() {
   });
 
   elements["serial-connect"].addEventListener("click", connectSerial);
+  elements["websocket-connect"].addEventListener("click", connectWebSocket);
   elements["serial-disconnect"].addEventListener("click", () => { void stopSerial(t("Verbindung getrennt.")); });
   $("serial-configure").addEventListener("click", openCrsfConfig);
   $("crsf-close").addEventListener("click", () => void endCrsfConfig(serialLink));
@@ -6260,6 +6379,7 @@ function startBrowser() {
   });
   window.addEventListener("blur", () => {
     stopGamepad(t("Fokus verloren. Gamepad bewusst erneut aktivieren."));
+    if (serialLink instanceof WebSocketLink) void stopSerial(t("WebSocket getrennt: Fokus verloren."));
     releaseAll();
   });
   window.addEventListener("storage", event => {
@@ -6273,6 +6393,7 @@ function startBrowser() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       stopGamepad(t("Tab verborgen. Gamepad bewusst erneut aktivieren."));
+      if (serialLink instanceof WebSocketLink) void stopSerial(t("WebSocket getrennt: Tab verborgen."));
       releaseAll();
       stopFrames();
       if (initialized && !busy() && isDirty()) save(performance.now());

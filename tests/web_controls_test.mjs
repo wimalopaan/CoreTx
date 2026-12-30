@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 
 // The deployed JS is a browser ES module; no repository-wide Node package mode is needed.
 const source = await readFile(new URL("../platform/web/simulator.js", import.meta.url), "utf8");
-const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, firmwareURLs, inputRawValue,
+const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordinates, CrsfPacketClock, SerialLink, WebSocketLink, firmwareURLs, inputRawValue,
   modelCRC32, encodeUSBFrame, ModelSerial, receiveUSBModel, sendUSBModel, prepareI6ModelUpload,
   readTransmitterInfo, validateX9eModelRecord, upgradeSdModelFile, Stm32Dfu, releaseFirmwareEntry,
   gamepadAnalog, defaultGamepadSettings, validateGamepadSettings, GamepadInput,
@@ -13,6 +13,40 @@ const { decodeEEPROM, encodeEEPROM, lcdPoint, channelPresentation, stickCoordina
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 const template = JSON.parse(await readFile(new URL("../templates/grundmodell.coretx.json", import.meta.url), "utf8"));
+
+test("WebSocket transport handles binary CRSF and fails on congestion", async () => {
+  const previous = globalThis.WebSocket;
+  globalThis.WebSocket = { OPEN: 1 };
+  try {
+    class Socket extends EventTarget {
+      readyState = 1;
+      bufferedAmount = 0;
+      sent = [];
+      send(bytes) { this.sent.push(bytes.slice()); }
+      close() { this.closed = true; this.dispatchEvent(new Event("close")); }
+    }
+    const socket = new Socket();
+    const received = [];
+    const errors = [];
+    const link = new WebSocketLink(socket, bytes => received.push([...bytes]), error => errors.push(error.message));
+    const message = new Event("message");
+    message.data = new Uint8Array([1, 2]).buffer;
+    socket.dispatchEvent(message);
+    assert.deepEqual(received, [[1, 2]]);
+    assert.equal(link.received, 2);
+    assert.equal(link.write(new Uint8Array([3, 4])), true);
+    await link.writing;
+    assert.deepEqual([...socket.sent[0]], [3, 4]);
+    socket.bufferedAmount = 1;
+    assert.equal(link.write(new Uint8Array([5])), false);
+    assert.match(errors[0], /ueberlastet/);
+    await link.close();
+    assert.equal(socket.closed, true);
+    assert.equal(errors.length, 1);
+  } finally {
+    globalThis.WebSocket = previous;
+  }
+});
 
 test("SD label migration updates both wide and narrow banks without changing other data", () => {
   for (const [signature, logicalSize, offset, recordSize, slot, version] of [
