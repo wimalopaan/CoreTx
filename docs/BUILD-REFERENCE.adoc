@@ -56,7 +56,8 @@ It builds separate `MinSizeRel` firmware configurations under
 `build-i6x/memory-report-builds/`, without modifying the normal firmware builds.
 The comparison uses its own feature configuration, not the invoking
 build's optional feature settings. The managed tank mixer is enabled on all
-three boards. Bluetooth is enabled for i6X and i6S, as in their standard firmware.
+three boards. Bluetooth is enabled for i6X and i6S for this comparison, unlike in
+their standard firmware.
 USB and Raw Serial are mutually exclusive.
 The final summary shows flash, static RAM, reserved stack and remaining RAM in
 bytes; it is printed on every invocation, even if no recompilation is needed.
@@ -174,12 +175,13 @@ requires `CORETX_STM32F072=ON`, a special cable and `CORETX_USB=OFF`.
  RX voltage. Does not change USB or AFHDS 2A settings.
 |`CORETX_MULTISWITCH` |`ON`
 |MultiSwitch dashboards and SET4 commands; effective only with `CORETX_CRSF=ON`.
-|`CORETX_BLUETOOTH` |STM32 with CRSF and MultiSwitch: `ON`; otherwise `OFF`
+|`CORETX_BLUETOOTH` |`OFF`
 |RoboRemo ASCII MultiSwitch control/status and BT analog sources over a separate UART.
  Requires `CORETX_MULTISWITCH=ON` and `CORETX_CRSF=ON`; Mxy states can also be
  controlled with internal RF or RF off.
  Initially disabled in the radio setup; see link:../PERIPHERALS.adoc#bluetooth[Bluetooth].
- For an existing CMake cache, pass `-DCORETX_BLUETOOTH=ON` to replace a cached `OFF`.
+ Pass `-DCORETX_BLUETOOTH=ON` to include it. Existing CMake caches retain their
+ previous setting; pass `-DCORETX_BLUETOOTH=OFF` to disable a cached `ON`.
 |`CORETX_MODUL_TANKMIX` |`ON`
 |Compile the tank mixer, its configuration UI and internal direction conditions.
  With `OFF`, models using the module are rejected and writes are blocked rather
