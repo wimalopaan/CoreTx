@@ -96,6 +96,35 @@ Unter Linux kann ein klassischer CP2102 bei angeforderten 400000 Baud tatsächli
 115200 Baud wählen, sofern das Modul diese Rate unterstützt.
 Kanalrichtungen und Failsafe bei abgeklemmten Aktoren prüfen.
 
+[[crsf-wss]]
+== Empfänger über WLAN (WSS)
+
+Statt über einen seriellen Port kann sich der Simulator direkt per WLAN mit
+einem ESP32-ELRS-Empfänger verbinden und das Modell ohne Sender steuern. Dafür
+braucht der Empfänger die
+https://github.com/wimalopaan/ExpressLRS/blob/wmextensions/docs/WM-Erweiterungen.adoc#wss-steuerung[ExpressLRS-WM-Firmware mit WSS-Steuerung].
+Deren Anleitung beschreibt Firmware-Bau, WLAN-Passwort und das einmalige
+Eintragen des Zertifikats.
+
+WARNING: Erst ohne Propeller bzw. aufgebockt testen und den Failsafe prüfen.
+
+. Den Simulator öffnen, solange noch eine Internetverbindung besteht.
+. Handsender ausschalten und den Empfänger neu starten.
+. Den PC oder das Tablet mit dem WLAN `ELRS-WSS-xxxxxx` verbinden.
+. *Externe Geraete* einschalten, als *Empfaenger-WebSocket*
+  `wss://10.0.0.1/crsf` eintragen und *Ueber WLAN verbinden* wählen. Fragt der
+  Browser nach dem Zugriff auf das lokale Netzwerk, diesen erlauben.
+. Zum Senden im virtuellen Sender das externe Modul aktivieren. Beim
+  Verbinden muss das Modell entschärft sein.
+
+*Modul konfigurieren …* und Telemetrie funktionieren wie beim seriellen
+Anschluss. Verliert das Fenster den Fokus oder wird der Tab verborgen, trennt
+der Simulator die WLAN-Verbindung.
+
+Der Empfänger akzeptiert nur die veröffentlichte Seite und
+`http://localhost:8080`. Ein lokal gebauter Simulator muss deshalb über
+`localhost` statt `127.0.0.1` geöffnet werden.
+
 [[gamepad]]
 == Gamecontroller über USB oder Bluetooth
 

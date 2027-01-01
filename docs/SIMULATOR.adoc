@@ -90,6 +90,34 @@ CP2102 can use 460800 when 400000 is requested; try an adapter that supports
 400000 exactly, or test at 115200 baud if your module supports it.
 Check channel directions and failsafe with actuators disconnected.
 
+[[crsf-wss]]
+== Receiver over Wi-Fi (WSS)
+
+Instead of using a serial port, the simulator can connect to an ESP32 ELRS
+receiver directly over Wi-Fi and control the model without a transmitter. The
+receiver needs the
+https://github.com/wimalopaan/ExpressLRS/blob/wmextensions/docs/WM-Extensions.adoc#wss-control[ExpressLRS WM firmware with WSS control].
+Its guide describes building the firmware, the Wi-Fi password and installing
+the certificate once.
+
+WARNING: Test without propellers or with the model raised, and check failsafe.
+
+. Open the simulator while you still have Internet access.
+. Switch off the handset and reboot the receiver.
+. Connect the PC or tablet to the Wi-Fi network `ELRS-WSS-xxxxxx`.
+. Turn on *External devices*, enter `wss://10.0.0.1/crsf` as *Receiver
+  WebSocket* and choose *Connect via Wi-Fi*. If the browser asks for local
+  network access, allow it.
+. To send, enable the external module on the virtual transmitter. The model
+  must be disarmed when connecting.
+
+*Configure module …* and telemetry work as with the serial connection. The
+simulator closes the Wi-Fi connection when the window loses focus or the tab is
+hidden.
+
+The receiver accepts only the published page and `http://localhost:8080`. Open
+a locally built simulator via `localhost`, not `127.0.0.1`.
+
 [[gamepad]]
 == Gamecontroller via USB or Bluetooth
 
