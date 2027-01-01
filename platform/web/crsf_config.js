@@ -37,6 +37,7 @@ export function mountCrsfConfig(root, language) {
   const t = (de, en) => language() === "en" ? en : de;
   let connection;
   let busy = false;
+  let editingParameter;
   let selected;
   let cache;
   const caches = new Map();
@@ -58,6 +59,7 @@ export function mountCrsfConfig(root, language) {
   }
 
   function clearSettings() {
+    editingParameter = undefined;
     selected = undefined;
     cache = undefined;
     folder = 0;
@@ -77,12 +79,34 @@ export function mountCrsfConfig(root, language) {
   }
 
   function controls() {
-    $("close").disabled = busy;
-    $("scan").disabled = !connection || connection.closing || busy;
-    $("reload").disabled = !connection || connection.closing || busy || !selected;
+    const editing = editingParameter !== undefined;
+    $("close").disabled = busy || editing;
+    $("scan").disabled = !connection || connection.closing || busy || editing;
+    $("reload").disabled = !connection || connection.closing || busy || editing || !selected;
+    $("parent").disabled = busy || editing;
     $("settings-fields").disabled = !connection || connection.closing || busy;
     // Avoid rebuilding forms during a background discovery or while applying an edit.
-    for (const button of $("devices").querySelectorAll("button")) button.disabled = busy || !connection || connection.closing;
+    for (const button of $("devices").querySelectorAll("button")) {
+      button.disabled = busy || editing || !connection || connection.closing;
+    }
+    updateParameterControls();
+  }
+
+  function updateParameterControls() {
+    const editing = editingParameter !== undefined;
+    for (const [id, row] of rows) {
+      const otherEdit = editing && id !== editingParameter;
+      const input = row.node.querySelector("input, select");
+      if (input) input.disabled = row.stale || otherEdit;
+      const apply = row.node.querySelector('button[type="submit"]');
+      if (apply) apply.disabled = row.stale || busy || otherEdit || apply.dataset.changed !== "true";
+      const cancel = row.node.querySelector("[data-cancel-edit]");
+      if (cancel) cancel.disabled = busy || id !== editingParameter;
+      for (const button of row.node.querySelectorAll(
+        "button:not([type='submit']):not([data-cancel-edit])")) {
+        button.disabled = busy || editing;
+      }
+    }
   }
 
   function button(text, action, className = "") {
@@ -127,7 +151,7 @@ export function mountCrsfConfig(root, language) {
       meta.append(badge, progress);
       node.append(identity, meta);
       node.setAttribute("aria-pressed", String(selected?.address === device.address));
-      node.disabled = busy || connection.closing;
+      node.disabled = busy || editingParameter !== undefined || connection.closing;
       list.append(node);
       renderDeviceProgress(caches.get(device.address));
     }
@@ -187,6 +211,15 @@ export function mountCrsfConfig(root, language) {
       position.remove();
       position = next;
     }
+    if (editingParameter !== undefined && !items.some(item => item.id === editingParameter)) {
+      editingParameter = undefined;
+      settingsMessage = {
+        de: "Parameter geändert oder entfernt; offene Eingabe wurde verworfen.",
+        en: "Parameter changed or removed; the pending edit was discarded.",
+        error: true,
+      };
+    }
+    controls();
     const pending = cache?.pending.size ?? 0;
     const failed = cache?.failed.size ?? 0;
     $("parameter-progress").textContent = pending ?
@@ -256,9 +289,24 @@ export function mountCrsfConfig(root, language) {
       save.type = "submit";
       save.textContent = t("Anwenden", "Apply");
       save.disabled = true;
+      save.dataset.changed = "false";
       const value = () => entry.type === STRING ? input.value :
         Math.round((entry.type === SELECT ? Number(input.value) : input.valueAsNumber) * scale);
-      input.addEventListener("input", () => { save.disabled = value() === entry.value; });
+      input.addEventListener("input", () => {
+        if (editingParameter !== undefined && editingParameter !== entry.id) return;
+        const changed = value() !== entry.value;
+        if (changed) editingParameter = entry.id;
+        else if (editingParameter === entry.id) editingParameter = undefined;
+        save.dataset.changed = String(changed);
+        controls();
+        if (changed) {
+          message("settings-status", "Änderung offen. Zuerst anwenden oder abbrechen.",
+            "Change pending. Apply or cancel before editing another parameter.");
+        } else {
+          settingsMessage = undefined;
+          showMessage("settings-status", settingsMessage);
+        }
+      });
       form.addEventListener("submit", event => {
         event.preventDefault();
         if (value() !== entry.value) applyValue(entry, value());
@@ -272,7 +320,21 @@ export function mountCrsfConfig(root, language) {
         input.setAttribute("aria-describedby", unit.id);
         form.append(unit);
       }
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.textContent = t("Abbrechen", "Cancel");
+      cancel.dataset.cancelEdit = "";
+      cancel.disabled = true;
+      cancel.addEventListener("click", () => {
+        input.value = entry.type === STRING ? entry.value : entry.value / scale;
+        save.dataset.changed = "false";
+        editingParameter = undefined;
+        settingsMessage = undefined;
+        showMessage("settings-status", settingsMessage);
+        controls();
+      });
       form.append(save);
+      form.append(cancel);
       row.append(form);
     } else {
       const text = document.createElement("span");
@@ -283,6 +345,7 @@ export function mountCrsfConfig(root, language) {
   }
 
   function navigate(id) {
+    if (editingParameter !== undefined) return;
     folder = id;
     renderSettings();
     ($("parent").hidden ? $("reload") : $("parent")).focus();
@@ -348,7 +411,7 @@ export function mountCrsfConfig(root, language) {
   }
 
   function selectDevice(device) {
-    if (busy || !connection || connection.closing || selected === device) return;
+    if (busy || editingParameter !== undefined || !connection || connection.closing || selected === device) return;
     selected = device;
     cache = caches.get(device.address);
     folder = 0;
@@ -365,7 +428,7 @@ export function mountCrsfConfig(root, language) {
         "The value does not meet the allowed range, increment or byte length.", true);
       return;
     }
-    return run(async client => {
+    const operation = run(async client => {
       const device = selected;
       message("settings-status", `${entry.name}: Änderung wird geprüft …`, `${entry.name}: verifying change …`);
       let verified = false;
@@ -380,6 +443,11 @@ export function mountCrsfConfig(root, language) {
       if (!verified) message("settings-status", `${entry.name}: Änderung nicht bestätigt. Angezeigten Gerätewert prüfen.`,
         `${entry.name}: change not confirmed. Check the displayed device value.`, true);
       else message("settings-status", `${entry.name}: Änderung bestätigt.`, `${entry.name}: change verified.`);
+    });
+    if (!operation) return;
+    return operation.finally(() => {
+      if (editingParameter === entry.id) editingParameter = undefined;
+      controls();
     });
   }
 
@@ -520,6 +588,7 @@ export function mountCrsfConfig(root, language) {
   }
 
   $("scan").addEventListener("click", () => {
+    if (editingParameter !== undefined) return;
     connection.client.devices.clear();
     caches.clear();
     clearSettings();

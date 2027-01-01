@@ -197,8 +197,12 @@ async function testCrsfConfig(browser) {
     assert.ok(await page.locator("#crsf-dialog").evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth));
     await apply("Label").click();
     await page.getByText(/does not meet the allowed/).waitFor();
+    assert.ok(await power.isDisabled(), "Another parameter stays locked while an edit is pending");
+    await page.locator(".crsf-parameter").filter({ hasText: "Label" }).getByRole("button", { name: "Cancel" }).click();
+    assert.ok(await power.isEnabled(), "Cancel unlocks the other parameters");
     await power.selectOption("2");
     assert.deepEqual(await page.evaluate(() => window.crsfWrites), []);
+    assert.ok(await signedValue.isDisabled(), "Only one parameter can be edited at a time");
     const receiver = page.getByRole("button", { name: /Mock RX/ });
     await receiver.getByText("Loaded", { exact: true }).waitFor();
     const beforeWrite = await page.evaluate(() => window.crsfRequests.length);
@@ -206,6 +210,7 @@ async function testCrsfConfig(browser) {
     await page.getByText("Power: change verified.").waitFor();
     await page.waitForFunction(() => document.querySelector("#crsf-parameter-progress").textContent === "");
     assert.equal(await power.inputValue(), "2");
+    assert.ok(await signedValue.isEnabled(), "Applying a parameter unlocks the others");
     assert.equal(await signedValue.inputValue(), "-6", "A changed sibling is refreshed");
     assert.deepEqual(await page.evaluate(index => [...new Set(window.crsfRequests.slice(index).map(([, id]) => id))].sort(), beforeWrite),
       [1, 2, 5, 6, 7], "Only the updated folder and its direct parameters are read");
