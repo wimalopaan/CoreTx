@@ -1879,7 +1879,7 @@ const ENGLISH = {
   "CRSF-Hardware verbunden / {0}": "CRSF hardware connected / {0}",
   "extern aktiv": "external active",
   "externe Ausgabe AUS": "external output OFF",
-  "RF simuliert: {0} / kein Funk": "Simulated RF: {0} / no radio transmission",
+  "RF simuliert: {0}": "Simulated RF: {0}",
   "intern": "internal",
   "extern": "external",
   "Freigabe der Tasten fehlgeschlagen: {0}. Profil bitte neu laden.": "Releasing buttons failed: {0}. Please reload the profile.",
@@ -4837,7 +4837,7 @@ function startBrowser() {
     const output = module._sim_output();
     elements["rf-status"].textContent = serialLink
       ? t`CRSF-Hardware verbunden / ${output === 2 ? t("extern aktiv") : t("externe Ausgabe AUS")}`
-      : t`RF simuliert: ${output === 1 ? t("intern") : output === 2 ? t("extern") : t("AUS")} / kein Funk`;
+      : t`RF simuliert: ${output === 1 ? t("intern") : output === 2 ? t("extern") : t("AUS")}`;
     updateEnabled();
   }
 

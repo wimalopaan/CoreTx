@@ -154,6 +154,13 @@ async function testCrsfConfig(browser) {
   });
   try {
     await page.goto(url);
+    await page.waitForFunction(() => /^(RF simuliert: |Simulated RF: )/.test(document.querySelector("#rf-status").textContent));
+    assert.doesNotMatch(await page.locator("#rf-status").textContent(), /kein Funk|no radio transmission/);
+    assert.ok(["Sender", "Transmitter"].includes(await page.locator('label[for="profile"] span').textContent()));
+    assert.ok(["Ext. Geräte", "Ext. devices"].includes(await page.locator("#external-devices + span").textContent()));
+    const externalDevicesY = (await page.locator("#external-devices").boundingBox()).y;
+    const inputHelpY = (await page.locator("#input-help").boundingBox()).y;
+    assert.equal(externalDevicesY, inputHelpY, "External devices and input help stay on the same row");
     await page.locator("#external-devices").check();
     await page.locator("#serial-baud").selectOption("921600");
     assert.ok(await page.locator("#serial-configure").isDisabled(), "Configuration requires an opened port");
